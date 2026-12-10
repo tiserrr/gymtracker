@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GymTracker, key screens</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&display=swap">
+<style>
+:root{--l1:#1c2e46;--l2:#4a6580;--r1:#dfe8ec;--r2:#b4c9d3;--ink:#1c2e46;--sand:#d9c8b0;--paper:#fbfcfd;--soft:#e8eef1;--mute:#586a7b;--bar:#4a6f92}
+*{box-sizing:border-box}
+body{margin:0;background:#e3e6e8;color:var(--ink);font-family:"Golos Text",system-ui,sans-serif;padding:32px 20px 64px}
+.intro{max-width:1440px;margin:0 auto 28px}
+.intro h1{font-size:24px;margin:0 0 6px;font-weight:600}
+.intro p,.col>p{margin:0;line-height:1.5;font-size:15px;color:#505a61;max-width:68ch}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;text-align:inherit}
+button:focus-visible{outline:3px solid #3f6fd0;outline-offset:2px}
+p,h2,h3{margin:0}
+.row{display:flex;flex-wrap:wrap;gap:36px 30px;justify-content:center;max-width:1440px;margin:0 auto}
+.col{width:335px}.col h2{font-size:16px;font-weight:600}.col>p{font-size:14px;min-height:63px;margin:3px 0 10px}
+.phone{height:726px;border-radius:40px;overflow:hidden;display:flex;flex-direction:column;background:var(--paper);font-variant-numeric:tabular-nums}
+.field{padding:28px 24px 44px;background:linear-gradient(var(--l1),var(--l2));color:#fff}
+.field.lt{background:linear-gradient(var(--r1),var(--r2));color:var(--ink)}
+.hd{display:flex;justify-content:space-between;font-size:16px}.hd b{font-weight:600}
+.h1{font-size:32px;font-weight:500;letter-spacing:-.035em;line-height:1.12}
+.sheet{flex:1;margin-top:-24px;border-radius:24px 24px 0 0;background:var(--paper);padding:14px 24px 24px;display:flex;flex-direction:column;position:relative}
+.grow{flex:1}.m{color:var(--mute)}.s{font-size:14px}
+.main,.sec{height:56px;border-radius:28px;font-size:17px;font-weight:600;text-align:center;width:100%;background:var(--sand)}
+.sec{background:var(--soft);font-weight:500}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* editor */
+.ex{display:grid;grid-template-columns:22px 1fr auto;min-height:47px;align-items:center;font-size:16px}
+.ex b{font-weight:600;display:block;line-height:1.25}
+.grip{width:10px;height:14px;background:radial-gradient(circle,#9fb0bd 1.6px,transparent 2px) 0 0/5px 5px}
+.blk{font-size:14px;color:var(--mute);padding:8px 0 0}
+.edit{background:var(--soft);border-radius:16px;margin:4px -12px;padding:8px 12px 10px}
+.op{display:grid;grid-template-columns:1fr 44px 74px 44px;align-items:center;text-align:center;font-size:15px}
+.op span:first-child{text-align:left}.op button{height:44px;text-align:center;font-size:21px}.op b{font-weight:600}
+.tog{display:flex;justify-content:space-between;align-items:center;min-height:44px;width:100%;font-size:15px}
+.tog i{width:46px;height:28px;border-radius:14px;background:#b5c3cd;padding:3px;transition:background-color .2s}
+.tog i::after{content:"";display:block;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s}
+.tog[aria-checked=true] i{background:var(--bar)}.tog[aria-checked=true] i::after{transform:translateX(18px)}
+.ss{border-left:3px solid var(--sand);margin-left:-14px;padding-left:11px}
+/* change */
+.ch{padding:12px 0;font-size:16px;line-height:1.4}.ch+.ch{border-top:1px solid #dde5e9}
+.ch s{color:var(--mute);display:block}.ch b{font-weight:600}
+/* check */
+.ans{display:grid;gap:10px;margin-top:4px}.ans button{min-height:54px;border-radius:16px;background:var(--soft);padding:0 18px;font-size:16px;font-weight:500}
+.note{font-size:14px;line-height:1.45;color:var(--mute)}
+.g h3{font-size:16px;font-weight:600;margin:12px 0 2px}.g p{font-size:15px;line-height:1.45}
+.g .li{display:flex;justify-content:space-between;min-height:34px;align-items:center;font-size:16px}
+.warn{background:#f3ebdf;border-radius:14px;padding:11px 14px;margin-top:12px}
+/* desktop */
+.desk{max-width:1180px;margin:48px auto 0}.desk>h2{font-size:16px;font-weight:600;margin-bottom:10px}
+.win{border-radius:24px;overflow:hidden;background:linear-gradient(var(--l1),var(--l2) 480px);display:grid;grid-template-columns:170px 1fr;font-variant-numeric:tabular-nums}
+.side{color:#fff;padding:32px 24px;font-size:16px;display:grid;gap:18px;align-content:start}.side span{color:#c9d5df}.side .on{color:#fff;font-weight:600}
+.dm{min-width:0}.top{color:#fff;padding:32px 32px 26px;position:relative}
+.top .h1{font-size:40px;margin:6px 0 4px}
+.low{background:var(--paper);border-radius:24px 0 0 0;padding:28px 32px 32px;display:grid;grid-template-columns:1fr 1fr;gap:44px}
+.low h3{font-size:17px;font-weight:600;margin-bottom:12px}
+.mus{display:grid;grid-template-columns:92px 1fr 26px;gap:10px;align-items:center;min-height:32px;font-size:15px}
+.mus i{display:block;height:12px;border-radius:0 4px 4px 0;background:var(--bar)}
+table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:7px 0;text-align:right;font-weight:400}th{color:var(--mute);font-size:14px}td:first-child,th:first-child{text-align:left}td:first-child{font-weight:600}
+.tip{position:absolute;background:var(--paper);color:var(--ink);border-radius:10px;padding:8px 12px;font-size:14px;pointer-events:none;opacity:0;white-space:nowrap}
+@media(max-width:820px){.win{grid-template-columns:1fr}.side{display:flex;flex-wrap:wrap;padding-bottom:0}.low{grid-template-columns:1fr;border-radius:24px 24px 0 0}}
+</style></head><body>
+<div class="intro"><h1>The same style on the harder screens</h1><p>All workouts, people and numbers here are made up. The rehab text is placeholder wording to show the layout, not reviewed guidance.</p></div>
+<div class="row">
+<div class="col"><h2>Plan editor</h2><p>Change sets, rest or the warm-up set and watch the time update. Sections are optional and named by you.</p><div class="phone" id="ed"></div></div>
+<div class="col"><h2>When your agent changes something</h2><p>The change is already applied. You see what changed and why, and can reverse it.</p><div class="phone" id="ag"></div></div>
+<div class="col"><h2>Rehab self-check</h2><p>One question at a time. Try "It hurts partway" and "I can't lift it".</p><div class="phone" id="rc"></div></div>
+<div class="col"><h2>Rehab guide</h2><p>What to try, what to ease off, when to stop, and where the advice comes from.</p><div class="phone"><div class="field"><div class="hd"><b>Shoulder</b><span>Guide</span></div><p class="h1" style="margin-top:22px">Pain when raising your arm</p></div>
+<div class="sheet g"><h3>Try these</h3><div class="li"><span>Band external rotation</span><span class="m">2 × 12</span></div><div class="li"><span>Wall slide</span><span class="m">2 × 10</span></div><div class="li"><span>One-arm cable row</span><span class="m">3 × 12</span></div><h3>Ease off for now</h3><p>Overhead press, upright row and dips.</p><div class="warn"><h3 style="margin-top:0">Stop and get checked if</h3><p>You feel numbness or tingling, lose strength, or the pain keeps getting worse.</p></div><h3>Sources</h3><p class="m">2 sources, last checked 1 Dec</p><div class="grow"></div><button class="main">Add to my plan</button></div></div></div>
+</div>
+<div class="desk"><h2>Progress on a computer</h2><div class="win"><div class="side"><b style="font-weight:600">GymTracker</b><span>Today</span><span>Plan</span><span class="on">Progress</span><span>Rehab</span><span>Agents</span></div>
+<div class="dm"><div class="top" id="top"><div class="hd"><b>All training</b><span>Last 10 weeks</span></div><p class="h1">13% stronger</p><p>Average change in estimated one-rep max across your 4 main lifts</p><svg id="trend" viewBox="0 0 900 210" width="100%" style="display:block;margin-top:14px" role="img" aria-label="Strength change rising from 0 to 13 percent over 10 weeks"></svg><div class="tip" id="tip"></div></div>
+<div class="low"><div><h3>Working sets per muscle this week</h3><div id="mus"></div></div><div><h3>Main lifts, heaviest set</h3><table><tr><th>Exercise</th><th>September</th><th>Now</th></tr><tr><td>Bench press</td><td>50 kg</td><td>60 kg</td></tr><tr><td>Romanian deadlift</td><td>62.5 kg</td><td>70 kg</td></tr><tr><td>Seated cable row</td><td>45 kg</td><td>50 kg</td></tr><tr><td>Leg press</td><td>110 kg</td><td>120 kg</td></tr></table><h3 style="margin:22px 0 6px">Workouts</h3><p>27 of 30 planned, usually 4 min longer than predicted</p></div></div></div></div></div>
+<script>
+function $(i){return document.getElementById(i)}
+/* editor */
+(function(){var s={sets:3,rest:120,warm:true};
+ function bench(){return s.sets*30+(s.sets-1)*s.rest+60+(s.warm?90:0)}
+ function min(x){return Math.round(x/60)}
+ function ex(n,d,t){return '<div class="ex"><i class="grip"></i><span><b>'+n+'</b><span class="m s">'+d+'</span></span><span class="m">'+t+'</span></div>'}
+ function draw(){var b=min(bench()),tot=b+8+6+9+5+10;
+ $('ed').innerHTML='<div class="field" style="padding-bottom:42px"><div class="hd"><b>Friday</b><button style="font-weight:600">Done</button></div><div class="hd" style="align-items:baseline;margin-top:14px"><p class="h1">Full body</p><span style="font-size:20px;font-weight:500">'+tot+' min</span></div></div><div class="sheet" style="padding-top:8px;padding-bottom:18px">'+ex('Elliptical','Easy pace','8 min')+
+ '<div class="edit"><div class="ex" style="min-height:40px"><i class="grip"></i><b>Bench press</b><span>'+b+' min</span></div><div class="op"><span>Sets</span><button data-a="s-" aria-label="Fewer sets">−</button><b>'+s.sets+'</b><button data-a="s+" aria-label="More sets">+</button></div><div class="op"><span>Rest</span><button data-a="r-" aria-label="Less rest">−</button><b>'+Math.floor(s.rest/60)+':'+String(s.rest%60).padStart(2,'0')+'</b><button data-a="r+" aria-label="More rest">+</button></div><button class="tog" role="switch" aria-checked="'+s.warm+'" data-a="w"><span>Warm-up set, 40% × 10</span><i></i></button></div>'+
+ ex('Seated cable row','3 × 10–12, rest 1:30','6 min')+ex('Romanian deadlift','3 × 6–8, rest 2:30','9 min')+'<p class="blk">Superset, 2 rounds</p><div class="ss">'+ex('Lateral raise','12–15 reps','5 min')+ex('Triceps pushdown','12–15 reps','')+'</div><p class="blk">Finisher</p>'+ex('Bike intervals','6 rounds','10 min')+'<div class="grow"></div><button class="main" style="height:50px;flex:none">Add exercise</button></div>'}
+ $('ed').addEventListener('click',function(e){var b=e.target.closest('[data-a]');if(!b)return;var a=b.dataset.a;if(a==='s+')s.sets=Math.min(8,s.sets+1);if(a==='s-')s.sets=Math.max(1,s.sets-1);if(a==='r+')s.rest=Math.min(300,s.rest+15);if(a==='r-')s.rest=Math.max(15,s.rest-15);if(a==='w')s.warm=!s.warm;draw();$('ed').querySelector('[data-a="'+a+'"]').focus({preventScroll:true})});draw()})();
+/* agent */
+(function(){function draw(u){$('ag').innerHTML='<div class="field"><div class="hd"><b>'+(u?'Plan restored':'Plan updated')+'</b><span>Just now</span></div><p class="h1" style="margin-top:22px">'+(u?'Friday is back to how it was':'Claude made Friday easier on your shoulder')+'</p></div><div class="sheet">'+(u?'<p class="ch">Nothing else in your plan changed. Claude will see that you reversed it.</p><div class="grow"></div><button class="sec" data-u="0">Apply the change again</button>':
+ '<div class="ch"><span class="m s">Reason</span><br>You said your shoulder hurt during Monday\'s bench press.</div><div class="ch"><s>Bench press, 3 × 8–10</s><b>Dumbbell press, palms facing in, 3 × 10–12</b></div><div class="ch"><s>Lateral raise, 2 × 12–15</s><b>Band external rotation, 2 × 12</b></div><div class="ch"><span class="m s">Based on</span><br><b>Shoulder guide: pain when pressing</b></div><div class="grow"></div><div class="two"><button class="sec" data-u="1">Undo</button><button class="main">View Friday</button></div>')+'</div>'}
+ $('ag').addEventListener('click',function(e){var b=e.target.closest('[data-u]');if(b)draw(b.dataset.u==='1')});draw(false)})();
+/* self-check */
+(function(){var V={q:['Question 2 of 5','Slowly raise your arm out to the side. What happens?','<div class="ans"><button data-v="no">No pain</button><button data-v="part">It hurts partway</button><button data-v="part">It hurts at the top</button><button data-v="stop">I can\'t lift it</button></div><div class="grow"></div><p class="note">Stop if the pain is sharp. This check helps you pick a guide. It isn\'t a diagnosis and doesn\'t replace a doctor or physiotherapist.</p>'],
+ part:['Result','Start with the guide for pain when raising your arm','<p style="line-height:1.5;margin-top:6px">You said it hurts as you raise your arm, and you have none of the warning signs from question 1.</p><div class="grow"></div><p class="note" style="margin-bottom:14px">This isn\'t a diagnosis. If it isn\'t improving, see a physiotherapist.</p><button class="main">Open guide</button><button class="sec" data-v="q" style="margin-top:10px">Change my answer</button>'],
+ stop:['Stop here','Get this checked before you train it','<p style="line-height:1.5;margin-top:6px">Not being able to lift your arm needs a professional to look at it. We won\'t suggest shoulder exercises for now.</p><div class="grow"></div><button class="main">Pause shoulder exercises</button><button class="sec" data-v="q" style="margin-top:10px">Change my answer</button>'],
+ no:['Question 3 of 5','Now press a light weight in front of you. What happens?','<div class="ans"><button data-v="q">No pain</button><button data-v="part">It hurts</button></div><div class="grow"></div><button class="sec" data-v="q">Back</button>']};
+ function draw(k){var v=V[k];$('rc').innerHTML='<div class="field '+(k==='stop'?'':'lt')+'" style="min-height:262px;display:flex;flex-direction:column"><div class="hd"><b>Shoulder check</b><span>'+v[0]+'</span></div><div class="grow"></div><p class="h1">'+v[1]+'</p></div><div class="sheet" style="padding-top:22px">'+v[2]+'</div>'}
+ $('rc').addEventListener('click',function(e){var b=e.target.closest('[data-v]');if(b)draw(b.dataset.v)});draw('q')})();
+/* desktop */
+(function(){var d=[0,1,2.5,3,5,6,8,7,9.5,13],w=['30 Sep','7 Oct','14 Oct','21 Oct','28 Oct','4 Nov','11 Nov','18 Nov','25 Nov','2 Dec'],X=function(i){return 40+i*92},Y=function(v){return 168-v*11.5},svg=$('trend');
+ svg.innerHTML=[0,5,10].map(function(v){return '<line x1="40" x2="868" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="#fff" stroke-opacity=".18"/><text x="0" y="'+(Y(v)+5)+'" fill="#d5dfe7" font-size="14">'+v+'%</text>'}).join('')+'<polyline points="'+d.map(function(v,i){return X(i)+','+Y(v)}).join(' ')+'" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><line id="cx" y1="20" y2="168" stroke="#fff" stroke-opacity="0"/><circle id="cd" r="7" cx="'+X(9)+'" cy="'+Y(13)+'" fill="#d9c8b0" stroke="#fff" stroke-width="2"/><text x="40" y="198" fill="#d5dfe7" font-size="14">30 Sep</text><text x="868" y="198" text-anchor="end" fill="#d5dfe7" font-size="14">2 Dec</text>';
+ function at(i,show){var x=$('cx');x.setAttribute('x1',X(i));x.setAttribute('x2',X(i));x.setAttribute('stroke-opacity',show?.5:0);$('cd').setAttribute('cx',X(i));$('cd').setAttribute('cy',Y(d[i]));var r=svg.getBoundingClientRect(),p=$('top').getBoundingClientRect(),t=$('tip');t.textContent=w[i]+': '+(d[i]?'+':'')+d[i]+'%';t.style.opacity=show?1:0;t.style.left=Math.min(p.width-130,Math.max(0,r.left-p.left+X(i)/900*r.width-50))+'px';t.style.top=(r.top-p.top+Y(d[i])/210*r.height-52)+'px'}
+ svg.addEventListener('pointermove',function(e){var r=svg.getBoundingClientRect();at(Math.max(0,Math.min(9,Math.round(((e.clientX-r.left)/r.width*900-40)/92))),true)});svg.addEventListener('pointerleave',function(){at(9,false)});
+ $('mus').innerHTML=[['Back',14],['Chest',11],['Hamstrings',10],['Quads',9],['Glutes',9],['Shoulders',7],['Arms',6],['Calves',3]].map(function(m){return '<div class="mus" title="'+m[0]+': '+m[1]+' working sets"><span>'+m[0]+'</span><i style="width:'+m[1]/14*100+'%"></i><span>'+m[1]+'</span></div>'}).join('')})();
+</script></body></html>

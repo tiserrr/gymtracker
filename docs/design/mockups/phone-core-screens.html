@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GymTracker, round 6</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&display=swap">
+<style>
+:root{--l1:#1c2e46;--l2:#4a6580;--lt:#fff;--r1:#dfe8ec;--r2:#b4c9d3;--rt:#1c2e46;--ink:#1c2e46;--btn:#d9c8b0;--bt:#1c2e46;--paper:#fbfcfd;--soft:#e8eef1;--mute:#586a7b;--mark:#d9c8b0}
+[data-pal=clay]{--btn:#cfab98;--mark:#cfab98}
+[data-pal=sage]{--btn:#b7c6b5;--mark:#b7c6b5}
+[data-pal=mist]{--btn:#b5cad6;--mark:#b5cad6}
+[data-pal=peach]{--btn:#f2bd98;--mark:#f2bd98}
+*{box-sizing:border-box}
+body{margin:0;background:#e3e6e8;color:#23292e;font-family:"Golos Text",system-ui,sans-serif;padding:32px 20px 64px}
+.intro{max-width:1440px;margin:0 auto 28px}
+.intro h1{font-size:24px;margin:0 0 6px;font-weight:600;letter-spacing:-.01em}
+.intro p{margin:0 0 18px;line-height:1.55;font-size:15px;color:#505a61;max-width:68ch}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+button:focus-visible{outline:3px solid #3f6fd0;outline-offset:2px}
+.pal{display:flex;flex-wrap:wrap;gap:10px}
+.pal button{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 18px 0 10px;border-radius:24px;background:#d3d8db;font-weight:500;font-size:15px}
+.pal button[aria-pressed=true]{background:#fff;box-shadow:0 0 0 2px #23292e}
+.pal i{width:30px;height:30px;border-radius:50%;background:linear-gradient(90deg,var(--a) 50%,var(--b) 50%)}
+.row{display:flex;flex-wrap:wrap;gap:36px 30px;justify-content:center;max-width:1440px;margin:0 auto}
+.col h2{font-size:16px;font-weight:600;margin:0 0 10px}
+.phone{width:335px;height:726px;border-radius:40px;overflow:hidden;display:flex;flex-direction:column;background:var(--soft);color:var(--ink);font-variant-numeric:tabular-nums}
+.field{flex:1;position:relative;padding:28px 24px 44px;display:flex;flex-direction:column;background:linear-gradient(var(--l1),var(--l2));color:var(--lt);isolation:isolate}
+.field::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(var(--r1),var(--r2));opacity:0;transition:opacity .6s}
+.field.rest{color:var(--rt)}.field.rest::before{opacity:1}
+.hd{display:flex;justify-content:space-between;font-size:16px}
+.hd b{font-weight:600}
+.sub{font-size:16px;margin:3px 0 0}
+.grow{flex:1}
+.v{display:grid;grid-template-columns:1fr 48px 48px;gap:8px;align-items:center}
+.v span{white-space:nowrap;font-size:18px}
+.v b{font-size:70px;font-weight:500;letter-spacing:-.055em;line-height:1.05;margin-right:5px}
+.v.r b{font-size:42px;letter-spacing:-.04em}
+.v button{height:48px;border-radius:50%;background:rgba(255,255,255,.28);font-size:23px}
+.dark .v button{background:rgba(255,255,255,.16)}
+.say{font-size:17px;font-weight:500;margin:12px 0 0}
+.clock{font-size:108px;font-weight:500;letter-spacing:-.06em;line-height:1;margin:2px 0 14px -4px}
+.line{height:4px;border-radius:2px;background:rgba(255,255,255,.6);overflow:hidden}
+.line i{display:block;height:100%;background:currentColor;transform-origin:left;transition:transform 1s linear}
+.sheet{position:relative;margin-top:-24px;border-radius:24px 24px 0 0;background:var(--paper);padding:18px 24px 38px}
+.t{display:grid;grid-template-columns:54px 1fr auto;font-size:16px;min-height:42px;align-items:center}
+.t.h{font-size:14px;color:var(--mute);min-height:26px}
+.t .m{color:var(--mute)}
+.t.now{font-weight:600}
+.act{margin-top:12px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}
+.act button{height:56px;border-radius:28px;background:var(--soft);font-size:17px;font-weight:500}
+.act .main{background:var(--btn);color:var(--bt);font-weight:600}
+.next{position:relative;margin-top:-22px;border-radius:22px 22px 0 0;background:var(--soft);padding:15px 24px 19px;font-size:15px;display:flex;justify-content:space-between}
+.h1{font-size:40px;font-weight:500;letter-spacing:-.04em;line-height:1.05;margin:0}
+.week{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:14px;margin:24px -6px 0}
+.week span{display:grid;justify-items:center;gap:8px}
+.week i{width:12px;height:12px;border-radius:50%;border:2px solid currentColor}
+.week .d i{background:currentColor}.week .o i{border:0;height:2px;margin:5px 0;border-radius:1px;background:currentColor;opacity:.5}
+.week .n{font-weight:600}.week .n i{width:18px;height:18px;margin:-3px 0;border-width:3px}
+.nav{display:grid;grid-template-columns:repeat(4,1fr);background:var(--paper);font-size:14px;padding:0 10px 14px;text-align:center}
+.nav span{padding:10px 0;color:var(--mute)}.nav .on{color:var(--ink);font-weight:600}
+.kv{display:flex;justify-content:space-between;align-items:center;min-height:46px;font-size:16px}
+.kv span:first-child{color:var(--mute)}
+.kv b{font-weight:600}
+svg{display:block;margin:0 -24px;width:calc(100% + 48px)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body class="dark">
+<div class="intro"><h1>Round 6: dusk blue with a quieter accent</h1>
+<p>Only the accent changes: the main button and the dot on the progress chart. The old peach is last, for comparison.</p>
+<div class="pal" role="group" aria-label="Colours"><button data-set="" data-choice="accent-sand" aria-pressed="true"><i style="--a:#2f4661;--b:#d9c8b0"></i>Sand</button><button data-set="clay" data-choice="accent-faded-clay" aria-pressed="false"><i style="--a:#2f4661;--b:#cfab98"></i>Faded clay</button><button data-set="sage" data-choice="accent-sage" aria-pressed="false"><i style="--a:#2f4661;--b:#b7c6b5"></i>Sage</button><button data-set="mist" data-choice="accent-pale-blue" aria-pressed="false"><i style="--a:#2f4661;--b:#b5cad6"></i>Pale blue</button><button data-set="peach" data-choice="accent-old-peach" aria-pressed="false"><i style="--a:#2f4661;--b:#f2bd98"></i>Old peach</button></div></div>
+<div class="row">
+<div class="col"><h2>Today</h2><div class="phone"><div class="field" style="flex:none"><div class="hd"><b>Wednesday</b><span>About 62 min</span></div><p class="h1" style="margin-top:26px">Full body</p>
+<div class="week"><span class="d">M<i></i></span><span class="o">T<i></i></span><span class="n">W<i></i></span><span class="o">T<i></i></span><span>F<i></i></span><span class="o">S<i></i></span><span class="o">S<i></i></span></div></div>
+<div class="sheet" style="flex:1;padding-bottom:8px;display:flex;flex-direction:column"><div class="kv"><b>Elliptical</b><span>8 min</span></div><div class="kv"><b>Bench press</b><span>3 × 8–10</span></div><div class="kv"><b>Seated cable row</b><span>3 × 10–12</span></div><div class="kv"><b>Romanian deadlift</b><span>3 × 6–8</span></div><div class="kv"><b>Lateral raise</b><span>2 × 12–15</span></div><div class="kv"><b>Bike intervals</b><span>10 min</span></div><div class="grow"></div><div class="act"><button class="main">Start workout</button></div></div>
+<div class="nav"><span class="on">Today</span><span>Plan</span><span>Progress</span><span>Rehab</span></div></div></div>
+<div class="col"><h2>Lift</h2><div class="phone" data-live="0"></div></div>
+<div class="col"><h2>Rest</h2><div class="phone" data-live="72"></div></div>
+<div class="col"><h2>Progress</h2><div class="phone"><div class="field" style="padding-bottom:22px"><div class="hd"><b>Bench press</b><span>10 weeks</span></div><div class="grow"></div><div class="v" style="display:block"><span><b>60</b>kg</span></div><p class="say" style="margin:4px 0 18px">10 kg more than in September</p><svg viewBox="0 0 335 150" id="curve" role="img" aria-label="Heaviest bench press set rising from 50 to 60 kg over 10 weeks"></svg></div>
+<div class="sheet" style="padding-bottom:10px"><div class="kv"><span>Best set</span><b>60 kg × 8</b></div><div class="kv"><span>Estimated one-rep max</span><b>76 kg</b></div><div class="kv"><span>Total lifted last time</span><b>1,475 kg</b></div></div>
+<div class="nav"><span>Today</span><span>Plan</span><span class="on">Progress</span><span>Rehab</span></div></div></div>
+</div>
+<script>
+(function(){var d=[50,50,52.5,52.5,55,55,57.5,55,57.5,60],p=d.map(function(v,i){return[24+i*31.5,104-(v-50)*8.4]}),s='M'+p[0];for(var i=0;i<9;i++){var o=p[i-1]||p[i],q=p[i],n=p[i+1],z=p[i+2]||n;s+=' C'+(q[0]+(n[0]-o[0])/6)+' '+(q[1]+(n[1]-o[1])/6)+' '+(n[0]-(z[0]-q[0])/6)+' '+(n[1]-(z[1]-q[1])/6)+' '+n}
+ document.getElementById('curve').innerHTML='<path d="'+s+'" fill="none" stroke="var(--lt)" stroke-width="3" stroke-linecap="round"/><circle cx="'+p[9][0]+'" cy="'+p[9][1]+'" r="8" fill="var(--mark)" stroke="var(--lt)" stroke-width="3"/><g fill="var(--lt)" font-size="14"><text x="24" y="134">30 Sep</text><text x="311" y="134" text-anchor="end">2 Dec</text></g>'})();
+function clock(t){return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')}
+function say(s){var d=s.w-s.lw,r=s.r-s.lr;return d>0?d+' kg more than last time':d<0?-d+' kg less than last time':r>0?r+(r>1?' reps':' rep')+' more than last time':r<0?-r+(r<-1?' reps':' rep')+' fewer than last time':'Same as last time'}
+document.querySelectorAll('[data-live]').forEach(function(el){var m;
+ function init(t){m={cur:1,t:t,max:120,S:[{lw:50,lr:10,w:52.5,r:10},{lw:55,lr:9,w:57.5,r:9},{lw:60,lr:8,w:62.5,r:8}]}}
+ el.innerHTML='<div class="field"></div><div class="sheet"></div><div class="next"><span>Next: Seated cable row</span><span>11 min</span></div>';
+ var f=el.querySelector('.field'),sh=el.querySelector('.sheet');
+ function B(a,t,l,c){return '<button data-act="'+a+'"'+(l?' aria-label="'+l+'"':'')+(c?' class="'+c+'"':'')+'>'+t+'</button>'}
+ function draw(){var s=m.S[m.cur],rest=s&&m.t>0;f.classList.toggle('rest',!!rest);
+  f.innerHTML='<div class="hd"><b>Bench press</b><span>47 min left</span></div><p class="sub">'+(s?'Set '+(m.cur+1)+' of 3':'All sets done')+'</p><div class="grow"></div>'+
+  (!s?'<p class="h1">'+(m.S.every(function(x){return x.w>x.lw})?'Heavier in every set':'Bench press done')+'</p><p class="say">Saved. Seated cable row is next.</p>'
+  :rest?'<p class="h1">Rest</p><div class="clock" data-t></div><div class="line"><i></i></div><p class="say" style="margin-top:16px">Then '+s.w+' kg for '+s.r+' reps</p>'
+  :'<p class="h1" style="margin-bottom:8px">Lift</p><div class="v"><span><b>'+s.w+'</b>kg</span>'+B('w-','−','Less weight')+B('w+','+','More weight')+'</div><div class="v r"><span><b>'+s.r+'</b>reps</span>'+B('r-','−','Fewer reps')+B('r+','+','More reps')+'</div><p class="say">'+say(s)+'</p>');
+  sh.innerHTML='<div class="t h"><span>Set</span><span>Last time</span><span>Today</span></div>'+m.S.map(function(x,i){return '<div class="t'+(i===m.cur?' now':'')+'"><span>'+(i+1)+'</span><span class="m">'+x.lw+' kg × '+x.lr+'</span><span>'+(i<m.cur?x.w+' kg × '+x.r+' ✓':i===m.cur?(rest?'Up next':'Now'):'')+'</span></div>'}).join('')+'<div class="act">'+(!s?B('reset','Start again','','main'):rest?B('add','+30 sec')+B('skip','Skip rest'):B('log','Set done','','main'))+'</div>';tick()}
+ function tick(){var c=f.querySelector('[data-t]');if(c){c.textContent=clock(m.t);f.querySelector('.line i').style.transform='scaleX('+m.t/m.max+')'}}
+ el.addEventListener('click',function(e){var b=e.target.closest('[data-act]');if(!b)return;var a=b.dataset.act,s=m.S[m.cur];
+  if(a==='reset')init(0);if(a==='w+')s.w+=2.5;if(a==='w-')s.w=Math.max(20,s.w-2.5);if(a==='r+')s.r++;if(a==='r-')s.r=Math.max(1,s.r-1);if(a==='add'){m.t+=30;m.max=Math.max(m.max,m.t)}if(a==='skip')m.t=0;if(a==='log'){m.cur++;m.t=m.max=120}
+  draw();var n=el.querySelector('[data-act="'+a+'"]');if(n)n.focus({preventScroll:true})});
+ init(+el.dataset.live);draw();setInterval(function(){if(m.t>0){m.t--;m.t?tick():draw()}},1000)});
+document.querySelector('.pal').addEventListener('click',function(e){var b=e.target.closest('[data-set]');if(!b)return;document.documentElement.dataset.pal=b.dataset.set;document.querySelectorAll('[data-set]').forEach(function(x){x.setAttribute('aria-pressed',x===b)})});
+</script></body></html>
