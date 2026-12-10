@@ -1,0 +1,38 @@
+"""Application settings, read from `GT_*` environment variables."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="GT_", extra="ignore")
+
+    environment: Literal["dev", "test", "prod"]
+    # The API connects as the non-owner role `gymtracker_app`, so row-level security applies.
+    database_url: str
+    # Only migrations use the owner role.
+    database_owner_url: str
+    public_url: str
+    secret_key: SecretStr
+
+    email_backend: Literal["console", "smtp"] = "console"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from_address: str | None = None
+
+    google_client_id: SecretStr | None = None
+    google_client_secret: SecretStr | None = None
+
+    demo_enabled: bool = True
+    trusted_proxy_cidr: str = "172.30.77.0/24"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    # Required fields come from the environment, which mypy cannot see.
+    return Settings()
