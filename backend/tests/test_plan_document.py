@@ -167,6 +167,33 @@ def test_duplicate_ids_rejected() -> None:
         PlanDocument.model_validate(raw)
 
 
+def test_duplicate_set_id_rejected() -> None:
+    raw = minimal_plan()
+    raw["workouts"][0]["sections"][0]["items"][0]["sets"][0]["id"] = "i1"  # same as its item
+    with pytest.raises(ValidationError, match="Duplicate id: i1"):
+        PlanDocument.model_validate(raw)
+
+
+def test_duplicate_group_member_id_rejected() -> None:
+    raw = minimal_plan()
+    target = {"kind": "reps", "min": 8, "max": 10}
+    raw["workouts"][0]["sections"][0]["items"].append(
+        {
+            "type": "group",
+            "id": "g1",
+            "kind": "superset",
+            "rounds": 3,
+            "rest_after_round_s": 90,
+            "members": [
+                {"id": "m1", "exercise": "plank", "target": target},
+                {"id": "set1", "exercise": "plank", "target": target},  # a set's id
+            ],
+        }
+    )
+    with pytest.raises(ValidationError, match="Duplicate id: set1"):
+        PlanDocument.model_validate(raw)
+
+
 def test_min_greater_than_max_rejected() -> None:
     raw = minimal_plan()
     raw["workouts"][0]["sections"][0]["items"][0]["sets"][0]["target"] = {
@@ -174,14 +201,14 @@ def test_min_greater_than_max_rejected() -> None:
         "min": 9,
         "max": 8,
     }
-    with pytest.raises(ValidationError, match="min"):
+    with pytest.raises(ValidationError, match="min must not be greater than max"):
         PlanDocument.model_validate(raw)
     raw["workouts"][0]["sections"][0]["items"][0]["sets"][0]["target"] = {
         "kind": "time",
         "min_s": 40,
         "max_s": 30,
     }
-    with pytest.raises(ValidationError, match="min_s"):
+    with pytest.raises(ValidationError, match="min_s must not be greater than max_s"):
         PlanDocument.model_validate(raw)
 
 
