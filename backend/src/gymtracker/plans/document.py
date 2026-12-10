@@ -18,6 +18,9 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+# The plan itself is addressed by this id in plan operations, so no element may use it.
+PLAN_ID = "plan"
+
 Side = Literal["each", "left", "right"]
 # kg with up to 3 decimals: matches the NUMERIC(7,3) column weights use everywhere (spec §9.3).
 Kilograms = Annotated[Decimal, Field(ge=0, max_digits=7, decimal_places=3)]
@@ -226,6 +229,8 @@ class PlanDocument(Model):
     def _ids_are_unique(self) -> Self:
         seen: set[str] = set()
         for element_id in self._all_ids():
+            if element_id == PLAN_ID:
+                raise ValueError(f"The id {PLAN_ID!r} is reserved for the plan itself")
             if element_id in seen:
                 raise ValueError(f"Duplicate id: {element_id}")
             seen.add(element_id)

@@ -194,6 +194,13 @@ def test_duplicate_group_member_id_rejected() -> None:
         PlanDocument.model_validate(raw)
 
 
+def test_plan_id_is_reserved() -> None:
+    raw = minimal_plan()
+    raw["workouts"][0]["sections"][0]["id"] = "plan"
+    with pytest.raises(ValidationError, match="reserved"):
+        PlanDocument.model_validate(raw)
+
+
 def test_min_greater_than_max_rejected() -> None:
     raw = minimal_plan()
     raw["workouts"][0]["sections"][0]["items"][0]["sets"][0]["target"] = {

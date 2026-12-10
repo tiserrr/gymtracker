@@ -86,12 +86,14 @@ async def list_revisions(db: AsyncSession, plan_id: UUID) -> list[RevisionSummar
 
 
 async def conflicts(db: AsyncSession, plan_id: UUID, revision_id: UUID) -> list[str]:
-    """Ids that revision changed and a later revision changed again (spec §9.2)."""
+    """Ids that revision changed and a later revision changed again, or put something into
+    (spec §9.2). These are what "undo only this" leaves as they are now."""
     revision = await _revision_of(db, plan_id, revision_id)
-    later_touched: set[str] = set()
-    for later in await _later_revisions(db, revision):
-        later_touched.update(later.touched_ids)
-    return sorted(set(revision.touched_ids) & later_touched)
+    later = await _later_revisions(db, revision)
+    later_ids: set[str] = set(changed_fields(op for row in later for op in _ops(row.ops)))
+    for row in later:
+        later_ids.update(row.touched_ids)  # includes children deleted with their parent
+    return sorted(set(revision.touched_ids) & later_ids)
 
 
 # --- Changing -----------------------------------------------------------------------------
@@ -173,6 +175,9 @@ async def undo_revision(
                 op for later in await _later_revisions(db, target) for op in _ops(later.ops)
             ]
             ops = trim_inverse_for_undo(doc, _ops(target.inverse_ops), changed_fields(later_ops))
+            if not ops:
+                # Everything it changed is gone or was changed again later: nothing to record.
+                raise ApiError("nothing_to_undo", 409)
         else:
             before = await db.scalar(
                 select(PlanRevision).where(
@@ -200,6 +205,9 @@ async def undo_revision(
 
 async def activate(db: AsyncSession, plan_id: UUID) -> Plan:
     """Make this the user's one active plan. The partial unique index backs this up."""
+    # Lock all of the user's plans (row-level security limits this to theirs), always in the
+    # same order, so two activations at once queue up instead of both clearing and both setting.
+    await db.execute(select(Plan.id).order_by(Plan.id).with_for_update())
     plan = await _editable_plan(db, plan_id)
     # Clear the others first: the unique index is checked row by row.
     await db.execute(

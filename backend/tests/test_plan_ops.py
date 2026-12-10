@@ -10,6 +10,8 @@ from hypothesis import strategies as st
 
 from gymtracker.plans.document import ExerciseItem, GroupItem, PlanDocument
 from gymtracker.plans.ops import (
+    NEW_CHILDREN,
+    POSITION,
     WHOLE_ENTITY,
     DeleteOp,
     InsertOp,
@@ -162,11 +164,42 @@ def test_result_must_be_a_valid_document() -> None:
     with pytest.raises(OpError) as raised:
         apply_ops(REFERENCE, [DeleteOp(id=MONDAY_SUPERSET.members[0].id)])
     assert raised.value.code == "invalid_document"
-    # Inserting an id that already exists is caught by the document's unique-id rule.
-    copy = SQUAT.sets[0].model_dump(mode="json")
+
+
+def test_insert_of_an_existing_id_rejected() -> None:
+    twin = SQUAT.sets[0].model_dump(mode="json")
     with pytest.raises(OpError) as raised:
-        apply_ops(REFERENCE, [InsertOp(parent_id=SQUAT.id, index=0, entity=copy)])
-    assert raised.value.code == "invalid_document"
+        apply_ops(REFERENCE, [InsertOp(parent_id=SQUAT.id, index=0, entity=twin)])
+    assert raised.value.code == "duplicate_id"
+
+
+def test_insert_twin_then_delete_is_rejected_not_misapplied() -> None:
+    # Regression: the twin was accepted, the delete then removed the original, and only one
+    # copy survived, so the end check passed and the inverse restored the wrong set.
+    warmup_exercise = as_exercise(MONDAY.sections[0].items[0])
+    twin = {**SQUAT.sets[0].model_dump(mode="json"), "rest_s": 5}
+    ops: list[Op] = [
+        InsertOp(parent_id=warmup_exercise.id, index=0, entity=twin),
+        DeleteOp(id=SQUAT.sets[0].id),
+    ]
+    with pytest.raises(OpError) as raised:
+        apply_ops(REFERENCE, ops)
+    assert (raised.value.code, raised.value.op_index) == ("duplicate_id", 0)
+
+
+def test_insert_with_repeated_or_reserved_ids_rejected() -> None:
+    reps = {"kind": "reps", "min": 5, "max": 5}
+    repeated = {
+        "type": "exercise",
+        "id": "new-item",
+        "exercise": "plank",
+        "sets": [{"id": "same", "target": reps}, {"id": "same", "target": reps}],
+    }
+    reserved = {"id": "plan", "target": reps}
+    for parent_id, entity in [(MONDAY_MAIN.id, repeated), (SQUAT.id, reserved)]:
+        with pytest.raises(OpError) as raised:
+            apply_ops(REFERENCE, [InsertOp(parent_id=parent_id, index=0, entity=entity)])
+        assert raised.value.code == "duplicate_id"
 
 
 def test_touched_includes_deleted_children() -> None:
@@ -185,18 +218,60 @@ def test_plan_root_cannot_be_deleted_or_moved() -> None:
 # --- Undo rules (spec §9.2) --------------------------------------------------------------------
 
 
-def test_changed_fields_collects_updates_and_whole_entity_changes() -> None:
+def test_changed_fields_collects_fields_positions_and_new_children() -> None:
     later: list[Op] = [
         UpdateOp(id="a", fields={"rest_s": 120}),
         UpdateOp(id="a", fields={"side": "left"}),
         MoveOp(id="b", parent_id="x", index=0),
         DeleteOp(id="c"),
-        InsertOp(parent_id="x", index=0, entity={"id": "d", "sets": [{"id": "d1"}]}),
+        InsertOp(parent_id="y", index=0, entity={"id": "d", "sets": [{"id": "d1"}]}),
     ]
     changed = changed_fields(later)
     assert changed["a"] == {"rest_s", "side"}
-    assert changed["b"] == changed["c"] == changed["d"] == changed["d1"] == {WHOLE_ENTITY}
-    assert "x" not in changed
+    assert changed["b"] == {POSITION}  # a move changes the place, not the fields
+    assert changed["c"] == changed["d"] == changed["d1"] == {WHOLE_ENTITY}
+    assert changed["x"] == changed["y"] == {NEW_CHILDREN}
+
+
+def test_undo_update_still_applies_after_a_later_move() -> None:
+    # Regression (a): rev 2 sets the rest, rev 3 reorders that set; undoing rev 2 must still
+    # restore the rest.
+    set_id = SQUAT.sets[0].id
+    rev2 = apply_ops(REFERENCE, [UpdateOp(id=set_id, fields={"rest_s": 30})])
+    rev3_ops: list[Op] = [MoveOp(id=set_id, parent_id=SQUAT.id, index=2)]
+    rev3 = apply_ops(rev2.doc, rev3_ops)
+    trimmed = trim_inverse_for_undo(rev3.doc, rev2.inverse, changed_fields(rev3_ops))
+    assert trimmed == [UpdateOp(id=set_id, fields={"rest_s": 150})]
+    undone = apply_ops(rev3.doc, trimmed).doc
+    assert find_set(undone, set_id).rest_s == 150
+    assert as_exercise(undone.workouts[0].sections[1].items[0]).sets[2].id == set_id  # rev 3 kept
+
+
+def test_undo_move_keeps_a_later_move() -> None:
+    # Regression (b): rev 2 moves the squat Monday -> Friday, rev 3 Friday -> Wednesday;
+    # undoing rev 2 must not pull it back to Monday.
+    rev2 = apply_ops(REFERENCE, [MoveOp(id=SQUAT.id, parent_id=FRIDAY.sections[1].id, index=0)])
+    rev3_ops: list[Op] = [MoveOp(id=SQUAT.id, parent_id=WEDNESDAY.sections[1].id, index=0)]
+    rev3 = apply_ops(rev2.doc, rev3_ops)
+    assert trim_inverse_for_undo(rev3.doc, rev2.inverse, changed_fields(rev3_ops)) == []
+
+
+def test_undo_insert_keeps_later_work_inside_it() -> None:
+    # Regression (c): rev 2 adds a section, rev 3 moves an existing exercise into it; undoing
+    # rev 2 must not delete the section and the exercise with it.
+    section = {"id": "new-section", "name": "Extra", "items": []}
+    rev2 = apply_ops(REFERENCE, [InsertOp(parent_id=MONDAY.id, index=0, entity=section)])
+    rev3_ops: list[Op] = [MoveOp(id=SQUAT.id, parent_id="new-section", index=0)]
+    rev3 = apply_ops(rev2.doc, rev3_ops)
+    assert trim_inverse_for_undo(rev3.doc, rev2.inverse, changed_fields(rev3_ops)) == []
+    # An update inside the inserted entity is later work too.
+    new_set = {"id": "new-set", "target": {"kind": "reps", "min": 5, "max": 5}}
+    rev2 = apply_ops(REFERENCE, [InsertOp(parent_id=SQUAT.id, index=0, entity=new_set)])
+    rev3_ops = [UpdateOp(id="new-set", fields={"rest_s": 200})]
+    rev3 = apply_ops(rev2.doc, rev3_ops)
+    assert trim_inverse_for_undo(rev3.doc, rev2.inverse, changed_fields(rev3_ops)) == []
+    # Untouched by later revisions, the insert is undone as usual.
+    assert trim_inverse_for_undo(rev2.doc, rev2.inverse, {}) == [DeleteOp(id="new-set")]
 
 
 def test_trim_keeps_only_fields_nobody_changed_later() -> None:
@@ -316,6 +391,25 @@ def an_op(draw: st.DrawFn, doc: PlanDocument) -> Op:
     return MoveOp(id=entity_id, parent_id=parent_id, index=draw(st.integers(0, len(staying))))
 
 
+@st.composite
+def an_insert_of_an_existing_id(draw: st.DrawFn, doc: PlanDocument) -> InsertOp:
+    """A valid-looking new entity that reuses the id of an entity of the same kind."""
+    movable = [e for e in entities(doc) if e[1] != "plan"]
+    entity_id, entity_kind, _ = draw(st.sampled_from(movable))
+    parents = [e for e in entities(doc) if CHILD_KIND.get(e[1]) == category(entity_kind)]
+    parent_id, _, children = draw(st.sampled_from(parents))
+    entity = {**fresh(category(entity_kind)), "id": entity_id}
+    return InsertOp(parent_id=parent_id, index=draw(st.integers(0, len(children))), entity=entity)
+
+
+def assert_existing_id_rejected(doc: PlanDocument, op: InsertOp) -> None:
+    before = doc.model_copy(deep=True)
+    with pytest.raises(OpError) as raised:
+        apply_ops(doc, [op])
+    assert raised.value.code == "duplicate_id"
+    assert doc == before
+
+
 @settings(max_examples=100, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(st.data())
 def test_inverse_restores_original(data: st.DataObject) -> None:
@@ -324,6 +418,9 @@ def test_inverse_restores_original(data: st.DataObject) -> None:
     current = REFERENCE
     ops: list[Op] = []
     for _ in range(data.draw(st.integers(1, 8))):
+        if data.draw(st.integers(0, 9)) == 0:
+            assert_existing_id_rejected(current, data.draw(an_insert_of_an_existing_id(current)))
+            continue
         op = data.draw(an_op(current))
         try:
             current = apply_ops(current, [op]).doc
@@ -343,3 +440,32 @@ def test_replace_document_ops_turns_one_plan_into_another() -> None:
     applied = apply_ops(REFERENCE, replace_document_ops(REFERENCE, other))
     assert applied.doc == other
     assert apply_ops(other, applied.inverse).doc == REFERENCE
+
+
+@settings(max_examples=50, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(st.data())
+def test_undo_of_the_last_revision_restores_the_one_before(data: st.DataObject) -> None:
+    # A random history of revisions of one to three ops each. Undoing the newest one "only
+    # this" (no later revisions, so nothing is trimmed) must give back revision n-1 exactly.
+    snapshots = [REFERENCE]
+    inverses: list[list[Op]] = []
+    for _ in range(data.draw(st.integers(1, 4))):
+        ops: list[Op] = []
+        current = snapshots[-1]
+        for _ in range(data.draw(st.integers(1, 3))):
+            op = data.draw(an_op(current))
+            try:
+                current = apply_ops(current, [op]).doc
+            except OpError:
+                continue
+            ops.append(op)
+        if not ops:
+            continue
+        applied = apply_ops(snapshots[-1], ops)
+        snapshots.append(applied.doc)
+        inverses.append(applied.inverse)
+    if not inverses:
+        return
+
+    undo = trim_inverse_for_undo(snapshots[-1], inverses[-1], changed_fields([]))
+    assert apply_ops(snapshots[-1], undo).doc == snapshots[-2]

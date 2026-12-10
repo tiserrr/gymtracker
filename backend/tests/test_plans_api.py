@@ -1,5 +1,6 @@
 """Plans over the API: revisions with actor and reason, stale edits, undo, activation, isolation."""
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -167,7 +168,9 @@ async def test_undo_conflict_keeps_newer_field(
     http = await signed_in_client("a@example.org")
     plan = await create(http)
     set_id = MONDAY_SQUAT["sets"][0]["id"]
-    rev2 = await patch(http, plan, [rest_update(set_id, 90)])
+    rev2 = await patch(
+        http, plan, [{"op": "update", "id": set_id, "fields": {"rest_s": 90, "weight_kg": "70"}}]
+    )
     rev3 = await patch(http, rev2, [rest_update(set_id, 120)])
 
     conflicts = await http.get(f"{PLANS}/{plan['id']}/revisions/{rev2['revision_id']}/conflicts")
@@ -175,7 +178,8 @@ async def test_undo_conflict_keeps_newer_field(
     assert conflicts.json() == [set_id]
 
     undone = await undo(http, plan["id"], rev2["revision_id"], "only_this")
-    assert set_in(undone["document"], set_id)["rest_s"] == 120
+    assert set_in(undone["document"], set_id)["rest_s"] == 120  # the newer value stays
+    assert set_in(undone["document"], set_id)["weight_kg"] == MONDAY_SQUAT["sets"][0]["weight_kg"]
     assert undone["revision_id"] != rev3["revision_id"]
 
     async with owner_engine.connect() as conn:
@@ -184,6 +188,49 @@ async def test_undo_conflict_keeps_newer_field(
         ).all()
     reverted = [row for row in audit if row.action == "plan_reverted"]
     assert [row.meta for row in reverted] == [{"plan_id": plan["id"], "revision": "2"}]
+
+
+async def test_undo_with_nothing_left_to_undo_is_refused(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    set_id = MONDAY_SQUAT["sets"][0]["id"]
+    rev2 = await patch(http, plan, [rest_update(set_id, 90)])
+    rev3 = await patch(http, rev2, [rest_update(set_id, 120)])
+    response = await http.post(
+        f"{PLANS}/{plan['id']}/revisions/{rev2['revision_id']}/undo", json={"mode": "only_this"}
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "nothing_to_undo"
+    assert (await http.get(f"{PLANS}/{plan['id']}")).json()["revision_id"] == rev3["revision_id"]
+
+
+async def test_undo_insert_keeps_later_work_and_reports_conflict(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    section = {"id": "new-section", "name": "Extra", "items": []}
+    rev2 = await patch(
+        http,
+        plan,
+        [{"op": "insert", "parent_id": MONDAY["id"], "index": 0, "entity": section}],
+    )
+    rev3 = await patch(
+        http,
+        rev2,
+        [{"op": "move", "id": MONDAY_SQUAT["id"], "parent_id": "new-section", "index": 0}],
+    )
+    conflicts = await http.get(f"{PLANS}/{plan['id']}/revisions/{rev2['revision_id']}/conflicts")
+    assert conflicts.json() == ["new-section"]
+    refused = await http.post(
+        f"{PLANS}/{plan['id']}/revisions/{rev2['revision_id']}/undo", json={"mode": "only_this"}
+    )
+    assert refused.json()["error"]["code"] == "nothing_to_undo"  # the section holds later work
+    current = (await http.get(f"{PLANS}/{plan['id']}")).json()
+    assert current["revision_id"] == rev3["revision_id"]
+    assert current["document"]["workouts"][0]["sections"][0]["items"][0]["id"] == MONDAY_SQUAT["id"]
 
 
 async def test_restore_before_returns_snapshot(signed_in_client: SignedInClient) -> None:
@@ -229,6 +276,24 @@ async def test_one_active_plan(signed_in_client: SignedInClient) -> None:
     theirs = await create(other)
     await other.post(f"{PLANS}/{theirs['id']}/activate")
     assert (await http.get(f"{PLANS}/{second['id']}")).json()["is_active"] is True
+
+
+async def test_concurrent_activations_leave_one_active_plan(
+    signed_in_client: SignedInClient,
+) -> None:
+    first_tab = await signed_in_client("a@example.org")
+    second_tab = await signed_in_client("a@example.org")
+    plans = [await create(first_tab) for _ in range(4)]
+    for _ in range(5):
+        responses = await asyncio.gather(
+            *(
+                tab.post(f"{PLANS}/{plan['id']}/activate")
+                for tab, plan in zip([first_tab, second_tab] * 2, plans, strict=True)
+            )
+        )
+        assert [r.status_code for r in responses] == [200] * len(plans)
+        listed = (await first_tab.get(PLANS)).json()
+        assert sum(p["is_active"] for p in listed) == 1
 
 
 async def test_archive_hides_plan_from_list(signed_in_client: SignedInClient) -> None:

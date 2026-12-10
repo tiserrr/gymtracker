@@ -28,6 +28,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from gymtracker.plans.document import (
+    PLAN_ID,
     ExerciseItem,
     GroupItem,
     GroupMember,
@@ -38,8 +39,6 @@ from gymtracker.plans.document import (
     SetPrescription,
     Workout,
 )
-
-PLAN_ID = "plan"
 
 # --- The ops ------------------------------------------------------------------------------
 
@@ -87,6 +86,7 @@ class OpError(Exception):
     """An op cannot be applied. `code` is one of:
 
     unknown_id         an id (or parent id) is not in the plan
+    duplicate_id       an insert brings an id the plan already has (or repeats one)
     wrong_parent_type  that kind of entity cannot live in that parent
     index_out_of_range the index is past the end of the parent's list
     invalid_fields     an update names a field it may not change, or gives a bad value
@@ -191,17 +191,21 @@ def _index(tree: dict[str, Any]) -> dict[str, _Node]:
     return {node.id: node for node in _walk(tree)}
 
 
-def _ids_inside(entity: dict[str, Any]) -> set[str]:
-    """The entity's own id and every id nested in it (works on any plain JSON)."""
-    found: set[str] = set()
+def _id_list(entity: dict[str, Any]) -> list[str]:
+    """The entity's own id and every id nested in it, repeats kept (works on any plain JSON)."""
+    found: list[str] = []
     if isinstance(entity.get("id"), str):
-        found.add(entity["id"])
+        found.append(entity["id"])
     for value in entity.values():
         if isinstance(value, list):
             for child in value:
                 if isinstance(child, dict):
-                    found |= _ids_inside(child)
+                    found += _id_list(child)
     return found
+
+
+def _ids_inside(entity: dict[str, Any]) -> set[str]:
+    return set(_id_list(entity))
 
 
 # --- Applying ops -------------------------------------------------------------------------
@@ -234,6 +238,11 @@ def _apply_one(tree: dict[str, Any], op: Op) -> tuple[Op, set[str]]:
         case InsertOp():
             parent = _existing(nodes, op.parent_id)
             child_type, entity = _as_child(op.entity, parent)
+            new_ids = _id_list(entity)
+            # Ids must stay unique at every step, not only at the end: a later op in the same
+            # list addresses an id and must find exactly one entity.
+            if len(set(new_ids)) != len(new_ids) or set(new_ids) & nodes.keys():
+                raise OpError("duplicate_id")
             children = _child_list(parent, child_type)
             if op.index > len(children):
                 raise OpError("index_out_of_range")
@@ -315,7 +324,7 @@ def _as_child(entity: dict[str, Any], parent: _Node) -> tuple[str, dict[str, Any
 
 
 def _position(node: _Node) -> int:
-    """Where the entity sits in its list (by identity: an equal twin may exist mid-batch)."""
+    """Where the entity sits in its list (found by identity, not by equality)."""
     return next(i for i, sibling in enumerate(node.siblings) if sibling is node.entity)
 
 
@@ -358,16 +367,17 @@ def replace_document_ops(current: PlanDocument, wanted: PlanDocument) -> list[Op
 
 # --- Undo of one revision ("undo only this change", spec §9.2) ---------------------------------
 
-WHOLE_ENTITY = "*"
-"""In `changed_fields`: the entity was inserted, deleted or moved, so treat every field as
-changed."""
+# Markers in `changed_fields`. Field names never start with "*" or "@", so they cannot clash.
+WHOLE_ENTITY = "*"  # inserted or deleted: every field counts as changed
+POSITION = "@position"  # moved: its place changed, its fields did not
+NEW_CHILDREN = "@children"  # something was inserted or moved into it
 
 
 def changed_fields(ops: Iterable[Op]) -> dict[str, set[str]]:
-    """Which fields of which entities `ops` changed: id -> field names, or {WHOLE_ENTITY}.
+    """What `ops` changed, per id: field names and/or the markers above.
 
     Used with the ops of every revision after the one being undone, so that undo keeps the
-    newer values.
+    newer values and never throws away later work.
     """
     changed: dict[str, set[str]] = defaultdict(set)
     for op in ops:
@@ -377,8 +387,12 @@ def changed_fields(ops: Iterable[Op]) -> dict[str, set[str]]:
             case InsertOp():
                 for entity_id in _ids_inside(op.entity):
                     changed[entity_id].add(WHOLE_ENTITY)
-            case DeleteOp() | MoveOp():
+                changed[op.parent_id].add(NEW_CHILDREN)
+            case DeleteOp():
                 changed[op.id].add(WHOLE_ENTITY)
+            case MoveOp():
+                changed[op.id].add(POSITION)
+                changed[op.parent_id].add(NEW_CHILDREN)
     return dict(changed)
 
 
@@ -392,6 +406,9 @@ def trim_inverse_for_undo(
     - an insert of an id that exists again is skipped;
     - an update drops fields a later revision changed (newer values win), and is skipped if
       none are left;
+    - a move is skipped if a later revision moved the entity again (the newer place wins);
+    - a delete (undoing an insert) is skipped if a later revision changed anything inside the
+      entity or put anything into it, so later work is never thrown away;
     - an index past the end of today's list is moved to the end.
 
     Raises `OpError` if a kept op still cannot apply (the caller reports it).
@@ -421,7 +438,10 @@ def _still_applicable(
             return UpdateOp(id=op.id, fields=fields) if fields else None
 
         case DeleteOp():
-            return op if op.id in nodes else None
+            if op.id not in nodes:
+                return None
+            inside = _ids_inside(nodes[op.id].entity)
+            return None if inside & changed_later.keys() else op
 
         case InsertOp():
             if op.parent_id not in nodes or _ids_inside(op.entity) & nodes.keys():
@@ -434,6 +454,8 @@ def _still_applicable(
 
         case MoveOp():
             if op.id not in nodes or op.parent_id not in nodes:
+                return None
+            if changed_later.get(op.id, set()) & {POSITION, WHOLE_ENTITY}:
                 return None
             node, parent = nodes[op.id], nodes[op.parent_id]
             if parent.kind not in CHILDREN:

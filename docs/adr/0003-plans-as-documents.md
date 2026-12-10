@@ -33,7 +33,8 @@ inverse ops and touched ids.
 - Ops address ids, not list positions, so an op still means the same thing after unrelated
   edits, and a stale edit is detected with `base_revision_id` (409 `plan_changed`).
 - "Undo only this" applies the stored inverse to today's plan, skipping entities that are
-  gone and fields that a later revision changed (the newer value wins). "Restore as before"
+  gone, fields that a later revision changed (the newer value wins), moves that a later
+  revision moved again, and deletes of anything a later revision worked inside. "Restore as before"
   uses the previous snapshot. Both are new revisions; history is never rewritten.
 
 ## Consequences
