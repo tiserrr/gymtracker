@@ -17,7 +17,8 @@ from gymtracker.errors import error_response
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 PROTECTED_PREFIX = "/api/v1/"
 # Reached before a session exists (or, for the demo, to create one), so there is no token yet.
-EXEMPT_PREFIXES = ("/api/v1/auth/email/", "/api/v1/auth/google/", "/api/v1/demo")
+EXEMPT_PREFIXES = ("/api/v1/auth/email/", "/api/v1/auth/google/")
+EXEMPT_PATHS = ("/api/v1/demo",)  # exact: "/api/v1/demo-anything" is still protected
 HEADER = "X-CSRF-Token"
 
 
@@ -26,6 +27,7 @@ def _needs_check(request: Request) -> bool:
     return (
         request.method not in SAFE_METHODS
         and path.startswith(PROTECTED_PREFIX)
+        and path not in EXEMPT_PATHS
         and not path.startswith(EXEMPT_PREFIXES)
     )
 

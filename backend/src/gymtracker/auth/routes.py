@@ -30,12 +30,16 @@ from gymtracker.users.service import find_or_create_user
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-# One "@" with something on both sides and a dot in the domain. Real validation is the
-# email itself arriving; this only rejects obvious typos before we send anything.
+# One "@" with something on both sides and a dot in the domain, and none of whitespace or
+# `,<>"()`, which could turn one address into several or into a display name. Real validation
+# is the email itself arriving; this only rejects typos and header tricks before we send.
 Email = Annotated[
     str,
     StringConstraints(
-        strip_whitespace=True, to_lower=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+        strip_whitespace=True,
+        to_lower=True,
+        max_length=254,
+        pattern=r"""^[^@\s,<>"()]+@[^@\s,<>"()]+\.[^@\s,<>"()]+$""",
     ),
 ]
 
@@ -124,19 +128,17 @@ async def verify(
     async with system_db() as session:
         email = await magic_link.spend_link(session, body.token, at)
         user = await find_or_create_user(session, email=email, provider="email", subject=email)
-        cookie = await sessions.create_session(
+        started = await sessions.create_session(
             session,
             user,
             provider="email",
             now=at,
             user_agent=request.headers.get("user-agent"),
         )
-        found = await sessions.find_live_session(session, cookie, at)
-        assert found is not None  # just created
         current = CurrentUser(
-            id=user.id, email=user.email, is_demo=user.is_demo, csrf_token=found[0].csrf_token
+            id=user.id, email=user.email, is_demo=user.is_demo, csrf_token=started.csrf_token
         )
-    sessions.set_session_cookie(response, cookie)
+    sessions.set_session_cookie(response, started.cookie)
     async with user_db(current.id) as session:
         return await build_me(session, current)
 

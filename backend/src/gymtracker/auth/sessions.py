@@ -1,5 +1,6 @@
 """Sessions: a random cookie value whose hash is stored, with a 30-day sliding expiry."""
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from gymtracker.audit.service import AuditAction, record
 from gymtracker.auth.models import AuthSession
 from gymtracker.auth.tokens import hash_token, new_token
+from gymtracker.errors import ApiError
 from gymtracker.users.models import User
 
 COOKIE_NAME = "gt_session"
@@ -19,10 +21,18 @@ SLIDE_AFTER = timedelta(hours=1)
 MAX_USER_AGENT = 255
 
 
+@dataclass(frozen=True)
+class NewSession:
+    cookie: str  # the cookie value; only its hash is stored
+    csrf_token: str
+
+
 async def create_session(
     db: AsyncSession, user: User, *, provider: str, now: datetime, user_agent: str | None
-) -> str:
-    """Start a session and audit the sign-in. Returns the cookie value (never stored)."""
+) -> NewSession:
+    """Start a session and audit the sign-in. A deleted account gets `account_deleted` (400)."""
+    if user.deleted_at is not None:
+        raise ApiError("account_deleted", 400)
     token, token_hash = new_token()
     csrf_token, _ = new_token()
     db.add(
@@ -37,7 +47,7 @@ async def create_session(
         )
     )
     await record(db, AuditAction.sign_in, actor=user.id, meta={"provider": provider})
-    return token
+    return NewSession(cookie=token, csrf_token=csrf_token)
 
 
 async def find_live_session(

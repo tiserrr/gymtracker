@@ -61,6 +61,8 @@ class SmtpEmailSender:
         message.add_alternative(html, subtype="html")
         await aiosmtplib.send(
             message,
+            # Named explicitly: never derived from the headers, so a crafted address cannot add one.
+            recipients=[to],
             hostname=self._host,
             port=self._port,
             start_tls=self._starttls,

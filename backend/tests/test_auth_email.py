@@ -1,7 +1,11 @@
 """Emailed sign-in links: start, verify, single use, expiry, and what must not leak."""
 
 import logging
+from datetime import UTC, datetime
+from email.message import EmailMessage
+from typing import Any
 
+import aiosmtplib
 import httpx2
 import pytest
 from sqlalchemy import func, select
@@ -9,7 +13,7 @@ from sqlalchemy import func, select
 from conftest import FakeClock, Mailbox, MakeUser, SignIn
 from gymtracker.audit.models import AuditLog
 from gymtracker.db.engine import system_db
-from gymtracker.email.sender import ConsoleEmailSender
+from gymtracker.email.sender import ConsoleEmailSender, SmtpEmailSender
 from gymtracker.users.models import User
 
 START = "/api/v1/auth/email/start"
@@ -196,3 +200,50 @@ async def test_console_sender_prints_the_link_in_dev(capsys: pytest.CaptureFixtu
     )
 
     assert "token=SECRET" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "email",
+    ["a,b@example.org", "<a>@example.org", 'a"b@example.org', "(a)@example.org", "a b@example.org"],
+)
+async def test_start_rejects_characters_that_could_add_recipients(
+    api: httpx2.AsyncClient, email: str
+) -> None:
+    response = await api.post(START, json={"email": email})
+
+    assert response.status_code == 422
+
+
+async def test_deleted_account_cannot_sign_in(
+    api: httpx2.AsyncClient, mailbox: Mailbox, make_user: MakeUser
+) -> None:
+    user = await make_user("gone@example.org")
+    async with system_db() as db:
+        (await db.get_one(User, user.id)).deleted_at = datetime(2026, 12, 1, tzinfo=UTC)
+    await api.post(START, json={"email": "gone@example.org"})
+    token = await mailbox.last_token("gone@example.org")
+
+    response = await api.post(VERIFY, json={"token": token})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "account_deleted"
+    assert "set-cookie" not in response.headers
+
+
+async def test_smtp_sender_names_the_recipient_explicitly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: dict[str, Any] = {}
+
+    async def fake_send(message: EmailMessage, **kwargs: Any) -> None:
+        sent.update(kwargs, message=message)
+
+    monkeypatch.setattr(aiosmtplib, "send", fake_send)
+    sender = SmtpEmailSender(
+        host="h", port=25, from_address="f@example.org", username=None, password=None,
+        starttls=False,
+    )  # fmt: skip
+
+    await sender.send("ada@example.org", "Hi", "text", "<p>html</p>")
+
+    assert sent["recipients"] == ["ada@example.org"]

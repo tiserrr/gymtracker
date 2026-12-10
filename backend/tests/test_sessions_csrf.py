@@ -131,3 +131,17 @@ async def test_expired_session_is_401(
     response = await api.get(ME)
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "not_signed_in"
+
+
+async def test_csrf_exemption_covers_exactly_the_demo_route(
+    api: httpx2.AsyncClient, sign_in: SignIn
+) -> None:
+    await sign_in(api, "ada@example.org")
+
+    # Exempt, so the missing header is not what stops it (there is no such route yet: 404/405).
+    exempt = await api.post("/api/v1/demo")
+    lookalike = await api.post("/api/v1/demo-evil")
+
+    assert exempt.status_code != 403
+    assert lookalike.status_code == 403
+    assert lookalike.json()["error"]["code"] == "csrf_failed"
