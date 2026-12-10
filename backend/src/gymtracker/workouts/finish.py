@@ -1,13 +1,15 @@
 """Finishing a session: what changed since last time, and how long each exercise really took.
 
 `summarize` only reads, so the summary can be asked for again at any time. `finish_session`
-also learns the user's pace, and runs once per session: when sync sees it become finished.
+also learns the user's pace; sync calls it when a finished session is written, and the
+session's `pace_learned` flag makes sure each session teaches only once.
 
 Pace: for each exercise the time from the first set's start to the last set's end (warm-ups
 included) is compared with the prediction for the same stretch (its work, the rest between its
-sets and its warm-ups; not the setup before it). The ratio actual / predicted is kept per user
-and exercise, last 10 only, and `correction_factor` turns them into the factor predictions use
-once there are at least 3 (spec §9.6).
+sets and its warm-ups; not the setup before it), counting only the working sets actually done.
+The ratio actual / predicted is kept per user and exercise, last 10 only, and
+`correction_factor` turns them into the factor that predictions apply to that same stretch once
+there are at least 3 (spec §9.6, ruling R16).
 """
 
 from collections.abc import Iterable, Sequence
@@ -128,7 +130,8 @@ def _beats(today: Decimal | None, before: Iterable[Decimal | None]) -> bool:
 
 
 async def _get_session(db: AsyncSession, session_id: UUID) -> WorkoutSession:
-    session = await db.get(WorkoutSession, session_id)
+    # populate_existing: sync may just have rewritten the row with a plain INSERT ... ON CONFLICT.
+    session = await db.get(WorkoutSession, session_id, populate_existing=True)
     if session is None:  # unknown, or another user's: row-level security hides both alike
         raise ApiError("session_not_found", 404)
     return session
@@ -239,6 +242,16 @@ def _planned_item(snapshot: Workout, item_id: str) -> ExerciseItem | None:
     return None  # a group member, or an exercise added during the session
 
 
+def _as_logged(planned: ExerciseItem, item_sets: list[PerformedSet]) -> ExerciseItem | None:
+    """The item with only the working sets that were done, so a skipped, added or deload-week
+    set does not skew the comparison. A set beyond the plan repeats the last prescription."""
+    positions = sorted({s.set_index for s in item_sets if s.kind == "working"})
+    if not positions or not planned.sets:
+        return None
+    last = len(planned.sets) - 1
+    return planned.model_copy(update={"sets": [planned.sets[min(i, last)] for i in positions]})
+
+
 async def _learn_pace(db: AsyncSession, user_id: UUID, session: WorkoutSession) -> None:
     try:
         snapshot = Workout.model_validate(session.snapshot)
@@ -249,9 +262,12 @@ async def _learn_pace(db: AsyncSession, user_id: UUID, session: WorkoutSession) 
         planned = _planned_item(snapshot, item_id)
         if planned is None or planned.exercise != slug:
             continue  # nothing was predicted for this exercise here (added, or swapped)
+        done = _as_logged(planned, item_sets)
+        if done is None:
+            continue
         warmups_done = sum(1 for s in item_sets if s.kind == "warmup")
         predicted = predict_item(
-            planned,
+            done,
             spr_default=settings.seconds_per_rep,
             setup_s=0,  # the stretch measured starts at the first set, after setting up
             warmup_count=warmups_done,
@@ -264,11 +280,14 @@ async def _learn_pace(db: AsyncSession, user_id: UUID, session: WorkoutSession) 
 
 
 async def finish_session(db: AsyncSession, user_id: UUID, session_id: UUID) -> SessionSummary:
-    """Learn the user's pace from a session that has just finished, and summarise it.
+    """Learn the user's pace from a finished session (only the first time), and summarise it.
 
-    Call once per session (sync does so when a session turns finished), or the same session
-    would be counted twice in the learned pace.
+    Safe to call again for the same session: `pace_learned` makes the learning happen once,
+    even if the phone later reopens and re-finishes it.
     """
     session = await _get_session(db, session_id)
-    await _learn_pace(db, user_id, session)
+    if not session.pace_learned:
+        await _learn_pace(db, user_id, session)
+        session.pace_learned = True
+        await db.flush()
     return await summarize(db, session.id)

@@ -116,7 +116,7 @@ def test_correction_uses_only_the_last_ten() -> None:
     assert correction_factor([2.0] * 5 + [1.0] * 10) == 1.0
 
 
-def test_correction_scales_work_only() -> None:
+def test_correction_scales_everything_but_setup() -> None:
     item = exercise(*[RepsTarget(min=8, max=10)] * 3)
     workout = Workout(id="w", name="W", sections=[{"id": "sec", "items": [item]}])
     plain = predict_workout(workout, settings=SETTINGS, warmup_counts={}, corrections={})
@@ -124,9 +124,21 @@ def test_correction_scales_work_only() -> None:
         workout, settings=SETTINGS, warmup_counts={}, corrections={"goblet-squat": 2.0}
     )
     assert plain.total_s == 390
-    assert scaled.total_s == 390 + 90  # only the 90 s of work doubled
-    assert scaled.by_item == {"e1": 480}
-    assert scaled.by_section == {"sec": 480}
+    # Work 90 s + rest 240 s doubled; the 60 s setup stays: 60 + 2 x 330.
+    assert scaled.total_s == 60 + 2 * 330
+    assert scaled.by_item == {"e1": 720}
+    assert scaled.by_section == {"sec": 720}
+
+
+def test_correction_includes_warmups_and_rest() -> None:
+    """A user who takes 20% longer, rests included, gets 20% more for the measured stretch."""
+    item = exercise(*[RepsTarget(min=8, max=10)] * 3, warmup=WarmupConfig(enabled=True))
+    workout = Workout(id="w", name="W", sections=[{"id": "sec", "items": [item]}])
+    scaled = predict_workout(
+        workout, settings=SETTINGS, warmup_counts={"e1": 1}, corrections={"goblet-squat": 1.2}
+    )
+    stretch = 90 + 240 + (30 + 60)  # work, rest between sets, one warm-up set
+    assert scaled.total_s == 60 + stretch + round(stretch * 0.2)
 
 
 def test_reference_plan_predicts_every_workout() -> None:

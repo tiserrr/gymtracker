@@ -169,6 +169,28 @@ async def test_session_cannot_point_at_other_users_plan(signed_in_client: Signed
     assert result["rejected"] == [{"id": session["id"], "code": "unknown_plan"}]
 
 
+async def test_session_plan_from_revision_alone(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine
+) -> None:
+    """A revision names its plan, so it may be sent alone; sent together they must match."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    other = await create_plan(http, plan_document())
+    revision_only = {**session_payload(plan, started_at=MONDAY), "plan_id": None}
+    mismatched = {**session_payload(plan, started_at=MONDAY), "plan_id": other["id"]}
+
+    result = await sync(http, [revision_only, mismatched])
+
+    assert result["accepted_ids"] == [revision_only["id"]]
+    assert result["rejected"] == [{"id": mismatched["id"], "code": "unknown_plan"}]
+    async with owner_engine.connect() as conn:
+        stored = await conn.scalar(
+            text("SELECT plan_id::text FROM workout_sessions WHERE id = :id"),
+            {"id": revision_only["id"]},
+        )
+    assert stored == plan["id"]
+
+
 async def test_pain_without_consent_dropped(
     signed_in_client: SignedInClient, owner_engine: AsyncEngine
 ) -> None:
@@ -259,6 +281,24 @@ async def test_sessions_list_detail_and_delete(signed_in_client: SignedInClient)
     assert (await ben.delete(f"/api/v1/sessions/{sessions[0]['id']}")).status_code == 404
     assert (await ada.delete(f"/api/v1/sessions/{sessions[0]['id']}")).status_code == 204
     assert (await ada.get(f"/api/v1/sessions/{sessions[0]['id']}")).status_code == 404
+
+
+async def test_sessions_paging_keeps_sessions_that_started_together(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    twins = [session_payload(plan, started_at=MONDAY) for _ in range(3)]
+    await sync(http, twins)
+
+    seen: list[str] = []
+    params: dict[str, str | int] = {"limit": 1}
+    while page := (await http.get("/api/v1/sessions", params=params)).json():
+        seen += [s["id"] for s in page]
+        params = {"limit": 1, "before": page[-1]["started_at"], "before_id": page[-1]["id"]}
+
+    assert sorted(seen) == sorted(t["id"] for t in twins)
+    assert len(seen) == 3
 
 
 async def test_deleted_sets_are_hidden(signed_in_client: SignedInClient) -> None:

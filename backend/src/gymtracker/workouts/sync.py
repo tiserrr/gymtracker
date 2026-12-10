@@ -157,35 +157,42 @@ async def _upsert(
     return "unchanged" if is_mine is not None else "id_conflict"
 
 
-async def _plan_is_mine(db: AsyncSession, item: SessionUpsert) -> bool:
-    """The session's plan and revision, if given, must be the caller's (and match)."""
+async def _own_plan(db: AsyncSession, item: SessionUpsert) -> tuple[bool, UUID | None]:
+    """Check the session's plan and revision are the caller's; returns (ok, plan id).
+
+    Either may be sent alone. A revision names its plan, so a revision alone fills in the plan
+    id; sent together they must match. Row-level security hides other users' plans.
+    """
+    plan_id = item.plan_id
     if item.plan_revision_id is not None:
-        revision = await db.get(PlanRevision, item.plan_revision_id)  # row-level security
-        if revision is None or (item.plan_id is not None and revision.plan_id != item.plan_id):
-            return False
-    if item.plan_id is not None:
-        return await db.get(Plan, item.plan_id) is not None
-    return item.plan_revision_id is None
+        revision = await db.get(PlanRevision, item.plan_revision_id)
+        if revision is None or (plan_id is not None and revision.plan_id != plan_id):
+            return False, None
+        plan_id = revision.plan_id
+    if plan_id is not None and await db.get(Plan, plan_id) is None:
+        return False, None
+    return True, plan_id
 
 
 async def sync(db: AsyncSession, user_id: UUID, body: SyncIn, now: datetime) -> SyncResult:
     """Store what the phone sent; see the module docstring. Sessions go first, so a new session
-    and its sets can come in the same request, and sessions that turned finished are finished
-    last, once their sets are in."""
+    and its sets can come in the same request, and finished sessions are finished last, once
+    their sets are in (`finish_session` learns from each session only once)."""
     accepted: list[UUID] = []
     rejected: list[Rejected] = []
     to_finish: list[UUID] = []
 
     for session in body.sessions:
-        if not await _plan_is_mine(db, session):
+        plan_ok, plan_id = await _own_plan(db, session)
+        if not plan_ok:
             rejected.append(Rejected(id=session.id, code="unknown_plan"))
             continue
-        was = await db.scalar(select(WorkoutSession.status).where(WorkoutSession.id == session.id))
         outcome = await _upsert(
             db,
             WorkoutSession,
             {
                 **session.model_dump(exclude={"snapshot"}),
+                "plan_id": plan_id,
                 "snapshot": session.snapshot.model_dump(mode="json"),
                 "user_id": user_id,
                 "server_updated_at": now,
@@ -195,12 +202,15 @@ async def sync(db: AsyncSession, user_id: UUID, body: SyncIn, now: datetime) -> 
             rejected.append(Rejected(id=session.id, code="id_conflict"))
             continue
         accepted.append(session.id)
-        # Finishing learns the user's pace, so it runs once: when the session turns finished.
-        if outcome == "written" and session.status == "finished" and was != "finished":
+        if outcome == "written" and session.status == "finished" and session.id not in to_finish:
             to_finish.append(session.id)
 
-    user = await db.get_one(User, user_id)
-    has_consent = user.health_consent_at is not None
+    # FOR SHARE: a consent withdrawal running at the same time waits for this transaction (or
+    # this one for it), so a pain score can never slip in after the withdrawal cleared them.
+    consent_at = await db.scalar(
+        select(User.health_consent_at).where(User.id == user_id).with_for_update(read=True)
+    )
+    has_consent = consent_at is not None
     wanted = {s.session_id for s in body.sets}
     known = set(await db.scalars(select(WorkoutSession.id).where(WorkoutSession.id.in_(wanted))))
     for performed in body.sets:

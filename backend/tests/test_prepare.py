@@ -14,6 +14,7 @@ from workouts_support import (
     log_session,
     plan_document,
     prepare,
+    reps_set,
     session_payload,
     set_payload,
     sync,
@@ -116,6 +117,17 @@ async def test_prepare_deload_week_halves_sets(
     assert normal["deload_week"] is False
     assert len(item(normal, "a-squat")["suggestion"]["sets"]) == 3
 
+    # The session snapshot and the predicted time have the deload week's two sets too.
+    def squat_sets(prepared: dict[str, Any]) -> int:
+        main = prepared["session_template"]["workout"]["sections"][0]
+        return len(main["items"][0]["sets"])
+
+    assert squat_sets(prepared) == 2
+    assert squat_sets(normal) == 3
+    # One working set (24 s) and its 120 s rest fewer.
+    deload_s = prepared["prediction"]["by_item"]["a-squat"]
+    assert deload_s == normal["prediction"]["by_item"]["a-squat"] - 24 - 120
+
 
 async def test_prepare_lists_substitutes(
     signed_in_client: SignedInClient, seeded_library: None
@@ -184,3 +196,59 @@ async def test_prepare_one_sided_sets_progress_on_the_weaker_side(
     assert row["suggestion"]["reason"] == "same_more_reps"
     assert kgs(row["suggestion"]["sets"]) == [Decimal(20), Decimal(20)]
     assert [s["reps"] for s in row["suggestion"]["sets"]] == [12, 11]
+
+
+async def test_prepare_and_summary_for_bodyweight_exercise(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    """Review Focus 5: no weight (0 or none) gives no warm-ups, no increase and no crash."""
+    http = await signed_in_client("ada@example.org")
+    workout = {
+        "id": "bw",
+        "name": "Bodyweight",
+        "sections": [
+            {
+                "id": "bw-main",
+                "items": [
+                    {
+                        "type": "exercise",
+                        "id": "bw-pushups",
+                        "exercise": "pushups",
+                        "warmup": {"enabled": True},
+                        "sets": [reps_set(f"bw-{n}", 10, 12, "0") for n in range(2)],
+                    }
+                ],
+            }
+        ],
+    }
+    plan = await create_plan(http, plan_document(workouts=[workout]))
+    first = await prepare(http, plan["id"], "bw")
+    assert item(first, "bw-pushups")["warmups"] == []
+
+    for day, (kg, reps) in enumerate([("0", 12), (None, 12)]):
+        start = MONDAY + timedelta(days=2 * day)
+        session = session_payload(plan, started_at=start)
+        sets = [
+            set_payload(
+                session["id"],
+                item_id="bw-pushups",
+                slug="pushups",
+                index=n,
+                kg=kg,
+                reps=reps,
+                started_at=start + timedelta(minutes=2 * n),
+            )
+            for n in range(2)
+        ]
+        assert (await sync(http, [session], sets))["rejected"] == []
+
+    pushups = item(await prepare(http, plan["id"], "bw"), "bw-pushups")
+    assert pushups["warmups"] == []
+    # Top of the range on both sets, but no weight to add: same (no) weight, reps capped.
+    assert pushups["suggestion"]["reason"] == "same_more_reps"
+    assert [s["reps"] for s in pushups["suggestion"]["sets"]] == [12, 12]
+    assert all(s["kg"] is None for s in pushups["suggestion"]["sets"])
+    summary = (await http.get(f"/api/v1/sessions/{session['id']}/summary")).json()
+    [summary_item] = summary["items"]
+    assert summary_item["records"] == []
+    assert summary_item["compared_to_last"] == {"kg_delta_top": None, "reps_delta_total": 0}

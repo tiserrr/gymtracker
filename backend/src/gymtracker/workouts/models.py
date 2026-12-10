@@ -57,6 +57,9 @@ class WorkoutSession(Base):
     predicted_s: Mapped[int | None]
     client_updated_at: Mapped[datetime]  # last-write-wins compares this
     server_updated_at: Mapped[datetime]
+    # Set once the user's pace has been learned from this session, so a replayed or re-finished
+    # session never counts twice. Not part of sync: the phone cannot set or clear it.
+    pace_learned: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class PerformedSet(Base):

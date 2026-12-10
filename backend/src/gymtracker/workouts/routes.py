@@ -11,7 +11,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select, update
+from sqlalchemy import select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.auth.deps import CurrentUserDep, DbDep, NowDep
@@ -112,10 +112,19 @@ async def list_sessions(
     db: DbDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     before: datetime | None = None,
+    before_id: UUID | None = None,
 ) -> list[SessionOut]:
-    """Newest first. For the next page, pass the last session's `started_at` as `before`."""
-    query = select(WorkoutSession).order_by(WorkoutSession.started_at.desc(), WorkoutSession.id)
-    if before is not None:
+    """Newest first. For the next page, pass the last session's `started_at` as `before` and
+    its `id` as `before_id`: sessions are ordered by both, so two that started at the same
+    moment are never skipped."""
+    query = select(WorkoutSession).order_by(
+        WorkoutSession.started_at.desc(), WorkoutSession.id.desc()
+    )
+    if before is not None and before_id is not None:
+        query = query.where(
+            tuple_(WorkoutSession.started_at, WorkoutSession.id) < tuple_(before, before_id)
+        )
+    elif before is not None:
         query = query.where(WorkoutSession.started_at < before)
     rows = await db.scalars(query.limit(limit))
     return [SessionOut.model_validate(row) for row in rows]

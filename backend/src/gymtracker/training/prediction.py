@@ -4,8 +4,10 @@ Per exercise: the time spent doing sets ("work"), the rest after every set but t
 warm-up sets, and a fixed setup time. A group (superset or circuit) is its rounds of work, the
 rest between rounds, and one setup.
 
-Work is where a person's own pace shows, so the learned correction (their actual time divided
-by the predicted time, per exercise) multiplies the work part only, never rest or setup.
+The learned correction (per exercise: actual time divided by predicted time) multiplies the
+same stretch it was measured on: from the start of the first set to the end of the last, so
+work, rest between sets and warm-ups, but not the setup before the exercise (ruling R16,
+spec §9.6: "the user rests 20% longer than planned").
 """
 
 from dataclasses import dataclass
@@ -109,7 +111,8 @@ def predict_workout(
                 warmup_count=warmup_counts.get(item.id, 0),
             )
             factor = corrections.get(item.exercise, 1.0) if isinstance(item, ExerciseItem) else 1.0
-            total = predicted.total_s + round(predicted.work_s * (factor - 1))
+            stretch = predicted.total_s - settings.setup_s  # what the factor was measured on
+            total = predicted.total_s + round(stretch * (factor - 1))
             by_item[item.id] = total
             section_total += total
         by_section[section.id] = section_total

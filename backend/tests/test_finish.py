@@ -118,10 +118,10 @@ async def test_time_correction_recorded(
     await slow_session(4)  # the third session: the correction now applies
     assert await ratios(owner_engine) == [Decimal("1.5")] * 3
     learned = (await http.get(f"{PLANS}/{plan['id']}")).json()
-    # The factor multiplies the 72 s of work: 72 x 0.5 = 36 s more.
-    assert learned["prediction"]["workouts"]["day-a"]["by_item"]["a-squat"] == base_squat_s + 36
+    # The factor multiplies the stretch it was measured on (ruling R16): 402 s x 0.5 = 201 s.
+    assert learned["prediction"]["workouts"]["day-a"]["by_item"]["a-squat"] == base_squat_s + 201
     prepared = await prepare(http, plan["id"], "day-a")
-    assert prepared["prediction"]["by_item"]["a-squat"] == base_squat_s + 36
+    assert prepared["prediction"]["by_item"]["a-squat"] == base_squat_s + 201
 
 
 async def test_time_ratios_keep_the_last_ten(make_user: MakeUser) -> None:
@@ -174,3 +174,42 @@ async def test_finish_after_exercise_removed_from_plan(
     day_b = await prepare(http, plan["id"], "day-b")
     b_squat = next(i for i in day_b["items"] if i["item_id"] == "b-squat")
     assert b_squat["last"]["date"] == "2026-12-07"
+
+
+async def test_pace_learned_once_even_if_finished_again(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    await log_session(http, plan, MONDAY, [("60", 8), ("60", 8), ("60", 8)])
+    [session_id] = [s["id"] for s in (await http.get("/api/v1/sessions")).json()]
+    base = session_payload(plan, started_at=MONDAY, session_id=session_id)
+
+    for hours, status in [(2, "active"), (3, "finished")]:  # reopened, then finished again
+        edit = {
+            **base,
+            "status": status,
+            "client_updated_at": (MONDAY + timedelta(hours=hours)).isoformat(),
+        }
+        assert (await sync(http, [edit]))["accepted_ids"] == [session_id]
+
+    assert len(await ratios(owner_engine)) == 1
+
+
+async def test_pace_compares_only_the_sets_done(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine
+) -> None:
+    """Two of three planned sets: predicted 2 x 24 s work, one 120 s rest and one warm-up
+    (90 s) = 258 s. Done in 387 s: ratio 1.5, not skewed by the set that was skipped."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    session = session_payload(plan, started_at=MONDAY)
+    sets = [
+        set_payload(session["id"], kind="warmup", kg="25", reps=10, started_at=MONDAY),
+        set_payload(session["id"], index=0, started_at=MONDAY + timedelta(seconds=150)),
+        set_payload(session["id"], index=1, started_at=MONDAY + timedelta(seconds=357)),
+    ]
+
+    await sync(http, [session], sets)
+
+    assert await ratios(owner_engine) == [Decimal("1.5")]

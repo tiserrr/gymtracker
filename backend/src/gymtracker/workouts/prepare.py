@@ -40,6 +40,7 @@ from gymtracker.training.progression import (
     SetSuggestion,
     Suggestion,
     default_increment,
+    deload_set_count,
     suggest,
 )
 from gymtracker.training.rounding import increment_for, round_to_increment
@@ -112,6 +113,22 @@ def is_deload_week(doc: PlanDocument, today: date) -> bool:
         return False
     week = (today - doc.started_on).days // 7 + 1
     return week % doc.deload.every_weeks == 0
+
+
+def deloaded(workout: Workout, set_factor: float) -> Workout:
+    """The workout as done in a deload week: fewer working sets (and group rounds)."""
+    sections = []
+    for section in workout.sections:
+        items: list[ExerciseItem | GroupItem] = []
+        for item in section.items:
+            if isinstance(item, ExerciseItem):
+                keep = deload_set_count(len(item.sets), set_factor)
+                items.append(item.model_copy(update={"sets": item.sets[:keep]}))
+            else:
+                rounds = deload_set_count(item.rounds, set_factor)
+                items.append(item.model_copy(update={"rounds": rounds}))
+        sections.append(section.model_copy(update={"items": items}))
+    return workout.model_copy(update={"sections": sections})
 
 
 # --- What each item asks for --------------------------------------------------------------
@@ -360,15 +377,19 @@ async def prepare_workout(
             )
         )
 
+    # What will be done today: in a deload week the snapshot and the prediction have the fewer
+    # sets too, so the time is not overstated and pace learning compares like with like.
+    # (Suggestions above use the full plan: `suggest` applies the deload factor itself.)
+    today_workout = deloaded(workout, set_factor) if deload_week else workout
     prediction = predict_workout(
-        workout,
+        today_workout,
         settings=prediction_settings(settings),
         # Groups have no warm-ups; an exercise item has as many as were prepared.
         warmup_counts={i.item_id: len(i.warmups) for i in items if i.group_id is None},
         corrections=await load_corrections(db),
     )
     return PreparedWorkout(
-        session_template=SessionTemplate(workout=workout, plan_revision_id=revision.id),
+        session_template=SessionTemplate(workout=today_workout, plan_revision_id=revision.id),
         items=items,
         prediction=prediction,
         deload_week=deload_week,

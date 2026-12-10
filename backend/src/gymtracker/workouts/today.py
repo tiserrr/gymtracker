@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from gymtracker.plans import service as plans
 from gymtracker.plans.document import PlanDocument, Workout
 from gymtracker.plans.models import Plan
-from gymtracker.plans.routes import predict_plan
+from gymtracker.plans.prediction import predict_plan
 from gymtracker.users.models import UserSettings
 from gymtracker.workouts.models import WorkoutSession
 

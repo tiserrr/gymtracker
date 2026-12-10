@@ -37,6 +37,7 @@ def upgrade() -> None:
         sa.Column("predicted_s", sa.Integer()),
         _timestamp("client_updated_at"),
         _timestamp("server_updated_at"),
+        sa.Column("pace_learned", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.CheckConstraint(
             "status IN ('active', 'finished', 'abandoned')", name="ck_workout_sessions_status"
         ),

@@ -63,6 +63,11 @@ def default_increment(body_region: str, equipment: str) -> Decimal:
     return Decimal("1")
 
 
+def deload_set_count(planned: int, set_factor: float) -> int:
+    """Sets in a deload week: `ceil(planned x set_factor)`, at least 1."""
+    return max(1, math.ceil(Decimal(planned) * Decimal(str(set_factor))))
+
+
 def _planned_reps(planned: SetPrescription) -> int | None:
     return planned.target.min if isinstance(planned.target, RepsTarget) else None
 
@@ -92,7 +97,7 @@ def suggest(
         return Suggestion(planned, "no_history")
 
     if deload_week:
-        count = max(1, math.ceil(Decimal(len(sets)) * Decimal(str(set_factor))))
+        count = deload_set_count(len(sets), set_factor)
         return Suggestion(_hold(last, count), "deload")
 
     held = _hold(last, len(sets) or len(last))
