@@ -16,6 +16,14 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-10-gymtracker-design.md` (approved). Stage 1 is spec §6 row 1. Read spec §1, §5, §9.1–§9.7, §10–§16 before starting any task. Visual reference: `docs/design/mockups/*.html`.
 
+## Repository
+
+- GitHub: `https://github.com/tiserrr/gymtracker` (public). Local clone: `/Users/support/Desktop/GymTracker`, remote `origin`, default branch `main`.
+- `main` already holds the spec, mockups and this plan (commit `docs: add approved design spec, mockups and stage 1 plan`).
+- Work on a branch and open a pull request to `main`. CI deploys only from `main` (Task 20).
+- Images: `ghcr.io/tiserrr/gymtracker-api:<sha>` and `ghcr.io/tiserrr/gymtracker-web:<sha>`.
+- The repo is public: never commit `.env`, keys, the server address, the domain or any real user data.
+
 ## Global Constraints
 
 - The owner's real plan, data or health details never enter the repository. Tests, fixtures and demo use invented data only (spec §4, §9.8, §11).
@@ -96,12 +104,12 @@ docs/                          adr/ licences.md privacy/ security/
 - Produces: `ApiError(code: str, status: int, detail: dict | None)`. The handler returns `{"error": {"code": ..., "detail": ...}}`. Codes are stable snake_case strings that the frontend translates.
 - Produces: Make targets `make dev` (compose up, migrate, run API on :8000 and Vite on :5173 with `/api` proxy), `make check` (ruff, ruff format --check, mypy --strict, pytest, pnpm lint, pnpm typecheck, pnpm test), `make e2e`, `make gen-api`.
 
-- [ ] **Step 1:** Run `git init -b main`. Commit the existing spec, mockups and `.gitignore` as `docs: add approved design spec and mockups`.
+- [ ] **Step 1:** The repository already exists (see "Repository" above). Check you are on `main` with a clean tree (`git status`), then create the working branch `stage-1` (or the worktree from superpowers:using-git-worktrees).
 - [ ] **Step 2: Write the failing tests.** In `backend/tests/test_health.py`, `test_health_returns_ok` checks that `GET /api/v1/health` returns 200 and `{"status": "ok"}`. `test_unknown_route_uses_error_envelope` checks that `GET /api/v1/nope` returns 404 with `body["error"]["code"] == "not_found"`. In `frontend/src/App.test.tsx`, `renders root without crashing` renders `<App/>` and expects `getByRole("main")`.
 - [ ] **Step 3:** Run `cd backend && uv run pytest -q`. Expected: FAIL (module missing).
 - [ ] **Step 4:** Implement `create_app`, the health route, the error envelope (also for FastAPI's validation errors: code `invalid_input`, detail lists field paths) and `Settings`. Set up the frontend with pnpm, TS `strict: true` and `noUncheckedIndexedAccess`. Add ESLint flat config with `eslint-plugin-react-hooks`, `jsx-a11y` and `eslint-plugin-i18next` (`no-literal-string` on JSX text). Write the ADR covering approaches A/B/C (spec §7).
 - [ ] **Step 5:** Run `make check`. Expected: all green.
-- [ ] **Step 6:** Write CI `check` job: postgres service (pgvector:pg17) plus mailpit service, `astral-sh/setup-uv`, pnpm 10, Node 22, `make check`. Push is not possible yet (no remote), so lint the file with `actionlint` locally if available.
+- [ ] **Step 6:** Write CI `check` job: postgres service (pgvector:pg17) plus mailpit service, `astral-sh/setup-uv`, pnpm 10, Node 22, `make check`. Lint it with `actionlint` locally if available. It runs on GitHub after the first push.
 - [ ] **Step 7: Commit** `chore: scaffold backend, frontend, dev compose and CI`.
 
 ---
@@ -762,7 +770,7 @@ All functions are pure, using `Decimal` for kg, and have no database access.
   - `pnpm audit --audit-level high`;
   - `semgrep --config p/python --config p/typescript --config p/owasp-top-ten --config .semgrep.yml --error`;
   - `trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1` on both built images (in the `docker` job).
-- `weekly-security.yml` (cron Mon 06:00 UTC + manual): the same audits on `main` plus Trivy on `ghcr.io/<owner>/gymtracker-{api,web}:latest-deployed`. On failure it opens an issue labelled `security`.
+- `weekly-security.yml` (cron Mon 06:00 UTC + manual): the same audits on `main` plus Trivy on `ghcr.io/tiserrr/gymtracker-{api,web}:latest-deployed`. On failure it opens an issue labelled `security`.
 - Dependabot: weekly for `uv`, `npm` (pnpm), `github-actions` and `docker`.
 - `docs/security/asvs-stage-1.md`: the ASVS 4.0 level 2 checklist for chapters V2 (auth), V3 (sessions), V4 (access control), V5 (validation), V7 (logging), V8 (data protection), V9 (communications), V13 (API) and V14 (config). Each row is marked done, N/A or follow-up, with evidence (test name or file).
 
@@ -801,7 +809,7 @@ All functions are pure, using `Decimal` for kg, and have no database access.
 - `remote-deploy.sh <sha>` follows MealPlan's script (GHCR token on stdin, full-SHA check, `image.env`, pull, `up -d`, swap and validate and reload the edge site with restore on failure, image cleanup keeping current and previous). It additionally writes `EDGE_PROXY_IP` to `/opt/gymtracker/edge.env`, from `docker inspect` of the edge Caddy container on network `edge`, before `up -d`. It never touches `/opt/mealplan` or other site files.
 - CI:
   - `e2e` job: Playwright against API + `vite preview` + Mailpit + Postgres.
-  - `docker` job: builds both images and runs Trivy, then `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml up` + `smoke.sh --headers`. It pushes `ghcr.io/<owner>/gymtracker-{api,web}:<sha>` on main.
+  - `docker` job: builds both images and runs Trivy, then `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml up` + `smoke.sh --headers`. It pushes `ghcr.io/tiserrr/gymtracker-{api,web}:<sha>` on main.
   - `deploy` job: environment `production`, needs check/security/e2e/docker; secrets `DEPLOY_HOST`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` and `GT_DOMAIN`. It ends with `smoke.sh https://$GT_DOMAIN` for up to 2 minutes, then tags the images `latest-deployed`.
 - `smoke.sh [--headers] <base_url>`: health 200, `/` serves HTML with the CSP header, `/api/v1/auth/me` returns 401 JSON, and `/media/` is reachable.
 - `backup.sh`: as MealPlan's, piped through `age -r "$(cat /opt/gymtracker/backup-recipient.txt)"`, to `/var/backups/gymtracker/gymtracker-<UTC>.dump.age`, 14-day retention, never leaving partial files. Timer 03:30 (offset from MealPlan's 03:00).
@@ -826,7 +834,8 @@ All functions are pure, using `Decimal` for kg, and have no database access.
 - README: what it is (two sentences), a screenshot of the Lift screen with demo data, the demo link placeholder `https://<domain>` filled at go-live, the architecture diagram, `make dev` quick start, how plans, ops and undo work (link ADR 0003), the security approach (link ASVS file), the roadmap (stages 2–4), and licences.
 - `dpia.md`: the processing description, health data categories (pain scores; later heart rate and measurements), lawful bases, risks (cross-user leak, backup theft, agent misuse in stage 2) and their mitigations (with links to tests), retention, and residual risk.
 - `going-live-stage-1.md` is the owner checklist; each item is marked **You** or **Claude**:
-  - **You:** create the GitHub repository and push.
+  - Done: GitHub repository `tiserrr/gymtracker` exists.
+  - **You:** in the repo settings, protect `main` (require pull requests and passing `check`, `security`, `e2e` and `docker` jobs) and create the `production` environment.
   - **You:** DNS `A` record `gymtracker` → VPS.
   - **You:** choose an email provider with SMTP and a free tier, and verify the sending domain (SPF/DKIM).
   - **You:** create the Google OAuth client with redirect `https://<domain>/api/v1/auth/google/callback`.
