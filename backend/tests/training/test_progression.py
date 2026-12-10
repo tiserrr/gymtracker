@@ -142,3 +142,29 @@ def test_distance_and_interval_targets_repeat_last_values() -> None:
         result = run(RULE, sets, last(("10", None)))
         assert result.reason == "manual"
         assert result.sets == [SetSuggestion(D("10"), None)]
+
+
+def test_deload_uses_the_plans_set_factor() -> None:
+    result = suggest(
+        RULE,
+        planned(3),
+        last(("50", 10), ("55", 10), ("57.5", 10)),
+        last_max_pain=None,
+        step=STEP,
+        deload_week=True,
+        set_factor=0.4,
+    )
+    assert len(result.sets) == 2  # ceil(3 x 0.4)
+
+
+def test_extra_set_done_last_time_does_not_block_progress() -> None:
+    # Plan now has 2 sets; the third set last time fell short but is no longer planned.
+    result = run(RULE, planned(2), last(("50", 10), ("50", 10), ("50", 6)))
+    assert result.reason == "increase"
+    assert [s.kg for s in result.sets] == [D("52.5"), D("52.5")]
+
+
+def test_increase_leaves_unweighted_sets_unweighted() -> None:
+    result = run(RULE, planned(2), last(("50", 10), ("0", 10)))
+    assert result.reason == "increase"
+    assert [s.kg for s in result.sets] == [D("52.5"), D("0")]

@@ -69,10 +69,7 @@ def _planned_reps(planned: SetPrescription) -> int | None:
 
 def _hold(last: list[LastSet], count: int) -> list[SetSuggestion]:
     """Last values for `count` sets; sets beyond last time copy the final one."""
-    held = [SetSuggestion(s.kg, s.reps) for s in last[:count]]
-    while len(held) < count:
-        held.append(held[-1])
-    return held
+    return _extend([SetSuggestion(s.kg, s.reps) for s in last], count)
 
 
 def suggest(
@@ -111,13 +108,16 @@ def suggest(
         assert isinstance(target, RepsTarget)  # checked above
         return target
 
-    at_top = [s.reps is not None and s.reps >= range_for(i).max for i, s in enumerate(last)]
-    is_weighted = any(s.kg is not None and s.kg > 0 for s in last)
+    # Only the sets still planned count: an extra set done last time must not block progress.
+    used = last[: len(sets)]
+    at_top = [s.reps is not None and s.reps >= range_for(i).max for i, s in enumerate(used)]
+    is_weighted = any(s.kg is not None and s.kg > 0 for s in used)
     if all(at_top) and is_weighted:
         increment = rule.increment_kg if rule.increment_kg is not None else step
         raised = [
-            SetSuggestion(None if s.kg is None else s.kg + increment, range_for(i).min)
-            for i, s in enumerate(last)
+            # Unweighted sets (no weight, or 0) stay unweighted.
+            SetSuggestion(s.kg + increment if s.kg else s.kg, range_for(i).min)
+            for i, s in enumerate(used)
         ]
         return Suggestion(_extend(raised, len(held)), "increase")
 
