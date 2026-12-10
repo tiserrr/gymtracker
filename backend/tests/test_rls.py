@@ -59,7 +59,7 @@ async def test_user_id_does_not_leak_to_the_next_transaction(
 
 async def test_cannot_insert_for_other_user(two_users: tuple[User, User]) -> None:
     a, b = two_users
-    with pytest.raises(ProgrammingError):
+    with pytest.raises(ProgrammingError, match="row-level security"):
         async with user_db(a.id) as db:
             db.add(UserSettings(user_id=b.id))
             await db.flush()

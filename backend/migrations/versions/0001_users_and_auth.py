@@ -9,13 +9,18 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 from gymtracker.db.rls import enable_user_rls
-from gymtracker.users.models import DEFAULT_INCREMENTS_JSON
 
 revision = "0001"
 down_revision = None
 branch_labels = None
 depends_on = None
 
+# Written out here, not imported from app code: a historical migration must not change when
+# an application constant does.
+DEFAULT_INCREMENTS_JSON = (
+    '{"barbell": 2.5, "dumbbell": 2.0, "machine": 5.0,'
+    ' "cable": 2.5, "kettlebell": 4.0, "other": 1.0}'
+)
 APP_ROLE = "gymtracker_app"  # created by db/roles.sql before the first migration
 TABLES = ["users", "user_settings", "auth_identities", "auth_sessions", "login_tokens", "audit_log"]
 
