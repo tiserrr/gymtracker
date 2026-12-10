@@ -203,7 +203,11 @@ async def test_undo_with_nothing_left_to_undo_is_refused(
     )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "nothing_to_undo"
-    assert (await http.get(f"{PLANS}/{plan['id']}")).json()["revision_id"] == rev3["revision_id"]
+    current = (await http.get(f"{PLANS}/{plan['id']}")).json()
+    assert current["revision_id"] == rev3["revision_id"]
+    assert set_in(current["document"], set_id)["rest_s"] == 120
+    conflicts = await http.get(f"{PLANS}/{plan['id']}/revisions/{rev2['revision_id']}/conflicts")
+    assert conflicts.json() == [set_id]  # why there was nothing to undo
 
 
 async def test_undo_insert_keeps_later_work_and_reports_conflict(

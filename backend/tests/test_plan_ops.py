@@ -371,7 +371,10 @@ def fresh(kind: str) -> dict[str, Any]:
 def an_op(draw: st.DrawFn, doc: PlanDocument) -> Op:
     all_entities = entities(doc)
     movable = [e for e in all_entities if e[1] != "plan"]
-    kind = draw(st.sampled_from(["insert", "update", "delete", "move"]))
+    # Once every workout is deleted only the plan is left: it can be updated or filled.
+    kind = draw(
+        st.sampled_from(["insert", "update", "delete", "move"] if movable else ["insert", "update"])
+    )
     if kind == "update":
         entity_id, entity_kind, _ = draw(st.sampled_from(all_entities))
         return UpdateOp(id=entity_id, fields=draw(UPDATES[entity_kind]))
@@ -418,7 +421,8 @@ def test_inverse_restores_original(data: st.DataObject) -> None:
     current = REFERENCE
     ops: list[Op] = []
     for _ in range(data.draw(st.integers(1, 8))):
-        if data.draw(st.integers(0, 9)) == 0:
+        has_entities = any(kind != "plan" for _, kind, _ in entities(current))
+        if has_entities and data.draw(st.integers(0, 9)) == 0:
             assert_existing_id_rejected(current, data.draw(an_insert_of_an_existing_id(current)))
             continue
         op = data.draw(an_op(current))

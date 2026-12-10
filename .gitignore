@@ -16,3 +16,6 @@ coverage/
 
 # Downloaded exercise images (seeded into the media directory)
 /media/
+
+# Hypothesis example database (local replay cache, never committed)
+.hypothesis/
