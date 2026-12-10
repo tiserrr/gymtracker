@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,9 +21,16 @@ from gymtracker.auth.deps import (
     SenderDep,
     SettingsDep,
 )
+from gymtracker.auth.google import (
+    GoogleSignInError,
+    callback_url,
+    google_client,
+    read_profile,
+)
 from gymtracker.clientip import client_ip
 from gymtracker.db.engine import system_db, user_db
 from gymtracker.email.templates import sign_in_email
+from gymtracker.errors import ApiError
 from gymtracker.ratelimit import enforce
 from gymtracker.users.models import User, UserSettings
 from gymtracker.users.service import find_or_create_user
@@ -141,6 +149,48 @@ async def verify(
     sessions.set_session_cookie(response, started.cookie)
     async with user_db(current.id) as session:
         return await build_me(session, current)
+
+
+def _sign_in_failed(code: str) -> RedirectResponse:
+    return RedirectResponse(f"/sign-in?error={code}", status_code=302)
+
+
+@router.get("/google/start")
+async def google_start(request: Request, settings: SettingsDep) -> Response:
+    """Send the browser to Google. `state` and `nonce` go into the signed `gt_oauth` cookie."""
+    client = google_client(request)
+    if client is None:
+        raise ApiError("google_not_configured", 404)
+    redirect: Response = await client.authorize_redirect(request, callback_url(settings))
+    return redirect
+
+
+@router.get("/google/callback")
+async def google_callback(request: Request, at: NowDep) -> Response:
+    """Google sends the browser back here. Failures redirect to the sign-in page with a code."""
+    client = google_client(request)
+    if client is None:
+        raise ApiError("google_not_configured", 404)
+    try:
+        profile = await read_profile(client, request)
+        async with system_db() as session:
+            user = await find_or_create_user(
+                session, email=profile.email, provider="google", subject=profile.subject
+            )
+            started = await sessions.create_session(
+                session,
+                user,
+                provider="google",
+                now=at,
+                user_agent=request.headers.get("user-agent"),
+            )
+    except GoogleSignInError as error:
+        return _sign_in_failed(error.code)
+    except ApiError:  # a deleted account
+        return _sign_in_failed("sign_in_failed")
+    response = RedirectResponse("/", status_code=302)
+    sessions.set_session_cookie(response, started.cookie)
+    return response
 
 
 @router.get("/me")

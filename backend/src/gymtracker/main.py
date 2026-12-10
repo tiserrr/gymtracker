@@ -4,8 +4,11 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
+from httpx2 import AsyncBaseTransport
+from starlette.middleware.sessions import SessionMiddleware
 
 from gymtracker.auth.csrf import install_csrf
+from gymtracker.auth.google import STATE_COOKIE, STATE_MAX_AGE_S, build_oauth
 from gymtracker.auth.routes import router as auth_router
 from gymtracker.clock import Clock, utc_now
 from gymtracker.config import Settings, get_settings
@@ -17,8 +20,13 @@ from gymtracker.ratelimit import RateLimits
 API_PREFIX = "/api/v1"
 
 
-def create_app(settings: Settings | None = None, *, now: Clock = utc_now) -> FastAPI:
-    """Build the app. `now` is the clock; tests pass a settable one."""
+def create_app(
+    settings: Settings | None = None,
+    *,
+    now: Clock = utc_now,
+    google_transport: AsyncBaseTransport | None = None,
+) -> FastAPI:
+    """Build the app. Tests pass a settable clock `now` and a fake Google as `google_transport`."""
     settings = settings or get_settings()
 
     @asynccontextmanager
@@ -40,8 +48,20 @@ def create_app(settings: Settings | None = None, *, now: Clock = utc_now) -> Fas
     app.state.email_sender = get_email_sender(settings)
     # In-memory limits: one set per app, so this must stay a single-process deployment (ADR 0002).
     app.state.rate_limits = RateLimits()
+    app.state.oauth = build_oauth(settings, google_transport)
     install_error_handlers(app)
     install_csrf(app)
+    # Only Google sign-in uses a session, for its `state` and `nonce`: a signed cookie that
+    # lives 10 minutes and is sent to the Google routes only.
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.secret_key.get_secret_value(),
+        session_cookie=STATE_COOKIE,
+        max_age=STATE_MAX_AGE_S,
+        path=f"{API_PREFIX}/auth/google",
+        same_site="lax",
+        https_only=True,
+    )
 
     api = APIRouter(prefix=API_PREFIX)
 
