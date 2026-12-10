@@ -1,0 +1,186 @@
+"""Preparing a workout: last time, suggestions, warm-ups, deload weeks and substitutes."""
+
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
+
+from conftest import SignedInClient
+from workouts_support import (
+    MONDAY,
+    PREPARE,
+    ROW,
+    SQUAT,
+    create_plan,
+    log_session,
+    plan_document,
+    prepare,
+    session_payload,
+    set_payload,
+    sync,
+)
+
+TODAY = date(2026, 12, 10)  # the test clock's date (a Thursday)
+
+
+def item(prepared: dict[str, Any], item_id: str) -> dict[str, Any]:
+    found: dict[str, Any] = next(i for i in prepared["items"] if i["item_id"] == item_id)
+    return found
+
+
+def kgs(sets: list[dict[str, Any]]) -> list[Decimal | None]:
+    return [None if s["kg"] is None else Decimal(s["kg"]) for s in sets]
+
+
+async def test_prepare_uses_last_finished_session(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    await log_session(http, plan, MONDAY, [("60", 8), ("60", 8), ("60", 8)])
+    # A later session that is still going on (or was never finished) does not count.
+    await log_session(http, plan, MONDAY + timedelta(days=2), [("100", 1)], status="active")
+
+    prepared = await prepare(http, plan["id"], "day-a")
+
+    squat = item(prepared, "a-squat")
+    assert squat["exercise"]["slug"] == SQUAT
+    assert squat["last"]["date"] == "2026-12-07"
+    assert kgs(squat["last"]["sets"]) == [Decimal(60)] * 3
+    assert [s["reps"] for s in squat["last"]["sets"]] == [8, 8, 8]
+    # Every set reached the top of 6-8: +5 kg (barbell, lower body), back to 6 reps.
+    assert squat["suggestion"]["reason"] == "increase"
+    assert kgs(squat["suggestion"]["sets"]) == [Decimal(65)] * 3
+    assert [s["reps"] for s in squat["suggestion"]["sets"]] == [6, 6, 6]
+    # Warm-up: 40% of last time's heaviest working set (60 -> 24), rounded to the 2.5 kg step.
+    assert [(Decimal(w["kg"]), w["reps"]) for w in squat["warmups"]] == [(Decimal(25), 10)]
+    assert Decimal(squat["step_kg"]) == Decimal("2.5")
+    assert prepared["deload_week"] is False
+    assert prepared["session_template"]["plan_revision_id"] == plan["revision_id"]
+    assert prepared["session_template"]["workout"]["id"] == "day-a"
+    # The prediction counts the warm-up sets prepared (one, as the plan's own estimate assumes).
+    plan_squat = plan["prediction"]["workouts"]["day-a"]["by_item"]["a-squat"]
+    assert prepared["prediction"]["by_item"]["a-squat"] == plan_squat
+
+
+async def test_prepare_no_history(signed_in_client: SignedInClient, seeded_library: None) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+
+    prepared = await prepare(http, plan["id"], "day-b")
+
+    squat = item(prepared, "b-squat")
+    assert squat["last"] is None
+    assert squat["warmups"] == []  # no planned weight and no history: nothing to scale
+    assert squat["suggestion"]["reason"] == "no_history"
+    assert squat["suggestion"]["sets"] == [{"kg": None, "reps": 8}]
+    plank = item(prepared, "b-plank")
+    assert plank["warmups"] == []
+    assert plank["suggestion"]["sets"] == [{"kg": None, "reps": None}]
+
+
+async def test_prepare_first_time_uses_planned_weight_for_warmups(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+
+    squat = item(await prepare(http, plan["id"], "day-a"), "a-squat")
+
+    assert squat["suggestion"]["reason"] == "no_history"
+    assert kgs(squat["suggestion"]["sets"]) == [Decimal(60)] * 3
+    assert [(Decimal(w["kg"]), w["reps"]) for w in squat["warmups"]] == [(Decimal(25), 10)]
+
+
+async def test_prepare_deload_week_halves_sets(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    deload = {"every_weeks": 7, "set_factor": 0.5}
+    # Today is the first day of week 7 (6 whole weeks after the start): a deload week.
+    in_week_7 = plan_document(started_on=str(TODAY - timedelta(weeks=6)), deload=deload)
+    in_week_6 = plan_document(
+        started_on=str(TODAY - timedelta(weeks=6) + timedelta(days=1)), deload=deload
+    )
+    deload_plan = await create_plan(http, in_week_7)
+    normal_plan = await create_plan(http, in_week_6)
+    await log_session(http, deload_plan, MONDAY, [("60", 8), ("60", 8), ("60", 8)])
+
+    prepared = await prepare(http, deload_plan["id"], "day-a")
+    normal = await prepare(http, normal_plan["id"], "day-a")
+
+    assert prepared["deload_week"] is True
+    squat = item(prepared, "a-squat")
+    assert squat["suggestion"]["reason"] == "deload"
+    # Half of three sets, rounded up, at last time's weight.
+    assert kgs(squat["suggestion"]["sets"]) == [Decimal(60)] * 2
+    assert normal["deload_week"] is False
+    assert len(item(normal, "a-squat")["suggestion"]["sets"]) == 3
+
+
+async def test_prepare_lists_substitutes(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    swap = {"avoid": SQUAT, "use": "dumbbell_lunges", "reason": "Invented reason"}
+    plan = await create_plan(http, plan_document(substitutions=[swap]))
+
+    squat = item(await prepare(http, plan["id"], "day-a"), "a-squat")
+
+    slugs = [s["slug"] for s in squat["substitutes"]]
+    # The library's swaps for the squat, and the plan's own substitution table.
+    assert {"goblet_squat", "leg_press", "hack_squat", "dumbbell_lunges"} <= set(slugs)
+    assert len(slugs) == len(set(slugs))
+    assert all(s["name"] for s in squat["substitutes"])
+
+
+async def test_prepare_other_users_plan_is_not_found(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    ada = await signed_in_client("ada@example.org")
+    ben = await signed_in_client("ben@example.org")
+    plan = await create_plan(ada, plan_document())
+
+    response = await ben.post(PREPARE, json={"plan_id": plan["id"], "workout_id": "day-a"})
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "plan_not_found"
+    unknown = await ada.post(PREPARE, json={"plan_id": plan["id"], "workout_id": "nope"})
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == "workout_not_found"
+
+
+async def test_prepare_one_sided_sets_progress_on_the_weaker_side(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    """Both halves of an "each" set share a position; the weaker one decides the next step."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    session = session_payload(plan, started_at=MONDAY)
+    done = [(0, "left", 12), (0, "right", 12), (1, "left", 12), (1, "right", 10)]
+    sets = [
+        set_payload(
+            session["id"],
+            item_id="a-row",
+            slug=ROW,
+            index=index,
+            kg="20",
+            reps=reps,
+            side=side,
+            started_at=MONDAY + timedelta(minutes=n),
+        )
+        for n, (index, side, reps) in enumerate(done)
+    ]
+    await sync(http, [session], sets)
+
+    row = item(await prepare(http, plan["id"], "day-a"), "a-row")
+
+    assert [(s["side"], s["reps"]) for s in row["last"]["sets"]] == [
+        ("left", 12),
+        ("right", 12),
+        ("left", 12),
+        ("right", 10),
+    ]
+    # The right arm missed the top of 10-12 in the second set: same weight, one more rep.
+    assert row["suggestion"]["reason"] == "same_more_reps"
+    assert kgs(row["suggestion"]["sets"]) == [Decimal(20), Decimal(20)]
+    assert [s["reps"] for s in row["suggestion"]["sets"]] == [12, 11]

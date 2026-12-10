@@ -1,0 +1,224 @@
+"""Offline sync: the phone sends the sessions and sets it has not synced yet (spec §9.3).
+
+The same request may arrive twice (a retry after a lost response), edits may arrive out of
+order, and a hostile client may send ids it does not own. So every item is upserted by its
+client-made id with last-write-wins on `client_updated_at`:
+
+* a new id is inserted;
+* a known id of the caller's is updated only if this edit is newer than the stored one, and
+  otherwise left alone (an older or repeated edit is still *accepted*: the phone can forget it,
+  the server already has something at least as new);
+* an id that belongs to another user is refused with `id_conflict`, and that row is never
+  touched or described.
+
+How `id_conflict` is detected when row-level security hides the other user's row
+---------------------------------------------------------------------------------
+The statement is `INSERT ... ON CONFLICT (id) DO UPDATE ... WHERE stored.client_updated_at <
+new.client_updated_at RETURNING id`, run as the caller under row-level security. The primary
+key is checked against *every* row, hidden or not, so a foreign id always takes the conflict
+path. Then one of two things happens:
+
+1. PostgreSQL checks the existing row against the policy's USING clause and, since it is not
+   the caller's, raises "new row violates row-level security policy" (SQLSTATE 42501). That
+   error is caught inside a savepoint, so the rest of the batch carries on. On PostgreSQL 17
+   (what we run) this is what happens, whether the foreign row is older or newer: the tests
+   send both.
+2. Or nothing is written and no row comes back (the WHERE clause was false). The item is then
+   looked up by id as the caller: if row-level security shows it, it is the caller's own row
+   holding a newer or equal edit (accepted); if it does not, the id is someone else's
+   (`id_conflict`). This also covers a PostgreSQL that evaluated the WHERE clause before the
+   policy, so correctness does not rest on that order.
+
+Either way the other user's row is not changed, and the answer is the same code whatever that
+row holds.
+
+A set may only join a session the caller can see. Foreign-key checks ignore row-level
+security, so this is checked here (`unknown_session`) and enforced again by the database with a
+foreign key on (session_id, user_id).
+"""
+
+from datetime import datetime
+from typing import Annotated, Any, Literal, Self
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from gymtracker.plans.document import Id, Kilograms, Workout
+from gymtracker.plans.models import Plan, PlanRevision
+from gymtracker.users.models import User
+from gymtracker.workouts.finish import finish_session
+from gymtracker.workouts.models import PerformedSet, WorkoutSession
+
+MAX_SETS = 500
+MAX_SESSIONS = 100
+RLS_REFUSED = "42501"  # SQLSTATE insufficient_privilege: a row-level security policy said no
+
+RejectCode = Literal["id_conflict", "unknown_session", "unknown_plan", "health_consent_required"]
+Outcome = Literal["written", "unchanged", "id_conflict"]
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SessionUpsert(_In):
+    id: UUID
+    plan_id: UUID | None = None
+    plan_revision_id: UUID | None = None
+    workout_id: Id
+    workout_name: Annotated[str, Field(min_length=1, max_length=80)]
+    snapshot: Workout  # the workout as prepared, then as performed (swaps, added sets)
+    status: Literal["active", "finished", "abandoned"]
+    started_at: AwareDatetime
+    ended_at: AwareDatetime | None = None
+    predicted_s: Annotated[int, Field(ge=0, le=86_400)] | None = None
+    client_updated_at: AwareDatetime
+
+
+class SetUpsert(_In):
+    id: UUID
+    session_id: UUID
+    item_id: Id
+    section_id: Id | None = None
+    exercise_slug: Annotated[str, Field(min_length=1, max_length=120)]
+    set_index: Annotated[int, Field(ge=0, le=200)]
+    kind: Literal["warmup", "working"]
+    side: Literal["left", "right"] | None = None
+    weight_kg: Kilograms | None = None
+    reps: Annotated[int, Field(ge=0, le=1000)] | None = None
+    duration_s: Annotated[int, Field(ge=0, le=36_000)] | None = None
+    distance_m: Annotated[int, Field(ge=0, le=1_000_000)] | None = None
+    pain: Annotated[int, Field(ge=0, le=10)] | None = None
+    note: Annotated[str, Field(max_length=500)] | None = None
+    rest_taken_s: Annotated[int, Field(ge=0, le=7200)] | None = None
+    started_at: AwareDatetime
+    completed_at: AwareDatetime
+    deleted: bool = False
+    client_updated_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def _ends_after_start(self) -> Self:
+        if self.completed_at < self.started_at:
+            raise ValueError("completed_at must not be before started_at")
+        return self
+
+
+class SyncIn(_In):
+    sessions: Annotated[list[SessionUpsert], Field(max_length=MAX_SESSIONS)] = []
+    # The 500-set limit is checked by the route, so it answers with its own error code.
+    sets: list[SetUpsert] = []
+
+
+class Rejected(BaseModel):
+    id: UUID
+    code: RejectCode
+
+
+class SyncResult(BaseModel):
+    accepted_ids: list[UUID]
+    rejected: list[Rejected]
+
+
+def _sqlstate(error: DBAPIError) -> str | None:
+    """The SQLSTATE behind a driver error (asyncpg keeps it on the original exception)."""
+    for candidate in (error.orig, getattr(error.orig, "__cause__", None)):
+        code = getattr(candidate, "sqlstate", None)
+        if isinstance(code, str):
+            return code
+    return None
+
+
+async def _upsert(
+    db: AsyncSession, model: type[WorkoutSession] | type[PerformedSet], values: dict[str, Any]
+) -> Outcome:
+    """Insert or, if newer, update one row by id. See the module docstring for the cases."""
+    new_row = insert(model).values(**values)
+    statement = new_row.on_conflict_do_update(
+        index_elements=[model.id],
+        # Everything but the id and the owner, which never change.
+        set_={name: new_row.excluded[name] for name in values if name not in ("id", "user_id")},
+        where=model.client_updated_at < new_row.excluded.client_updated_at,
+    ).returning(model.id)
+    try:
+        # A savepoint per item: one refused row must not abort the whole batch.
+        async with db.begin_nested():
+            written = (await db.execute(statement)).scalar_one_or_none()
+    except DBAPIError as error:
+        if _sqlstate(error) == RLS_REFUSED:
+            return "id_conflict"
+        raise
+    if written is not None:
+        return "written"
+    is_mine = await db.scalar(select(model.id).where(model.id == values["id"]))
+    return "unchanged" if is_mine is not None else "id_conflict"
+
+
+async def _plan_is_mine(db: AsyncSession, item: SessionUpsert) -> bool:
+    """The session's plan and revision, if given, must be the caller's (and match)."""
+    if item.plan_revision_id is not None:
+        revision = await db.get(PlanRevision, item.plan_revision_id)  # row-level security
+        if revision is None or (item.plan_id is not None and revision.plan_id != item.plan_id):
+            return False
+    if item.plan_id is not None:
+        return await db.get(Plan, item.plan_id) is not None
+    return item.plan_revision_id is None
+
+
+async def sync(db: AsyncSession, user_id: UUID, body: SyncIn, now: datetime) -> SyncResult:
+    """Store what the phone sent; see the module docstring. Sessions go first, so a new session
+    and its sets can come in the same request, and sessions that turned finished are finished
+    last, once their sets are in."""
+    accepted: list[UUID] = []
+    rejected: list[Rejected] = []
+    to_finish: list[UUID] = []
+
+    for session in body.sessions:
+        if not await _plan_is_mine(db, session):
+            rejected.append(Rejected(id=session.id, code="unknown_plan"))
+            continue
+        was = await db.scalar(select(WorkoutSession.status).where(WorkoutSession.id == session.id))
+        outcome = await _upsert(
+            db,
+            WorkoutSession,
+            {
+                **session.model_dump(exclude={"snapshot"}),
+                "snapshot": session.snapshot.model_dump(mode="json"),
+                "user_id": user_id,
+                "server_updated_at": now,
+            },
+        )
+        if outcome == "id_conflict":
+            rejected.append(Rejected(id=session.id, code="id_conflict"))
+            continue
+        accepted.append(session.id)
+        # Finishing learns the user's pace, so it runs once: when the session turns finished.
+        if outcome == "written" and session.status == "finished" and was != "finished":
+            to_finish.append(session.id)
+
+    user = await db.get_one(User, user_id)
+    has_consent = user.health_consent_at is not None
+    wanted = {s.session_id for s in body.sets}
+    known = set(await db.scalars(select(WorkoutSession.id).where(WorkoutSession.id.in_(wanted))))
+    for performed in body.sets:
+        if performed.session_id not in known:
+            rejected.append(Rejected(id=performed.id, code="unknown_session"))
+            continue
+        values = {**performed.model_dump(), "user_id": user_id}
+        pain_dropped = performed.pain is not None and not has_consent
+        if pain_dropped:
+            values["pain"] = None  # stored without it; the phone is told to drop it too
+        outcome = await _upsert(db, PerformedSet, values)
+        if outcome == "id_conflict":
+            rejected.append(Rejected(id=performed.id, code="id_conflict"))
+            continue
+        accepted.append(performed.id)
+        if pain_dropped:
+            rejected.append(Rejected(id=performed.id, code="health_consent_required"))
+
+    for session_id in to_finish:
+        await finish_session(db, user_id, session_id)
+    return SyncResult(accepted_ids=accepted, rejected=rejected)

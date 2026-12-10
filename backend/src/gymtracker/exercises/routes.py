@@ -77,7 +77,7 @@ async def _find_own(db: AsyncSession, slug: str) -> Exercise:
     return exercise
 
 
-def _summary_fields(exercise: Exercise, text_row: ExerciseText) -> dict[str, Any]:
+def summary_fields(exercise: Exercise, text_row: ExerciseText) -> dict[str, Any]:
     return {
         "slug": exercise.slug,
         "name": text_row.name,
@@ -125,7 +125,7 @@ async def _detail(db: AsyncSession, exercise: Exercise, lang: str) -> ExerciseDe
         if slug not in chosen or target_text.lang == lang:
             chosen[slug] = (reason, target_text)
     return ExerciseDetail(
-        **_summary_fields(exercise, texts),
+        **summary_fields(exercise, texts),
         aliases=texts.aliases,
         instructions=texts.instructions,
         cues=texts.cues,

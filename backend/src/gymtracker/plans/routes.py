@@ -19,14 +19,11 @@ from gymtracker.plans.document import ExerciseItem, PlanDocument
 from gymtracker.plans.models import Plan, PlanRevision
 from gymtracker.plans.ops import Op
 from gymtracker.plans.service import YOU, RevisionSummary, UndoMode
-from gymtracker.training.prediction import (
-    PredictionSettings,
-    WorkoutPrediction,
-    predict_workout,
-)
+from gymtracker.training.prediction import WorkoutPrediction, predict_workout
 from gymtracker.training.volume import ExerciseInfo, weekly_sets_by_muscle
 from gymtracker.users.export import register_exporter
 from gymtracker.users.models import UserSettings
+from gymtracker.workouts.finish import load_corrections, prediction_settings
 
 router = APIRouter(prefix="/plans", tags=["plans"])
 
@@ -75,17 +72,15 @@ def _slugs_in(doc: PlanDocument) -> set[str]:
     return slugs
 
 
-async def _predict(db: AsyncSession, doc: PlanDocument) -> PlanPrediction:
-    """Time and weekly volume for a plan, from the user's settings and the exercise library.
+async def predict_plan(db: AsyncSession, doc: PlanDocument) -> PlanPrediction:
+    """Time and weekly volume for a plan, from the user's settings, their learned pace and the
+    exercise library.
 
-    Plan-level warm-up counts are the configured steps (no history yet); learned corrections
-    are not applied here (they arrive with sessions).
+    Plan-level warm-up counts are the configured steps (preparing a workout knows the real
+    ones). Learned corrections apply per exercise once it has 3 sessions (spec §9.6).
     """
-    row = await db.scalar(select(UserSettings))
-    settings = PredictionSettings(
-        seconds_per_rep=float(row.default_seconds_per_rep) if row else 3.0,
-        setup_s=row.default_setup_s if row else 60,
-    )
+    settings = prediction_settings(await db.scalar(select(UserSettings)))
+    corrections = await load_corrections(db)
     # One query for every exercise in the plan (row-level security hides other users' custom ones).
     rows = await db.execute(
         select(Exercise.slug, Exercise.primary_muscles, Exercise.secondary_muscles).where(
@@ -103,7 +98,7 @@ async def _predict(db: AsyncSession, doc: PlanDocument) -> PlanPrediction:
             if isinstance(item, ExerciseItem)
         }
         workouts[workout.id] = predict_workout(
-            workout, settings=settings, warmup_counts=warmup_counts, corrections={}
+            workout, settings=settings, warmup_counts=warmup_counts, corrections=corrections
         )
     return PlanPrediction(
         workouts=workouts,
@@ -120,7 +115,7 @@ async def _out(db: AsyncSession, plan: Plan) -> PlanOut:
         is_active=plan.is_active,
         revision_id=revision.id,
         document=doc,
-        prediction=await _predict(db, doc),
+        prediction=await predict_plan(db, doc),
     )
 
 
