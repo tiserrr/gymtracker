@@ -1,0 +1,81 @@
+"""FastAPI dependencies: who is calling, and a database transaction acting as them."""
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import Depends, Request, Response
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from gymtracker.auth.sessions import COOKIE_NAME, find_live_session, set_session_cookie, slide
+from gymtracker.config import Settings
+from gymtracker.db.engine import system_db, user_db
+from gymtracker.email.sender import EmailSender
+from gymtracker.errors import ApiError
+from gymtracker.ratelimit import RateLimits
+
+
+def app_settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+def now(request: Request) -> datetime:
+    current: datetime = request.app.state.now()
+    return current
+
+
+def email_sender(request: Request) -> EmailSender:
+    sender: EmailSender = request.app.state.email_sender
+    return sender
+
+
+def rate_limits(request: Request) -> RateLimits:
+    limits: RateLimits = request.app.state.rate_limits
+    return limits
+
+
+NowDep = Annotated[datetime, Depends(now)]
+SettingsDep = Annotated[Settings, Depends(app_settings)]
+SenderDep = Annotated[EmailSender, Depends(email_sender)]
+LimitsDep = Annotated[RateLimits, Depends(rate_limits)]
+
+
+@dataclass(frozen=True)
+class CurrentUser:
+    id: UUID
+    email: str
+    is_demo: bool
+    csrf_token: str
+
+
+async def current_user(request: Request, response: Response, at: NowDep) -> CurrentUser:
+    """The signed-in user, or 401 `not_signed_in`. Also keeps the session sliding."""
+    token = request.cookies.get(COOKIE_NAME)
+    if token is None:
+        raise ApiError("not_signed_in", 401)
+    async with system_db() as db:
+        found = await find_live_session(db, token, at)
+        if found is None:
+            raise ApiError("not_signed_in", 401)
+        session, user = found
+        if slide(session, at):
+            # The browser expires the cookie on its own clock, so renew it with the session.
+            set_session_cookie(response, token)
+        return CurrentUser(
+            id=user.id, email=user.email, is_demo=user.is_demo, csrf_token=session.csrf_token
+        )
+
+
+CurrentUserDep = Annotated[CurrentUser, Depends(current_user)]
+
+
+async def db(user: CurrentUserDep) -> AsyncIterator[AsyncSession]:
+    """A transaction in which row-level security shows only the signed-in user's rows."""
+    async with user_db(user.id) as session:
+        yield session
+
+
+DbDep = Annotated[AsyncSession, Depends(db)]

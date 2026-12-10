@@ -1,0 +1,156 @@
+"""Sign-in routes: `/api/v1/auth/...`."""
+
+import logging
+from decimal import Decimal
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Request, Response
+from pydantic import BaseModel, ConfigDict, StringConstraints
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from gymtracker.auth import magic_link, sessions
+from gymtracker.auth.deps import (
+    CurrentUser,
+    CurrentUserDep,
+    DbDep,
+    LimitsDep,
+    NowDep,
+    SenderDep,
+    SettingsDep,
+)
+from gymtracker.clientip import client_ip
+from gymtracker.db.engine import system_db, user_db
+from gymtracker.email.templates import sign_in_email
+from gymtracker.ratelimit import enforce
+from gymtracker.users.models import User, UserSettings
+from gymtracker.users.service import find_or_create_user
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+# One "@" with something on both sides and a dot in the domain. Real validation is the
+# email itself arriving; this only rejects obvious typos before we send anything.
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, to_lower=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    ),
+]
+
+
+class StartRequest(BaseModel):
+    email: Email
+
+
+class VerifyRequest(BaseModel):
+    token: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+class SettingsOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    units: str
+    timezone: str
+    locale: str
+    increments: dict[str, Any]
+    default_seconds_per_rep: Decimal
+    default_setup_s: int
+
+
+class Me(BaseModel):
+    id: UUID
+    email: str
+    is_demo: bool
+    needs_terms: bool
+    health_consent: bool
+    csrf_token: str
+    settings: SettingsOut
+
+
+async def build_me(db: AsyncSession, current: CurrentUser) -> Me:
+    """`db` must act as `current` (from `user_db`) so row-level security shows their settings."""
+    user = await db.get_one(User, current.id)
+    settings = await db.scalar(select(UserSettings))
+    if settings is None:
+        raise RuntimeError("user has no settings row")  # create_user always inserts one
+    return Me(
+        id=user.id,
+        email=user.email,
+        is_demo=user.is_demo,
+        needs_terms=user.terms_accepted_at is None,
+        health_consent=user.health_consent_at is not None,
+        csrf_token=current.csrf_token,
+        settings=SettingsOut.model_validate(settings),
+    )
+
+
+@router.post("/email/start", status_code=202, response_class=Response)
+async def start(
+    body: StartRequest,
+    request: Request,
+    settings: SettingsDep,
+    at: NowDep,
+    limits: LimitsDep,
+    sender: SenderDep,
+) -> Response:
+    """Email a sign-in link. Always 202, whether or not the address has an account."""
+    enforce(limits.email_start_per_ip, client_ip(request))
+    enforce(limits.email_start_per_email, body.email)
+    async with system_db() as session:
+        token = await magic_link.issue_link(session, body.email, at)
+    link = magic_link.verify_url(settings.public_url, token)
+    subject, text, html = sign_in_email(link)
+    try:
+        await sender.send(body.email, subject, text, html)
+    except Exception as error:
+        # Same 202 as success, so a mail outage does not reveal which addresses exist.
+        # Log the error type only: messages from mail servers can echo the address.
+        logger.error("Sending the sign-in email failed: %s", type(error).__name__)
+    return Response(status_code=202)
+
+
+@router.post("/email/verify")
+async def verify(
+    body: VerifyRequest,
+    request: Request,
+    response: Response,
+    at: NowDep,
+    limits: LimitsDep,
+) -> Me:
+    """Spend a link: create the user if new, start a session, set the cookie."""
+    enforce(limits.email_verify_per_ip, client_ip(request))
+    async with system_db() as session:
+        email = await magic_link.spend_link(session, body.token, at)
+        user = await find_or_create_user(session, email=email, provider="email", subject=email)
+        cookie = await sessions.create_session(
+            session,
+            user,
+            provider="email",
+            now=at,
+            user_agent=request.headers.get("user-agent"),
+        )
+        found = await sessions.find_live_session(session, cookie, at)
+        assert found is not None  # just created
+        current = CurrentUser(
+            id=user.id, email=user.email, is_demo=user.is_demo, csrf_token=found[0].csrf_token
+        )
+    sessions.set_session_cookie(response, cookie)
+    async with user_db(current.id) as session:
+        return await build_me(session, current)
+
+
+@router.get("/me")
+async def me(current: CurrentUserDep, session: DbDep) -> Me:
+    return await build_me(session, current)
+
+
+@router.post("/logout", status_code=204, response_class=Response)
+async def logout(request: Request, current: CurrentUserDep) -> Response:
+    token = request.cookies[sessions.COOKIE_NAME]  # current_user already required it
+    async with system_db() as session:
+        await sessions.end_session(session, token, current.id)
+    response = Response(status_code=204)
+    sessions.clear_session_cookie(response)
+    return response

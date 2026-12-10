@@ -1,10 +1,15 @@
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
+import httpx2
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import text
@@ -32,7 +37,12 @@ def settings() -> Settings:
         database_owner_url=TEST_OWNER_URL,
         public_url="https://testserver",
         secret_key=SecretStr("test-secret-key"),
-        email_backend="console",
+        # The dev compose's Mailpit catches the mail; tests read it back over its HTTP API.
+        email_backend="smtp",
+        smtp_host="localhost",
+        smtp_port=1025,
+        smtp_starttls=False,
+        smtp_from_address="gymtracker@example.org",
     )
 
 
@@ -102,3 +112,94 @@ def make_user() -> MakeUser:
 @pytest.fixture
 async def two_users(make_user: MakeUser) -> tuple[User, User]:
     return await make_user("a@example.org"), await make_user("b@example.org")
+
+
+MAILPIT_API = "http://localhost:8025/api/v1"
+TOKEN_IN_LINK = re.compile(r"/auth/verify#token=([A-Za-z0-9_-]+)")
+
+
+class Mailbox:
+    """Reads the mail the app sent, through Mailpit's HTTP API."""
+
+    async def clear(self) -> None:
+        async with httpx2.AsyncClient() as http:
+            (await http.delete(f"{MAILPIT_API}/messages")).raise_for_status()
+
+    async def last_token(self, to: str) -> str:
+        """The sign-in token in the newest mail sent to `to`."""
+        async with httpx2.AsyncClient() as http:
+            found = await http.get(f"{MAILPIT_API}/search", params={"query": f"to:{to}"})
+            found.raise_for_status()
+            messages = found.json()["messages"]
+            assert messages, f"no mail for {to}"
+            message = await http.get(f"{MAILPIT_API}/message/{messages[0]['ID']}")
+            message.raise_for_status()
+        match = TOKEN_IN_LINK.search(message.json()["Text"])
+        assert match, "no sign-in link in the mail"
+        return match.group(1)
+
+    async def count(self, to: str) -> int:
+        async with httpx2.AsyncClient() as http:
+            found = await http.get(f"{MAILPIT_API}/search", params={"query": f"to:{to}"})
+        return int(found.json()["messages_count"])
+
+
+@pytest.fixture
+async def mailbox() -> Mailbox:
+    box = Mailbox()
+    await box.clear()
+    return box
+
+
+class FakeClock:
+    """A settable clock, so expiry tests are deterministic."""
+
+    def __init__(self) -> None:
+        self.current = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.current
+
+    def advance(self, **delta: float) -> None:
+        self.current += timedelta(**delta)
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+def app(settings: Settings, clock: FakeClock) -> FastAPI:
+    return create_app(settings, now=clock)
+
+
+@pytest.fixture
+async def api(app: FastAPI) -> AsyncIterator[httpx2.AsyncClient]:
+    """An async client on the app's own event loop (asyncpg connections are loop-bound).
+
+    The cookie jar persists between calls, like a browser. The https base URL lets Secure
+    cookies round-trip (ruling R4).
+    """
+    transport = httpx2.ASGITransport(app=app, client=("203.0.113.9", 50000))
+    async with httpx2.AsyncClient(transport=transport, base_url="https://testserver") as http:
+        yield http
+
+
+SignIn = Callable[[httpx2.AsyncClient, str], Awaitable[dict[str, Any]]]
+
+
+@pytest.fixture
+def sign_in(mailbox: Mailbox) -> SignIn:
+    """Run the whole email flow for `email`; returns the `Me` body. The client keeps the cookie."""
+
+    async def _sign_in(http: httpx2.AsyncClient, email: str) -> dict[str, Any]:
+        started = await http.post("/api/v1/auth/email/start", json={"email": email})
+        assert started.status_code == 202
+        token = await mailbox.last_token(email)
+        verified = await http.post("/api/v1/auth/email/verify", json={"token": token})
+        assert verified.status_code == 200, verified.text
+        body: dict[str, Any] = verified.json()
+        return body
+
+    return _sign_in

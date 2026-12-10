@@ -52,6 +52,15 @@ def _new_session() -> AsyncSession:
     return _sessionmaker()
 
 
+async def set_current_user(session: AsyncSession, user_id: UUID) -> None:
+    """Make PostgreSQL treat the rest of this transaction as made by `user_id`."""
+    # `true` makes the setting local to the transaction, so a pooled connection
+    # never carries one user's id into another request.
+    await session.execute(
+        text("SELECT set_config('app.user_id', :uid, true)"), {"uid": str(user_id)}
+    )
+
+
 @asynccontextmanager
 async def user_db(user_id: UUID) -> AsyncIterator[AsyncSession]:
     """A transaction in which PostgreSQL treats every query as made by `user_id`.
@@ -59,11 +68,7 @@ async def user_db(user_id: UUID) -> AsyncIterator[AsyncSession]:
     Commits on normal exit and rolls back if the block raises.
     """
     async with _new_session() as session, session.begin():
-        # `true` makes the setting local to this transaction, so a pooled connection
-        # never carries one user's id into another request.
-        await session.execute(
-            text("SELECT set_config('app.user_id', :uid, true)"), {"uid": str(user_id)}
-        )
+        await set_current_user(session, user_id)
         yield session
 
 

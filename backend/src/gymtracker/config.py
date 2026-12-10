@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     email_backend: Literal["console", "smtp"] = "console"
     smtp_host: str | None = None
     smtp_port: int = 587
+    # Always on for a real provider; only the local mail catcher (Mailpit) has no TLS.
+    smtp_starttls: bool = True
     smtp_user: str | None = None
     smtp_password: SecretStr | None = None
     smtp_from_address: str | None = None

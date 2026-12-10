@@ -30,7 +30,7 @@ class ApiError(Exception):
         self.detail = detail
 
 
-def _envelope(
+def error_response(
     code: str,
     status: int,
     detail: dict[str, Any] | None,
@@ -45,20 +45,20 @@ def _envelope(
 
 async def _handle_api_error(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ApiError)
-    return _envelope(exc.code, exc.status, exc.detail)
+    return error_response(exc.code, exc.status, exc.detail)
 
 
 async def _handle_http_error(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
     code = _STATUS_CODES.get(exc.status_code, "http_error")
     # Keep headers such as Retry-After and WWW-Authenticate.
-    return _envelope(code, exc.status_code, None, exc.headers)
+    return error_response(code, exc.status_code, None, exc.headers)
 
 
 async def _handle_validation_error(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RequestValidationError)
     fields = [".".join(str(part) for part in error["loc"]) for error in exc.errors()]
-    return _envelope("invalid_input", 422, {"fields": fields})
+    return error_response("invalid_input", 422, {"fields": fields})
 
 
 def install_error_handlers(app: FastAPI) -> None:

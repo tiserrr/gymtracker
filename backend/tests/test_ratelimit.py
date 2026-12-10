@@ -1,0 +1,148 @@
+"""The in-memory rate limiter and the client-IP rule."""
+
+import httpx2
+from fastapi import FastAPI
+from starlette.requests import Request
+
+from gymtracker.clientip import client_ip
+from gymtracker.ratelimit import RateLimiter
+
+START = "/api/v1/auth/email/start"
+
+
+class FakeTime:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_allows_up_to_the_limit_then_blocks() -> None:
+    limiter = RateLimiter(3, 60, clock=FakeTime())
+
+    assert [limiter.hit("a") for _ in range(5)] == [True, True, True, False, False]
+
+
+def test_keys_are_independent() -> None:
+    limiter = RateLimiter(1, 60, clock=FakeTime())
+
+    assert limiter.hit("a") is True
+    assert limiter.hit("b") is True
+    assert limiter.hit("a") is False
+
+
+def test_window_slides() -> None:
+    time = FakeTime()
+    limiter = RateLimiter(2, 60, clock=time)
+    limiter.hit("a")
+    time.now += 30
+    limiter.hit("a")
+    assert limiter.hit("a") is False
+
+    time.now += 30.5  # the first hit is now 60.5 s old; the second is 30.5 s old
+    assert limiter.hit("a") is True
+    assert limiter.hit("a") is False
+
+
+def test_blocked_hits_do_not_extend_the_block() -> None:
+    time = FakeTime()
+    limiter = RateLimiter(1, 60, clock=time)
+    limiter.hit("a")
+    time.now += 59
+    assert limiter.hit("a") is False
+
+    time.now += 1.5
+
+    assert limiter.hit("a") is True
+
+
+def test_retry_after_counts_down_to_the_oldest_hit_leaving() -> None:
+    time = FakeTime()
+    limiter = RateLimiter(1, 60, clock=time)
+    limiter.hit("a")
+    time.now += 20
+
+    assert limiter.retry_after("a") == 40
+
+
+def test_idle_keys_are_forgotten() -> None:
+    time = FakeTime()
+    limiter = RateLimiter(1, 60, clock=time)
+    for n in range(50):
+        limiter.hit(f"key{n}")
+    time.now += 61
+
+    limiter.sweep()
+
+    assert limiter.tracked_keys() == 0
+
+
+def make_request(app: FastAPI, peer: str, real_ip: str | None) -> Request:
+    headers = [(b"x-real-ip", real_ip.encode())] if real_ip else []
+    return Request({"type": "http", "app": app, "client": (peer, 40000), "headers": headers})
+
+
+def test_forwarded_ip_ignored_from_untrusted_peer(app: FastAPI) -> None:
+    request = make_request(app, "10.9.9.9", "1.2.3.4")
+
+    assert client_ip(request) == "10.9.9.9"
+
+
+def test_forwarded_ip_used_from_trusted_proxy(app: FastAPI) -> None:
+    request = make_request(app, "172.30.77.5", "1.2.3.4")
+
+    assert client_ip(request) == "1.2.3.4"
+
+
+def test_trusted_proxy_without_header_uses_the_peer(app: FastAPI) -> None:
+    assert client_ip(make_request(app, "172.30.77.5", None)) == "172.30.77.5"
+
+
+def test_garbage_forwarded_ip_is_ignored(app: FastAPI) -> None:
+    assert client_ip(make_request(app, "172.30.77.5", "not-an-ip")) == "172.30.77.5"
+
+
+def test_missing_peer_is_unknown(app: FastAPI) -> None:
+    request = Request({"type": "http", "app": app, "client": None, "headers": []})
+
+    assert client_ip(request) == "unknown"
+
+
+async def test_email_start_limited_per_ip(app: FastAPI) -> None:
+    # 20 per 15 minutes per IP, across different addresses.
+    transport = httpx2.ASGITransport(app=app, client=("203.0.113.9", 1))
+    async with httpx2.AsyncClient(transport=transport, base_url="https://testserver") as http:
+        for n in range(20):
+            assert (await http.post(START, json={"email": f"u{n}@example.org"})).status_code == 202
+        blocked = await http.post(START, json={"email": "u99@example.org"})
+
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "rate_limited"
+
+
+async def test_limit_follows_the_real_ip_behind_the_trusted_proxy(app: FastAPI) -> None:
+    transport = httpx2.ASGITransport(app=app, client=("172.30.77.2", 1))
+    async with httpx2.AsyncClient(transport=transport, base_url="https://testserver") as http:
+        for n in range(20):
+            await http.post(
+                START, json={"email": f"u{n}@example.org"}, headers={"X-Real-IP": "198.51.100.1"}
+            )
+        same_ip = await http.post(
+            START, json={"email": "x@example.org"}, headers={"X-Real-IP": "198.51.100.1"}
+        )
+        other_ip = await http.post(
+            START, json={"email": "y@example.org"}, headers={"X-Real-IP": "198.51.100.2"}
+        )
+
+    assert same_ip.status_code == 429
+    assert other_ip.status_code == 202
+
+
+async def test_verify_limited_per_ip(api: httpx2.AsyncClient) -> None:
+    codes = [
+        (await api.post("/api/v1/auth/email/verify", json={"token": f"t{n}"})).status_code
+        for n in range(21)
+    ]
+
+    assert codes == [400] * 20 + [429]
