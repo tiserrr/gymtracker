@@ -13,12 +13,20 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.auth.deps import CurrentUserDep, DbDep, NowDep
+from gymtracker.exercises.models import Exercise
 from gymtracker.plans import service
-from gymtracker.plans.document import PlanDocument
+from gymtracker.plans.document import ExerciseItem, PlanDocument
 from gymtracker.plans.models import Plan, PlanRevision
 from gymtracker.plans.ops import Op
 from gymtracker.plans.service import YOU, RevisionSummary, UndoMode
+from gymtracker.training.prediction import (
+    PredictionSettings,
+    WorkoutPrediction,
+    predict_workout,
+)
+from gymtracker.training.volume import ExerciseInfo, weekly_sets_by_muscle
 from gymtracker.users.export import register_exporter
+from gymtracker.users.models import UserSettings
 
 router = APIRouter(prefix="/plans", tags=["plans"])
 
@@ -41,21 +49,78 @@ class UndoIn(_In):
     mode: UndoMode
 
 
+class PlanPrediction(BaseModel):
+    workouts: dict[str, WorkoutPrediction]  # workout id -> predicted time
+    week_total_s: int  # every workout of the plan added up
+    sets_by_muscle: dict[str, float]
+
+
 class PlanOut(BaseModel):
     id: UUID
     is_active: bool
     revision_id: UUID
     document: PlanDocument
-    prediction: None = None  # time prediction arrives with Task 10
+    prediction: PlanPrediction
+
+
+def _slugs_in(doc: PlanDocument) -> set[str]:
+    slugs: set[str] = set()
+    for workout in doc.workouts:
+        for section in workout.sections:
+            for item in section.items:
+                if isinstance(item, ExerciseItem):
+                    slugs.add(item.exercise)
+                else:
+                    slugs.update(member.exercise for member in item.members)
+    return slugs
+
+
+async def _predict(db: AsyncSession, doc: PlanDocument) -> PlanPrediction:
+    """Time and weekly volume for a plan, from the user's settings and the exercise library.
+
+    Plan-level warm-up counts are the configured steps (no history yet); learned corrections
+    are not applied here (they arrive with sessions).
+    """
+    row = await db.scalar(select(UserSettings))
+    settings = PredictionSettings(
+        seconds_per_rep=float(row.default_seconds_per_rep) if row else 3.0,
+        setup_s=row.default_setup_s if row else 60,
+    )
+    # One query for every exercise in the plan (row-level security hides other users' custom ones).
+    rows = await db.execute(
+        select(Exercise.slug, Exercise.primary_muscles, Exercise.secondary_muscles).where(
+            Exercise.slug.in_(_slugs_in(doc))
+        )
+    )
+    exercises = {slug: ExerciseInfo(primary, secondary) for slug, primary, secondary in rows}
+
+    workouts = {}
+    for workout in doc.workouts:
+        warmup_counts = {
+            item.id: len(item.warmup.sets) if item.warmup.enabled else 0
+            for section in workout.sections
+            for item in section.items
+            if isinstance(item, ExerciseItem)
+        }
+        workouts[workout.id] = predict_workout(
+            workout, settings=settings, warmup_counts=warmup_counts, corrections={}
+        )
+    return PlanPrediction(
+        workouts=workouts,
+        week_total_s=sum(p.total_s for p in workouts.values()),
+        sets_by_muscle=weekly_sets_by_muscle(doc, exercises),
+    )
 
 
 async def _out(db: AsyncSession, plan: Plan) -> PlanOut:
     revision = await service.current_revision(db, plan)
+    doc = service.document_of(revision)
     return PlanOut(
         id=plan.id,
         is_active=plan.is_active,
         revision_id=revision.id,
-        document=service.document_of(revision),
+        document=doc,
+        prediction=await _predict(db, doc),
     )
 
 

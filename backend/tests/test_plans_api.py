@@ -76,13 +76,26 @@ async def test_create_and_get_plan(signed_in_client: SignedInClient) -> None:
     http = await signed_in_client("a@example.org")
     plan = await create(http)
     assert plan["document"] == REFERENCE
-    assert plan["prediction"] is None
+    prediction = plan["prediction"]
+    assert set(prediction["workouts"]) == {w["id"] for w in REFERENCE["workouts"]}
+    assert all(w["total_s"] > 0 for w in prediction["workouts"].values())
+    assert prediction["week_total_s"] == sum(w["total_s"] for w in prediction["workouts"].values())
+    assert isinstance(prediction["sets_by_muscle"], dict)  # slugs missing from the library: skipped
     assert plan["is_active"] is False
     fetched = (await http.get(f"{PLANS}/{plan['id']}")).json()
     assert fetched == plan
     assert [p["id"] for p in (await http.get(PLANS)).json()] == [plan["id"]]
     [first] = await revisions(http, plan["id"])
     assert (first["number"], first["actor_kind"], first["actor_label"]) == (1, "user", "You")
+
+
+async def test_patch_updates_the_prediction(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    before = plan["prediction"]["workouts"][MONDAY["id"]]["total_s"]
+    changed = await patch(http, plan, [rest_update(MONDAY_SQUAT["sets"][0]["id"], 300)])
+    after = changed["prediction"]["workouts"][MONDAY["id"]]["total_s"]
+    assert after == before + (300 - MONDAY_SQUAT["sets"][0]["rest_s"])
 
 
 async def test_import_validates_the_document(signed_in_client: SignedInClient) -> None:
