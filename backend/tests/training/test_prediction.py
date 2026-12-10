@@ -9,9 +9,12 @@ from gymtracker.plans.document import (
     GroupItem,
     GroupMember,
     IntervalTarget,
+    Item,
     PlanDocument,
     RepsTarget,
     SetPrescription,
+    Side,
+    Target,
     TimeTarget,
     WarmupConfig,
     Workout,
@@ -29,7 +32,13 @@ SETTINGS = PredictionSettings(seconds_per_rep=3, setup_s=60)
 REFERENCE = Path(__file__).parents[3] / "fixtures" / "reference-plan.json"
 
 
-def exercise(*targets, rest: int = 120, side=None, spr=None, warmup=None) -> ExerciseItem:  # type: ignore[no-untyped-def]
+def exercise(
+    *targets: Target,
+    rest: int = 120,
+    side: Side | None = None,
+    spr: float | None = None,
+    warmup: WarmupConfig | None = None,
+) -> ExerciseItem:
     return ExerciseItem(
         id="e1",
         exercise="goblet-squat",
@@ -42,7 +51,7 @@ def exercise(*targets, rest: int = 120, side=None, spr=None, warmup=None) -> Exe
     )
 
 
-def predict(item, warmup_count: int = 0) -> ItemPrediction:  # type: ignore[no-untyped-def]
+def predict(item: Item, warmup_count: int = 0) -> ItemPrediction:
     return predict_item(item, spr_default=3, setup_s=60, warmup_count=warmup_count)
 
 

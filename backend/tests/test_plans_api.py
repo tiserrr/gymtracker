@@ -10,6 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from conftest import SignedInClient
+from gymtracker.plans.document import PlanDocument
+from gymtracker.training.volume import ExerciseInfo, weekly_sets_by_muscle
 
 REFERENCE = json.loads(
     (Path(__file__).parents[2] / "fixtures" / "reference-plan.json").read_text("utf-8")
@@ -80,13 +82,43 @@ async def test_create_and_get_plan(signed_in_client: SignedInClient) -> None:
     assert set(prediction["workouts"]) == {w["id"] for w in REFERENCE["workouts"]}
     assert all(w["total_s"] > 0 for w in prediction["workouts"].values())
     assert prediction["week_total_s"] == sum(w["total_s"] for w in prediction["workouts"].values())
-    assert isinstance(prediction["sets_by_muscle"], dict)  # slugs missing from the library: skipped
     assert plan["is_active"] is False
     fetched = (await http.get(f"{PLANS}/{plan['id']}")).json()
     assert fetched == plan
     assert [p["id"] for p in (await http.get(PLANS)).json()] == [plan["id"]]
     [first] = await revisions(http, plan["id"])
     assert (first["number"], first["actor_kind"], first["actor_label"]) == (1, "user", "You")
+
+
+async def test_sets_by_muscle_comes_from_the_library(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine, seeded_library: None
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    async with owner_engine.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT slug, primary_muscles, secondary_muscles FROM exercises")
+        )
+        library = {slug: ExerciseInfo(primary, secondary) for slug, primary, secondary in rows}
+    expected = weekly_sets_by_muscle(PlanDocument.model_validate(REFERENCE), library)
+    assert expected  # the seeded library knows the reference plan's exercises
+    assert plan["prediction"]["sets_by_muscle"] == expected
+
+
+async def test_settings_change_the_prediction(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    items = sum(len(section["items"]) for w in REFERENCE["workouts"] for section in w["sections"])
+    settings = (await http.get("/api/v1/me/settings")).json()
+    assert settings["default_setup_s"] == 60  # the default the prediction used so far
+    changed = {**settings, "default_setup_s": 0}
+    assert (await http.put("/api/v1/me/settings", json=changed)).status_code == 200
+    no_setup = (await http.get(f"{PLANS}/{plan['id']}")).json()["prediction"]
+    assert no_setup["week_total_s"] == plan["prediction"]["week_total_s"] - 60 * items
+    slower = {**changed, "default_seconds_per_rep": 6}
+    assert (await http.put("/api/v1/me/settings", json=slower)).status_code == 200
+    slow = (await http.get(f"{PLANS}/{plan['id']}")).json()["prediction"]
+    assert slow["week_total_s"] > no_setup["week_total_s"]
 
 
 async def test_patch_updates_the_prediction(signed_in_client: SignedInClient) -> None:
