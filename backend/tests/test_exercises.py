@@ -1,0 +1,172 @@
+"""Exercise search, detail and custom exercises over the API."""
+
+from typing import Any
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import SignedInClient
+from gymtracker.users.export import RESERVED_NAMES, register_exporter
+
+pytestmark = pytest.mark.usefixtures("seeded_library")
+
+CUSTOM = {
+    "name": "Sled Drag",
+    "equipment": "other",
+    "body_region": "lower",
+    "measure": "weight_reps",
+    "primary_muscles": ["quadriceps"],
+    "cues": ["Lean into the harness"],
+}
+
+
+async def names(http: httpx2.AsyncClient, **params: Any) -> list[str]:
+    response = await http.get("/api/v1/exercises", params=params)
+    assert response.status_code == 200, response.text
+    return [row["name"] for row in response.json()]
+
+
+async def test_search_prefix_beats_fuzzy(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    # The dataset has no exercise called exactly "Bench Press", so these are its equivalents:
+    # a name that starts with "Bench Press" must beat names that only contain the word.
+    found = await names(http, q="bench")
+    assert found.index("Bench Press - Powerlifting") < found.index("Close-Grip Barbell Bench Press")
+    assert "Barbell Squat" not in found  # unrelated entries are not returned at all
+
+
+async def test_search_exact_name_first_and_typo_tolerant(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    assert (await names(http, q="plank"))[0] == "Plank"
+    assert (await names(http, q="Pushups"))[0] == "Pushups"
+    assert "Barbell Squat" in await names(http, q="barbel squta")  # trigram similarity
+
+
+async def test_search_finds_aliases_and_ignores_punctuation(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("a@example.org")
+    assert "Chin Tuck" in await names(http, q="neck retraction")  # an alias, not the name
+    assert await names(http, q="%_\\") == []  # LIKE wildcards never match everything
+    assert await names(http, q="!!!") == []
+
+
+async def test_search_filters_by_muscle_and_equipment(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    chest = await names(http, muscle="chest")
+    assert "Dumbbell Bench Press" in chest
+    assert "Barbell Squat" not in chest
+    assert all(name != "Barbell Squat" for name in await names(http, equipment="dumbbell"))
+    both = await names(http, muscle="chest", equipment="dumbbell")
+    assert "Dumbbell Bench Press" in both
+    assert "Barbell Bench Press - Medium Grip" not in both  # barbell, not dumbbell
+    two = await names(http, muscle=["chest", "quadriceps"], equipment="barbell")
+    assert "Barbell Squat" in two
+    assert "Barbell Bench Press - Medium Grip" in two
+    assert await names(http, q="squat", muscle="chest") == []
+    assert "Plank" in await names(http, pattern="static")
+
+
+async def test_muscles_and_equipment_lists(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    muscles = (await http.get("/api/v1/muscles")).json()
+    assert "chest" in muscles
+    assert muscles == sorted(set(muscles))
+    equipment = (await http.get("/api/v1/equipment")).json()
+    assert {"barbell", "dumbbell", "kettlebell", "none"} <= set(equipment)
+
+
+async def test_detail_has_substitutions_with_reasons(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    detail = (await http.get("/api/v1/exercises/barbell_squat")).json()
+    assert detail["name"] == "Barbell Squat"
+    assert detail["instructions"]
+    swaps = {swap["slug"]: swap for swap in detail["substitutions"]}
+    assert {"goblet_squat", "leg_press", "spanish-squat"} <= set(swaps)
+    assert swaps["spanish-squat"]["name"] == "Spanish Squat"
+    assert swaps["goblet_squat"]["reason"]
+    assert (await http.get("/api/v1/exercises/nope")).json()["error"][
+        "code"
+    ] == "exercise_not_found"
+
+
+async def test_custom_exercise_lifecycle(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    created = await http.post("/api/v1/exercises", json=CUSTOM)
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["slug"].startswith("custom-")
+    assert len(body["slug"]) == len("custom-") + 8
+    assert (body["source"], body["is_custom"], body["name"]) == ("user", True, "Sled Drag")
+
+    assert "Sled Drag" in await names(http, q="sled")
+    changed = await http.put(
+        f"/api/v1/exercises/{body['slug']}", json={**CUSTOM, "name": "Sled Push"}
+    )
+    assert changed.status_code == 200
+    assert changed.json()["name"] == "Sled Push"
+    assert "Sled Push" in await names(http, q="sled")
+
+    assert (await http.delete(f"/api/v1/exercises/{body['slug']}")).status_code == 204
+    assert await names(http, q="sled") == []
+
+
+async def test_custom_exercise_rejects_bad_input(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    for bad in (
+        {**CUSTOM, "measure": "furlongs"},
+        {**CUSTOM, "primary_muscles": []},
+        {"name": "x"},
+    ):
+        response = await http.post("/api/v1/exercises", json=bad)
+        assert response.status_code == 422
+
+
+async def test_custom_exercise_private(signed_in_client: SignedInClient) -> None:
+    a = await signed_in_client("a@example.org")
+    b = await signed_in_client("b@example.org")
+    slug = (await a.post("/api/v1/exercises", json=CUSTOM)).json()["slug"]
+
+    assert "Sled Drag" not in await names(b, q="sled")
+    assert (await b.get(f"/api/v1/exercises/{slug}")).status_code == 404
+    assert (await b.put(f"/api/v1/exercises/{slug}", json=CUSTOM)).status_code == 404
+    assert (await b.delete(f"/api/v1/exercises/{slug}")).status_code == 404
+    # A's exercise is untouched
+    assert (await a.get(f"/api/v1/exercises/{slug}")).status_code == 200
+    assert "Sled Drag" in await names(a, q="sled")
+
+
+async def test_global_exercise_not_editable(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    for slug in ("barbell_squat", "dead-bug"):
+        put = await http.put(f"/api/v1/exercises/{slug}", json=CUSTOM)
+        assert put.status_code == 403
+        assert put.json()["error"]["code"] == "not_editable"
+        assert (await http.delete(f"/api/v1/exercises/{slug}")).status_code == 403
+    assert "Barbell Squat" in await names(http, q="barbell squat")
+
+
+def test_requires_sign_in(client: TestClient) -> None:
+    assert client.get("/api/v1/exercises").status_code == 401
+    assert client.get("/api/v1/exercises/barbell_squat").status_code == 401
+    assert client.get("/api/v1/muscles").status_code == 401
+
+
+async def test_export_contains_only_own_custom_exercises(signed_in_client: SignedInClient) -> None:
+    a = await signed_in_client("a@example.org")
+    b = await signed_in_client("b@example.org")
+    await a.post("/api/v1/exercises", json=CUSTOM)
+    await b.post("/api/v1/exercises", json={**CUSTOM, "name": "Prowler Push"})
+    exported = (await a.get("/api/v1/me/export")).json()
+    assert [row["name"] for row in exported["custom_exercises"]] == ["Sled Drag"]
+
+
+def test_exporters_cannot_take_reserved_names() -> None:
+    async def nothing(_: Any) -> list[dict[str, Any]]:
+        return []
+
+    for name in RESERVED_NAMES:
+        with pytest.raises(ValueError, match="reserved"):
+            register_exporter(name, nothing)
+    assert {"user", "settings", "exported_at"} == RESERVED_NAMES

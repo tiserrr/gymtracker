@@ -13,3 +13,6 @@ dist/
 playwright-report/
 test-results/
 coverage/
+
+# Downloaded exercise images (seeded into the media directory)
+/media/

@@ -28,9 +28,15 @@ _exporters: dict[str, Exporter] = {}
 DEFAULT_SECTIONS = ("custom_exercises", "plans", "sessions")
 
 
+# Sections of the export that are not exporter output; an exporter may not overwrite them.
+RESERVED_NAMES = frozenset({"user", "settings", "exported_at"})
+
+
 def register_exporter(name: str, exporter: Exporter) -> None:
     """Add a section to the export. The exporter gets the caller's transaction, so row-level
     security limits it to their rows."""
+    if name in RESERVED_NAMES:
+        raise ValueError(f"{name!r} is a reserved export section")
     _exporters[name] = exporter
 
 

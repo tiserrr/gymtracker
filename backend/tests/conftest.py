@@ -1,3 +1,4 @@
+import json
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -13,10 +14,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
 from gymtracker.config import Settings
 from gymtracker.db.engine import async_url, dispose_engine, init_engine, system_db
+from gymtracker.exercises.seed import load_custom_exercises, load_library, load_substitutions
 from gymtracker.main import create_app
 from gymtracker.users.models import User
 
@@ -227,3 +229,23 @@ async def signed_in_client(app: FastAPI, sign_in: SignIn) -> AsyncIterator[Signe
     yield _make
     for http in clients:
         await http.aclose()
+
+
+SAMPLE_DATASET = BACKEND_DIR / "tests" / "data" / "free-exercise-sample.json"
+
+
+@pytest.fixture
+def sample_dataset() -> list[dict[str, Any]]:
+    """Real records copied from free-exercise-db at the pinned commit (Unlicense)."""
+    dataset: list[dict[str, Any]] = json.loads(SAMPLE_DATASET.read_text("utf-8"))
+    return dataset
+
+
+@pytest.fixture
+async def seeded_library(owner_engine: AsyncEngine, sample_dataset: list[dict[str, Any]]) -> None:
+    """Load the sample records plus our own YAML into the shared library, offline.
+
+    Uses the owner connection, as the real seed does: the app role cannot write shared rows.
+    """
+    async with async_sessionmaker(owner_engine)() as session, session.begin():
+        await load_library(session, sample_dataset, load_custom_exercises(), load_substitutions())
