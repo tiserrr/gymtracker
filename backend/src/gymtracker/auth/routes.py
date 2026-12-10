@@ -1,7 +1,6 @@
 """Sign-in routes: `/api/v1/auth/...`."""
 
 import logging
-from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -67,7 +66,7 @@ class SettingsOut(BaseModel):
     timezone: str
     locale: str
     increments: dict[str, Any]
-    default_seconds_per_rep: Decimal
+    default_seconds_per_rep: float
     default_setup_s: int
 
 

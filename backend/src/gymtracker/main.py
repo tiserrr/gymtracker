@@ -16,6 +16,7 @@ from gymtracker.db.engine import dispose_engine, init_engine
 from gymtracker.email.sender import get_email_sender
 from gymtracker.errors import install_error_handlers
 from gymtracker.ratelimit import RateLimits
+from gymtracker.users import consent, delete, export, settings_routes
 
 API_PREFIX = "/api/v1"
 
@@ -70,5 +71,7 @@ def create_app(
         return {"status": "ok"}
 
     api.include_router(auth_router)
+    for users_router in (settings_routes.router, consent.router, export.router, delete.router):
+        api.include_router(users_router)
     app.include_router(api)
     return app

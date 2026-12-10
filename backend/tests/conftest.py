@@ -203,3 +203,27 @@ def sign_in(mailbox: Mailbox) -> SignIn:
         return body
 
     return _sign_in
+
+
+SignedInClient = Callable[[str], Awaitable[httpx2.AsyncClient]]
+
+
+@pytest.fixture
+async def signed_in_client(app: FastAPI, sign_in: SignIn) -> AsyncIterator[SignedInClient]:
+    """Make a client of its own (its own cookie jar) signed in as `email`.
+
+    It sends the session's CSRF token on every request, so tests can call write routes directly.
+    """
+    clients: list[httpx2.AsyncClient] = []
+
+    async def _make(email: str) -> httpx2.AsyncClient:
+        transport = httpx2.ASGITransport(app=app, client=("203.0.113.9", 50000))
+        http = httpx2.AsyncClient(transport=transport, base_url="https://testserver")
+        clients.append(http)
+        me = await sign_in(http, email)
+        http.headers["X-CSRF-Token"] = me["csrf_token"]
+        return http
+
+    yield _make
+    for http in clients:
+        await http.aclose()
