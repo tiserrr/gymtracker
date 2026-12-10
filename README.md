@@ -13,4 +13,9 @@ make dev     # database and mail catcher in Docker, API on :8000, web app on :51
 make check   # lint, type-check and test backend and frontend (what CI runs)
 ```
 
+`make check` runs the backend tests against the dev PostgreSQL, so start it first with
+`docker compose -f deploy/docker-compose.dev.yml up -d --wait` (or `make dev`). If the database
+volume predates a change to its init scripts, reset it with `docker compose -f
+deploy/docker-compose.dev.yml down -v`.
+
 See `docs/` for the design spec, build plans and decision records.

@@ -16,7 +16,7 @@ jobs:
         image: pgvector/pgvector:pg17
         env:
           POSTGRES_USER: gymtracker
-          POSTGRES_PASSWORD: ci
+          POSTGRES_PASSWORD: dev
           POSTGRES_DB: gymtracker_test
         ports:
           - 5432:5432
@@ -46,4 +46,6 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: cd backend && uv sync --frozen
       - run: cd frontend && pnpm install --frozen-lockfile
+      # Service containers cannot mount files, so create the app role here (same script as dev).
+      - run: psql postgresql://gymtracker:dev@localhost:5432/gymtracker_test -f backend/src/gymtracker/db/roles.sql
       - run: make check

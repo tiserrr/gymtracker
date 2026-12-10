@@ -5,23 +5,25 @@ COMPOSE_DEV := docker compose -f deploy/docker-compose.dev.yml
 
 # Throwaway local-only values; the dev database holds invented data and is never exposed.
 DEV_ENV := GT_ENVIRONMENT=dev \
-	GT_DATABASE_URL=postgresql://gymtracker:dev@localhost:5432/gymtracker \
+	GT_DATABASE_URL=postgresql://gymtracker_app:dev@localhost:5432/gymtracker \
 	GT_DATABASE_OWNER_URL=postgresql://gymtracker:dev@localhost:5432/gymtracker \
 	GT_PUBLIC_URL=http://localhost:5173 \
 	GT_SECRET_KEY=dev-only-not-a-secret \
 	GT_EMAIL_BACKEND=console
 
-.PHONY: dev check e2e gen-api backend-check frontend-check
+.PHONY: dev check migrate-roundtrip e2e gen-api backend-check frontend-check
 
 # Database and mail catcher in Docker, API on :8000, Vite on :5173 proxying /api.
 dev:
 	$(COMPOSE_DEV) up -d --wait
-	@echo "Migrations: none yet (database arrives in Task 2)."
+	cd backend && $(DEV_ENV) uv run alembic upgrade head
 	@trap 'kill 0' INT TERM EXIT; \
 	(cd backend && $(DEV_ENV) uv run uvicorn gymtracker.main:create_app --factory --reload --port 8000) & \
 	(cd frontend && pnpm dev) & \
 	wait
 
+# The backend tests need the dev database: run `docker compose -f deploy/docker-compose.dev.yml up -d --wait`
+# (or `make dev`) first. CI provides the same database as a service container.
 check: backend-check frontend-check
 
 backend-check:
@@ -40,3 +42,7 @@ e2e:
 
 gen-api:
 	@echo "API client generation is added in a later task." >&2; exit 1
+
+# Migration round trip used while developing migrations (not part of `make check`).
+migrate-roundtrip:
+	cd backend && $(DEV_ENV) uv run alembic downgrade base && $(DEV_ENV) uv run alembic upgrade head
