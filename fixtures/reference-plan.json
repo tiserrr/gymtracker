@@ -1,0 +1,1629 @@
+{
+  "name": "Reference full-body plan",
+  "notes": "## Week\n\nTrain Monday, Wednesday and Friday. Tuesday and Thursday are walking or mobility days; Saturday and Sunday are a full rest day.\n\n## Stop signals\n\nStop the set and rest if you feel sharp pain, numbness or tingling, dizziness, or chest tightness. If it does not settle, talk to a health professional.",
+  "schedule": "weekdays",
+  "started_on": "2026-01-05",
+  "deload": {
+    "every_weeks": 7,
+    "set_factor": 0.5
+  },
+  "ramp_up": [
+    {
+      "until_week": 2,
+      "percent": 50
+    },
+    {
+      "until_week": 4,
+      "percent": 65
+    },
+    {
+      "until_week": 6,
+      "percent": 80
+    },
+    {
+      "until_week": 8,
+      "percent": 100
+    }
+  ],
+  "substitutions": [
+    {
+      "avoid": "barbell_deadlift",
+      "use": "romanian_deadlift",
+      "reason": "Gentler on the lower back"
+    },
+    {
+      "avoid": "barbell_shoulder_press",
+      "use": "dumbbell_shoulder_press",
+      "reason": "Lets each arm find its own path"
+    },
+    {
+      "avoid": "Upright rows",
+      "use": "face_pull",
+      "reason": "Less pinching at the front of the shoulder"
+    },
+    {
+      "avoid": "dumbbell_lunges",
+      "use": "leg_press",
+      "reason": "Steadier on tired knees"
+    }
+  ],
+  "workouts": [
+    {
+      "id": "5f02a59c-3de6-5fc8-8bec-79ba63b30ce7",
+      "name": "Day A: squat and push",
+      "weekday": 0,
+      "notes": "Keep every set one or two reps short of failure.",
+      "sections": [
+        {
+          "id": "5a607358-c8d5-5c07-b737-3900d205e656",
+          "name": "Warm-up",
+          "items": [
+            {
+              "type": "exercise",
+              "id": "d89c9e66-d25e-578e-b16a-404bc2b8108c",
+              "exercise": "cat-cow",
+              "sets": [
+                {
+                  "id": "d353c55f-3602-5ade-b450-4cf511d83f19",
+                  "target": {
+                    "kind": "time",
+                    "min_s": 30,
+                    "max_s": 40
+                  },
+                  "weight_kg": null,
+                  "rest_s": 0,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "Move slowly with your breathing",
+              "notes": "",
+              "protects": []
+            },
+            {
+              "type": "exercise",
+              "id": "3f451a0f-b716-531a-91e6-87a312b6c919",
+              "exercise": "bird-dog",
+              "sets": [
+                {
+                  "id": "bcbc8cbc-5bc8-58cc-8c63-c9ca89b89226",
+                  "target": {
+                    "kind": "time",
+                    "min_s": 20,
+                    "max_s": 30
+                  },
+                  "weight_kg": null,
+                  "rest_s": 15,
+                  "side": "each"
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": "right",
+              "cues": "Hips stay level",
+              "notes": "",
+              "protects": []
+            },
+            {
+              "type": "exercise",
+              "id": "e63d12cf-ae7e-567f-bb90-7f7641d04b29",
+              "exercise": "band_pull_apart",
+              "sets": [
+                {
+                  "id": "cf6d2f5f-51d7-517b-b0bf-0cdc3d70a19d",
+                  "target": {
+                    "kind": "reps",
+                    "min": 15,
+                    "max": 20
+                  },
+                  "weight_kg": null,
+                  "rest_s": 30,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "Squeeze shoulder blades together",
+              "notes": "",
+              "protects": []
+            },
+            {
+              "type": "exercise",
+              "id": "87db9a1b-b5ad-5c47-af37-ad9d2464f9a1",
+              "exercise": "wall-slide",
+              "sets": [
+                {
+                  "id": "21881665-66c2-52a1-a063-c5ebe7d58374",
+                  "target": {
+                    "kind": "reps",
+                    "min": 8,
+                    "max": 10
+                  },
+                  "weight_kg": null,
+                  "rest_s": 30,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "",
+              "protects": [
+                "shoulder"
+              ]
+            },
+            {
+              "type": "exercise",
+              "id": "a7ca46ea-b4bc-5352-98c9-4e8741ea02d1",
+              "exercise": "glute-bridge-single-leg",
+              "sets": [
+                {
+                  "id": "0dff7fe9-c3e3-54b4-8f95-a6b251e6ea4c",
+                  "target": {
+                    "kind": "reps",
+                    "min": 8,
+                    "max": 10
+                  },
+                  "weight_kg": null,
+                  "rest_s": 15,
+                  "side": "each"
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "",
+              "protects": [
+                "lower back"
+              ]
+            },
+            {
+              "type": "exercise",
+              "id": "79954dad-4888-5ac8-8adb-c07f24cd25e9",
+              "exercise": "chin-tuck",
+              "sets": [
+                {
+                  "id": "7e948507-3587-521e-b9f9-0af75cbf56d9",
+                  "target": {
+                    "kind": "reps",
+                    "min": 8,
+                    "max": 10
+                  },
+                  "weight_kg": null,
+                  "rest_s": 30,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "Small, calm movement",
+              "notes": "",
+              "protects": [
+                "neck"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "d9e6db06-57b8-5a33-a09c-4594bfc51f82",
+          "name": "Main",
+          "items": [
+            {
+              "type": "exercise",
+              "id": "5a4b7f13-feb2-58d6-a972-892a28721a5d",
+              "exercise": "barbell_squat",
+              "sets": [
+                {
+                  "id": "d7ad3e43-b3f1-568f-89da-c757343cc025",
+                  "target": {
+                    "kind": "reps",
+                    "min": 6,
+                    "max": 8
+                  },
+                  "weight_kg": "60",
+                  "rest_s": 150,
+                  "side": null
+                },
+                {
+                  "id": "481f0149-17ae-5f60-97fc-b39580d43de3",
+                  "target": {
+                    "kind": "reps",
+                    "min": 6,
+                    "max": 8
+                  },
+                  "weight_kg": "70",
+                  "rest_s": 150,
+                  "side": null
+                },
+                {
+                  "id": "5912eea2-5457-5e45-8491-11b38cd72acc",
+                  "target": {
+                    "kind": "reps",
+                    "min": 6,
+                    "max": 8
+                  },
+                  "weight_kg": "80",
+                  "rest_s": 150,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": true,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  },
+                  {
+                    "percent": 80,
+                    "reps": 6
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": "5",
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": 8.0,
+              "tempo": "3-2-3",
+              "start_side": null,
+              "cues": "Brace first, then lower for three counts",
+              "notes": "",
+              "protects": [
+                "knees"
+              ]
+            },
+            {
+              "type": "group",
+              "id": "824d867f-376d-5864-b80b-adee54ded0ba",
+              "kind": "superset",
+              "rounds": 3,
+              "rest_after_round_s": 90,
+              "members": [
+                {
+                  "id": "ec08aadd-6061-541f-a0f7-bc29ee72119c",
+                  "exercise": "barbell_bench_press_-_medium_grip",
+                  "target": {
+                    "kind": "reps",
+                    "min": 6,
+                    "max": 8
+                  },
+                  "weight_kg": "50",
+                  "side": null,
+                  "cues": "Shoulder blades back and down"
+                },
+                {
+                  "id": "a0a659c0-d912-5802-b007-e555c6db44de",
+                  "exercise": "bent_over_barbell_row",
+                  "target": {
+                    "kind": "reps",
+                    "min": 6,
+                    "max": 8
+                  },
+                  "weight_kg": "45",
+                  "side": null,
+                  "cues": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "b35a419d-c7eb-56dc-86ba-bd9c11298865",
+          "name": "Accessory",
+          "items": [
+            {
+              "type": "group",
+              "id": "4010029f-125d-50cf-9288-ecd4cf425990",
+              "kind": "superset",
+              "rounds": 3,
+              "rest_after_round_s": 60,
+              "members": [
+                {
+                  "id": "fa6c14cc-0c2f-505f-9325-cd2e01e4512f",
+                  "exercise": "seated_cable_rows",
+                  "target": {
+                    "kind": "reps",
+                    "min": 12,
+                    "max": 15
+                  },
+                  "weight_kg": "35",
+                  "side": null,
+                  "cues": "Same machine, swap the handle"
+                },
+                {
+                  "id": "cc45bfd8-982f-5e68-844e-7b3b7aed30ae",
+                  "exercise": "triceps_pushdown",
+                  "target": {
+                    "kind": "reps",
+                    "min": 12,
+                    "max": 15
+                  },
+                  "weight_kg": "20",
+                  "side": null,
+                  "cues": ""
+                }
+              ]
+            },
+            {
+              "type": "exercise",
+              "id": "da5c3d64-da0b-53c5-ad46-8808f6aec929",
+              "exercise": "one-arm_dumbbell_row",
+              "sets": [
+                {
+                  "id": "c7b6cae5-d434-583b-85b9-953d288f910d",
+                  "target": {
+                    "kind": "reps",
+                    "min": 10,
+                    "max": 12
+                  },
+                  "weight_kg": "20",
+                  "rest_s": 45,
+                  "side": "each"
+                },
+                {
+                  "id": "3d63baee-38d2-56a9-a69e-e0194bf1e5eb",
+                  "target": {
+                    "kind": "reps",
+                    "min": 10,
+                    "max": 12
+                  },
+                  "weight_kg": "20",
+                  "rest_s": 45,
+                  "side": "each"
+                },
+                {
+                  "id": "29aefb9b-12e8-5193-84a0-0a1c1ba0fa69",
+                  "target": {
+                    "kind": "reps",
+                    "min": 10,
+                    "max": 12
+                  },
+                  "weight_kg": "20",
+                  "rest_s": 45,
+                  "side": "each"
+                },
+                {
+                  "id": "ec619113-b7ed-554a-b7db-4922159f641e",
+                  "target": {
+                    "kind": "reps",
+                    "min": 10,
+                    "max": 12
+                  },
+                  "weight_kg": "20",
+                  "rest_s": 45,
+                  "side": "right"
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": "2.5",
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": "right",
+              "cues": "",
+              "notes": "Right side gets one extra set; start with the right.",
+              "protects": [
+                "upper back"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "07500e8e-f824-5872-acc5-2956be8c97bb",
+          "name": "Finisher",
+          "items": [
+            {
+              "type": "exercise",
+              "id": "5f5685b7-da84-5eb1-a81f-6e5c8517d806",
+              "exercise": "bicycling",
+              "sets": [
+                {
+                  "id": "c23ad49b-ffec-589a-8aab-5c1cff07b3e8",
+                  "target": {
+                    "kind": "intervals",
+                    "rounds": 6,
+                    "work_s": 20,
+                    "easy_s": 40
+                  },
+                  "weight_kg": null,
+                  "rest_s": 0,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "Hard for 20 seconds, easy for 40.",
+              "protects": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4c2b9d0e-3743-5102-8baf-ad0c7f751b05",
+      "name": "Day B: hinge and press",
+      "weekday": 2,
+      "notes": "Take extra rest if the lower back feels tight.",
+      "sections": [
+        {
+          "id": "4452022d-2fc2-5ff8-a796-7bbdb43de5c2",
+          "name": "Warm-up",
+          "items": [
+            {
+              "type": "exercise",
+              "id": "2667cb7e-8227-5ceb-bcd9-5d8303f6b2f5",
+              "exercise": "cat-cow",
+              "sets": [
+                {
+                  "id": "2b87195c-0bad-588d-a265-426b50b64c43",
+                  "target": {
+                    "kind": "time",
+                    "min_s": 30,
+                    "max_s": 40
+                  },
+                  "weight_kg": null,
+                  "rest_s": 0,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "Move slowly with your breathing",
+              "notes": "",
+              "protects": []
+            },
+            {
+              "type": "exercise",
+              "id": "63ff91be-03b4-5408-bd74-1cbf2d86239e",
+              "exercise": "bird-dog",
+              "sets": [
+                {
+                  "id": "4c1b3658-1917-596f-8d07-5308d32f1b13",
+                  "target": {
+                    "kind": "time",
+                    "min_s": 20,
+                    "max_s": 30
+                  },
+                  "weight_kg": null,
+                  "rest_s": 15,
+                  "side": "each"
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": "right",
+              "cues": "Hips stay level",
+              "notes": "",
+              "protects": []
+            },
+            {
+              "type": "exercise",
+              "id": "f7b7a1d0-fb58-5b8d-a275-5c10dbfa1ac1",
+              "exercise": "band_pull_apart",
+              "sets": [
+                {
+                  "id": "e430675e-657c-525e-9e7b-8a15563e988e",
+                  "target": {
+                    "kind": "reps",
+                    "min": 15,
+                    "max": 20
+                  },
+                  "weight_kg": null,
+                  "rest_s": 30,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "Squeeze shoulder blades together",
+              "notes": "",
+              "protects": []
+            },
+            {
+              "type": "exercise",
+              "id": "0220eaef-5075-5ebe-adff-a0a34eaddee6",
+              "exercise": "wall-slide",
+              "sets": [
+                {
+                  "id": "15c6a27f-5790-5511-b8d8-a716006f508b",
+                  "target": {
+                    "kind": "reps",
+                    "min": 8,
+                    "max": 10
+                  },
+                  "weight_kg": null,
+                  "rest_s": 30,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "",
+              "protects": [
+                "shoulder"
+              ]
+            },
+            {
+              "type": "exercise",
+              "id": "2bb2d84c-8929-5008-a1f5-45a6aaaaee51",
+              "exercise": "glute-bridge-single-leg",
+              "sets": [
+                {
+                  "id": "7f287d80-174e-5824-a1c9-98869b42cd9e",
+                  "target": {
+                    "kind": "reps",
+                    "min": 8,
+                    "max": 10
+                  },
+                  "weight_kg": null,
+                  "rest_s": 15,
+                  "side": "each"
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "",
+              "protects": [
+                "lower back"
+              ]
+            },
+            {
+              "type": "exercise",
+              "id": "4c12ddff-d4e8-5e44-9e11-f7180c9be50c",
+              "exercise": "chin-tuck",
+              "sets": [
+                {
+                  "id": "89419ef6-1352-540c-99a6-5a925e64560d",
+                  "target": {
+                    "kind": "reps",
+                    "min": 8,
+                    "max": 10
+                  },
+                  "weight_kg": null,
+                  "rest_s": 30,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "Small, calm movement",
+              "notes": "",
+              "protects": [
+                "neck"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "ace11bc1-1ece-5762-a942-a4309f5b6834",
+          "name": "Main",
+          "items": [
+            {
+              "type": "exercise",
+              "id": "5cfe9733-5509-57c7-b159-4584f7815978",
+              "exercise": "romanian_deadlift",
+              "sets": [
+                {
+                  "id": "3b266f0b-1e10-59f1-b716-a4bb7fc23e6e",
+                  "target": {
+                    "kind": "reps",
+                    "min": 6,
+                    "max": 8
+                  },
+                  "weight_kg": "60",
+                  "rest_s": 150,
+                  "side": null
+                },
+                {
+                  "id": "9481fbad-2c5d-5bb8-85f5-3c29318fb552",
+                  "target": {
+                    "kind": "reps",
+                    "min": 6,
+                    "max": 8
+                  },
+                  "weight_kg": "70",
+                  "rest_s": 150,
+                  "side": null
+                },
+                {
+                  "id": "83e9b188-1eea-5eb9-9d5c-6176eef8d228",
+                  "target": {
+                    "kind": "reps",
+                    "min": 6,
+                    "max": 8
+                  },
+                  "weight_kg": "80",
+                  "rest_s": 150,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": "5",
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "Hips back, long spine",
+              "notes": "",
+              "protects": [
+                "lower back"
+              ]
+            },
+            {
+              "type": "exercise",
+              "id": "c034f327-e69d-5803-8c98-7a1697c5463c",
+              "exercise": "dumbbell_shoulder_press",
+              "sets": [
+                {
+                  "id": "2780f5c3-9c27-587f-b58c-cbf5e8948f69",
+                  "target": {
+                    "kind": "reps",
+                    "min": 12,
+                    "max": 15
+                  },
+                  "weight_kg": "12",
+                  "rest_s": 90,
+                  "side": null
+                },
+                {
+                  "id": "eafab3c2-0ab2-53bd-8dce-460a80fe3ddc",
+                  "target": {
+                    "kind": "reps",
+                    "min": 12,
+                    "max": 15
+                  },
+                  "weight_kg": "12",
+                  "rest_s": 90,
+                  "side": null
+                },
+                {
+                  "id": "6bb4f213-ad60-5a88-b8b1-e79ee96a9dfb",
+                  "target": {
+                    "kind": "reps",
+                    "min": 12,
+                    "max": 15
+                  },
+                  "weight_kg": "12",
+                  "rest_s": 90,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": "2",
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "",
+              "protects": []
+            }
+          ]
+        },
+        {
+          "id": "87c8f41d-5360-595c-928b-2ab8d0ea3cc3",
+          "name": "Accessory",
+          "items": [
+            {
+              "type": "group",
+              "id": "13517743-c543-5b43-aab7-e41fa0551807",
+              "kind": "superset",
+              "rounds": 3,
+              "rest_after_round_s": 60,
+              "members": [
+                {
+                  "id": "c4a4eeba-42fa-52dd-a57a-8d62ac7aec36",
+                  "exercise": "face_pull",
+                  "target": {
+                    "kind": "reps",
+                    "min": 12,
+                    "max": 15
+                  },
+                  "weight_kg": "15",
+                  "side": null,
+                  "cues": "Pull to eye level"
+                },
+                {
+                  "id": "f0fc631e-f18a-5764-b169-a2a502279da2",
+                  "exercise": "side_lateral_raise",
+                  "target": {
+                    "kind": "reps",
+                    "min": 12,
+                    "max": 15
+                  },
+                  "weight_kg": "6",
+                  "side": null,
+                  "cues": ""
+                }
+              ]
+            },
+            {
+              "type": "exercise",
+              "id": "3cbcf781-d6e2-5846-9deb-bf3966576ed4",
+              "exercise": "side-plank",
+              "sets": [
+                {
+                  "id": "5e9df0d0-c955-5ef9-8638-a3c7ceec82b9",
+                  "target": {
+                    "kind": "time",
+                    "min_s": 30,
+                    "max_s": 40
+                  },
+                  "weight_kg": null,
+                  "rest_s": 30,
+                  "side": "each"
+                },
+                {
+                  "id": "6d81ac77-3056-5122-9148-a034c9334531",
+                  "target": {
+                    "kind": "time",
+                    "min_s": 30,
+                    "max_s": 40
+                  },
+                  "weight_kg": null,
+                  "rest_s": 30,
+                  "side": "each"
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "",
+              "protects": [
+                "lower back"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "2e999d31-5623-590a-ba20-0b6bb79e4c81",
+          "name": "Finisher",
+          "items": [
+            {
+              "type": "exercise",
+              "id": "6ae3e06c-8364-59c4-9f8c-503406415d48",
+              "exercise": "rowing_stationary",
+              "sets": [
+                {
+                  "id": "08da6f9c-49f7-5692-91b5-e5e18ea7d42e",
+                  "target": {
+                    "kind": "distance",
+                    "meters": 250,
+                    "estimated_s": 70
+                  },
+                  "weight_kg": null,
+                  "rest_s": 60,
+                  "side": null
+                },
+                {
+                  "id": "39f4424a-f375-5f2e-b007-ce1fa6a76424",
+                  "target": {
+                    "kind": "distance",
+                    "meters": 250,
+                    "estimated_s": 70
+                  },
+                  "weight_kg": null,
+                  "rest_s": 60,
+                  "side": null
+                },
+                {
+                  "id": "3ad2e49c-c2de-5df2-a682-02960c26dfcf",
+                  "target": {
+                    "kind": "distance",
+                    "meters": 250,
+                    "estimated_s": 70
+                  },
+                  "weight_kg": null,
+                  "rest_s": 60,
+                  "side": null
+                },
+                {
+                  "id": "2b390018-8906-5620-acfa-873d2d0e7e8a",
+                  "target": {
+                    "kind": "distance",
+                    "meters": 250,
+                    "estimated_s": 70
+                  },
+                  "weight_kg": null,
+                  "rest_s": 60,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "Steady strong pace.",
+              "protects": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cec940ba-d91a-54fe-bee8-a0690aa52d54",
+      "name": "Day C: pull and legs",
+      "weekday": 4,
+      "notes": "",
+      "sections": [
+        {
+          "id": "06958ec5-7704-583c-be62-c264ded19011",
+          "name": "Warm-up",
+          "items": [
+            {
+              "type": "exercise",
+              "id": "9a2a61c7-2697-50a8-8b9f-ff8e0a030fea",
+              "exercise": "cat-cow",
+              "sets": [
+                {
+                  "id": "e76c9f1a-318c-5142-8525-cff699e4d8e1",
+                  "target": {
+                    "kind": "time",
+                    "min_s": 30,
+                    "max_s": 40
+                  },
+                  "weight_kg": null,
+                  "rest_s": 0,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "Move slowly with your breathing",
+              "notes": "",
+              "protects": []
+            },
+            {
+              "type": "exercise",
+              "id": "7a8c6487-8210-5aa5-a7d5-002d130cc174",
+              "exercise": "bird-dog",
+              "sets": [
+                {
+                  "id": "bf63fd99-b298-52d7-8c7d-4df21cd41f93",
+                  "target": {
+                    "kind": "time",
+                    "min_s": 20,
+                    "max_s": 30
+                  },
+                  "weight_kg": null,
+                  "rest_s": 15,
+                  "side": "each"
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": "right",
+              "cues": "Hips stay level",
+              "notes": "",
+              "protects": []
+            },
+            {
+              "type": "exercise",
+              "id": "ee34feb1-5b09-5227-942f-253e5a3c3eb8",
+              "exercise": "band_pull_apart",
+              "sets": [
+                {
+                  "id": "fbca5feb-16e0-58e9-b4c0-a421775cf72a",
+                  "target": {
+                    "kind": "reps",
+                    "min": 15,
+                    "max": 20
+                  },
+                  "weight_kg": null,
+                  "rest_s": 30,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "Squeeze shoulder blades together",
+              "notes": "",
+              "protects": []
+            },
+            {
+              "type": "exercise",
+              "id": "feb41c52-70e8-5620-95ae-8f26308467f4",
+              "exercise": "wall-slide",
+              "sets": [
+                {
+                  "id": "5b8f37b3-d9e9-5e78-9bbb-c328727af663",
+                  "target": {
+                    "kind": "reps",
+                    "min": 8,
+                    "max": 10
+                  },
+                  "weight_kg": null,
+                  "rest_s": 30,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "",
+              "protects": [
+                "shoulder"
+              ]
+            },
+            {
+              "type": "exercise",
+              "id": "a36da5e7-98a7-5a70-869e-9dc661d099b3",
+              "exercise": "glute-bridge-single-leg",
+              "sets": [
+                {
+                  "id": "4ef6bf20-4296-58b0-8b60-8d50b0113189",
+                  "target": {
+                    "kind": "reps",
+                    "min": 8,
+                    "max": 10
+                  },
+                  "weight_kg": null,
+                  "rest_s": 15,
+                  "side": "each"
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "",
+              "protects": [
+                "lower back"
+              ]
+            },
+            {
+              "type": "exercise",
+              "id": "09c0c786-b49b-5443-b88d-27c90cea7c9d",
+              "exercise": "chin-tuck",
+              "sets": [
+                {
+                  "id": "3a8d3208-6f92-5a94-a244-7b94b4028e0d",
+                  "target": {
+                    "kind": "reps",
+                    "min": 8,
+                    "max": 10
+                  },
+                  "weight_kg": null,
+                  "rest_s": 30,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "Small, calm movement",
+              "notes": "",
+              "protects": [
+                "neck"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "9e7ae313-e56c-5468-9762-840feff245ca",
+          "name": "Main",
+          "items": [
+            {
+              "type": "exercise",
+              "id": "20cd9533-16da-5e07-9990-5e2fac4d0433",
+              "exercise": "leg_press",
+              "sets": [
+                {
+                  "id": "7198fd17-6c28-5ec3-b320-ea2f46b6d7c1",
+                  "target": {
+                    "kind": "reps",
+                    "min": 12,
+                    "max": 15
+                  },
+                  "weight_kg": "100",
+                  "rest_s": 120,
+                  "side": null
+                },
+                {
+                  "id": "fefdc034-347f-5f26-b3c3-9855c1bebb9a",
+                  "target": {
+                    "kind": "reps",
+                    "min": 12,
+                    "max": 15
+                  },
+                  "weight_kg": "110",
+                  "rest_s": 120,
+                  "side": null
+                },
+                {
+                  "id": "8afeb7f7-13ea-526d-b1dc-a7c06d1643c7",
+                  "target": {
+                    "kind": "reps",
+                    "min": 12,
+                    "max": 15
+                  },
+                  "weight_kg": "120",
+                  "rest_s": 120,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": "5",
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "",
+              "protects": []
+            },
+            {
+              "type": "exercise",
+              "id": "1e7876d7-19d4-533c-82ac-8f3ed6a8eba6",
+              "exercise": "wide-grip_lat_pulldown",
+              "sets": [
+                {
+                  "id": "87c11486-8a22-52c7-932d-a467d8f04b45",
+                  "target": {
+                    "kind": "reps",
+                    "min": 6,
+                    "max": 8
+                  },
+                  "weight_kg": "45",
+                  "rest_s": 120,
+                  "side": null
+                },
+                {
+                  "id": "88be247f-8ed1-516e-9894-c1d3c4421a4b",
+                  "target": {
+                    "kind": "reps",
+                    "min": 6,
+                    "max": 8
+                  },
+                  "weight_kg": "45",
+                  "rest_s": 120,
+                  "side": null
+                },
+                {
+                  "id": "97781d16-ea3f-5ae6-bfe9-89560a4dfd71",
+                  "target": {
+                    "kind": "reps",
+                    "min": 6,
+                    "max": 8
+                  },
+                  "weight_kg": "45",
+                  "rest_s": 120,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": "2.5",
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "",
+              "protects": []
+            }
+          ]
+        },
+        {
+          "id": "9041e24a-d1b5-56b9-a338-eaada33264a1",
+          "name": "Accessory",
+          "items": [
+            {
+              "type": "exercise",
+              "id": "45373345-2c1b-541b-9652-51a3bdd7ffa0",
+              "exercise": "hyperextensions_back_extensions",
+              "sets": [
+                {
+                  "id": "05f70677-96fc-5d89-a5d2-2b22887c75af",
+                  "target": {
+                    "kind": "reps",
+                    "min": 12,
+                    "max": 15
+                  },
+                  "weight_kg": "0",
+                  "rest_s": 60,
+                  "side": null
+                },
+                {
+                  "id": "0b427883-269d-5793-aeaf-50337f799ea9",
+                  "target": {
+                    "kind": "reps",
+                    "min": 12,
+                    "max": 15
+                  },
+                  "weight_kg": "0",
+                  "rest_s": 60,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "",
+              "protects": [
+                "lower back"
+              ]
+            },
+            {
+              "type": "exercise",
+              "id": "3b0627d5-75a7-5aa5-bd57-1e9e6e86049d",
+              "exercise": "plank",
+              "sets": [
+                {
+                  "id": "8318ba8f-e06a-5803-b556-bb3ed4689864",
+                  "target": {
+                    "kind": "time",
+                    "min_s": 30,
+                    "max_s": 40
+                  },
+                  "weight_kg": null,
+                  "rest_s": 45,
+                  "side": null
+                },
+                {
+                  "id": "604bead2-c671-52bb-b49d-43377830bb1d",
+                  "target": {
+                    "kind": "time",
+                    "min_s": 30,
+                    "max_s": 40
+                  },
+                  "weight_kg": null,
+                  "rest_s": 45,
+                  "side": null
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "",
+              "protects": []
+            }
+          ]
+        },
+        {
+          "id": "0c1ae955-dda8-5577-be91-079787d9deac",
+          "name": "Finisher",
+          "items": [
+            {
+              "type": "exercise",
+              "id": "06e97963-a15c-5eaf-8394-ef6d0bf8c8b3",
+              "exercise": "hamstring_stretch",
+              "sets": [
+                {
+                  "id": "9573866f-abc5-5f26-837d-b2053acb3bb9",
+                  "target": {
+                    "kind": "time",
+                    "min_s": 30,
+                    "max_s": 40
+                  },
+                  "weight_kg": null,
+                  "rest_s": 0,
+                  "side": "each"
+                }
+              ],
+              "warmup": {
+                "enabled": false,
+                "sets": [
+                  {
+                    "percent": 40,
+                    "reps": 10
+                  }
+                ]
+              },
+              "progression": {
+                "kind": "double",
+                "increment_kg": null,
+                "hold_if_pain_at_least": 4
+              },
+              "seconds_per_rep": null,
+              "tempo": null,
+              "start_side": null,
+              "cues": "",
+              "notes": "Easy, no bouncing.",
+              "protects": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
