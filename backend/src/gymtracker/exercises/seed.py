@@ -206,6 +206,12 @@ async def _upsert_exercise(session: AsyncSession, record: ExerciseRecord) -> Non
     )
 
 
+def _check_image_path(path: str) -> None:
+    """Image paths come from a download, so they must stay inside the media directory."""
+    if path.startswith("/") or ".." in Path(path).parts:
+        raise ValueError(f"unsafe image path in dataset: {path!r}")
+
+
 async def download_dataset(media_dir: Path, http: httpx2.AsyncClient) -> list[dict[str, Any]]:
     """Fetch the dataset JSON and any images not yet in `media_dir/free-exercise-db/`."""
     response = await http.get(DATASET_URL)
@@ -214,6 +220,8 @@ async def download_dataset(media_dir: Path, http: httpx2.AsyncClient) -> list[di
 
     target = media_dir / MEDIA_SUBDIR
     wanted = sorted({path for raw in dataset for path in raw["images"]})
+    for path in wanted:
+        _check_image_path(path)
     missing = [path for path in wanted if not (target / path).exists()]
     limit = asyncio.Semaphore(8)  # be polite to GitHub
 
@@ -223,7 +231,11 @@ async def download_dataset(media_dir: Path, http: httpx2.AsyncClient) -> list[di
             image.raise_for_status()
         destination = target / path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(image.content)
+        # Write beside the target and rename, so an interrupted run never leaves a half image
+        # that the "already present" check would trust.
+        partial = destination.with_name(destination.name + ".part")
+        partial.write_bytes(image.content)
+        partial.replace(destination)
 
     await asyncio.gather(*(fetch(path) for path in missing))
     print(f"images: {len(wanted) - len(missing)} already present, {len(missing)} downloaded")

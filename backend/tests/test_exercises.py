@@ -1,13 +1,21 @@
 """Exercise search, detail and custom exercises over the API."""
 
 from typing import Any
+from uuid import UUID
 
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from conftest import SignedInClient
+from gymtracker.db.engine import user_db
+from gymtracker.exercises.models import Exercise
+from gymtracker.exercises.routes import _detail
+from gymtracker.exercises.search import search_exercises
 from gymtracker.users.export import RESERVED_NAMES, register_exporter
+from gymtracker.users.models import User
 
 pytestmark = pytest.mark.usefixtures("seeded_library")
 
@@ -170,3 +178,43 @@ def test_exporters_cannot_take_reserved_names() -> None:
         with pytest.raises(ValueError, match="reserved"):
             register_exporter(name, nothing)
     assert {"user", "settings", "exported_at"} == RESERVED_NAMES
+
+
+async def test_other_language_falls_back_to_english(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine
+) -> None:
+    http = await signed_in_client("a@example.org")
+    slug = (await http.post("/api/v1/exercises", json=CUSTOM)).json()["slug"]
+    # The only text of a custom exercise is English, whatever language is asked for.
+    async with user_db(await user_id_of(owner_engine, "a@example.org")) as db:
+        found = await search_exercises(
+            db, q="squat", muscles=[], equipment=[], pattern=None, lang="uk"
+        )
+        assert "Barbell Squat" in [row.name for row in found]
+        mine = await search_exercises(
+            db, q="sled", muscles=[], equipment=[], pattern=None, lang="uk"
+        )
+        assert [row.name for row in mine] == ["Sled Drag"]
+        exercise = await db.scalar(select(Exercise).where(Exercise.slug == slug))
+        assert exercise is not None
+        detail = await _detail(db, exercise, "uk")
+        assert detail.name == "Sled Drag"
+        squat = await db.scalar(select(Exercise).where(Exercise.slug == "barbell_squat"))
+        assert squat is not None
+        swaps = (await _detail(db, squat, "uk")).substitutions
+        assert "Goblet Squat" in [swap.name for swap in swaps]
+        assert all(swap.reason for swap in swaps)
+
+
+async def user_id_of(owner_engine: AsyncEngine, email: str) -> UUID:
+    async with owner_engine.connect() as conn:
+        found = await conn.scalar(select(User.id).where(User.email == email))
+    assert found is not None
+    return found
+
+
+async def test_muscle_filter_matches_secondary_muscles(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    # Bench presses train triceps as a secondary muscle; the filter offers every listed muscle.
+    assert "Dumbbell Bench Press" in await names(http, muscle="triceps")
+    assert "Barbell Squat" not in await names(http, muscle="triceps")

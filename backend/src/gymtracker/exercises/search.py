@@ -24,7 +24,14 @@ MIN_SIMILARITY = 0.3
 
 _SEARCH_SQL = text(
     """
-    WITH ranked AS (
+    WITH texts AS (
+        -- one text row per exercise: the requested language, else English
+        SELECT DISTINCT ON (exercise_id) *
+        FROM exercise_texts
+        WHERE lang IN (:lang, 'en')
+        ORDER BY exercise_id, (lang = :lang) DESC
+    ),
+    ranked AS (
         SELECT
             e.slug, e.user_id, e.category, e.equipment, e.pattern, e.body_region, e.measure,
             e.is_unilateral, e.primary_muscles, e.secondary_muscles, e.body_areas, e.images,
@@ -40,8 +47,10 @@ _SEARCH_SQL = text(
                 ts_rank(t.tsv, to_tsquery('simple', :prefix_query)) + similarity(t.name, :q)
             END AS score
         FROM exercises e
-        JOIN exercise_texts t ON t.exercise_id = e.id AND t.lang = :lang
-        WHERE (CAST(:muscles AS text[]) = '{}' OR e.primary_muscles && CAST(:muscles AS text[]))
+        JOIN texts t ON t.exercise_id = e.id
+        -- the muscle filter matches primary or secondary muscles (ranking is unaffected)
+        WHERE (CAST(:muscles AS text[]) = '{}'
+               OR (e.primary_muscles || e.secondary_muscles) && CAST(:muscles AS text[]))
           AND (CAST(:equipment AS text[]) = '{}' OR e.equipment = ANY(CAST(:equipment AS text[])))
           AND (CAST(:pattern AS text) IS NULL OR e.pattern = :pattern)
     )
@@ -96,7 +105,10 @@ async def search_exercises(
     limit: int = 50,
     offset: int = 0,
 ) -> list[ExerciseSummary]:
-    """Shared exercises plus the caller's own (row-level security hides everyone else's)."""
+    """Shared exercises plus the caller's own, named in `lang` or else in English.
+
+    Row-level security hides everyone else's custom exercises.
+    """
     q = (q or "").strip() or None
     prefix_query = _prefix_tsquery(q) if q else ""
     if q and not prefix_query:

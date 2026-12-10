@@ -221,13 +221,3 @@
   to: wrist-flexor-curl
   reason:
     en: "Lighter work for the forearm muscles, one arm at a time."
-
-- from: incline_dumbbell_press
-  to: band-internal-rotation
-  reason:
-    en: "A light, controlled option for the shoulder when pressing is not comfortable."
-
-- from: bicycling
-  to: hip-airplane
-  reason:
-    en: "Slow, controlled hip movement instead of repeated cycling."

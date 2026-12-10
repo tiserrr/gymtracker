@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.auth.deps import CurrentUserDep, DbDep
@@ -18,6 +19,7 @@ from gymtracker.users.models import UserSettings
 router = APIRouter(tags=["exercises"])
 
 FALLBACK_LANG = "en"
+SLUG_ATTEMPTS = 5
 # A short list per field keeps custom exercises tidy.
 ShortText = Annotated[str, Field(min_length=1, max_length=200)]
 TextList = Annotated[list[ShortText], Field(max_length=30)]
@@ -100,18 +102,28 @@ async def _text_for(db: AsyncSession, exercise_id: Any, lang: str) -> ExerciseTe
         await db.scalars(select(ExerciseText).where(ExerciseText.exercise_id == exercise_id))
     ).all()
     by_lang = {row.lang: row for row in rows}
-    return by_lang.get(lang) or by_lang[FALLBACK_LANG]
+    found = by_lang.get(lang) or by_lang.get(FALLBACK_LANG)
+    if found is None:
+        raise RuntimeError("exercise has no English text")  # every writer stores one
+    return found
 
 
 async def _detail(db: AsyncSession, exercise: Exercise, lang: str) -> ExerciseDetail:
     texts = await _text_for(db, exercise.id, lang)
     swaps = await db.execute(
-        select(ExerciseSubstitution.reason, Exercise.slug, ExerciseText.name)
+        select(ExerciseSubstitution.reason, Exercise.slug, ExerciseText)
         .join(Exercise, Exercise.id == ExerciseSubstitution.to_id)
-        .join(ExerciseText, (ExerciseText.exercise_id == Exercise.id) & (ExerciseText.lang == lang))
-        .where(ExerciseSubstitution.from_id == exercise.id)
-        .order_by(ExerciseText.name)
+        .join(ExerciseText, ExerciseText.exercise_id == Exercise.id)
+        .where(
+            ExerciseSubstitution.from_id == exercise.id,
+            ExerciseText.lang.in_([lang, FALLBACK_LANG]),
+        )
     )
+    # Each target has an English text and maybe one in `lang`; prefer `lang`.
+    chosen: dict[str, tuple[dict[str, Any], ExerciseText]] = {}
+    for reason, slug, target_text in swaps:
+        if slug not in chosen or target_text.lang == lang:
+            chosen[slug] = (reason, target_text)
     return ExerciseDetail(
         **_summary_fields(exercise, texts),
         aliases=texts.aliases,
@@ -119,9 +131,13 @@ async def _detail(db: AsyncSession, exercise: Exercise, lang: str) -> ExerciseDe
         cues=texts.cues,
         substitutions=[
             SubstitutionOut(
-                slug=slug, name=name, reason=reason.get(lang) or reason.get(FALLBACK_LANG)
+                slug=slug,
+                name=target_text.name,
+                reason=reason.get(lang) or reason.get(FALLBACK_LANG),
             )
-            for reason, slug, name in swaps
+            for slug, (reason, target_text) in sorted(
+                chosen.items(), key=lambda item: item[1][1].name
+            )
         ],
     )
 
@@ -156,25 +172,34 @@ async def get_exercise(slug: str, db: DbDep) -> ExerciseDetail:
 @router.post("/exercises", status_code=201)
 async def create_exercise(body: ExerciseIn, db: DbDep, current: CurrentUserDep) -> ExerciseDetail:
     lang = await _locale(db)
-    exercise = Exercise(
-        slug=f"custom-{secrets.token_hex(4)}",  # 8 hex characters
-        user_id=current.id,
-        category="custom",
-        source="user",
-        **body.model_dump(
-            include={"equipment", "pattern", "body_region", "measure", "is_unilateral"}
-        ),
-        primary_muscles=body.primary_muscles,
-        secondary_muscles=body.secondary_muscles,
-        body_areas=[],
-        images=[],
-    )
-    db.add(exercise)
-    await db.flush()
+    for _ in range(SLUG_ATTEMPTS):
+        exercise = Exercise(
+            slug=f"custom-{secrets.token_hex(4)}",  # 8 hex characters
+            user_id=current.id,
+            category="custom",
+            source="user",
+            **body.model_dump(
+                include={"equipment", "pattern", "body_region", "measure", "is_unilateral"}
+            ),
+            primary_muscles=body.primary_muscles,
+            secondary_muscles=body.secondary_muscles,
+            body_areas=[],
+            images=[],
+        )
+        try:
+            # A savepoint, so a slug that is already taken does not abort the transaction.
+            async with db.begin_nested():
+                db.add(exercise)
+                await db.flush()
+            break
+        except IntegrityError:
+            continue
+    else:
+        raise ApiError("slug_unavailable", 503)
     db.add(
         ExerciseText(
             exercise_id=exercise.id,
-            lang=lang,
+            lang=FALLBACK_LANG,  # custom text is stored in English, the fallback for any locale
             user_id=current.id,
             name=body.name,
             aliases=body.aliases,
@@ -194,10 +219,7 @@ async def update_exercise(slug: str, body: ExerciseIn, db: DbDep) -> ExerciseDet
         setattr(exercise, field, getattr(body, field))
     exercise.primary_muscles = body.primary_muscles
     exercise.secondary_muscles = body.secondary_muscles
-    texts = await db.get(ExerciseText, (exercise.id, lang))
-    if texts is None:
-        texts = ExerciseText(exercise_id=exercise.id, lang=lang, user_id=exercise.user_id)
-        db.add(texts)
+    texts = await db.get_one(ExerciseText, (exercise.id, FALLBACK_LANG))
     texts.name = body.name
     texts.aliases = body.aliases
     texts.instructions = body.instructions

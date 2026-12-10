@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from gymtracker.db.engine import system_db, user_db
 from gymtracker.exercises.models import Exercise, ExerciseSubstitution
 from gymtracker.exercises.seed import (
+    _check_image_path,
     load_custom_exercises,
     load_library,
     load_substitutions,
@@ -122,3 +123,10 @@ async def test_shared_rows_visible_to_all_and_not_writable_by_users(
                 )
             )
             await db.flush()
+
+
+def test_unsafe_image_paths_are_rejected() -> None:
+    for bad in ("../outside.jpg", "/etc/passwd", "a/../../b.jpg"):
+        with pytest.raises(ValueError, match="unsafe"):
+            _check_image_path(bad)
+    _check_image_path("Barbell_Squat/0.jpg")
