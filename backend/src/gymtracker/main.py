@@ -50,12 +50,14 @@ def create_app(
             # The first round runs at startup, then one every interval.
             maintenance = asyncio.create_task(maintenance_loop(maintenance_interval_s, now))
             app.state.maintenance_task = maintenance
-        yield
-        if maintenance is not None:
-            maintenance.cancel()
-            with suppress(asyncio.CancelledError):
-                await maintenance
-        await dispose_engine()
+        try:
+            yield
+        finally:
+            if maintenance is not None:
+                maintenance.cancel()
+                with suppress(asyncio.CancelledError):
+                    await maintenance
+            await dispose_engine()
 
     app = FastAPI(
         lifespan=lifespan,

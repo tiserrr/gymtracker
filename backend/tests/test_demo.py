@@ -1,7 +1,9 @@
 """Demo accounts: invented history, private copies, expiry, limits and the guarded routes."""
 
 import asyncio
+import json
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -110,6 +112,26 @@ def test_demo_ids_belong_to_the_owner() -> None:
     assert {s.id for s in a.sessions}.isdisjoint({s.id for s in b.sessions})
     assert {s.id for s in a.sets}.isdisjoint({s.id for s in b.sets})
     assert [s.exercise_slug for s in a.sets] == [s.exercise_slug for s in b.sets]
+
+
+def test_demo_plan_matches_reference_fixture() -> None:
+    """The packaged demo plan is a copy of the reference plan: only its name and the squat
+    added to Day B and Day C may differ, so the two cannot drift apart unnoticed."""
+    reference = json.loads(
+        (Path(__file__).parents[2] / "fixtures" / "reference-plan.json").read_text("utf-8")
+    )
+    demo = json.loads(
+        (Path(__file__).parents[1] / "src/gymtracker/demo/data/demo-plan.json").read_text("utf-8")
+    )
+    for day in demo["workouts"][1:]:  # Day B and Day C
+        squats = [i for s in day["sections"] for i in s["items"] if i.get("exercise") == SQUAT]
+        assert len(squats) == 1, day["name"]
+        for section in day["sections"]:
+            section["items"] = [i for i in section["items"] if i.get("exercise") != SQUAT]
+    reference.pop("name")
+    demo.pop("name")
+
+    assert demo == reference
 
 
 # --- The route ----------------------------------------------------------------------------
@@ -222,6 +244,8 @@ async def test_demo_busy_when_too_many_live_demos(settings: Settings, clock: Fak
         async with new_client(app, "203.0.113.3") as c:
             full = await c.post(DEMO)
             assert full.status_code == 503 and full.json()["error"]["code"] == "demo_busy"
+            for _ in range(6):  # "busy" never spends the visitor's hourly demos (limit: 5)
+                assert (await c.post(DEMO)).status_code == 503
             # Expired demos do not count: once they are due, there is room again.
             clock.advance(hours=25)
             assert (await c.post(DEMO)).status_code == 200

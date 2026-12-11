@@ -11,8 +11,8 @@ score, a pace within 12% of the prediction). So the charts rise the way a real l
 the data is shaped exactly like what the phone syncs.
 
 Everything here is invented. The plan is `data/demo-plan.json`: the reference full-body plan
-with its own name, plus a squat on every training day (so the main lift has a point per
-session, which makes a convincing chart).
+with its own name, with its Day A squat also added to Day B and Day C (so the main lift has
+a point in nearly every session, which makes a convincing chart).
 """
 
 import json

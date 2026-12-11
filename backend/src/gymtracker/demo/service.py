@@ -38,6 +38,15 @@ MAINTENANCE_INTERVAL_S = 15 * 60
 SETUP = Actor("system", "Demo setup")
 
 
+# Held (until the transaction ends) while the cap is checked and a demo is made, so two
+# simultaneous requests cannot both take the last place.
+DEMO_CREATION_LOCK = 7_301_013
+
+
+async def lock_demo_creation(db: AsyncSession) -> None:
+    await db.execute(select(func.pg_advisory_xact_lock(DEMO_CREATION_LOCK)))
+
+
 async def live_demo_count(db: AsyncSession, now: datetime) -> int:
     return (
         await db.scalar(
@@ -106,9 +115,16 @@ async def cleanup_expired_demos(db: AsyncSession, now: datetime) -> int:
             select(User.id, User.email).where(User.is_demo, User.demo_expires_at <= now)
         )
     ).all()
+    deleted = 0
     for user_id, email in expired:
-        await hard_delete_user(db, user_id, email)
-    return len(expired)
+        try:
+            # A savepoint per demo: one that cannot be deleted must not block the others.
+            async with db.begin_nested():
+                await hard_delete_user(db, user_id, email)
+            deleted += 1
+        except Exception as error:
+            logger.error("Deleting an expired demo failed: %s", type(error).__name__)
+    return deleted
 
 
 async def run_maintenance(db: AsyncSession, now: datetime) -> None:
