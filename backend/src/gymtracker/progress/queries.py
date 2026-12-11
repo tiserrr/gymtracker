@@ -131,10 +131,8 @@ class _Row:
     performed: PerformedSet
 
 
-async def _working_sets(
-    db: AsyncSession, slug: str, zone: ZoneInfo, first: date | None, last: date | None
-) -> list[_Row]:
-    """The exercise's working sets in finished sessions, oldest first. One query."""
+async def _working_sets(db: AsyncSession, slug: str, zone: ZoneInfo) -> list[_Row]:
+    """All the exercise's working sets in finished sessions, oldest first. One query."""
     query = (
         select(PerformedSet, WorkoutSession.started_at)
         .join(WorkoutSession, WorkoutSession.id == PerformedSet.session_id)
@@ -146,10 +144,6 @@ async def _working_sets(
         )
         .order_by(WorkoutSession.started_at, WorkoutSession.id, PerformedSet.set_index)
     )
-    if first is not None:
-        query = query.where(WorkoutSession.started_at >= _day_start(first, zone))
-    if last is not None:
-        query = query.where(WorkoutSession.started_at < _day_start(last + timedelta(days=1), zone))
     rows = await db.execute(query)
     return [
         _Row(performed.session_id, started.astimezone(zone).date(), performed)
@@ -183,13 +177,16 @@ def _point(rows: list[_Row], side: str | None) -> Point:
     )
 
 
-def _mark_records(points: list[Point]) -> Records:
-    """Flag each point with what it beat among the points before it, and find the best ever.
+def _mark_records(points: list[Point], unilateral: bool) -> Records:
+    """Flag each point with what it beat among the earlier points, and find the best ever.
 
-    The first point has nothing to beat, so it is no record (as in the session summary); the
-    best-ever values still include it. Ties keep the earlier date.
+    A one-sided exercise is compared per side (left against left), so each side has its own
+    records (spec §9.7). The first point of a side has nothing to beat, so it is no record (as
+    in the session summary). `Records` is the overall best across both sides; ties keep the
+    earlier date.
     """
-    best: dict[RecordKind, Record] = {}
+    best: dict[RecordKind, Record] = {}  # overall
+    best_by_side: dict[tuple[str | None, RecordKind], Decimal] = {}
     for point in points:
         values: dict[RecordKind, Decimal | None] = {
             "heaviest": point.heaviest_kg,
@@ -199,25 +196,60 @@ def _mark_records(points: list[Point]) -> Records:
         for kind, value in values.items():
             if value is None or value <= 0:
                 continue
-            if kind in best and value > best[kind].value:
+            side_key = (point.side if unilateral else None, kind)
+            if side_key in best_by_side and value > best_by_side[side_key]:
                 point.records.append(kind)
+            best_by_side[side_key] = max(value, best_by_side.get(side_key, value))
             if kind not in best or value > best[kind].value:
                 best[kind] = Record(value=value, date=point.date)
     return Records(heaviest=best.get("heaviest"), e1rm=best.get("e1rm"), volume=best.get("volume"))
 
 
+def _infer_measure(rows: list[_Row]) -> tuple[str, bool]:
+    """What the stored sets say about an exercise whose library row is gone: how it was
+    measured, and whether it was done one side at a time."""
+    sets = [r.performed for r in rows]
+    unilateral = any(s.side is not None for s in sets)
+    if any(s.weight_kg and s.reps for s in sets):
+        return "weight_reps", unilateral
+    if any(s.duration_s for s in sets):
+        return "time", unilateral
+    if any(s.distance_m for s in sets):
+        return "distance", unilateral
+    return "reps", unilateral
+
+
+async def has_own_sets(db: AsyncSession, slug: str) -> bool:
+    """Whether the caller ever logged a set for this slug (row-level security: only theirs)."""
+    found = await db.scalar(
+        select(PerformedSet.id).where(PerformedSet.exercise_slug == slug).limit(1)
+    )
+    return found is not None
+
+
 async def exercise_progress(
-    db: AsyncSession, exercise: Exercise, first: date | None, last: date | None
+    db: AsyncSession, slug: str, exercise: Exercise | None, first: date | None, last: date | None
 ) -> ExerciseProgress:
+    """The series of one exercise. `exercise` is None when its library row is gone (a deleted
+    custom exercise): the history is still served, with measure and sides inferred from the sets.
+
+    Records and flags are worked out over the whole history; `first` and `last` (inclusive days
+    in the user's zone) only cut which points and sessions are returned, so a record always
+    means an all-time record.
+    """
     zone = await user_timezone(db)
-    rows = await _working_sets(db, exercise.slug, zone, first, last)
+    rows = await _working_sets(db, slug, zone)
+    if exercise is not None:
+        measure, unilateral = exercise.measure, exercise.is_unilateral
+    else:
+        measure, unilateral = _infer_measure(rows)
 
     # Group in the order the rows came: oldest session first. A one-sided exercise gets one
     # point per side, so left and right can be compared; the rest one point per session.
     groups: dict[tuple[UUID, str | None], list[_Row]] = {}
     sessions: dict[UUID, SessionSets] = {}
     for row in rows:
-        side = row.performed.side if exercise.is_unilateral else None
+        side = row.performed.side if unilateral else None
         groups.setdefault((row.session_id, side), []).append(row)
         entry = sessions.setdefault(
             row.session_id, SessionSets(session_id=row.session_id, date=row.day, sets=[])
@@ -225,12 +257,17 @@ async def exercise_progress(
         entry.sets.append(SetRow.model_validate(row.performed, from_attributes=True))
 
     points = [_point(group, side) for (_, side), group in groups.items()]
+    records = _mark_records(points, unilateral)
+
+    def in_range(day: date) -> bool:
+        return (first is None or day >= first) and (last is None or day <= last)
+
     return ExerciseProgress(
-        measure=exercise.measure,
-        unilateral=exercise.is_unilateral,
-        points=points,
-        records=_mark_records(points),
-        sessions=list(sessions.values()),
+        measure=measure,
+        unilateral=unilateral,
+        points=[p for p in points if in_range(p.date)],
+        records=records,
+        sessions=[s for s in sessions.values() if in_range(s.date)],
     )
 
 
@@ -250,6 +287,8 @@ async def _planned_per_week(db: AsyncSession) -> int:
 
 
 async def overview(db: AsyncSession, now: datetime, weeks: int) -> Overview:
+    """Done against planned per week. `planned` uses the user's *current* active plan for every
+    week, past ones included: plan changes are not replayed back in time."""
     zone = await user_timezone(db)
     today = now.astimezone(zone).date()
     this_monday = today - timedelta(days=today.weekday())  # weekday(): 0 is Monday

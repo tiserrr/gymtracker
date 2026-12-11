@@ -23,13 +23,16 @@ async def exercise_progress(
     """Every finished session of one exercise, working sets only, with personal records.
 
     `from` and `to` are calendar days in the user's time zone, both inclusive. An exercise in
-    the library the user never trained is 200 with no points; a slug that is not in the library
-    (or is someone else's custom exercise) is 404 `exercise_not_found`.
+    the library the user never trained is 200 with no points. A slug with no library row (or
+    someone else's custom exercise) is 404 `exercise_not_found`, unless the user has logged sets
+    for it (a deleted custom exercise): then the history is served. `records` and the per-point
+    `records` flags are all-time and ignore `from`/`to`; a one-sided exercise is flagged per side.
     """
     exercise = await queries.find_exercise(db, slug)
-    if exercise is None:
+    # A deleted custom exercise has no library row but its history stays visible.
+    if exercise is None and not await queries.has_own_sets(db, slug):
         raise ApiError("exercise_not_found", 404)
-    return await queries.exercise_progress(db, exercise, first, last)
+    return await queries.exercise_progress(db, slug, exercise, first, last)
 
 
 @router.get("/overview")

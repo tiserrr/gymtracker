@@ -261,6 +261,97 @@ async def test_history_stays_after_the_exercise_leaves_the_plan(
     assert [Decimal(p["heaviest_kg"]) for p in body["points"]] == [Decimal(60)]
 
 
+async def test_records_are_all_time_even_when_a_range_is_asked(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    await log_session(http, plan, MONDAY, [("60", 8)])
+    await log_session(http, plan, MONDAY + timedelta(days=2), [("62.5", 8)])
+    await log_session(http, plan, MONDAY + timedelta(days=4), [("60", 5)])
+
+    only_last = await progress(http, SQUAT, **{"from": "2026-12-11"})
+    only_second = await progress(http, SQUAT, **{"from": "2026-12-09", "to": "2026-12-09"})
+
+    assert [p["records"] for p in only_last["points"]] == [[]]  # not the first point of the range
+    assert [p["records"] for p in only_second["points"]] == [["heaviest", "e1rm", "volume"]]
+    assert only_last["records"]["heaviest"]["date"] == "2026-12-09"  # best ever, outside the range
+
+
+async def test_unilateral_records_are_flagged_per_side(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    await train(
+        http,
+        plan,
+        MONDAY,
+        ROW,
+        [{"kg": "20", "reps": 8, "side": "left"}, {"kg": "25", "reps": 8, "side": "right"}],
+    )
+    await train(
+        http,
+        plan,
+        MONDAY + timedelta(days=2),
+        ROW,
+        [{"kg": "22", "reps": 8, "side": "left"}, {"kg": "25", "reps": 8, "side": "right"}],
+    )
+
+    body = await progress(http, ROW)
+
+    flags = {(p["date"], p["side"]): p["records"] for p in body["points"]}
+    # 22 kg is below the right side's 25 kg, yet it is the left side's best so far.
+    assert flags[("2026-12-09", "left")] == ["heaviest", "e1rm", "volume"]
+    assert flags[("2026-12-09", "right")] == []
+    assert flags[("2026-12-07", "left")] == []
+    # The summary is the overall best of both sides.
+    assert Decimal(body["records"]["heaviest"]["value"]) == Decimal(25)
+    assert body["records"]["heaviest"]["date"] == "2026-12-07"
+
+
+async def test_dates_and_range_follow_the_user_timezone(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    current = (await http.get("/api/v1/me/settings")).json()
+    await http.put("/api/v1/me/settings", json={**current, "timezone": "Europe/Helsinki"})
+    # Sunday 23:30 UTC is Monday 01:30 in Helsinki.
+    await log_session(http, plan, datetime(2026, 12, 6, 23, 30, tzinfo=UTC), [("60", 8)])
+
+    on_monday = await progress(http, SQUAT, **{"from": "2026-12-07", "to": "2026-12-07"})
+    on_sunday = await progress(http, SQUAT, **{"from": "2026-12-06", "to": "2026-12-06"})
+
+    assert [p["date"] for p in on_monday["points"]] == ["2026-12-07"]
+    assert [s["date"] for s in on_monday["sessions"]] == ["2026-12-07"]
+    assert on_sunday["points"] == []
+
+
+CUSTOM = {
+    "name": "Sled Drag",
+    "equipment": "other",
+    "body_region": "lower",
+    "measure": "weight_reps",
+    "primary_muscles": ["quadriceps"],
+}
+
+
+async def test_history_stays_after_a_custom_exercise_is_deleted(
+    signed_in_client: SignedInClient,
+) -> None:
+    ada = await signed_in_client("ada@example.org")
+    bob = await signed_in_client("bob@example.org")
+    plan = await create_plan(ada, plan_document())
+    slug = (await ada.post("/api/v1/exercises", json=CUSTOM)).json()["slug"]
+    await train(ada, plan, MONDAY, slug, [{"kg": "40", "reps": 10}])
+    assert (await bob.get(progress_url(slug))).status_code == 404  # someone else's exercise
+    assert (await ada.delete(f"/api/v1/exercises/{slug}")).status_code == 204
+
+    body = await progress(ada, slug)
+
+    assert body["measure"] == "weight_reps"  # inferred from the sets
+    assert body["unilateral"] is False
+    assert [Decimal(p["heaviest_kg"]) for p in body["points"]] == [Decimal(40)]
+    assert (await bob.get(progress_url(slug))).status_code == 404
+
+
 # --- Overview -----------------------------------------------------------------------------
 
 
