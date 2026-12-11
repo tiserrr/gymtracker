@@ -8,9 +8,16 @@ from fastapi import APIRouter, Query
 from gymtracker.auth.deps import DbDep, NowDep
 from gymtracker.errors import ApiError
 from gymtracker.progress import queries
-from gymtracker.progress.queries import ExerciseProgress, Overview
+from gymtracker.progress.queries import ExerciseProgress, Overview, TrainedExercise
 
 router = APIRouter(prefix="/progress", tags=["progress"])
+
+
+@router.get("/exercises")
+async def trained_exercises(db: DbDep) -> list[TrainedExercise]:
+    """Every exercise the user has done (working sets, finished sessions), most recent first,
+    each with its newest point. A deleted custom exercise stays, with `name` None."""
+    return await queries.trained_exercises(db)
 
 
 @router.get("/exercises/{slug}")

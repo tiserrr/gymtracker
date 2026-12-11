@@ -352,6 +352,60 @@ async def test_history_stays_after_a_custom_exercise_is_deleted(
     assert (await bob.get(progress_url(slug))).status_code == 404
 
 
+# --- Trained exercises (the Progress screen's list) ----------------------------------------
+
+TRAINED_URL = "/api/v1/progress/exercises"
+
+
+async def test_trained_exercises_newest_first_with_latest_point(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    await train(http, plan, MONDAY, SQUAT, [{"kg": "60", "reps": 8}])
+    await train(http, plan, MONDAY + timedelta(days=2), SQUAT, [{"kg": "62.5", "reps": 8}])
+    await train(http, plan, MONDAY + timedelta(days=1), PUSHUPS, [{"kg": "0", "reps": 15}])
+    # Unfinished sessions and other exercises never trained are not listed.
+    await train(
+        http,
+        plan,
+        MONDAY,
+        SIDE_PLANK,
+        [{"kg": None, "reps": None, "duration_s": 40}],
+        status="active",
+    )
+
+    response = await http.get(TRAINED_URL)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [e["slug"] for e in body] == [SQUAT, PUSHUPS]
+    squat, pushups = body
+    assert squat["name"] == "Barbell Squat"
+    assert squat["measure"] == "weight_reps"
+    assert Decimal(squat["latest"]["heaviest_kg"]) == Decimal("62.5")
+    assert pushups["measure"] == "reps"
+    assert pushups["latest"]["heaviest_kg"] is None  # bodyweight: no kilograms
+    assert pushups["latest"]["best_reps"] == 15
+
+
+async def test_trained_exercises_keep_a_deleted_custom_exercise(
+    signed_in_client: SignedInClient,
+) -> None:
+    ada = await signed_in_client("ada@example.org")
+    bob = await signed_in_client("bob@example.org")
+    plan = await create_plan(ada, plan_document())
+    slug = (await ada.post("/api/v1/exercises", json=CUSTOM)).json()["slug"]
+    await train(ada, plan, MONDAY, slug, [{"kg": "40", "reps": 10}])
+    assert (await ada.delete(f"/api/v1/exercises/{slug}")).status_code == 204
+
+    [entry] = (await ada.get(TRAINED_URL)).json()
+
+    assert entry["slug"] == slug
+    assert entry["name"] is None  # the library row is gone; the history stays
+    assert (await bob.get(TRAINED_URL)).json() == []  # never someone else's
+
+
 # --- Overview -----------------------------------------------------------------------------
 
 

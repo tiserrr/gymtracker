@@ -1,22 +1,9 @@
-// Stage 1 stand-ins for screens that later tasks build. Each is an honest empty state.
-import { useSuspenseQuery } from "@tanstack/react-query";
+// Stand-ins for sections that later stages build (Rehab, Agents). Each is an honest empty state.
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { meQuery } from "../../api/queries";
 import { EmptyState } from "../../components/EmptyState";
-import { SignOutButton } from "../../components/SignOut";
 import { Page } from "./Page";
-
-/** A section that exists in the navigation but is built in a later task. */
-export function BuildingPlaceholder({ title }: { title: ParseKeys }) {
-  const { t } = useTranslation();
-  return (
-    <Page title={t(title)}>
-      <EmptyState title={t("placeholder.soon")} />
-    </Page>
-  );
-}
 
 /** Rehab and Agents arrive in later stages (spec §6). */
 export function LaterPlaceholder({ title, body }: { title: ParseKeys; body: ParseKeys }) {
@@ -24,20 +11,6 @@ export function LaterPlaceholder({ title, body }: { title: ParseKeys; body: Pars
   return (
     <Page title={t(title)}>
       <EmptyState title={t("placeholder.later")} body={t(body)} />
-    </Page>
-  );
-}
-
-export function SettingsPlaceholder() {
-  const { t } = useTranslation();
-  const me = useSuspenseQuery(meQuery).data!;
-  return (
-    <Page title={t("nav.settings")}>
-      <p>{t("settings.signed_in_as", { email: me.email })}</p>
-      <EmptyState
-        title={t("placeholder.soon")}
-        action={<SignOutButton>{t("nav.sign_out")}</SignOutButton>}
-      />
     </Page>
   );
 }

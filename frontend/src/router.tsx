@@ -29,15 +29,15 @@ import { ErrorState } from "./components/ErrorState";
 import { Onboarding } from "./features/auth/Onboarding";
 import { SignIn } from "./features/auth/SignIn";
 import { Verify } from "./features/auth/Verify";
-import {
-  BuildingPlaceholder,
-  LaterPlaceholder,
-  SettingsPlaceholder,
-} from "./features/placeholders/Placeholders";
+import { ExerciseDetail } from "./features/exercises/ExerciseDetail";
+import { ExerciseList } from "./features/exercises/ExerciseList";
+import { LaterPlaceholder } from "./features/placeholders/Placeholders";
 import { HistoryScreen } from "./features/plan/HistoryScreen";
 import { PlanList } from "./features/plan/PlanList";
 import { PlanScreen } from "./features/plan/PlanScreen";
-import { Privacy } from "./features/privacy/Privacy";
+import { PrivacyPage } from "./features/privacy/PrivacyPage";
+import { ProgressScreen } from "./features/progress/ProgressScreen";
+import { SettingsScreen } from "./features/settings/SettingsScreen";
 import { TodayScreen } from "./features/today/TodayScreen";
 import { WorkoutScreen } from "./features/workout/WorkoutScreen";
 
@@ -97,7 +97,7 @@ const verifyRoute = createRoute({
 const privacyRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/privacy",
-  component: Privacy,
+  component: PrivacyPage,
 });
 
 // ---- Signed in
@@ -140,10 +140,10 @@ const shellPages = [
   shellPage("/plan", PlanList),
   shellPage("/plan/$planId", PlanScreen),
   shellPage("/plan/$planId/history", HistoryScreen),
-  shellPage("/exercises", () => <BuildingPlaceholder title="nav.exercises" />),
-  shellPage("/exercises/$slug", () => <BuildingPlaceholder title="nav.exercises" />),
-  shellPage("/progress", () => <BuildingPlaceholder title="nav.progress" />),
-  shellPage("/settings", SettingsPlaceholder),
+  shellPage("/exercises", ExerciseList),
+  shellPage("/exercises/$slug", ExerciseDetail),
+  shellPage("/progress", ProgressScreen),
+  shellPage("/settings", SettingsScreen),
   shellPage("/rehab", () => <LaterPlaceholder title="nav.rehab" body="placeholder.rehab" />),
   shellPage("/agents", () => <LaterPlaceholder title="nav.agents" body="placeholder.agents" />),
 ] as const;

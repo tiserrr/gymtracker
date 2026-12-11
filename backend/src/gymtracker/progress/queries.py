@@ -15,10 +15,10 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from gymtracker.exercises.models import Exercise
+from gymtracker.exercises.models import Exercise, ExerciseText
 from gymtracker.plans import service as plans
 from gymtracker.plans.models import Plan
 from gymtracker.users.models import UserSettings
@@ -84,6 +84,15 @@ class ExerciseProgress(BaseModel):
     points: list[Point]  # oldest first
     records: Records
     sessions: list[SessionSets]  # oldest first, the sets behind the points
+
+
+class TrainedExercise(BaseModel):
+    """An exercise the user has done, with its newest point (the Progress screen's list)."""
+
+    slug: str
+    name: str | None  # None when the library row is gone (a deleted custom exercise)
+    measure: str
+    latest: Point
 
 
 class WeekCount(BaseModel):
@@ -269,6 +278,66 @@ async def exercise_progress(
         records=records,
         sessions=[s for s in sessions.values() if in_range(s.date)],
     )
+
+
+# --- Trained exercises -------------------------------------------------------------------
+
+
+async def _names(db: AsyncSession, exercises: list[Exercise]) -> dict[UUID, str]:
+    """Exercise names in the user's language, falling back to English. One query."""
+    lang = await db.scalar(select(UserSettings.locale)) or "en"
+    rows = await db.execute(
+        select(ExerciseText.exercise_id, ExerciseText.lang, ExerciseText.name).where(
+            ExerciseText.exercise_id.in_([e.id for e in exercises]),
+            ExerciseText.lang.in_([lang, "en"]),
+        )
+    )
+    names: dict[UUID, str] = {}
+    for exercise_id, row_lang, name in rows:
+        if row_lang == lang or exercise_id not in names:
+            names[exercise_id] = name
+    return names
+
+
+async def trained_exercises(db: AsyncSession) -> list[TrainedExercise]:
+    """Every exercise with a working set in a finished session, most recently trained first.
+
+    One series is built per exercise (the same code as `exercise_progress`), so the latest
+    value here always matches the exercise's own chart. Fine for the few dozen exercises a
+    person trains; stage 4's dashboard can replace it with a single aggregate query.
+    """
+    last_done = func.max(WorkoutSession.started_at)
+    slugs = (
+        await db.scalars(
+            select(PerformedSet.exercise_slug)
+            .join(WorkoutSession, WorkoutSession.id == PerformedSet.session_id)
+            .where(
+                PerformedSet.kind == "working",
+                PerformedSet.deleted.is_(False),
+                WorkoutSession.status == "finished",
+            )
+            .group_by(PerformedSet.exercise_slug)
+            .order_by(last_done.desc(), PerformedSet.exercise_slug)
+        )
+    ).all()
+    # Shared exercises and the caller's own; a deleted custom exercise is simply absent.
+    found = {e.slug: e for e in await db.scalars(select(Exercise).where(Exercise.slug.in_(slugs)))}
+    names = await _names(db, list(found.values())) if found else {}
+    trained: list[TrainedExercise] = []
+    for slug in slugs:
+        exercise = found.get(slug)
+        series = await exercise_progress(db, slug, exercise, None, None)
+        if not series.points:
+            continue
+        trained.append(
+            TrainedExercise(
+                slug=slug,
+                name=names.get(exercise.id) if exercise else None,
+                measure=series.measure,
+                latest=series.points[-1],
+            )
+        )
+    return trained
 
 
 # --- Overview -----------------------------------------------------------------------------

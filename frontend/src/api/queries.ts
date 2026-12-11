@@ -298,3 +298,67 @@ export async function undoRevision(
   await client.invalidateQueries({ queryKey: todayQuery.queryKey });
   return plan;
 }
+
+// ---- Exercise library and progress screens
+
+export type ExerciseIn = components["schemas"]["ExerciseIn"];
+export type TrainedExercise = components["schemas"]["TrainedExercise"];
+export type Overview = components["schemas"]["Overview"];
+
+export const equipmentQuery = queryOptions({
+  queryKey: ["equipment"],
+  queryFn: () => api<string[]>("/api/v1/equipment"),
+  staleTime: Infinity,
+});
+
+/** Create a private custom exercise; the library searches see it at once. */
+export async function createExercise(body: ExerciseIn): Promise<ExerciseDetail> {
+  const exercise = await api<ExerciseDetail>("/api/v1/exercises", { method: "POST", json: body });
+  getQueryClient().setQueryData(exerciseQuery(exercise.slug).queryKey, exercise);
+  await getQueryClient().invalidateQueries({ queryKey: ["exercises"] });
+  return exercise;
+}
+
+/** Every exercise the user has trained, most recent first, with its newest point. */
+export const trainedExercisesQuery = queryOptions({
+  queryKey: ["progress", "trained"],
+  queryFn: () => api<TrainedExercise[]>("/api/v1/progress/exercises"),
+  staleTime: 60_000,
+});
+
+/** Workouts done against planned, per week (oldest first). */
+export const overviewQuery = (weeks = 8) =>
+  queryOptions({
+    queryKey: ["progress", "overview", weeks],
+    queryFn: () => api<Overview>(`/api/v1/progress/overview?weeks=${weeks}`),
+    staleTime: 60_000,
+  });
+
+// ---- Settings
+
+/** "Download my data": a plain link, so the browser saves the file the server names. */
+export const EXPORT_URL = "/api/v1/me/export";
+
+/**
+ * Save the settings and put them in the cached `Me`. Everything computed from them on the
+ * server (today's workout from the time zone, predictions from the timings) is asked again.
+ */
+export async function saveSettings(settings: SettingsIn): Promise<void> {
+  const saved = await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
+  const client = getQueryClient();
+  const me = client.getQueryData<Me | null>(ME_KEY);
+  if (me) {
+    const updated = { ...me, settings: saved };
+    client.setQueryData(ME_KEY, updated);
+    await rememberUser(updated);
+  }
+  for (const key of [["today"], ["prepare"], ["plans"], ["progress"]]) {
+    await client.invalidateQueries({ queryKey: key });
+  }
+}
+
+/** Give consent to pain scores (health data, spec §11). */
+export async function giveHealthConsent(): Promise<void> {
+  await api<void>("/api/v1/me/consent/health", { method: "POST" });
+  await getQueryClient().fetchQuery({ ...meQuery, staleTime: 0 });
+}

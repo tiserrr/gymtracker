@@ -469,6 +469,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/progress/exercises": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trained Exercises
+         * @description Every exercise the user has done (working sets, finished sessions), most recent first,
+         *     each with its newest point. A deleted custom exercise stays, with `name` None.
+         */
+        get: operations["trained_exercises_api_v1_progress_exercises_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/progress/exercises/{slug}": {
         parameters: {
             query?: never;
@@ -1954,6 +1975,19 @@ export interface components {
             /** Workout Id */
             workout_id: string;
         };
+        /**
+         * TrainedExercise
+         * @description An exercise the user has done, with its newest point (the Progress screen's list).
+         */
+        TrainedExercise: {
+            latest: components["schemas"]["Point"];
+            /** Measure */
+            measure: string;
+            /** Name */
+            name: string | null;
+            /** Slug */
+            slug: string;
+        };
         /** UndoIn */
         UndoIn: {
             /**
@@ -2972,6 +3006,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trained_exercises_api_v1_progress_exercises_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainedExercise"][];
                 };
             };
         };
