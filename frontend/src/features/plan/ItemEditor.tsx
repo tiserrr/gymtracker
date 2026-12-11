@@ -14,6 +14,7 @@ import { fromDisplay, toDisplay } from "../../lib/units";
 import { formatRest, itemName, minutes, weightInput } from "./format";
 import {
   addSet,
+  editTarget,
   type ExerciseItem,
   findItem,
   type GroupItem,
@@ -322,7 +323,7 @@ export function GroupFields({ item }: { item: GroupItem }) {
               <legend className="set-row__title">{nameOf(member.exercise)}</legend>
               <TargetFields
                 target={member.target}
-                onChange={(target) => void change(() => [update(member.id, { target })])}
+                onChange={(edit) => void change((doc) => editTarget(doc, member.id, edit))}
               />
               <NumberField
                 label={t("plan.weight_in", { units })}

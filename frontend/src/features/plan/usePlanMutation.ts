@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiErrorClass, NETWORK_ERROR } from "../../api/client";
+import { planQueue } from "../../api/planQueues";
 import { planQuery, type PlanOut, revisionsQuery, undoRevision } from "../../api/queries";
 import { applyOps, type PlanDocument, type PlanOp } from "./ops";
 
@@ -39,14 +40,12 @@ interface Queue {
   confirmed: PlanOut | null;
 }
 
-const queues = new WeakMap<QueryClient, Map<string, Queue>>();
-
 function queueFor(client: QueryClient, planId: string): Queue {
-  let plans = queues.get(client);
-  if (!plans) queues.set(client, (plans = new Map()));
-  let queue = plans.get(planId);
-  if (!queue) plans.set(planId, (queue = { tail: Promise.resolve(), waiting: [], confirmed: null }));
-  return queue;
+  return planQueue<Queue>(client, planId, () => ({
+    tail: Promise.resolve(),
+    waiting: [],
+    confirmed: null,
+  }));
 }
 
 export function usePlanMutation(planId: string) {

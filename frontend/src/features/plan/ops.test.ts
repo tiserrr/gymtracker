@@ -3,6 +3,8 @@ import {
   addExercise,
   addExerciseToWorkout,
   addSubstitution,
+  dropExercise,
+  editTarget,
   moveItem,
   removeSubstitution,
   addSet,
@@ -12,6 +14,7 @@ import {
   type PlanDocument,
   removeEntity,
   toggleWarmup,
+  update,
   updateSet,
 } from "./ops";
 
@@ -179,4 +182,22 @@ test("substitutions are added to and removed from the plan as it is now", () => 
   const removed = applyOps(added, removeSubstitution(added, { avoid: "Dips", use: "push_up" }));
   expect(removed.substitutions!.map((s) => s.avoid)).toEqual(["Lunges"]);
   expect(removeSubstitution(removed, { avoid: "Dips", use: "push_up" })).toEqual([]);
+});
+
+test("editTarget merges the edited fields into the target as it is now; a new kind replaces it", () => {
+  const plan = doc();
+  expect(editTarget(plan, "p1", { kind: "reps", fields: { min: 6 } })).toEqual([
+    update("p1", { target: { kind: "reps", min: 6, max: 10 } }),
+  ]);
+  const time = { kind: "time" as const, min_s: 30, max_s: 45 };
+  expect(editTarget(plan, "p1", { kind: "time", fields: time })).toEqual([update("p1", { target: time })]);
+  expect(editTarget(plan, "gone", { kind: "reps", fields: { min: 6 } })).toEqual([]);
+});
+
+test("dropExercise keeps a drop inside the section as it is now, or adds to the workout", () => {
+  const plan = doc();
+  const [op] = dropExercise(plan, "w-1", "s-1", 99, "lat_pulldown", "new");
+  expect(op).toMatchObject({ op: "insert", parent_id: "s-1", index: 2 });
+  const gone = dropExercise(plan, "w-1", "s-gone", 0, "lat_pulldown", "new");
+  expect(gone[0]).toMatchObject({ op: "insert", parent_id: "s-1", index: 2 });
 });

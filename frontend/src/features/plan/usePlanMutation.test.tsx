@@ -6,7 +6,7 @@ import { ME_KEY, setQueryClient } from "../../api/client";
 import { planQuery, type PlanOut } from "../../api/queries";
 import { fakeMe, json, stubFetch } from "../../test/render";
 import { exerciseItem, repsSet } from "../../test/workoutFixtures";
-import { addSet, addSubstitution } from "./ops";
+import { addSet, addSubstitution, editTarget } from "./ops";
 import { usePlanMutation } from "./usePlanMutation";
 
 const PLAN_ID = "00000000-0000-4000-8000-0000000000b1";
@@ -215,4 +215,34 @@ test("undo waits for changes still being sent, then becomes the confirmed plan",
   });
   expect(order).toEqual(["PATCH", "UNDO"]);
   expect(client.getQueryData<PlanOut>(planQuery(PLAN_ID).queryKey)!.revision_id).toBe("rev-4");
+});
+
+test("on a 409 re-apply, a max changed by another device survives this device's min edit", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  setQueryClient(client);
+  client.setQueryData(ME_KEY, fakeMe);
+  client.setQueryData(planQuery(PLAN_ID).queryKey, plan("rev-1", ["p1"])); // reps 8–10
+  const theirs = plan("rev-2", ["p1"]);
+  const theirSet = theirs.document.workouts![0]!.sections![0]!.items![0]! as { sets: { target: unknown }[] };
+  theirSet.sets[0]!.target = { kind: "reps", min: 8, max: 15 };
+  const bodies: { ops: { fields?: { target?: unknown } }[] }[] = [];
+  let patches = 0;
+  const fetchMock = stubFetch({
+    [`GET /api/v1/plans/${PLAN_ID}`]: () => json(theirs),
+    [`PATCH /api/v1/plans/${PLAN_ID}`]: () =>
+      patches++ === 0 ? changed() : json(plan("rev-3", ["p1"])),
+  });
+  const original = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (input, init) => {
+    if (init?.method === "PATCH") bodies.push(JSON.parse(String(init.body)));
+    return original(input, init);
+  });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const hook = renderHook(() => usePlanMutation(PLAN_ID), { wrapper });
+  await act(async () => {
+    await hook.result.current.change((doc) => editTarget(doc, "p1", { kind: "reps", fields: { min: 6 } }));
+  });
+  expect(bodies[1]!.ops[0]!.fields!.target).toEqual({ kind: "reps", min: 6, max: 15 });
 });

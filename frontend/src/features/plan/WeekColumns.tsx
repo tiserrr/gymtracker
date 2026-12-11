@@ -15,8 +15,8 @@ import type { PlanOut } from "../../api/queries";
 import { itemName, itemSummary, minutes, weekdayName } from "./format";
 import { EXERCISE_DRAG } from "./LibraryPanel";
 import {
-  addExercise,
   addExerciseToWorkout,
+  dropExercise,
   findItem,
   itemsOf,
   move,
@@ -129,11 +129,11 @@ export function WeekColumns({
       return;
     }
     const lastSection = sectionsOf(workout).at(-1);
-    if (lastSection) drop(event, lastSection.id, itemsOf(lastSection).length);
+    if (lastSection) drop(event, workout.id, lastSection.id, itemsOf(lastSection).length);
   };
 
   /** Drop at `index` of `sectionId`: an exercise from the library, or an item moved here. */
-  const drop = (event: DragEvent, sectionId: string, index: number) => {
+  const drop = (event: DragEvent, workoutId: string, sectionId: string, index: number) => {
     const slug = event.dataTransfer.getData(EXERCISE_DRAG);
     const itemId = event.dataTransfer.getData(ITEM_DRAG);
     if (!slug && !itemId) return;
@@ -141,7 +141,7 @@ export function WeekColumns({
     event.stopPropagation();
     if (slug) {
       const itemId = newId();
-      void change(() => [addExercise(sectionId, slug, index, itemId)]);
+      void change((now) => dropExercise(now, workoutId, sectionId, index, slug, itemId));
       return;
     }
     void change((now): PlanOp[] => {
@@ -210,7 +210,7 @@ export function WeekColumns({
                           event.dataTransfer.effectAllowed = "move";
                         }}
                         onDragOver={allowDrop}
-                        onDrop={(event) => drop(event, section.id, index)}
+                        onDrop={(event) => drop(event, workout.id, section.id, index)}
                       >
                         <button
                           type="button"

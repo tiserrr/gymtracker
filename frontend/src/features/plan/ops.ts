@@ -328,6 +328,47 @@ export function findTargetHolder(
   return undefined;
 }
 
+/** One edit to a target: the fields changed, for a target of `kind` (all of them for a new kind). */
+export interface TargetEdit {
+  kind: Target["kind"];
+  fields: Record<string, unknown>;
+}
+
+/**
+ * Set a set's or group member's target. The edited fields are merged into the target as it is
+ * in `doc` now, so a retry after a 409 keeps what another device changed in the other fields.
+ * A different kind replaces the target whole. No ops if the holder is gone.
+ */
+export function editTarget(doc: PlanDocument, holderId: string, edit: TargetEdit): PlanOp[] {
+  const holder = findTargetHolder(doc, holderId);
+  if (!holder) return [];
+  const target =
+    holder.target.kind === edit.kind
+      ? { ...holder.target, ...edit.fields }
+      : { kind: edit.kind, ...edit.fields };
+  return [update(holderId, { target })];
+}
+
+/**
+ * A library exercise dropped at `index` of a section: the index is clamped to the section as it
+ * is now; if the section has gone, the exercise goes to the end of its workout instead.
+ */
+export function dropExercise(
+  doc: PlanDocument,
+  workoutId: string,
+  sectionId: string,
+  index: number,
+  slug: string,
+  itemId: string,
+): PlanOp[] {
+  for (const workout of doc.workouts ?? []) {
+    const section = sectionsOf(workout).find((s) => s.id === sectionId);
+    if (section)
+      return [addExercise(sectionId, slug, Math.min(index, itemsOf(section).length), itemId)];
+  }
+  return addExerciseToWorkout(doc, workoutId, slug, itemId);
+}
+
 export const isHeavyStep = (step: { percent: number; reps: number }) =>
   step.percent === HEAVY_WARMUP_STEP.percent && step.reps === HEAVY_WARMUP_STEP.reps;
 

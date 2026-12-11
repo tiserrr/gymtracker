@@ -53,7 +53,8 @@ function SetsTable({ item, name }: { item: ExerciseItem; name: string }) {
   const steps = item.warmup?.enabled ? (item.warmup.sets ?? []) : [];
   // The weights the workout will show: by the server's rule, from the first working set's weight
   // and the user's step for this equipment (lib/warmup).
-  const firstKg = item.sets[0]?.weight_kg;
+  // Like the server (_first_weight in workouts/prepare.py): the first set with a weight above 0.
+  const firstKg = item.sets.find((s) => s.weight_kg && Number(s.weight_kg) > 0)?.weight_kg;
   const increments = me?.settings.increments as Increments | undefined;
   const equipment = exerciseOf(item.exercise)?.equipment;
   const stepKg = increments && equipment ? incrementFor(equipment, increments) : null;

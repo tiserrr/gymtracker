@@ -6,12 +6,14 @@ import { useTranslation } from "react-i18next";
 import { fromDisplay } from "../../lib/units";
 import { weightInput } from "./format";
 import {
+  editTarget,
   type ExerciseItem,
   MAX_REPS,
   MAX_REST_S,
   removeEntity,
   type SetPrescription,
   type Target,
+  type TargetEdit,
   updateSet,
 } from "./ops";
 import { NumberField } from "./fields";
@@ -24,18 +26,20 @@ const TARGET_DEFAULTS: Record<Target["kind"], Target> = {
   intervals: { kind: "intervals", rounds: 6, work_s: 20, easy_s: 40 },
 };
 
-/** The fields of one target; `onChange` gets the whole new target (it is replaced whole). */
+/**
+ * The fields of one target. `onChange` gets only what was edited (see editTarget), so the save
+ * merges it into the target as it is when sent, not as it was shown.
+ */
 export function TargetFields({
   target,
   onChange,
 }: {
   target: Target;
-  onChange: (target: Target) => void;
+  onChange: (edit: TargetEdit) => void;
 }) {
   const { t } = useTranslation();
   const typeId = useId();
-  const set = (fields: Partial<Record<string, number | null>>) =>
-    onChange({ ...target, ...fields } as Target);
+  const set = (fields: Record<string, number | null>) => onChange({ kind: target.kind, fields });
   return (
     <>
       <div className="num-field">
@@ -46,7 +50,10 @@ export function TargetFields({
           id={typeId}
           className="num-field__input"
           value={target.kind}
-          onChange={(event) => onChange(TARGET_DEFAULTS[event.target.value as Target["kind"]])}
+          onChange={(event) => {
+            const kind = event.target.value as Target["kind"];
+            onChange({ kind, fields: { ...TARGET_DEFAULTS[kind] } });
+          }}
         >
           <option value="reps">{t("plan.target_reps")}</option>
           <option value="time">{t("plan.target_time")}</option>
@@ -139,7 +146,10 @@ function SetRow({ set, number, canRemove }: { set: SetPrescription; number: numb
     <li className="set-row">
       <fieldset className="set-row__fields">
         <legend className="set-row__title">{t("plan.set_n", { n: number })}</legend>
-        <TargetFields target={set.target} onChange={(target) => save({ target })} />
+        <TargetFields
+          target={set.target}
+          onChange={(edit) => void change((doc) => editTarget(doc, set.id, edit))}
+        />
         {weighted && (
           <NumberField
             label={t("plan.weight_in", { units })}

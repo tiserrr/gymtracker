@@ -5,6 +5,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { clearOfflineData, getMeta, rememberedUser, rememberUser, setMeta } from "../offline/db";
 import { dropAllHealthData, unsynced } from "../offline/queue";
 import { syncer } from "../offline/sync";
+import { forgetPlanQueues } from "./planQueues";
 import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
 import type { components } from "./schema";
 
@@ -70,6 +71,7 @@ async function forgetEverything(): Promise<void> {
   await clearOfflineData();
   const client = getQueryClient();
   client.clear();
+  forgetPlanQueues(client);
   client.setQueryData(ME_KEY, null);
 }
 
