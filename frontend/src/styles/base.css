@@ -2445,8 +2445,11 @@ select {
   stroke-width: 2;
 }
 
+/* Records keep the spec's sand fill and get a dusk-blue ring instead of the paper one, as in
+   desktop-workspace.html: sand alone is 1.6:1 on paper, the ring is 5.1:1 (WCAG 1.4.11, ADR 0004). */
 .chart__point.record {
   fill: var(--sand);
+  stroke: var(--bar);
 }
 
 .chart__point.is-active {
