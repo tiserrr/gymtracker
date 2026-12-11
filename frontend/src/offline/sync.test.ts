@@ -1,0 +1,362 @@
+import { ApiErrorClass } from "../api/client";
+import type { components } from "../api/schema";
+import {
+  createWorkout,
+  type LoggedSet,
+  reduce,
+  type WorkoutState,
+} from "../features/workout/workoutMachine";
+import { benchWorkout } from "../test/workoutFixtures";
+import { counts, loadSession, pending, saveSession, saveSet } from "./queue";
+import {
+  BACKOFF_MAX_MS,
+  createSyncer,
+  POLL_MS,
+  type SyncDeps,
+  toSessionUpsert,
+  toSetUpsert,
+} from "./sync";
+
+type SyncIn = components["schemas"]["SyncIn"];
+type SyncResult = components["schemas"]["SyncResult"];
+type Rejected = SyncResult["rejected"][number];
+
+const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
+
+function workout(sets = 1): WorkoutState {
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  for (let i = 1; i <= sets; i++) {
+    state = reduce(state, { type: "SET_DONE", setId: `set-${i}` }, T0 + i * 30_000);
+    state = reduce(state, { type: "REST_SKIP" }, T0 + i * 30_000 + 1000);
+  }
+  return state;
+}
+
+async function queueWorkout(state: WorkoutState) {
+  await saveSession(state);
+  for (const set of Object.values(state.sets)) await saveSet(state.sessionId, set);
+}
+
+/**
+ * A stand-in for POST /sync that behaves like the server: rows by id, last write wins on
+ * client_updated_at. `foreign` ids belong to someone else; `offline` makes every call fail.
+ */
+function fakeServer() {
+  const server = {
+    sessions: new Map<string, string>(),
+    sets: new Map<string, { updated: string; pain: number | null | undefined }>(),
+    foreign: new Set<string>(),
+    consent: true,
+    offline: false,
+    /** The server stores the batch but the answer is lost on the way back. */
+    loseAnswer: false,
+    /** Ids the server cannot validate: a request containing one is refused whole (422). */
+    invalid: new Set<string>(),
+    bodies: [] as SyncIn[],
+    async send(body: SyncIn): Promise<SyncResult> {
+      server.bodies.push(body);
+      if (server.offline) throw new Error("offline");
+      const ids = [...body.sessions.map((s) => s.id), ...body.sets.map((s) => s.id)];
+      if (ids.some((id) => server.invalid.has(id))) {
+        throw new ApiErrorClass("validation_error", 422);
+      }
+      const accepted: string[] = [];
+      const rejected: Rejected[] = [];
+      for (const s of body.sessions) {
+        if (server.foreign.has(s.id)) rejected.push({ id: s.id, code: "id_conflict" });
+        else {
+          server.sessions.set(s.id, s.client_updated_at);
+          accepted.push(s.id);
+        }
+      }
+      for (const s of body.sets) {
+        if (server.foreign.has(s.id)) {
+          rejected.push({ id: s.id, code: "id_conflict" });
+          continue;
+        }
+        if (!server.sessions.has(s.session_id)) {
+          rejected.push({ id: s.id, code: "unknown_session" });
+          continue;
+        }
+        const old = server.sets.get(s.id);
+        const pain = server.consent ? s.pain : null;
+        if (!old || old.updated < s.client_updated_at) {
+          server.sets.set(s.id, { updated: s.client_updated_at, pain });
+        }
+        accepted.push(s.id);
+        if (s.pain != null && !server.consent) {
+          rejected.push({ id: s.id, code: "health_consent_required" });
+        }
+      }
+      if (server.loseAnswer) {
+        server.loseAnswer = false;
+        throw new Error("answer lost");
+      }
+      return { accepted_ids: accepted, rejected };
+    },
+  };
+  return server;
+}
+
+function fakeTimers() {
+  const timers = {
+    scheduled: [] as { ms: number; run: () => void; cleared: boolean }[],
+    set(run: () => void, ms: number) {
+      timers.scheduled.push({ ms, run, cleared: false });
+      return timers.scheduled.length - 1;
+    },
+    clear(handle: unknown) {
+      const timer = timers.scheduled[handle as number];
+      if (timer) timer.cleared = true;
+    },
+    /** The delay of the timer still waiting, if any. */
+    waiting(): number | undefined {
+      return timers.scheduled.filter((t) => !t.cleared).at(-1)?.ms;
+    },
+    /** Let the waiting timer go off now. */
+    fire() {
+      const timer = timers.scheduled.filter((t) => !t.cleared).at(-1)!;
+      timer.cleared = true;
+      timer.run();
+    },
+  };
+  return timers;
+}
+
+function syncerFor(server: ReturnType<typeof fakeServer>, timers = fakeTimers()) {
+  let n = 0;
+  const deps: SyncDeps = {
+    send: (body) => server.send(body),
+    setTimer: timers.set,
+    clearTimer: timers.clear,
+    random: () => 0.5, // the middle of the jitter range: exactly the nominal delay
+    newId: () => `new-${++n}`,
+  };
+  return createSyncer(deps);
+}
+
+test("sets go to the API with kg as decimal strings and ISO times", () => {
+  const state = workout(1);
+  expect(toSetUpsert(state.sets["set-1"]!, "s-1")).toMatchObject({
+    id: "set-1",
+    session_id: "s-1",
+    item_id: "i-bench",
+    exercise_slug: "bench_press",
+    set_index: 0,
+    kind: "working",
+    weight_kg: "52.500",
+    reps: 8,
+    started_at: "2026-12-07T18:00:00.000Z",
+    completed_at: "2026-12-07T18:00:30.000Z",
+  });
+  expect(toSessionUpsert(state)).toMatchObject({ id: "s-1", status: "active", workout_id: "w-a" });
+});
+
+test("syncNow marks accepted as synced", async () => {
+  const server = fakeServer();
+  const state = workout(2);
+  await queueWorkout(state);
+
+  const outcome = await syncerFor(server).syncNow();
+
+  expect(outcome).toEqual({ reached: true, pending: 0, failed: 0 });
+  expect(await pending()).toEqual({ sessions: [], sets: [] });
+  expect([...server.sets.keys()].sort()).toEqual(["set-1", "set-2"]);
+  // A session goes before its sets.
+  expect(server.bodies[0]!.sessions.map((s) => s.id)).toEqual(["s-1"]);
+});
+
+test("failed network keeps items pending and backs off", async () => {
+  const server = fakeServer();
+  server.offline = true;
+  const timers = fakeTimers();
+  const syncer = syncerFor(server, timers);
+  await queueWorkout(workout(1));
+
+  const delays: (number | undefined)[] = [];
+  for (let i = 0; i < 10; i++) {
+    expect(await syncer.syncNow()).toEqual({ reached: false, pending: 2, failed: 0 });
+    delays.push(timers.waiting());
+  }
+  expect(delays).toEqual([
+    2_000, 4_000, 8_000, 16_000, 32_000, 64_000, 128_000, 256_000, BACKOFF_MAX_MS, BACKOFF_MAX_MS,
+  ]);
+  expect(syncer.status()).toMatchObject({ pending: 2, stalled: true });
+
+  // Back online: the waiting timer sends everything, and the back-off starts from 2 s again.
+  server.offline = false;
+  timers.fire();
+  await vi.waitFor(async () => expect((await counts()).pending).toBe(0));
+  expect(syncer.status()).toMatchObject({ pending: 0, stalled: false });
+  expect(timers.waiting()).toBeUndefined();
+});
+
+test("while something waits and the server is fine, it polls every 30 s", async () => {
+  const server = fakeServer();
+  const timers = fakeTimers();
+  const syncer = syncerFor(server, timers);
+  await syncer.syncNow();
+  expect(timers.waiting()).toBeUndefined();
+
+  await saveSet("s-1", workout(1).sets["set-1"]!);
+  syncer.nudge();
+  expect(timers.waiting()).toBe(POLL_MS);
+});
+
+test("id_conflict re-queues with new id once", async () => {
+  const server = fakeServer();
+  server.foreign.add("set-1");
+  const state = workout(2);
+  await queueWorkout(state);
+
+  const outcome = await syncerFor(server).syncNow();
+
+  expect(outcome).toEqual({ reached: true, pending: 0, failed: 0 });
+  expect([...server.sets.keys()].sort()).toEqual(["new-1", "set-2"]);
+  const local = await loadSession("s-1");
+  expect(Object.keys(local!.sets).sort()).toEqual(["new-1", "set-2"]);
+  // The set logged last was the renamed one? It points at its new id either way.
+  expect(local!.sets[local!.lastSetId!]).toBeDefined();
+});
+
+test("an id that conflicts twice is given up, not retried forever", async () => {
+  const server = fakeServer();
+  server.foreign.add("set-1");
+  server.foreign.add("new-1");
+  await queueWorkout(workout(1));
+
+  const syncer = syncerFor(server);
+  const outcome = await syncer.syncNow();
+  await syncer.syncNow();
+
+  expect(outcome).toEqual({ reached: true, pending: 0, failed: 1 });
+  const sent = server.bodies.flatMap((b) => b.sets.map((s) => s.id));
+  expect(sent).toEqual(["set-1", "new-1"]);
+  expect(syncer.status()).toMatchObject({ failed: 1 });
+});
+
+test("a later edit of a renamed set goes to its new id", async () => {
+  const server = fakeServer();
+  server.foreign.add("set-1");
+  const state = workout(1);
+  await queueWorkout(state);
+  const syncer = syncerFor(server);
+  await syncer.syncNow();
+
+  // The open screen still knows the old id.
+  const edited = reduce(state, { type: "SET_NOTE", setId: "set-1", note: "easy" }, T0 + 90_000);
+  await saveSet("s-1", edited.sets["set-1"]!);
+  await syncer.syncNow();
+
+  expect(Object.keys((await loadSession("s-1"))!.sets)).toEqual(["new-1"]);
+  expect([...server.sets.keys()]).toEqual(["new-1"]);
+});
+
+test("a session id that conflicts moves to a new id with its sets", async () => {
+  const server = fakeServer();
+  server.foreign.add("s-1");
+  await queueWorkout(workout(1));
+
+  const outcome = await syncerFor(server).syncNow();
+
+  expect(outcome).toEqual({ reached: true, pending: 0, failed: 0 });
+  expect([...server.sessions.keys()]).toEqual(["new-1"]);
+  expect([...server.sets.keys()]).toEqual(["set-1"]);
+  expect((await loadSession("s-1"))?.sessionId).toBe("new-1");
+});
+
+test("retry of same batch is safe", async () => {
+  const server = fakeServer();
+  server.loseAnswer = true;
+  await queueWorkout(workout(2));
+  const syncer = syncerFor(server);
+
+  expect((await syncer.syncNow()).reached).toBe(false);
+  expect((await syncer.syncNow()).reached).toBe(true);
+
+  // Sent twice, stored once each.
+  expect(server.bodies).toHaveLength(2);
+  expect(server.sessions.size).toBe(1);
+  expect(server.sets.size).toBe(2);
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("health_consent_required: stored without pain, and pain is dropped here", async () => {
+  const server = fakeServer();
+  server.consent = false;
+  const state = reduce(workout(1), { type: "SET_PAIN", setId: "set-1", value: 6 }, T0 + 90_000);
+  await queueWorkout(state);
+
+  expect(await syncerFor(server).syncNow()).toEqual({ reached: true, pending: 0, failed: 0 });
+  expect((await loadSession("s-1"))!.sets["set-1"]!.pain).toBeNull();
+  expect(server.sets.get("set-1")!.pain).toBeNull();
+});
+
+test("an edit made while a batch is on its way stays pending", async () => {
+  const server = fakeServer();
+  const state = workout(1);
+  await queueWorkout(state);
+  const note = { type: "SET_NOTE", setId: "set-1", note: "felt good" } as const;
+  const edited = reduce(state, note, T0 + 90_000);
+  const send = server.send;
+  server.send = async (body) => {
+    await saveSet("s-1", edited.sets["set-1"]!); // the user edits the set meanwhile
+    server.send = send;
+    return send(body);
+  };
+  const syncer = syncerFor(server);
+
+  await syncer.syncNow();
+  // The first answer covered the old version; the syncer goes round again for the new one.
+  expect(server.bodies.at(-1)!.sets[0]!.note).toBe("felt good");
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("sends at most 500 sets per request", async () => {
+  const server = fakeServer();
+  const state = workout(1);
+  await saveSession(state);
+  const set = state.sets["set-1"]!;
+  for (let i = 0; i < 1201; i++) {
+    const copy: LoggedSet = { ...set, id: `bulk-${String(i).padStart(4, "0")}` };
+    await saveSet("s-1", copy);
+  }
+
+  await syncerFor(server).syncNow();
+
+  expect(server.bodies.map((b) => b.sets.length)).toEqual([500, 500, 201]);
+  expect(server.sets.size).toBe(1201);
+});
+
+test("one item the server refuses as invalid does not hold back the others", async () => {
+  const server = fakeServer();
+  server.invalid.add("set-2");
+  const timers = fakeTimers();
+  const syncer = syncerFor(server, timers);
+  await queueWorkout(workout(3));
+
+  const outcome = await syncer.syncNow();
+
+  expect(outcome).toEqual({ reached: true, pending: 0, failed: 1 });
+  expect([...server.sets.keys()].sort()).toEqual(["set-1", "set-3"]);
+  expect(syncer.status()).toMatchObject({ failed: 1, stalled: false });
+  expect(timers.waiting()).toBeUndefined(); // no back-off: the server answered
+});
+
+test("a set for a session deleted on the server sends the session again, once", async () => {
+  const server = fakeServer();
+  const state = workout(1);
+  await queueWorkout(state);
+  const syncer = syncerFor(server);
+  await syncer.syncNow();
+
+  server.sessions.clear(); // deleted on the server (no tombstone)
+  server.sets.clear();
+  const edited = reduce(state, { type: "SET_NOTE", setId: "set-1", note: "again" }, T0 + 90_000);
+  await saveSet("s-1", edited.sets["set-1"]!);
+
+  expect(await syncer.syncNow()).toEqual({ reached: true, pending: 0, failed: 0 });
+  expect([...server.sessions.keys()]).toEqual(["s-1"]);
+  expect([...server.sets.keys()]).toEqual(["set-1"]);
+});

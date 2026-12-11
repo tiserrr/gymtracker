@@ -1,0 +1,120 @@
+"""In-memory sliding-window rate limits (see ADR 0002 for why this is enough).
+
+State lives in this process only: the API runs as one uvicorn worker, and a restart forgets
+every count. That is acceptable for abuse limits on sign-in; it is not a billing meter.
+"""
+
+import math
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from fastapi import HTTPException
+
+# Above this many tracked keys, `hit` first drops keys that have gone quiet, so a flood of
+# one-off keys (random email addresses) cannot grow memory without bound.
+SWEEP_THRESHOLD = 10_000
+
+
+class RateLimiter:
+    """Allows `limit` hits per key in any window of `window_s` seconds."""
+
+    def __init__(
+        self,
+        limit: int,
+        window_s: int,
+        clock: Callable[[], float] = time.monotonic,
+        sweep_threshold: int = SWEEP_THRESHOLD,
+    ) -> None:
+        self._limit = limit
+        self._window_s = window_s
+        self._clock = clock
+        self._sweep_threshold = sweep_threshold
+        self._sweep_above = sweep_threshold
+        # Per key, the times of the hits that still count, oldest first.
+        self._hits: dict[str, deque[float]] = {}
+
+    def hit(self, key: str) -> bool:
+        """Count a request. True if it is allowed, False if the key is over the limit.
+
+        A refused request is not counted, so hammering a blocked key does not extend the block.
+        """
+        if not self.allows(key):
+            return False
+        self._hits.setdefault(key, deque()).append(self._clock())
+        return True
+
+    def allows(self, key: str) -> bool:
+        """Would `hit` allow this key now? Counts nothing."""
+        if len(self._hits) > self._sweep_above:
+            self.sweep()
+            # If most keys are still live, the next sweep waits until the table has doubled.
+            # A flood of live keys then costs a few scans in all, not a full scan per request.
+            self._sweep_above = max(self._sweep_threshold, 2 * len(self._hits))
+        return len(self._live(key, self._clock())) < self._limit
+
+    def retry_after(self, key: str) -> int:
+        """Whole seconds until `key` may hit again (at least 1)."""
+        now = self._clock()
+        hits = self._live(key, now)
+        if len(hits) < self._limit:
+            return 1
+        return max(1, math.ceil(hits[0] + self._window_s - now))
+
+    def sweep(self) -> None:
+        """Forget keys with no hit inside the window."""
+        now = self._clock()
+        for key in list(self._hits):
+            self._live(key, now)
+
+    def tracked_keys(self) -> int:
+        return len(self._hits)
+
+    def _live(self, key: str, now: float) -> deque[float]:
+        """The key's hits inside the window; forgets the key when none are left."""
+        hits = self._hits.get(key)
+        if hits is None:
+            return deque()
+        while hits and hits[0] <= now - self._window_s:
+            hits.popleft()
+        if not hits:
+            del self._hits[key]
+        return hits
+
+
+def enforce(*checks: tuple[RateLimiter, str]) -> None:
+    """Raise 429 `rate_limited` (with `Retry-After`) if any `(limiter, key)` is over its limit.
+
+    Every limit is checked before any is counted, so a request one limit refuses does not use
+    up another (a retried address must not eat the budget of everyone behind the same IP).
+    """
+    for limiter, key in checks:
+        if not limiter.allows(key):
+            raise HTTPException(429, headers={"Retry-After": str(limiter.retry_after(key))})
+    for limiter, key in checks:
+        limiter.hit(key)
+
+
+FIFTEEN_MINUTES = 15 * 60
+# Google sign-in, start and callback together, per address: a real sign-in uses two.
+GOOGLE_LIMIT = 30
+
+
+@dataclass
+class RateLimits:
+    """Every limit the API applies, one set per app instance."""
+
+    email_start_per_email: RateLimiter = field(
+        default_factory=lambda: RateLimiter(5, FIFTEEN_MINUTES)
+    )
+    email_start_per_ip: RateLimiter = field(
+        default_factory=lambda: RateLimiter(20, FIFTEEN_MINUTES)
+    )
+    email_verify_per_ip: RateLimiter = field(
+        default_factory=lambda: RateLimiter(20, FIFTEEN_MINUTES)
+    )
+    demo_per_ip: RateLimiter = field(default_factory=lambda: RateLimiter(5, 60 * 60))
+    google_per_ip: RateLimiter = field(
+        default_factory=lambda: RateLimiter(GOOGLE_LIMIT, FIFTEEN_MINUTES)
+    )

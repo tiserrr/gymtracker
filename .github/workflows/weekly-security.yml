@@ -1,0 +1,94 @@
+name: Weekly security
+
+# New vulnerabilities are published even when our code does not change (spec §11), so the
+# dependency and secret scans of the `security` CI job run again on main every week, and the
+# images that are actually deployed are scanned too. A failure opens an issue labelled
+# `security`, or comments on the one already open.
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read # pull the deployed images from ghcr.io
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Secrets (gitleaks)
+        run: >-
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          detect --source /repo --config /repo/.gitleaks.toml --redact --verbose
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: Python dependencies (pip-audit)
+        run: cd backend && uv sync --frozen && uv run pip-audit --skip-editable
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: JavaScript dependencies (pnpm audit)
+        run: cd frontend && pnpm audit --audit-level high
+      - name: Static analysis (semgrep)
+        run: >-
+          uvx semgrep==1.189.0 scan --metrics=off --error
+          --config p/python --config p/typescript --config p/owasp-top-ten --config .semgrep.yml
+      - name: Log in to ghcr.io
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      # The images that are live (tagged by the deploy job), with the same scan as CI's `docker`
+      # job. Before the first deploy the tag does not exist yet: only that "not found" answer is
+      # skipped. Any other error (access, rate limit, network) fails the scan, so a broken package
+      # setting cannot silently stop it.
+      - name: Deployed images (Trivy)
+        run: |
+          set -euo pipefail
+          for app in api web; do
+            image="ghcr.io/tiserrr/gymtracker-$app:latest-deployed"
+            if ! answer="$(docker buildx imagetools inspect "$image" 2>&1)"; then
+              if grep -qiE ': not found$|manifest unknown' <<<"$answer"; then
+                echo "::notice::$image does not exist yet (nothing deployed); not scanned"
+                continue
+              fi
+              echo "::error::cannot read $image: $answer"
+              exit 1
+            fi
+            docker pull --quiet "$image"
+            bash deploy/scan-image.sh "$image"
+          done
+
+  report:
+    needs: scan
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      # One open issue collects the failures: a new comment each week, not a new issue.
+      - name: Open or update the issue labelled security
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create security --repo "$GITHUB_REPOSITORY" --color B60205 --force \
+            --description "Found by the weekly security scan"
+          body="The weekly security scan on main found a problem ($(date -u +%Y-%m-%d)). Details: $RUN_URL"
+          open_issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --label security --state open \
+            --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$open_issue" ]; then
+            gh issue comment "$open_issue" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --label security \
+              --title "Weekly security scan failed" --body "$body"
+          fi

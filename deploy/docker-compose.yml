@@ -1,0 +1,130 @@
+# GymTracker production stack, in /opt/gymtracker on the server. remote-deploy.sh runs:
+#   docker compose --env-file .env --env-file image.env --env-file edge.env -f docker-compose.yml up -d
+# Local production-like run: see docker-compose.local.yml.
+#
+# Only `web` joins the shared `edge` network (as gymtracker-web); nothing publishes a host port.
+# Every container drops all capabilities, cannot gain new privileges and runs with a read-only
+# root filesystem; writable paths are tmpfs or named volumes. Memory limits: revisit at stage 3.
+name: gymtracker
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+# The API's settings (backend/src/gymtracker/config.py). Optional ones may be left out of .env:
+# an empty value counts as unset.
+x-api-environment: &api-environment
+  GT_ENVIRONMENT: prod
+  GT_DATABASE_URL: postgresql://gymtracker_app:${GT_DB_APP_PASSWORD:?set in .env}@postgres:5432/gymtracker
+  GT_DATABASE_OWNER_URL: postgresql://gymtracker:${GT_DB_OWNER_PASSWORD:?set in .env}@postgres:5432/gymtracker
+  GT_PUBLIC_URL: ${GT_PUBLIC_URL:?set in .env}
+  GT_SECRET_KEY: ${GT_SECRET_KEY:?set in .env}
+  # The app network below: the API believes forwarded addresses only from our own web container.
+  GT_TRUSTED_PROXY_CIDR: 172.30.77.0/24
+  GT_EMAIL_BACKEND: ${GT_EMAIL_BACKEND:-console}
+  GT_SMTP_HOST: ${GT_SMTP_HOST:-}
+  GT_SMTP_PORT: ${GT_SMTP_PORT:-}
+  GT_SMTP_USER: ${GT_SMTP_USER:-}
+  GT_SMTP_PASSWORD: ${GT_SMTP_PASSWORD:-}
+  GT_SMTP_FROM_ADDRESS: ${GT_SMTP_FROM_ADDRESS:-}
+  GT_GOOGLE_CLIENT_ID: ${GT_GOOGLE_CLIENT_ID:-}
+  GT_GOOGLE_CLIENT_SECRET: ${GT_GOOGLE_CLIENT_SECRET:-}
+  GT_DEMO_ENABLED: ${GT_DEMO_ENABLED:-}
+
+services:
+  postgres:
+    <<: *hardening
+    image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+    # The image's `postgres` user: no root step, so no capabilities are needed.
+    user: "999:999"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${GT_DB_SUPERUSER_PASSWORD:?set in .env}
+      POSTGRES_DB: gymtracker
+      GT_DB_OWNER_PASSWORD: ${GT_DB_OWNER_PASSWORD:?set in .env}
+      GT_DB_APP_PASSWORD: ${GT_DB_APP_PASSWORD:?set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # First start only, in file-name order (copied next to this file by the deploy job).
+      - ./roles.sql:/docker-entrypoint-initdb.d/05-roles.sql:ro
+      - ./postgres-roles.sh:/docker-entrypoint-initdb.d/10-prod-roles.sh:ro
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d gymtracker -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    <<: *hardening
+    image: ghcr.io/tiserrr/gymtracker-api:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: *api-environment
+    tmpfs:
+      - /tmp
+    mem_limit: 384m
+    networks:
+      default:
+        # A name no other app on the server uses (the web container also sits on `edge`).
+        aliases: [gymtracker-api]
+
+  web:
+    <<: *hardening
+    image: ghcr.io/tiserrr/gymtracker-web:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      EDGE_PROXY_IP: ${EDGE_PROXY_IP:?written to edge.env by remote-deploy.sh}
+    volumes:
+      - media:/media:ro
+    tmpfs:
+      - /tmp
+    mem_limit: 64m
+    networks:
+      default:
+      edge:
+        aliases: [gymtracker-web]
+
+  # One-off: the exercise library and its pictures (into the `media` volume). After a deploy:
+  #   docker compose ... --profile tools run --rm seed
+  seed:
+    <<: *hardening
+    image: ghcr.io/tiserrr/gymtracker-api:${IMAGE_TAG:-local}
+    profiles: [tools]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["python", "-m", "gymtracker.exercises.seed", "--media-dir", "/media"]
+    environment: *api-environment
+    volumes:
+      - media:/media
+    tmpfs:
+      - /tmp
+    mem_limit: 384m
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.77.0/24
+  edge:
+    external: true
+
+volumes:
+  pgdata:
+  media:

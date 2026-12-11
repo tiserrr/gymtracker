@@ -1,0 +1,138 @@
+// Invented workouts for the workout logging tests. Built the way `POST /workouts/prepare`
+// answers, so the reducer and the screens are tested against the real response shape.
+import type { components } from "../api/schema";
+
+type Schemas = components["schemas"];
+export type PreparedWorkout = Schemas["PreparedWorkout"];
+type PreparedItem = Schemas["PreparedItem"];
+type ExerciseItem = Schemas["ExerciseItem-Output"];
+type GroupItem = Schemas["GroupItem-Output"];
+type SetPrescription = Schemas["SetPrescription-Output"];
+
+export function exerciseSummary(slug: string, name: string, measure = "weight_reps") {
+  return {
+    slug,
+    name,
+    measure,
+    body_areas: [],
+    body_region: "upper",
+    category: "strength",
+    equipment: "barbell",
+    images: [],
+    is_custom: false,
+    is_unilateral: false,
+    pattern: "push",
+    primary_muscles: [],
+    secondary_muscles: [],
+    source: "seed",
+  };
+}
+
+export function repsSet(id: string, rest_s: number, extra: Partial<SetPrescription> = {}) {
+  return {
+    id,
+    rest_s,
+    side: null,
+    target: { kind: "reps" as const, min: 8, max: 10 },
+    weight_kg: "50.000",
+    ...extra,
+  } satisfies SetPrescription;
+}
+
+export function exerciseItem(
+  id: string,
+  exercise: string,
+  sets: SetPrescription[],
+  extra: Partial<ExerciseItem> = {},
+): ExerciseItem {
+  return {
+    type: "exercise",
+    id,
+    exercise,
+    sets,
+    cues: "",
+    notes: "",
+    ...extra,
+  };
+}
+
+export function preparedItem(
+  item_id: string,
+  slug: string,
+  name: string,
+  extra: Partial<PreparedItem> = {},
+): PreparedItem {
+  return {
+    item_id,
+    group_id: null,
+    exercise: exerciseSummary(slug, name),
+    substitutes: [],
+    last: null,
+    suggestion: { reason: "no_history", sets: [] },
+    warmups: [],
+    step_kg: "2.500",
+    ...extra,
+  };
+}
+
+/** A workout with the given items in one section, prepared with the given item answers. */
+export function prepared(
+  items: (ExerciseItem | GroupItem)[],
+  preparedItems: PreparedItem[],
+  extra: Partial<PreparedWorkout> = {},
+): PreparedWorkout {
+  return {
+    session_template: {
+      plan_revision_id: "00000000-0000-4000-8000-0000000000aa",
+      workout: {
+        id: "w-a",
+        name: "Day A",
+        notes: "",
+        weekday: 0,
+        sections: [{ id: "s-main", name: "Main", items }],
+      },
+    },
+    items: preparedItems,
+    prediction: { total_s: 1800, by_item: {}, by_section: {} },
+    deload_week: false,
+    ...extra,
+  };
+}
+
+/** Bench press: 3 sets of 8-10 at 50 kg, 90 s rest; last time 50 kg x 10, 9, 8. */
+export function benchWorkout(extra: Partial<PreparedItem> = {}): PreparedWorkout {
+  return prepared(
+    [
+      exerciseItem("i-bench", "bench_press", [
+        repsSet("p1", 90),
+        repsSet("p2", 90),
+        repsSet("p3", 90),
+      ]),
+    ],
+    [
+      preparedItem("i-bench", "bench_press", "Bench press", {
+        last: {
+          date: "2026-12-07",
+          sets: [10, 9, 8].map((reps, set_index) => ({
+            set_index,
+            kg: "50.000",
+            reps,
+            side: null,
+            duration_s: null,
+            distance_m: null,
+            pain: null,
+          })),
+        },
+        suggestion: {
+          reason: "increase",
+          sets: [
+            { kg: "52.500", reps: 8 },
+            { kg: "52.500", reps: 8 },
+            { kg: "52.500", reps: 8 },
+          ],
+        },
+        ...extra,
+      }),
+    ],
+  );
+}

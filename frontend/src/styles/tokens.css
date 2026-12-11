@@ -1,0 +1,86 @@
+/* Design tokens: the single source of colours, type, spacing and radii (spec §10).
+   Values are copied from the approved mockups in docs/design/mockups/. */
+
+:root {
+  /* Lift field: dusk blue, deep to light (top to bottom gradient). */
+  --dusk-900: #1c2e46;
+  --dusk-700: #2c425d; /* sidebar selected row (desktop-workspace.html) */
+  --dusk-600: #4a6580;
+  /* Rest field: mist blue. */
+  --mist-100: #dfe8ec;
+  --mist-300: #b4c9d3;
+  /* Surfaces. */
+  --paper: #fbfcfd;
+  --soft: #e8eef1;
+  --soft-2: #f1f5f7; /* desktop side panels */
+  --line: #d7e0e6;
+  --line-soft: #e6edf1;
+  --input: #ffffff; /* fields, switches and checkboxes on paper or soft panels */
+  --hover: #e2eaef; /* a row under the pointer on a soft panel */
+  --control-edge: #8a9aa8; /* outlines of inputs and switches: 3:1 on paper and soft (WCAG 1.4.11) */
+  --grip: #9fb0bd; /* the dotted drag handle */
+  --scrim: rgb(28 46 70 / 45%); /* behind a sheet or dialog (dusk 900) */
+  /* Translucent white on the dusk and mist fields. */
+  --on-field-button: rgb(255 255 255 / 16%);
+  --on-rest-button: rgb(255 255 255 / 28%);
+  --on-field-track: rgb(255 255 255 / 60%);
+  /* Text. */
+  --ink: #1c2e46;
+  --mute: #586a7b;
+  --on-dusk: #ffffff;
+  --on-dusk-mute: #c6d2dd;
+  /* Data and accent. */
+  --bar: #4a6f92;
+  --sand: #d9c8b0; /* the single accent: main buttons, record markers */
+  --select: #f2ebe0;
+  --select-edge: #b99f78;
+  --warn-bg: #f3ebdf;
+  --focus-on-light: #3f6fd0; /* focus ring, from the mockups */
+  --focus: var(--focus-on-light);
+  --error: #a3412c;
+
+  --field-lift: linear-gradient(var(--dusk-900), var(--dusk-600));
+  --field-rest: linear-gradient(var(--mist-100), var(--mist-300));
+
+  /* Type: Golos Text, one family. Scale from the mockups. */
+  --font: "Golos Text", system-ui, sans-serif;
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-md: 15px;
+  --text-base: 16px;
+  --text-lg: 17px;
+  --text-xl: 18px;
+  --text-2xl: 20px;
+  --text-3xl: 24px;
+  --text-display-sm: 32px; /* key screens heading, tracking -.035em */
+  --text-display: 40px; /* field heading ("Lift", "Full body"), tracking -.04em */
+  --text-figure: 70px; /* the weight in the Lift field */
+  --text-clock: 108px; /* the rest countdown */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-bold: 600;
+
+  /* Spacing. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-field-bottom: 44px; /* the field runs under the sheet's rounded edge */
+
+  /* Radii and sizes. */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 16px;
+  --radius-sheet: 24px;
+  --radius-pill: 28px;
+  --target: 44px; /* WCAG 2.2 minimum touch target, used everywhere */
+  --button-height: 56px;
+  --round-button: 48px;
+  --sidebar-width: 196px;
+  --desktop-bar: 64px;
+  --breakpoint-desktop: 900px; /* documentation only: media queries cannot read variables */
+}

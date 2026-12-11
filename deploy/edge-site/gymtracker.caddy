@@ -1,0 +1,19 @@
+# GymTracker's site on the shared edge Caddy: /opt/edge/sites/gymtracker.caddy on the server.
+# The deploy job fills in the host name from the GitHub secret GT_DOMAIN before copying the file,
+# and remote-deploy.sh swaps it in, validates and reloads the edge (restoring it on failure).
+{$GT_DOMAIN} {
+	reverse_proxy gymtracker-web:80
+}
+
+# Plain http (ASVS 4.1.2): only the app's pages redirect to https. The API refuses instead of
+# redirecting, so a client that sent a request over http learns of its mistake rather than
+# silently repeating it (the session cookie is Secure and is never sent over http anyway).
+# Caddy still answers certificate challenges on port 80 before this block.
+http://{$GT_DOMAIN} {
+	handle /api/* {
+		respond "HTTPS required" 403
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}

@@ -1,0 +1,223 @@
+# Suggested swaps: "instead of `from`, do `to`, because ...". Slugs are exercise slugs; `reason`
+# holds one sentence per language (English is required). Reasons give general exercise
+# guidance and never name a diagnosis.
+
+- from: barbell_bench_press_-_medium_grip
+  to: dumbbell_bench_press
+  reason:
+    en: "Dumbbells let each arm move on its own path, which many people find kinder on the shoulders."
+
+- from: barbell_bench_press_-_medium_grip
+  to: pushups
+  reason:
+    en: "Bodyweight pressing with free shoulder blades is easier to scale and to stop when something feels off."
+
+- from: close-grip_barbell_bench_press
+  to: triceps_pushdown
+  reason:
+    en: "Trains the triceps without loading the wrists and shoulders under a heavy bar."
+
+- from: barbell_shoulder_press
+  to: dumbbell_shoulder_press
+  reason:
+    en: "Dumbbells let the arms find a comfortable path overhead instead of a fixed bar path."
+
+- from: barbell_shoulder_press
+  to: machine_shoulder_military_press
+  reason:
+    en: "A machine guides the path and lets you load the shoulders without balancing a bar."
+
+- from: dumbbell_shoulder_press
+  to: side_lateral_raise
+  reason:
+    en: "Works the shoulders below shoulder height, so there is no heavy overhead load."
+
+- from: dumbbell_shoulder_press
+  to: scapular-push-up
+  reason:
+    en: "Builds control of the shoulder blades with no weight overhead."
+
+- from: pullups
+  to: wide-grip_lat_pulldown
+  reason:
+    en: "Same pulling pattern, but you choose the load and avoid hanging from your full body weight."
+
+- from: pullups
+  to: seated_cable_rows
+  reason:
+    en: "Works the back with the trunk supported and no hanging."
+
+- from: bent_over_barbell_row
+  to: seated_cable_rows
+  reason:
+    en: "The seat supports your trunk, so the lower back does not have to hold a hinged position."
+
+- from: bent_over_barbell_row
+  to: one-arm_dumbbell_row
+  reason:
+    en: "One hand on a bench supports the trunk while you row."
+
+- from: barbell_squat
+  to: goblet_squat
+  reason:
+    en: "Holding the weight in front keeps you upright and lets you stay lighter."
+
+- from: barbell_squat
+  to: leg_press
+  reason:
+    en: "A machine supports the back, so you can train the legs without a bar on the shoulders."
+
+- from: barbell_squat
+  to: hack_squat
+  reason:
+    en: "The back stays supported against a pad while the legs do the work."
+
+- from: barbell_squat
+  to: spanish-squat
+  reason:
+    en: "A band-supported hold keeps the shins upright and the load steady on the knees."
+
+- from: barbell_deadlift
+  to: romanian_deadlift
+  reason:
+    en: "Starts from the top and stops above the floor, so the range is shorter and easier to control."
+
+- from: barbell_deadlift
+  to: barbell_hip_thrust
+  reason:
+    en: "Trains the hip extensors with the back supported on a bench."
+
+- from: barbell_deadlift
+  to: hyperextensions_back_extensions
+  reason:
+    en: "A supported, lighter way to work the back of the body."
+
+- from: dumbbell_lunges
+  to: dumbbell_step_ups
+  reason:
+    en: "A controlled step with no forward lunge stride, so it is easier to keep the knee steady."
+
+- from: dumbbell_lunges
+  to: leg_press
+  reason:
+    en: "Both feet stay planted, so there is no balance demand while the legs work."
+
+- from: leg_extensions
+  to: spanish-squat
+  reason:
+    en: "Holds the knee at one angle instead of moving it under load through its whole range."
+
+- from: leg_extensions
+  to: wall-sit
+  reason:
+    en: "A static hold lets you pick a knee angle that feels comfortable."
+
+- from: standing_calf_raises
+  to: single-leg-calf-raise
+  reason:
+    en: "Lets you control the load and range one leg at a time."
+
+- from: standing_calf_raises
+  to: eccentric-heel-drop
+  reason:
+    en: "Emphasises the slow lowering part, which many people tolerate well."
+
+- from: hanging_leg_raise
+  to: dead-bug
+  reason:
+    en: "Trains the same trunk control lying down, with no hanging from the shoulders."
+
+- from: hanging_leg_raise
+  to: pallof-press
+  reason:
+    en: "Trains the trunk to resist movement without swinging or hanging."
+
+- from: crunches
+  to: mcgill-curl-up
+  reason:
+    en: "A small, stabilised lift that trains the abdominals while keeping the lower back still."
+
+- from: crunches
+  to: dead-bug
+  reason:
+    en: "Keeps the lower back still while the limbs move, with no repeated spinal bending."
+
+- from: plank
+  to: side-plank
+  reason:
+    en: "Shifts the work to the sides of the trunk and is easy to scale with bent knees."
+
+- from: plank
+  to: bird-dog
+  reason:
+    en: "Adds arm and leg reach to trunk control, with the weight spread over four points."
+
+- from: palms-up_barbell_wrist_curl_over_a_bench
+  to: wrist-flexor-curl
+  reason:
+    en: "A light dumbbell, one hand at a time, lets the wrist move more freely than a fixed bar."
+
+- from: palms-down_wrist_curl_over_a_bench
+  to: wrist-extensor-curl
+  reason:
+    en: "A light dumbbell, one hand at a time, lets the wrist move more freely than a fixed bar."
+
+- from: face_pull
+  to: prone-y-t-w
+  reason:
+    en: "Works the same upper back muscles with no load, lying face down."
+
+- from: band_pull_apart
+  to: band-external-rotation
+  reason:
+    en: "Targets the small rotator muscles of the shoulder with a light band."
+
+- from: side_lateral_raise
+  to: wall-slide
+  reason:
+    en: "Practises moving the arms overhead with the shoulder blades in control, without weight."
+
+- from: barbell_hip_thrust
+  to: glute-bridge-single-leg
+  reason:
+    en: "Lighter, floor-based work for the hips that also checks left and right balance."
+
+- from: romanian_deadlift
+  to: glute-bridge-single-leg
+  reason:
+    en: "Works the hips and hamstrings from the floor without hinging under load."
+
+- from: hamstring_stretch
+  to: 90-90-hip-switch
+  reason:
+    en: "Moves the hips through rotation instead of holding a long hamstring stretch."
+
+- from: chin_to_chest_stretch
+  to: chin-tuck
+  reason:
+    en: "A gentle active movement instead of pulling the neck with the hands."
+
+- from: hyperextensions_back_extensions
+  to: cat-cow
+  reason:
+    en: "Moves the spine gently through a small range with no load."
+
+- from: dumbbell_step_ups
+  to: terminal-knee-extension
+  reason:
+    en: "A light, controlled way to work the front of the thigh with the knee near straight."
+
+- from: lying_leg_curls
+  to: clamshell
+  reason:
+    en: "A light option for the hip muscles when machines are not comfortable."
+
+- from: pushups
+  to: scapular-push-up
+  reason:
+    en: "Practises shoulder blade control with straight arms and less load."
+
+- from: barbell_curl
+  to: wrist-flexor-curl
+  reason:
+    en: "Lighter work for the forearm muscles, one arm at a time."

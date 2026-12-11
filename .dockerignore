@@ -1,0 +1,24 @@
+# Images are built from the repository root (deploy/*.Dockerfile). Only what a build needs goes
+# in: no git metadata, secrets, local data, dependencies or build output (ASVS 13.4.1).
+**/.git
+.github
+.superpowers
+**/.env
+**/.env.*
+**/.DS_Store
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.hypothesis
+media
+docs
+fixtures
+backend/tests
+frontend/dist
+frontend/dist-e2e
+frontend/test-results
+frontend/playwright-report
+frontend/e2e

@@ -1,0 +1,335 @@
+// The offline queue: every workout change is written here first, and `sync.ts` sends what is
+// pending. Writing never needs the network, so logging works the same with or without signal.
+//
+// Sync status per record (see db.ts): `synced` 1 once the server has this exact version. Saving
+// a record again with the same stamp (`updatedAt` for a set, `sessionUpdatedAt` for a session)
+// keeps it synced, so re-saving everything when a workout opens sends nothing new; a newer stamp
+// makes it pending again. The stamps are the reducer's, taken from `Date.now()` at each event,
+// and become `client_updated_at` (last write wins on the server).
+//
+// Renamed ids: after an `id_conflict` the sync gives a record a new id once. The open workout
+// screen still holds the old id, so `renamed:<old>` in `meta` points to the new one and every
+// save and load goes through it.
+import type { LoggedSet, WorkoutState } from "../features/workout/workoutMachine";
+import { db, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+
+/** Called after every change to the queue (the sync badge and the poll listen). */
+export function onQueueChange(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function changed(): void {
+  for (const listener of listeners) listener();
+}
+
+const aliasKey = (id: string) => `renamed:${id}`;
+
+type MetaStore = { get(key: string): Promise<unknown> };
+
+async function currentId(meta: MetaStore, id: string): Promise<string> {
+  return ((await meta.get(aliasKey(id))) as string | undefined) ?? id;
+}
+
+function keepStatus<T extends SessionRecord | SetRecord>(old: T | undefined, sameVersion: boolean) {
+  return {
+    synced: old && sameVersion ? old.synced : 0,
+    failed: old && sameVersion ? old.failed : null,
+    renamed: old?.renamed ?? false,
+  } as const;
+}
+
+function withoutSets(state: WorkoutState): StoredWorkout {
+  const stored: Partial<WorkoutState> = { ...state };
+  delete stored.sets;
+  return stored as StoredWorkout;
+}
+
+/** Save the workout's state (not its sets: see `saveSet`). */
+export async function saveSession(state: WorkoutState): Promise<void> {
+  const tx = (await db()).transaction(["sessions", "meta"], "readwrite");
+  const meta = tx.objectStore("meta");
+  const id = await currentId(meta, state.sessionId);
+  const lastSetId = state.lastSetId && (await currentId(meta, state.lastSetId));
+  const stored: StoredWorkout = { ...withoutSets(state), sessionId: id, lastSetId };
+  const old = await tx.objectStore("sessions").get(id);
+  const same = old?.state.sessionUpdatedAt === state.sessionUpdatedAt;
+  await tx.objectStore("sessions").put({ id, state: stored, ...keepStatus(old, same) });
+  await tx.done;
+  changed();
+}
+
+/** Save one logged set of a session; pending until the server has this version. */
+export async function saveSet(sessionId: string, set: LoggedSet): Promise<void> {
+  const tx = (await db()).transaction(["sets", "meta"], "readwrite");
+  const meta = tx.objectStore("meta");
+  const id = await currentId(meta, set.id);
+  const session = await currentId(meta, sessionId);
+  const old = await tx.objectStore("sets").get(id);
+  const same = old?.set.updatedAt === set.updatedAt && old.sessionId === session;
+  await tx
+    .objectStore("sets")
+    .put({ id, sessionId: session, set: { ...set, id }, ...keepStatus(old, same) });
+  await tx.done;
+  changed();
+}
+
+/** Everything the server does not have yet, oldest first; refused items are left out. */
+export async function pending(): Promise<{ sessions: SessionRecord[]; sets: SetRecord[] }> {
+  const database = await db();
+  const [sessions, sets] = await Promise.all([
+    database.getAllFromIndex("sessions", "synced", 0),
+    database.getAllFromIndex("sets", "synced", 0),
+  ]);
+  return {
+    sessions: sessions
+      .filter((r) => r.failed === null)
+      .sort((a, b) => (a.state.startedAt ?? 0) - (b.state.startedAt ?? 0)),
+    sets: sets
+      .filter((r) => r.failed === null)
+      .sort((a, b) => a.set.completedAt - b.set.completedAt || a.id.localeCompare(b.id)),
+  };
+}
+
+/** How many items wait to be sent, and how many the server refused for good. */
+export async function counts(): Promise<{ pending: number; failed: number }> {
+  const database = await db();
+  const unsent = [
+    ...(await database.getAllFromIndex("sessions", "synced", 0)),
+    ...(await database.getAllFromIndex("sets", "synced", 0)),
+  ];
+  const failed = unsent.filter((r) => r.failed !== null).length;
+  return { pending: unsent.length - failed, failed };
+}
+
+function joined(record: SessionRecord, sets: SetRecord[]): WorkoutState {
+  return { ...record.state, sets: Object.fromEntries(sets.map((r) => [r.id, r.set])) };
+}
+
+/** The workout as this device last saved it, sets included; null if it has none. */
+export async function loadSession(sessionId: string): Promise<WorkoutState | null> {
+  const database = await db();
+  const id = await currentId(database.transaction("meta").store, sessionId);
+  const record = await database.get("sessions", id);
+  if (!record) return null;
+  return joined(record, await database.getAllFromIndex("sets", "sessionId", id));
+}
+
+/** Every workout on this device, and whether any of it has not reached the server. */
+export async function listWorkouts(): Promise<{ state: WorkoutState; unsynced: boolean }[]> {
+  const database = await db();
+  const sessions = await database.getAll("sessions");
+  return Promise.all(
+    sessions.map(async (record) => {
+      const sets = await database.getAllFromIndex("sets", "sessionId", record.id);
+      const unsynced = record.synced === 0 || sets.some((s) => s.synced === 0);
+      return { state: joined(record, sets), unsynced };
+    }),
+  );
+}
+
+/** Whether anything of this workout has not reached the server yet. */
+export async function hasUnsynced(sessionId: string): Promise<boolean> {
+  const database = await db();
+  const id = await currentId(database.transaction("meta").store, sessionId);
+  const record = await database.get("sessions", id);
+  const sets = await database.getAllFromIndex("sets", "sessionId", id);
+  return record?.synced === 0 || sets.some((s) => s.synced === 0);
+}
+
+/** The id a session has now (after an `id_conflict` rename), or the id itself. */
+export async function currentSessionId(sessionId: string): Promise<string> {
+  return currentId((await db()).transaction("meta").store, sessionId);
+}
+
+/**
+ * Drop a workout and its sets from this device (the server has them, or deleted them), and the
+ * `renamed:` pointers to any of them: nothing is left for an old id to point at.
+ */
+export async function forgetSession(sessionId: string): Promise<void> {
+  const tx = (await db()).transaction(["sessions", "sets", "meta"], "readwrite");
+  const meta = tx.objectStore("meta");
+  const id = await currentId(meta, sessionId);
+  const setIds = await tx.objectStore("sets").index("sessionId").getAllKeys(id);
+  await tx.objectStore("sessions").delete(id);
+  for (const setId of setIds) await tx.objectStore("sets").delete(setId);
+  const gone = new Set<unknown>([id, ...setIds]);
+  for await (const cursor of meta.iterate(IDBKeyRange.bound("renamed:", "renamed:\uffff"))) {
+    if (gone.has(cursor.value)) await cursor.delete();
+  }
+  await tx.done;
+  changed();
+}
+
+const PAIN_KEYS = new Set(["pain", "max_pain", "last_max_pain"]);
+
+/**
+ * A copy with every pain score (at any depth) set to null, and every suggestion "held because
+ * of pain" (`hold_pain`, which reveals pain at or above a threshold) turned into the neutral
+ * "held" reason the server also uses, `manual`.
+ */
+function withoutPain<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(withoutPain) as T;
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, v]) => {
+      if (PAIN_KEYS.has(key)) return [key, null];
+      if (key === "reason" && v === "hold_pain") return [key, "manual"];
+      return [key, withoutPain(v)];
+    }),
+  ) as T;
+}
+
+/**
+ * Health consent withdrawn: no pain score stays on this device (spec §11), neither in logged
+ * sets nor in last time's sets inside prepared workouts. Cached prepared workouts are dropped
+ * (Today prepares them again); stored workouts keep theirs, with pain removed.
+ */
+export async function dropAllHealthData(): Promise<void> {
+  const tx = (await db()).transaction(["sets", "sessions", "prepared"], "readwrite");
+  for await (const cursor of tx.objectStore("sets")) {
+    await cursor.update(withoutPain(cursor.value));
+  }
+  for await (const cursor of tx.objectStore("sessions")) {
+    await cursor.update(withoutPain(cursor.value));
+  }
+  await tx.objectStore("prepared").clear();
+  await tx.done;
+  changed();
+}
+
+/**
+ * What would be lost if this device were cleared now: logged sets not on the server (waiting or
+ * refused), and workouts whose latest state (say, finished offline) is still waiting to go.
+ */
+export async function unsynced(): Promise<{ sets: number; workouts: number }> {
+  const database = await db();
+  const sessions = await database.getAllFromIndex("sessions", "synced", 0);
+  return {
+    sets: await database.countFromIndex("sets", "synced", 0),
+    workouts: sessions.filter((s) => s.failed === null).length,
+  };
+}
+
+// ---- Used by sync.ts once the server has answered
+
+// Each of these reads, compares and writes in one transaction, so a save made while the answer
+// is being recorded is either before it (and the stamps differ) or after it: never overwritten.
+
+/** The server has this version of the session (a newer save meanwhile stays pending). */
+export async function settleSession(id: string, stamp: number, failed: string | null) {
+  const tx = (await db()).transaction("sessions", "readwrite");
+  const record = await tx.store.get(id);
+  if (record && record.state.sessionUpdatedAt === stamp) {
+    await tx.store.put({ ...record, synced: failed ? 0 : 1, failed });
+  }
+  await tx.done;
+}
+
+/**
+ * A set was refused because the server has no such session (deleted there, or never arrived):
+ * send the session again, once. False if it was already sent again, or is not on this device.
+ */
+export async function resendSession(sessionId: string): Promise<boolean> {
+  const tx = (await db()).transaction("sessions", "readwrite");
+  const record = await tx.store.get(sessionId);
+  const again = !!record && !record.resent && record.failed === null;
+  if (record && again) await tx.store.put({ ...record, synced: 0, resent: true });
+  await tx.done;
+  return again;
+}
+
+/**
+ * The server answered for this version of the set: stored (`failed` null), stored without its
+ * pain score (`dropPain`), or refused for good (`failed` code).
+ */
+export async function settleSet(
+  id: string,
+  sent: { stamp: number; sessionId: string },
+  answer: { failed: string | null; dropPain: boolean },
+) {
+  const tx = (await db()).transaction("sets", "readwrite");
+  const record = await tx.store.get(id);
+  if (record) {
+    const set = answer.dropPain ? { ...record.set, pain: null } : record.set;
+    if (record.set.updatedAt === sent.stamp && record.sessionId === sent.sessionId) {
+      const synced = answer.failed ? 0 : 1;
+      await tx.store.put({ ...record, set, synced, failed: answer.failed });
+    } else if (answer.dropPain) {
+      // Changed meanwhile: still pending, but a dropped pain score must not come back.
+      await tx.store.put({ ...record, set });
+    }
+  }
+  await tx.done;
+}
+
+/**
+ * `id_conflict`: the id belongs to someone else. Move the set to `newId` and send it again, once;
+ * a second conflict marks it failed. Returns whether it was moved.
+ */
+export async function renameSet(oldId: string, newId: string): Promise<boolean> {
+  const tx = (await db()).transaction(["sets", "sessions", "meta"], "readwrite");
+  const sets = tx.objectStore("sets");
+  const record = await sets.get(oldId);
+  if (!record) return false;
+  if (record.renamed) {
+    await sets.put({ ...record, failed: "id_conflict" });
+    await tx.done;
+    return false;
+  }
+  await sets.delete(oldId);
+  await sets.put({
+    ...record,
+    id: newId,
+    set: { ...record.set, id: newId },
+    synced: 0,
+    failed: null,
+    renamed: true,
+  });
+  await tx.objectStore("meta").put(newId, aliasKey(oldId));
+  const session = await tx.objectStore("sessions").get(record.sessionId);
+  if (session?.state.lastSetId === oldId) {
+    await tx
+      .objectStore("sessions")
+      .put({ ...session, state: { ...session.state, lastSetId: newId } });
+  }
+  await tx.done;
+  return true;
+}
+
+/** As `renameSet`, for a session; its sets move with it and are sent again. */
+export async function renameSession(oldId: string, newId: string): Promise<boolean> {
+  const tx = (await db()).transaction(["sessions", "sets", "meta"], "readwrite");
+  const sessions = tx.objectStore("sessions");
+  const record = await sessions.get(oldId);
+  if (!record) return false;
+  if (record.renamed) {
+    await sessions.put({ ...record, failed: "id_conflict" });
+    await tx.done;
+    return false;
+  }
+  await sessions.delete(oldId);
+  await sessions.put({
+    ...record,
+    id: newId,
+    state: { ...record.state, sessionId: newId },
+    synced: 0,
+    failed: null,
+    renamed: true,
+  });
+  const sets = tx.objectStore("sets");
+  for (const set of await sets.index("sessionId").getAll(oldId)) {
+    // Refused only because the session was unknown: with the session moved, they can go.
+    const failed = set.failed === "unknown_session" ? null : set.failed;
+    await sets.put({ ...set, sessionId: newId, synced: 0, failed });
+  }
+  await tx.objectStore("meta").put(newId, aliasKey(oldId));
+  await tx.done;
+  return true;
+}
+
+/** Tell listeners the queue changed after a batch of `settle*`/`rename*` calls. */
+export const queueChanged = changed;
