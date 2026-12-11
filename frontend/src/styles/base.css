@@ -750,22 +750,6 @@ select {
   gap: var(--space-4);
 }
 
-.workout__mute {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--target);
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-
-.workout__mute input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: var(--dusk-900);
-}
-
 .workout__figures {
   display: grid;
   gap: var(--space-1);
@@ -1143,4 +1127,52 @@ select {
 
 .summary__save .button:not(.button--quiet) {
   background: var(--paper);
+}
+
+/* During a workout the demo banner shrinks to one line, so the field stays first. */
+.shell:has(.workout) .demo-banner {
+  flex-wrap: nowrap;
+}
+
+.shell:has(.workout) .demo-banner p {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The sound toggle in the Rest field: pressed (on) shows a filled dot. */
+.workout__sound {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  padding: 0 var(--space-3);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.workout__sound::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+}
+
+.workout__sound[aria-pressed="true"]::before {
+  background: currentColor;
+}
+
+.next__confirm {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.shell:has(.workout) .demo-banner .button {
+  flex: none;
+  white-space: nowrap;
 }

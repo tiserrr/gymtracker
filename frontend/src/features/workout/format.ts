@@ -94,3 +94,11 @@ export function thenLine(t: TFunction, step: StepView, units: Units, locale = "e
   }
   return t("workout.then_figure", { figure: formatSet(t, step.values, units, locale) });
 }
+
+/** Exercises done together: "Bench press + Barbell row" (the joiner is in the catalogue). */
+export function joinNames(t: TFunction, names: string[]): string {
+  return names.reduce(
+    (joined, name) => (joined ? t("figures.together", { a: joined, b: name }) : name),
+    "",
+  );
+}

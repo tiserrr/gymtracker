@@ -12,11 +12,13 @@ import { useTranslation } from "react-i18next";
 import { meQuery } from "../../api/queries";
 import { buttonClass } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
+import { formatClock } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { FinishSummary } from "./FinishSummary";
 import { LiftField } from "./LiftField";
 import { NextUp } from "./NextUp";
-import { RestField } from "./RestField";
+import { announceMark, RestField } from "./RestField";
+import { unlockSound } from "./restSound";
 import { SetsSheet, type UiEvent } from "./SetsSheet";
 import { createSyncPersister, type Persister, toSessionUpsert, toSetUpsert } from "./syncAdapter";
 import { useRestTimer } from "./useRestTimer";
@@ -29,7 +31,7 @@ import {
   type WorkoutEvent,
   type WorkoutState,
 } from "./workoutMachine";
-import { clearLocal, loadWorkout, saveLocal } from "./workoutStore";
+import { loadWorkout, saveLocal } from "./workoutStore";
 
 const MUTE_KEY = "gt.rest-sound-off";
 
@@ -61,6 +63,10 @@ export function useWorkout(initial: WorkoutState, persister: Persister) {
       const before = latest.current;
       const after = reduce(before, withIds(event), Date.now());
       if (after === before) return;
+      // A tap that starts, extends or skips a rest also unlocks sound for its end (iOS).
+      if (event.type === "SET_DONE" || event.type === "REST_ADD_30" || event.type === "REST_SKIP") {
+        unlockSound();
+      }
       latest.current = after;
       setState(after);
       saveLocal(after);
@@ -83,6 +89,8 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const [persister] = useState(() => createSyncPersister());
   const [state, dispatch] = useWorkout(initial, persister);
   const [muted, setMuted] = useState(() => localStorage.getItem(MUTE_KEY) === "1");
+  // "Rest over" is said after the Rest field has gone, so the live line lives here.
+  const [restOver, setRestOver] = useState(false);
 
   useEffect(() => {
     // Opening the workout: make sure the server has it and every set so far (repeats are
@@ -96,19 +104,26 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   useWakeLock(state.status === "active");
   const remainingS = useRestTimer(
     state.phase === "rest" ? state.restEndsAt : undefined,
-    () => dispatch({ type: "REST_ELAPSED" }),
+    () => {
+      setRestOver(true);
+      dispatch({ type: "REST_ELAPSED" });
+    },
     muted,
+  );
+  const announcement =
+    remainingS !== null && remainingS > 0
+      ? t("workout.rest_left", { time: formatClock(announceMark(remainingS)) })
+      : restOver && state.phase === "lift"
+        ? t("workout.rest_over")
+        : "";
+  const live = (
+    <p className="visually-hidden" aria-live="polite">
+      {announcement}
+    </p>
   );
 
   if (state.status === "finished") {
-    return (
-      <FinishSummary
-        state={state}
-        units={units}
-        persister={persister}
-        onLeave={() => clearLocal(state.sessionId)}
-      />
-    );
+    return <FinishSummary state={state} units={units} persister={persister} />;
   }
 
   const step = currentStep(state);
@@ -117,6 +132,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
 
   return (
     <div className="workout">
+      {live}
       {state.phase === "lift" && step && (
         <LiftField
           step={step}
@@ -158,7 +174,10 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
         state={state}
         units={units}
         healthConsent={me?.health_consent ?? false}
-        onEvent={dispatch}
+        onEvent={(event) => {
+          if (event.type === "SET_DONE") setRestOver(false);
+          dispatch(event);
+        }}
       />
       <NextUp state={state} onFinish={() => dispatch({ type: "FINISH" })} />
     </div>

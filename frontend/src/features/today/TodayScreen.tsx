@@ -3,7 +3,7 @@
 // Without a plan: start one, or try the invented reference plan.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -20,8 +20,8 @@ import { ErrorState } from "../../components/ErrorState";
 import { Sheet } from "../../components/Sheet";
 import { roundedMinutes } from "../../lib/time";
 import { Page } from "../placeholders/Page";
-import { formatItem } from "../workout/format";
-import { saveLocal, startWorkout } from "../workout/workoutStore";
+import { formatItem, joinNames } from "../workout/format";
+import { listLocal, resendFinished, saveLocal, startWorkout } from "../workout/workoutStore";
 
 type TodayWorkout = Today["workouts"][number];
 
@@ -112,7 +112,10 @@ function WorkoutContents({ planId, workoutId }: { planId: string; workoutId: str
               ? (names.get(item.id) ?? item.exercise)
               : t("today.group", {
                   kind: t(item.kind === "superset" ? "today.superset" : "today.circuit"),
-                  names: item.members.map((m) => names.get(m.id) ?? m.exercise).join(" + "),
+                  names: joinNames(
+                    t,
+                    item.members.map((m) => names.get(m.id) ?? m.exercise),
+                  ),
                 });
           return (
             <li key={item.id} className="today__item">
@@ -126,7 +129,15 @@ function WorkoutContents({ planId, workoutId }: { planId: string; workoutId: str
   );
 }
 
-function PlannedToday({ today, planId }: { today: Today; planId: string }) {
+function PlannedToday({
+  today,
+  planId,
+  active,
+}: {
+  today: Today;
+  planId: string;
+  active: string | null;
+}) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const me = useQuery(meQuery).data;
@@ -136,7 +147,6 @@ function PlannedToday({ today, planId }: { today: Today; planId: string }) {
     weekday: "long",
     timeZone: me?.settings.timezone ?? "UTC",
   }).format(new Date());
-  const active = today.active_session_id;
 
   return (
     <div className="page today">
@@ -187,11 +197,10 @@ function PlannedToday({ today, planId }: { today: Today; planId: string }) {
   );
 }
 
-function RestDay({ today, planId }: { today: Today; planId: string }) {
+function RestDay({ planId, active }: { planId: string; active: string | null }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const start = useStart(planId);
-  const active = today.active_session_id;
   return (
     <Page title={t("nav.today")} aside={<SettingsLink />}>
       <EmptyState
@@ -243,9 +252,24 @@ function NoPlan() {
   );
 }
 
+/**
+ * A workout this device holds that the server may not know yet (started or finished offline):
+ * finished ones are sent now; an unfinished one can be resumed (opening it sends it too).
+ */
+function useLocalWorkouts(): string | null {
+  const [activeLocal] = useState(
+    () => listLocal().find((state) => state.status === "active")?.sessionId ?? null,
+  );
+  useEffect(() => {
+    void resendFinished();
+  }, []);
+  return activeLocal;
+}
+
 export function TodayScreen() {
   const { t } = useTranslation();
   const today = useQuery(todayQuery);
+  const activeLocal = useLocalWorkouts();
 
   if (today.isPending) {
     return (
@@ -263,6 +287,7 @@ export function TodayScreen() {
   }
   const planId = today.data.plan_id;
   if (!planId) return <NoPlan />;
-  if (today.data.workouts.length === 0) return <RestDay today={today.data} planId={planId} />;
-  return <PlannedToday today={today.data} planId={planId} />;
+  const active = today.data.active_session_id ?? activeLocal;
+  if (today.data.workouts.length === 0) return <RestDay planId={planId} active={active} />;
+  return <PlannedToday today={today.data} planId={planId} active={active} />;
 }

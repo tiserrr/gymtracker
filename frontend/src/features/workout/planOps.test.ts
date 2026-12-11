@@ -28,7 +28,7 @@ function workoutAfter(events: WorkoutEvent[], extra = {}) {
 }
 
 test("no changes, no ops", () => {
-  expect(planOps(workoutAfter([]))).toEqual([]);
+  expect(planOps(workoutAfter([])).ops).toEqual([]);
 });
 
 test("a skipped exercise is deleted, a swap updates the exercise", () => {
@@ -36,14 +36,14 @@ test("a skipped exercise is deleted, a swap updates the exercise", () => {
     { type: "SKIP_ITEM" },
     { type: "SWAP", itemId: "i-curl", slug: "hammer_curl" },
   ]);
-  expect(planOps(state)).toEqual([
+  expect(planOps(state).ops).toEqual([
     { op: "delete", id: "i-bench" },
     { op: "update", id: "i-curl", fields: { exercise: "hammer_curl" } },
   ]);
 });
 
 test("an added set is inserted at the end, a removed one deleted", () => {
-  expect(planOps(workoutAfter([{ type: "ADD_SET", setKey: "new-set" }]))).toEqual([
+  expect(planOps(workoutAfter([{ type: "ADD_SET", setKey: "new-set" }])).ops).toEqual([
     {
       op: "insert",
       parent_id: "i-bench",
@@ -57,12 +57,12 @@ test("an added set is inserted at the end, a removed one deleted", () => {
       },
     },
   ]);
-  expect(planOps(workoutAfter([{ type: "REMOVE_SET" }]))).toEqual([{ op: "delete", id: "p2" }]);
+  expect(planOps(workoutAfter([{ type: "REMOVE_SET" }])).ops).toEqual([{ op: "delete", id: "p2" }]);
 });
 
 test("a moved exercise is moved within its section", () => {
   const state = workoutAfter([{ type: "MOVE_ITEM", itemId: "i-bench", toIndex: 2 }]);
-  expect(planOps(state)).toEqual([
+  expect(planOps(state).ops).toEqual([
     { op: "move", id: "i-curl", parent_id: "s-main", index: 0 },
     { op: "move", id: "i-raise", parent_id: "s-main", index: 1 },
   ]);
@@ -70,7 +70,7 @@ test("a moved exercise is moved within its section", () => {
 
 test("set counts are not offered in a deload week (the plan has more sets than today)", () => {
   const state = workoutAfter([{ type: "ADD_SET", setKey: "new-set" }], { deload_week: true });
-  expect(planOps(state)).toEqual([]);
+  expect(planOps(state).ops).toEqual([]);
 });
 
 test("the snapshot records swaps and added sets as performed", () => {
@@ -86,4 +86,22 @@ test("the snapshot records swaps and added sets as performed", () => {
     "p2",
     "new-set",
   ]);
+});
+
+test("the offer lists exactly what the ops express: a deload week drops the added set", () => {
+  const state = workoutAfter(
+    [
+      { type: "SWAP", itemId: "i-curl", slug: "hammer_curl" },
+      { type: "ADD_SET", setKey: "new-set" },
+    ],
+    { deload_week: true },
+  );
+  expect(planOps(state).changes).toEqual([
+    { type: "swap", itemId: "i-curl", from: "curl", to: "hammer_curl" },
+  ]);
+});
+
+test("a move is listed once, for the exercise the user moved", () => {
+  const state = workoutAfter([{ type: "MOVE_ITEM", itemId: "i-bench", toIndex: 2 }]);
+  expect(planOps(state).changes).toEqual([{ type: "move", itemId: "i-bench" }]);
 });

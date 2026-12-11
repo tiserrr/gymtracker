@@ -7,6 +7,7 @@
 //    (GET /sessions/{id}), its workout prepared again, and the logged sets matched onto it.
 import { api, getQueryClient } from "../../api/client";
 import { prepareQuery } from "../../api/queries";
+import { createSyncPersister, type Persister, toSessionUpsert, toSetUpsert } from "./syncAdapter";
 import type { components } from "../../api/schema";
 import {
   blockSteps,
@@ -49,6 +50,38 @@ export function loadLocal(sessionId: string): WorkoutState | null {
 
 export function clearLocal(sessionId: string): void {
   localStorage.removeItem(PREFIX + sessionId);
+}
+
+/** Every workout this device still holds: unfinished ones, and finished ones not yet synced. */
+export function listLocal(): WorkoutState[] {
+  const found: WorkoutState[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key?.startsWith(PREFIX)) continue;
+    const state = loadLocal(key.slice(PREFIX.length));
+    if (state) found.push(state);
+  }
+  return found;
+}
+
+/**
+ * Send finished workouts that never reached the server (finished offline, then "Done"), and
+ * forget each once the server has it. True when nothing is left waiting.
+ */
+export async function resendFinished(
+  persister: Persister = createSyncPersister(),
+): Promise<boolean> {
+  const finished = listLocal().filter((state) => state.status === "finished");
+  if (finished.length === 0) return true;
+  for (const state of finished) {
+    persister.persist({ kind: "session", session: toSessionUpsert(state) });
+    for (const set of Object.values(state.sets)) {
+      persister.persist({ kind: "set", set: toSetUpsert(set, state.sessionId) });
+    }
+  }
+  const sent = await persister.flush();
+  if (sent) for (const state of finished) clearLocal(state.sessionId);
+  return sent;
 }
 
 /** A new workout, started now. */
@@ -145,6 +178,8 @@ export function restoreSession(detail: SessionDetail, prepared: PreparedWorkout)
     lastSetId: last?.id ?? null,
     sessionUpdatedAt: new Date(detail.client_updated_at).getTime(),
   };
+  // TODO(Task 16): plan edits made during the session (skips, added sets, moves) are not on the
+  // server, so a workout resumed on another device starts from the plan again for those.
   // Recompute the cursor (and the "done" phase) the same way every event does.
   const settled = settle(restored, Date.now());
   if (detail.status !== "active") {

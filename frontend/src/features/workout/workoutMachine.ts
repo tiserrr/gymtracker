@@ -507,6 +507,7 @@ function swap(state: WorkoutState, itemId: string, slug: string, now: number): W
       const substitute = state.prepared.items[m.preparedIndex]?.substitutes.find(
         (s) => s.slug === slug,
       );
+      // The prefilled figures and weight step stay as they were; the user adjusts them.
       return {
         ...m,
         slug,

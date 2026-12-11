@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
 import { Sheet } from "../../components/Sheet";
 import type { Units } from "../../lib/units";
-import { formatSet } from "./format";
+import { formatSet, joinNames } from "./format";
 import { SwapSheet } from "./SwapSheet";
 import {
   blockSteps,
@@ -44,7 +44,12 @@ function SetRows({ state, units }: { state: WorkoutState; units: Units }) {
   return (
     <table className="sets">
       <caption className="visually-hidden">
-        {t("workout.sets_caption", { name: block.members.map((m) => m.name).join(" + ") })}
+        {t("workout.sets_caption", {
+          name: joinNames(
+            t,
+            block.members.map((m) => m.name),
+          ),
+        })}
       </caption>
       <thead>
         <tr>
@@ -86,7 +91,11 @@ function SetRows({ state, units }: { state: WorkoutState; units: Units }) {
                 {set.kind === "warmup" ? t("workout.warmup") : set.index + 1}
                 {side}
               </th>
-              <td className="mute">{isGroup ? `${exercise.name}: ${lastText}` : lastText}</td>
+              <td className="mute">
+                {isGroup
+                  ? t("workout.member_last", { name: exercise.name, last: lastText })
+                  : lastText}
+              </td>
               <td>
                 {done ? (
                   <>

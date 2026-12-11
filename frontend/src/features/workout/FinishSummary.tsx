@@ -14,9 +14,11 @@ import { Sheet } from "../../components/Sheet";
 import { describeChange } from "../../lib/sentences";
 import { roundedMinutes } from "../../lib/time";
 import type { Units } from "../../lib/units";
-import { planOps } from "./planOps";
+import { joinNames } from "./format";
+import { type ExpressedChange, planOps } from "./planOps";
 import type { Persister } from "./syncAdapter";
-import type { PlannedChange, WorkoutState } from "./workoutMachine";
+import type { WorkoutState } from "./workoutMachine";
+import { clearLocal } from "./workoutStore";
 
 type SessionSummary = components["schemas"]["SessionSummary"];
 type ItemSummary = components["schemas"]["ItemSummary"];
@@ -25,7 +27,6 @@ interface FinishSummaryProps {
   state: WorkoutState;
   units: Units;
   persister: Persister;
-  onLeave: () => void;
 }
 
 class NotSynced extends Error {}
@@ -55,14 +56,14 @@ function itemSentence(t: TFunction, item: ItemSummary, units: Units, locale: str
 
 function changeText(
   t: TFunction,
-  change: PlannedChange,
+  change: ExpressedChange,
   state: WorkoutState,
   names: Map<string, string>,
 ) {
   const block = state.blocks.find(
     (b) => b.id === change.itemId || b.members.some((m) => m.itemId === change.itemId),
   );
-  const name = block?.members.map((m) => names.get(m.plannedSlug) ?? m.name).join(" + ") ?? "";
+  const name = joinNames(t, block?.members.map((m) => names.get(m.plannedSlug) ?? m.name) ?? []);
   switch (change.type) {
     case "skip":
       return t("summary.change_skip", { name });
@@ -82,7 +83,7 @@ function changeText(
 
 function SaveChanges({ state }: { state: WorkoutState }) {
   const { t } = useTranslation();
-  const ops = planOps(state);
+  const { ops, changes } = planOps(state);
   const names = namesBySlug(state);
   const save = useMutation({
     mutationFn: () =>
@@ -98,8 +99,8 @@ function SaveChanges({ state }: { state: WorkoutState }) {
   const [dismissed, setDismissed] = useState(false);
   if (!state.planId || ops.length === 0 || dismissed) return null;
 
-  // One line per change, once each (adding two sets reads as one "Added a set").
-  const lines = [...new Set(state.plannedChanges.map((c) => changeText(t, c, state, names)))];
+  // Exactly the changes the ops express, once each.
+  const lines = [...new Set(changes.map((c) => changeText(t, c, state, names)))];
   const failed = save.error instanceof ApiErrorClass && save.error.code === "plan_changed";
 
   return (
@@ -138,7 +139,7 @@ function SaveChanges({ state }: { state: WorkoutState }) {
   );
 }
 
-export function FinishSummary({ state, units, persister, onLeave }: FinishSummaryProps) {
+export function FinishSummary({ state, units, persister }: FinishSummaryProps) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const summary = useQuery({
@@ -170,9 +171,14 @@ export function FinishSummary({ state, units, persister, onLeave }: FinishSummar
         </h1>
         {summary.data && (
           <p className="field__lead num">
-            {t("summary.duration", { count: minutes ?? 0 })}
-            {summary.data.predicted_s !== null &&
-              ` · ${t("summary.predicted", { count: roundedMinutes(summary.data.predicted_s) })}`}
+            {summary.data.predicted_s === null
+              ? t("summary.duration", { count: minutes ?? 0 })
+              : t("summary.duration_vs_predicted", {
+                  duration: t("summary.duration", { count: minutes ?? 0 }),
+                  predicted: t("summary.predicted", {
+                    count: roundedMinutes(summary.data.predicted_s),
+                  }),
+                })}
           </p>
         )}
       </section>
@@ -186,8 +192,9 @@ export function FinishSummary({ state, units, persister, onLeave }: FinishSummar
         )}
         {summary.data && (
           <ul className="summary__items">
-            {summary.data.items.map((item) => (
-              <li key={item.exercise_slug} className="summary__item">
+            {/* The summary has no item id; one exercise can appear twice, so the position counts. */}
+            {summary.data.items.map((item, index) => (
+              <li key={`${index}-${item.exercise_slug}`} className="summary__item">
                 <span className="summary__name">
                   {names.get(item.exercise_slug) ?? item.exercise_slug}
                 </span>
@@ -195,7 +202,9 @@ export function FinishSummary({ state, units, persister, onLeave }: FinishSummar
                 {item.records.length > 0 && (
                   <span className="summary__record">
                     {t("summary.records", {
-                      list: item.records.map((r) => t(`summary.record_${r}`)).join(", "),
+                      list: new Intl.ListFormat(i18n.language).format(
+                        item.records.map((r) => t(`summary.record_${r}`)),
+                      ),
                     })}
                   </span>
                 )}
@@ -209,7 +218,8 @@ export function FinishSummary({ state, units, persister, onLeave }: FinishSummar
             variant="main"
             block
             onClick={async () => {
-              onLeave();
+              // Keep this device's copy until the server has everything: Today sends it later.
+              if (await persister.flush()) clearLocal(state.sessionId);
               await navigate({ to: "/" });
             }}
           >

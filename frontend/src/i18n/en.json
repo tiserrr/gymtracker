@@ -121,7 +121,8 @@
     "sets_of": "{{count}} × {{target}}",
     "rounds_one": "{{count}} round",
     "rounds_other": "{{count}} rounds",
-    "minutes": "{{count}} min"
+    "minutes": "{{count}} min",
+    "together": "{{a}} + {{b}}"
   },
   "today": {
     "about_min": "About {{count}} min",
@@ -173,7 +174,6 @@
     "then_reps_one": "Then {{count}} rep",
     "then_reps_other": "Then {{count}} reps",
     "then_figure": "Then {{figure}}",
-    "sound_off": "Sound off",
     "all_done": "All sets done",
     "all_done_body": "Finish to see what changed since last time, or add a set.",
     "loading": "Getting your workout ready",
@@ -205,7 +205,12 @@
     "swap_heading": "Swap {{name}} for",
     "swap_none": "No substitutes for this exercise.",
     "cancel": "Cancel",
-    "tick": "✓"
+    "tick": "✓",
+    "member_last": "{{name}}: {{last}}",
+    "sound": "Sound",
+    "finish_confirm": "Finish now? Sets not logged yet are marked skipped.",
+    "finish_now": "Finish",
+    "keep_going": "Keep going"
   },
   "summary": {
     "heading": "Workout done",
@@ -231,6 +236,7 @@
     "change_add_set": "Added a set to {{name}}",
     "change_remove_set": "Removed a set from {{name}}",
     "change_move": "Moved {{name}}",
-    "reason": "Changes made during a workout"
+    "reason": "Changes made during a workout",
+    "duration_vs_predicted": "{{duration}} · {{predicted}}"
   }
 }

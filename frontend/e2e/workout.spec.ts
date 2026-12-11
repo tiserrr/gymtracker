@@ -67,6 +67,7 @@ test("log a workout from the reference plan and see the summary", async ({ page 
   // Finish early from the next-up layer.
   await page.getByRole("button", { name: /^Next: / }).click();
   await page.getByRole("button", { name: "Finish workout" }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Workout done" })).toBeVisible();
   await expect(page.locator(".summary__item")).toHaveCount(1);
   await expect(page.getByText(/\d+ min/).first()).toBeVisible();

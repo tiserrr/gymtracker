@@ -71,22 +71,39 @@ export function performedSnapshot(state: WorkoutState): Workout {
   };
 }
 
-function itemOps(item: PlanItem, block: Block, countSets: boolean): PlanOp[] {
+/** One change the offer lists: exactly what the ops express, in words for the dialog. */
+export type ExpressedChange =
+  | { type: "skip" | "add_set" | "remove_set" | "move"; itemId: string }
+  | { type: "swap"; itemId: string; from: string; to: string };
+
+export interface PlanOffer {
+  ops: PlanOp[];
+  changes: ExpressedChange[];
+}
+
+function itemOps(item: PlanItem, block: Block, countSets: boolean): PlanOffer {
   const ops: PlanOp[] = [];
+  const changes: ExpressedChange[] = [];
   for (const m of block.members) {
-    if (m.slug !== m.plannedSlug)
-      ops.push({ op: "update", id: m.itemId, fields: { exercise: m.slug } });
+    if (m.slug === m.plannedSlug) continue;
+    ops.push({ op: "update", id: m.itemId, fields: { exercise: m.slug } });
+    changes.push({ type: "swap", itemId: m.itemId, from: m.plannedSlug, to: m.slug });
   }
-  if (!countSets) return ops;
+  if (!countSets) return { ops, changes };
   if (item.type === "group") {
-    if (rounds(block) !== item.rounds)
-      ops.push({ op: "update", id: item.id, fields: { rounds: rounds(block) } });
-    return ops;
+    const done = rounds(block);
+    if (done !== item.rounds) {
+      ops.push({ op: "update", id: item.id, fields: { rounds: done } });
+      changes.push({ type: done > item.rounds ? "add_set" : "remove_set", itemId: item.id });
+    }
+    return { ops, changes };
   }
   const kept = new Set(block.members[0]!.sets.map((s) => s.prescriptionId));
   const remaining = item.sets.filter((s) => kept.has(s.id));
+  if (remaining.length < item.sets.length) changes.push({ type: "remove_set", itemId: item.id });
   for (const s of item.sets) if (!kept.has(s.id)) ops.push({ op: "delete", id: s.id });
   const added = block.members[0]!.sets.filter((s) => s.added);
+  if (added.length > 0) changes.push({ type: "add_set", itemId: item.id });
   added.forEach((s, i) =>
     ops.push({
       op: "insert",
@@ -101,7 +118,7 @@ function itemOps(item: PlanItem, block: Block, countSets: boolean): PlanOp[] {
       },
     }),
   );
-  return ops;
+  return { ops, changes };
 }
 
 /** Moves that turn `current` into `wanted` (same ids), placing one position at a time. */
@@ -117,30 +134,46 @@ function moveOps(sectionId: string, current: string[], wanted: string[]): PlanOp
   return ops;
 }
 
-export function planOps(state: WorkoutState): PlanOp[] {
+/** The plan ops for this session's changes, and the changes they express (for the offer). */
+export function planOps(state: WorkoutState): PlanOffer {
   const blocks = blocksById(state);
   const countSets = !state.prepared.deload_week;
+  const movedByUser = new Set(
+    state.plannedChanges.flatMap((c) => (c.type === "move" ? [c.itemId] : [])),
+  );
   const deletes: PlanOp[] = [];
   const moves: PlanOp[] = [];
   const edits: PlanOp[] = [];
+  const changes: ExpressedChange[] = [];
   for (const section of state.prepared.session_template.workout.sections ?? []) {
     const items = section.items ?? [];
     const kept = items.filter((item) => blocks.get(item.id)?.skipped !== "user");
-    for (const item of items) if (!kept.includes(item)) deletes.push({ op: "delete", id: item.id });
+    for (const item of items) {
+      if (kept.includes(item)) continue;
+      deletes.push({ op: "delete", id: item.id });
+      changes.push({ type: "skip", itemId: item.id });
+    }
     const doneOrder = state.blocks
       .filter((b) => b.sectionId === section.id && b.skipped !== "user")
       .map((b) => b.id);
-    moves.push(
-      ...moveOps(
-        section.id,
-        kept.map((item) => item.id),
-        doneOrder,
-      ),
+    const sectionMoves = moveOps(
+      section.id,
+      kept.map((item) => item.id),
+      doneOrder,
     );
+    moves.push(...sectionMoves);
+    // The ops may shift neighbours too; the dialog names only what the user moved.
+    if (sectionMoves.length > 0) {
+      for (const id of doneOrder)
+        if (movedByUser.has(id)) changes.push({ type: "move", itemId: id });
+    }
     for (const item of kept) {
       const block = blocks.get(item.id);
-      if (block) edits.push(...itemOps(item, block, countSets));
+      if (!block) continue;
+      const offer = itemOps(item, block, countSets);
+      edits.push(...offer.ops);
+      changes.push(...offer.changes);
     }
   }
-  return [...deletes, ...moves, ...edits];
+  return { ops: [...deletes, ...moves, ...edits], changes };
 }

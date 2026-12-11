@@ -1,7 +1,8 @@
 // The Rest field (mist): a big countdown and what comes next (mockup "Rest").
 //
-// Screen readers: the clock itself is not live (it would talk every second). A separate polite
-// live line changes only at 30-second marks and at 10 seconds, and says when the rest is over.
+// Screen readers: the clock itself is not live (it would talk every second). The workout screen
+// keeps one polite live line (it outlives this field, so "Rest over" is heard after it is gone)
+// that changes only at the marks `announceMark` picks.
 import { useTranslation } from "react-i18next";
 
 import { formatClock } from "../../lib/time";
@@ -36,7 +37,6 @@ export function RestField({
   onToggleMute,
 }: RestFieldProps) {
   const { t, i18n } = useTranslation();
-  const mark = announceMark(remainingS);
   const share = totalS > 0 ? Math.min(1, remainingS / totalS) : 0;
 
   return (
@@ -47,16 +47,17 @@ export function RestField({
         <h1 id="workout-phase" className="field__title workout__phase">
           {t("workout.rest")}
         </h1>
-        <label className="workout__mute">
-          <input type="checkbox" checked={muted} onChange={onToggleMute} />
-          {t("workout.sound_off")}
-        </label>
+        <button
+          type="button"
+          className="workout__sound"
+          aria-pressed={!muted}
+          onClick={onToggleMute}
+        >
+          {t("workout.sound")}
+        </button>
       </div>
       <p className="workout__clock num" aria-hidden="true">
         {formatClock(remainingS)}
-      </p>
-      <p className="visually-hidden" aria-live="polite">
-        {mark > 0 ? t("workout.rest_left", { time: formatClock(mark) }) : t("workout.rest_over")}
       </p>
       <div className="workout__line" aria-hidden="true">
         <i style={{ transform: `scaleX(${share})` }} />

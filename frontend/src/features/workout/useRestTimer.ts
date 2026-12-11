@@ -6,26 +6,9 @@
 // cannot alert reliably with the phone locked, spec §9.3), then `onElapsed`, once per rest.
 import { useEffect, useRef, useState } from "react";
 
-const TICK_MS = 250;
+import { playTone } from "./restSound";
 
-function playTone(): void {
-  const AudioContextClass = window.AudioContext;
-  if (!AudioContextClass) return;
-  try {
-    const audio = new AudioContextClass();
-    const oscillator = audio.createOscillator();
-    const gain = audio.createGain();
-    oscillator.frequency.value = 880;
-    gain.gain.setValueAtTime(0.15, audio.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.35);
-    oscillator.connect(gain).connect(audio.destination);
-    oscillator.start();
-    oscillator.stop(audio.currentTime + 0.35);
-    oscillator.onended = () => void audio.close();
-  } catch {
-    // No audio output allowed yet (no user gesture): the vibration has to do.
-  }
-}
+const TICK_MS = 250;
 
 /** Seconds of rest left (rounded up), or null when not resting. */
 export function useRestTimer(

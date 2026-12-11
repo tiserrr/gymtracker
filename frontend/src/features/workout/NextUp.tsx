@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
 import { roundedMinutes } from "../../lib/time";
+import { joinNames } from "./format";
 import { upcomingBlocks, type WorkoutState } from "./workoutMachine";
 
 interface NextUpProps {
@@ -15,9 +16,13 @@ interface NextUpProps {
 export function NextUp({ state, onFinish }: NextUpProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const upcoming = upcomingBlocks(state).map(({ block }) => ({
     id: block.id,
-    name: block.members.map((m) => m.name).join(" + "),
+    name: joinNames(
+      t,
+      block.members.map((m) => m.name),
+    ),
     minutes: roundedMinutes(state.prepared.prediction.by_item[block.id] ?? 0),
   }));
   const first = upcoming[0];
@@ -49,9 +54,19 @@ export function NextUp({ state, onFinish }: NextUpProps) {
             ))}
           </ol>
         )}
-        <Button block onClick={onFinish}>
-          {t("workout.finish")}
-        </Button>
+        {confirming ? (
+          <div className="next__confirm" role="group" aria-labelledby="finish-confirm">
+            <p id="finish-confirm">{t("workout.finish_confirm")}</p>
+            <div className="workout__actions">
+              <Button onClick={() => setConfirming(false)}>{t("workout.keep_going")}</Button>
+              <Button onClick={onFinish}>{t("workout.finish_now")}</Button>
+            </div>
+          </div>
+        ) : (
+          <Button block onClick={() => setConfirming(true)}>
+            {t("workout.finish")}
+          </Button>
+        )}
       </div>
     </aside>
   );
