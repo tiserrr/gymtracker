@@ -31,8 +31,9 @@ beforeEach(() => {
 /** Last time's sets with a pain score, as `prepare` answers for a user with consent. */
 function preparedWithPain() {
   const workout = benchWorkout();
-  const last = workout.items[0]!.last!;
-  workout.items[0]!.last = { ...last, sets: last.sets.map((s) => ({ ...s, pain: 5 })) };
+  const item = workout.items[0]!;
+  item.last = { ...item.last!, sets: item.last!.sets.map((s) => ({ ...s, pain: 5 })) };
+  item.suggestion = { ...item.suggestion, reason: "hold_pain" }; // held because of pain
   return workout;
 }
 
@@ -96,7 +97,7 @@ test("signing out refuses while sets have not reached the server", async () => {
 
   const refused = await signOut().catch((error: unknown) => error);
   expect(refused).toBeInstanceOf(UnsyncedWork);
-  expect((refused as UnsyncedWork).count).toBe(1);
+  expect(refused).toMatchObject({ sets: 1 });
   expect(await loadSession("s-1")).not.toBeNull();
   expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContain("/api/v1/auth/logout");
 });
@@ -142,7 +143,9 @@ test("withdrawing health consent removes pain scores from this device", async ()
 
   await withdrawHealthConsent();
   expect((await loadSession("s-1"))!.sets["set-1"]!.pain).toBeNull();
-  expect(await everythingStored()).not.toMatch(/"(pain|max_pain|last_max_pain)":\s*\d/);
+  const stored = await everythingStored();
+  expect(stored).not.toMatch(/"(pain|max_pain|last_max_pain)":\s*\d/);
+  expect(stored).not.toContain("hold_pain");
   expect(client.getQueryData(prepareQuery("plan-1", "w-a").queryKey)).toBeUndefined();
 });
 
@@ -153,5 +156,28 @@ test("deleting the account clears everything this device holds", async () => {
 
   await deleteAccount(fakeMe.email);
   expect(await loadSession("s-1")).toBeNull();
+  expect(client.getQueryData(ME_KEY)).toBeNull();
+});
+
+test("a workout finished offline, with no set waiting, still asks before signing out", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  let state = createWorkout({ sessionId: "s-2", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  state = reduce(state, { type: "FINISH" }, T0 + 60_000);
+  await saveSession(state);
+  stubFetch({ "GET /api/v1/auth/me": offline, "POST /api/v1/sync": offline });
+
+  const refused = await signOut().catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(UnsyncedWork);
+  expect(refused).toMatchObject({ sets: 0, workouts: 1 });
+});
+
+test("offline with nothing waiting, signing out still signs this device out", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  await cachePrepared("plan-1", "w-a", benchWorkout());
+  stubFetch({ "POST /api/v1/auth/logout": offline });
+
+  await signOut();
+  expect(await everythingStored()).toBe("[[],[],[],[]]");
   expect(client.getQueryData(ME_KEY)).toBeNull();
 });

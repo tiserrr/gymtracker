@@ -166,12 +166,20 @@ export async function forgetSession(sessionId: string): Promise<void> {
 
 const PAIN_KEYS = new Set(["pain", "max_pain", "last_max_pain"]);
 
-/** A copy with every pain score (at any depth) set to null. */
+/**
+ * A copy with every pain score (at any depth) set to null, and every suggestion "held because
+ * of pain" (`hold_pain`, which reveals pain at or above a threshold) turned into the neutral
+ * "held" reason the server also uses, `manual`.
+ */
 function withoutPain<T>(value: T): T {
   if (Array.isArray(value)) return value.map(withoutPain) as T;
   if (value === null || typeof value !== "object") return value;
   return Object.fromEntries(
-    Object.entries(value).map(([key, v]) => [key, PAIN_KEYS.has(key) ? null : withoutPain(v)]),
+    Object.entries(value).map(([key, v]) => {
+      if (PAIN_KEYS.has(key)) return [key, null];
+      if (key === "reason" && v === "hold_pain") return [key, "manual"];
+      return [key, withoutPain(v)];
+    }),
   ) as T;
 }
 
@@ -193,9 +201,17 @@ export async function dropAllHealthData(): Promise<void> {
   changed();
 }
 
-/** Logged sets that have not reached the server (waiting, or refused): lost if cleared now. */
-export async function unsyncedSets(): Promise<number> {
-  return (await db()).countFromIndex("sets", "synced", 0);
+/**
+ * What would be lost if this device were cleared now: logged sets not on the server (waiting or
+ * refused), and workouts whose latest state (say, finished offline) is still waiting to go.
+ */
+export async function unsynced(): Promise<{ sets: number; workouts: number }> {
+  const database = await db();
+  const sessions = await database.getAllFromIndex("sessions", "synced", 0);
+  return {
+    sets: await database.countFromIndex("sets", "synced", 0),
+    workouts: sessions.filter((s) => s.failed === null).length,
+  };
 }
 
 // ---- Used by sync.ts once the server has answered

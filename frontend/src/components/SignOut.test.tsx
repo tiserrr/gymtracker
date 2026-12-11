@@ -21,8 +21,8 @@ async function oneSetOffline() {
   await saveSet("s-1", state.sets["set-1"]!);
 }
 
-function renderButton() {
-  const result = renderScreen(<SignOutButton>Sign out</SignOutButton>);
+function renderButton(className?: string) {
+  const result = renderScreen(<SignOutButton className={className}>Sign out</SignOutButton>);
   result.queryClient.setQueryData(ME_KEY, fakeMe);
   return result;
 }
@@ -54,8 +54,15 @@ test("with sets not synced, asks first; Keep keeps them", async () => {
   );
   expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
 
+  // Tab stays inside the sheet.
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Sign out anyway" })).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
+
   await user.click(screen.getByRole("button", { name: "Keep" }));
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Sign out" })).toHaveFocus();
   expect(await loadSession("s-1")).not.toBeNull();
   const paths = fetchMock.mock.calls.map(([url]) => String(url));
   expect(paths).not.toContain("/api/v1/auth/logout");
@@ -75,4 +82,15 @@ test("with sets not synced, Sign out anyway deletes them and signs out", async (
   await user.click(await screen.findByRole("button", { name: "Sign out anyway" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
   expect(await loadSession("s-1")).toBeNull();
+});
+
+test("a double tap signs out once", async () => {
+  const user = userEvent.setup();
+  const fetchMock = stubFetch({ "POST /api/v1/auth/logout": loggedOut });
+  renderButton("sidebar__link");
+
+  const button = await screen.findByRole("button", { name: "Sign out" });
+  await user.dblClick(button);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });

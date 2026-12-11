@@ -3,7 +3,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { clearOfflineData, getMeta, rememberedUser, rememberUser, setMeta } from "../offline/db";
-import { dropAllHealthData, unsyncedSets } from "../offline/queue";
+import { dropAllHealthData, unsynced } from "../offline/queue";
 import { syncer } from "../offline/sync";
 import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
 import type { components } from "./schema";
@@ -73,14 +73,16 @@ async function forgetEverything(): Promise<void> {
   client.setQueryData(ME_KEY, null);
 }
 
-/** Signing out would delete `count` logged sets that never reached the server. */
+/** Signing out would delete logged sets, or workouts, that have not reached the server. */
 export class UnsyncedWork extends Error {
-  readonly count: number;
+  readonly sets: number;
+  readonly workouts: number;
 
-  constructor(count: number) {
+  constructor({ sets, workouts }: { sets: number; workouts: number }) {
     super("unsynced_work");
     this.name = "UnsyncedWork";
-    this.count = count;
+    this.sets = sets;
+    this.workouts = workouts;
   }
 }
 
@@ -91,10 +93,13 @@ export class UnsyncedWork extends Error {
  */
 export async function signOut({ discardUnsynced = false } = {}): Promise<void> {
   await syncer.syncNow();
-  const unsynced = await unsyncedSets();
-  if (unsynced > 0 && !discardUnsynced) throw new UnsyncedWork(unsynced);
+  const left = await unsynced();
+  if ((left.sets > 0 || left.workouts > 0) && !discardUnsynced) throw new UnsyncedWork(left);
   try {
     await api<void>("/api/v1/auth/logout", { method: "POST", allowUnauthenticated: true });
+  } catch {
+    // Offline or a server error: this device is signed out all the same once it is cleared. The
+    // server session it could not end expires on its own (30 days without use).
   } finally {
     await forgetEverything();
   }

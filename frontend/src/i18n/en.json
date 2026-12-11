@@ -248,6 +248,7 @@
   "sign_out": {
     "unsynced_one": "{{count}} set has not reached the server yet. Signing out deletes it from this phone.",
     "unsynced_other": "{{count}} sets have not reached the server yet. Signing out deletes them from this phone.",
+    "unsynced_workout": "A workout has not reached the server yet. Signing out deletes it from this phone.",
     "keep": "Keep",
     "anyway": "Sign out anyway",
     "failed": "Could not sign out. Try again."
