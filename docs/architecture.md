@@ -71,7 +71,9 @@ and publish no ports (spec §16). TLS ends at the edge Caddy. Details and comman
 
 Every request that acts for a user opens one transaction and sets `app.user_id` for it alone
 (`set_config(..., true)`), so PostgreSQL's row-level security applies on top of the
-application's own checks. The training rules in `training/` are plain functions, tested on
+application's own checks. The shared exercise library (rows with no owner) is readable by
+everyone but writable only by the owner role that seeds it (migration
+`0006_shared_rows_read_only.py`). The training rules in `training/` are plain functions, tested on
 their own, and shared by plans, sync, progress and the demo generator.
 
 ## Inside the web app

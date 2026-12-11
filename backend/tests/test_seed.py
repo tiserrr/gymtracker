@@ -3,12 +3,12 @@
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from gymtracker.db.engine import system_db, user_db
-from gymtracker.exercises.models import Exercise, ExerciseSubstitution
+from gymtracker.exercises.models import Exercise, ExerciseSubstitution, ExerciseText
 from gymtracker.exercises.seed import (
     _check_image_path,
     load_custom_exercises,
@@ -123,6 +123,100 @@ async def test_shared_rows_visible_to_all_and_not_writable_by_users(
                 )
             )
             await db.flush()
+
+
+# Taking over every shared row of a library table: what a routing slip could do for a user.
+TAKE_OVER_SHARED = {
+    "exercises": "UPDATE exercises SET user_id = :me, source = 'user' WHERE user_id IS NULL",
+    "exercise_texts": "UPDATE exercise_texts SET user_id = :me WHERE user_id IS NULL",
+    "exercise_substitutions": (
+        "UPDATE exercise_substitutions SET user_id = :me WHERE user_id IS NULL"
+    ),
+}
+ADD_SHARED = {
+    "exercise_texts": (
+        "INSERT INTO exercise_texts (exercise_id, lang, user_id, name) "
+        "SELECT id, 'xx', NULL, 'Sneaky' FROM exercises WHERE user_id IS NULL LIMIT 1"
+    ),
+    "exercise_substitutions": (
+        "INSERT INTO exercise_substitutions (from_id, to_id, user_id, reason) "
+        "SELECT a.id, b.id, NULL, '{}' FROM exercises a, exercises b "
+        "WHERE a.id <> b.id AND NOT EXISTS (SELECT 1 FROM exercise_substitutions s "
+        "WHERE s.from_id = a.id AND s.to_id = b.id) LIMIT 1"
+    ),
+}
+
+
+async def shared_count(owner_engine: AsyncEngine, table: str) -> int:
+    async with owner_engine.begin() as conn:
+        query = f"SELECT count(*) FROM {table} WHERE user_id IS NULL"
+        return int((await conn.execute(text(query))).scalar_one())
+
+
+@pytest.mark.usefixtures("seeded_library")
+@pytest.mark.parametrize("table", TAKE_OVER_SHARED)
+async def test_users_cannot_change_or_remove_shared_rows(
+    table: str, two_users: tuple[User, User], owner_engine: AsyncEngine
+) -> None:
+    """Shared rows are read-only for every user: the second barrier behind the routes."""
+    a, _ = two_users
+    before = await shared_count(owner_engine, table)
+    assert before > 0
+    async with user_db(a.id) as db:
+        updated = await db.execute(text(TAKE_OVER_SHARED[table]), {"me": a.id})
+        deleted = await db.execute(text(f"DELETE FROM {table} WHERE user_id IS NULL"))
+    assert (updated.rowcount, deleted.rowcount) == (0, 0)  # type: ignore[attr-defined]
+    assert await shared_count(owner_engine, table) == before
+
+
+@pytest.mark.usefixtures("seeded_library")
+@pytest.mark.parametrize("table", ADD_SHARED)
+async def test_users_cannot_add_shared_texts_or_swaps(
+    table: str, two_users: tuple[User, User]
+) -> None:
+    a, _ = two_users
+    with pytest.raises(ProgrammingError, match="row-level security"):
+        async with user_db(a.id) as db:
+            await db.execute(text(ADD_SHARED[table]))
+
+
+@pytest.mark.usefixtures("seeded_library")
+async def test_users_can_still_change_and_remove_their_own_library_rows(
+    two_users: tuple[User, User],
+) -> None:
+    a, _ = two_users
+    async with user_db(a.id) as db:
+        own = Exercise(
+            slug="own-exercise",
+            user_id=a.id,
+            category="strength",
+            equipment="dumbbell",
+            pattern="push",
+            body_region="upper",
+            measure="weight_reps",
+            primary_muscles=["chest"],
+            source="user",
+        )
+        db.add(own)
+        await db.flush()
+        db.add(ExerciseText(exercise_id=own.id, lang="en", user_id=a.id, name="Own exercise"))
+        shared_id = await db.scalar(select(Exercise.id).where(Exercise.user_id.is_(None)).limit(1))
+        db.add(
+            ExerciseSubstitution(
+                from_id=own.id, to_id=shared_id, user_id=a.id, reason={"en": "Invented"}
+            )
+        )
+        await db.flush()
+        changes = [
+            "UPDATE exercises SET equipment = 'cable' WHERE user_id = :me",
+            "UPDATE exercise_texts SET name = 'Renamed' WHERE user_id = :me",
+            "UPDATE exercise_substitutions SET reason = '{}' WHERE user_id = :me",
+            "DELETE FROM exercise_substitutions WHERE user_id = :me",
+            "DELETE FROM exercise_texts WHERE user_id = :me",
+            "DELETE FROM exercises WHERE user_id = :me",
+        ]
+        counts = [(await db.execute(text(sql), {"me": a.id})).rowcount for sql in changes]  # type: ignore[attr-defined]
+    assert counts == [1, 1, 1, 1, 1, 1]
 
 
 def test_unsafe_image_paths_are_rejected() -> None:

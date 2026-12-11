@@ -159,7 +159,7 @@ with an id each (F-…); the rows below name them.
 | 8.1.1 | Function- and data-level rules documented | done | spec §11; `PUBLIC_ROUTES` and `CALLER_SCOPED_WRITES` in `tests/security/` |
 | 8.1.2 | Field-level rules documented | done | input models forbid unknown fields (`extra="forbid"`); `user_id` is never client-supplied |
 | 8.2.1 | Function-level access needs explicit permission | done | `test_every_route_is_public_by_choice_or_needs_sign_in`, `test_authenticated_route_without_session_is_401`; demo limits (`test_demo_cannot_export_or_withdraw_consent`) |
-| 8.2.2 | Data-level access (IDOR) restricted | done | `tests/security/test_cross_user.py` (every route with an id, built from the route inventory, 404 and owner's data unchanged); row-level security (`test_rls.py`) |
+| 8.2.2 | Data-level access (IDOR) restricted | done | `tests/security/test_cross_user.py` (every route with an id, built from the route inventory, 404 and owner's data unchanged); row-level security (`test_rls.py`; shared library rows read-only for users, `test_seed.py`) |
 | 8.2.3 | Field-level access restricted | done | output models list fields explicitly; listings show none of another user's data (`test_listings_show_only_the_callers_data`) |
 | 8.3.1 | Enforced at a trusted service layer | done | in the API and again by PostgreSQL row-level security with `FORCE`, role without `BYPASSRLS` (`db/roles.sql`, `test_rls.py`) |
 | 8.4.1 | Cross-tenant isolation | done | same as 8.2.2 and 8.3.1; identity tables reached only from allowed modules (`test_identity_tables_access.py`) |
