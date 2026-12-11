@@ -96,7 +96,9 @@ end-to-end tests under `frontend/e2e/`.
   `test_prepare_no_history`); the Lift field compares with last time:
   `features/workout/LiftField.test.tsx`; the sets sheet shows last time and today:
   `SetsSheet.test.tsx`; end to end: `workout.spec.ts` "log a workout from the reference plan and
-  see the summary".
+  see the summary". Section times (spec §9.3) are derived from the stored set times, section and
+  item ids, not stored separately (follow-up P5). Adding an exercise mid-session and correcting
+  or removing a logged set are **not built**: owner decision O9 in the follow-ups.
 - [x] **Warm-up sets** (Task 9). `training/test_warmup.py`
   (`test_default_warmup_is_forty_percent_by_ten`, `test_heavier_warmup_added`,
   `test_never_heavier_than_first_working_set`); warm-ups first in the workout:
@@ -113,7 +115,7 @@ end-to-end tests under `frontend/e2e/`.
   `test_sync.py` (`test_same_set_twice_stored_once`, `test_older_edit_does_not_overwrite_newer`,
   `test_set_id_of_other_user_rejected_not_overwritten`); the device queue:
   `offline/queue.test.ts`, `offline/sync.test.ts`; end to end: `offline.spec.ts` "sets logged
-  offline survive a reload and sync when back online" (known to flake once under load,
+  offline survive a reload and sync when back online" (its one flake under load is fixed,
   follow-up P1).
 - [x] **Basic per-exercise chart** (Tasks 12, 18). Series and records: `test_progress.py`
   (`test_points_use_working_sets_only`, `test_records_flags`); the chart and its table view:
