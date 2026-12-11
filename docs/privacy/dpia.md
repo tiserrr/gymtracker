@@ -1,0 +1,233 @@
+# Data protection impact assessment: stage 1
+
+Written 2026-12-11, before public launch (spec §11). It covers GymTracker as built in stage 1
+(usable at the gym). Stages 2–4 add agent connections, rehab search and Apple Watch import;
+each of them updates this document before it goes live. The app's own privacy page
+(`frontend/src/features/privacy/PrivacyPage.tsx`, text in `frontend/src/i18n/en.json` under
+`privacy`) is the short version of this file and must say the same things.
+
+The controller is the owner, who runs GymTracker as a personal project open to anyone who signs
+up. There is no company behind it, no advertising, no analytics and no selling of data.
+
+## 1. The processing
+
+**What GymTracker does.** A person signs up, writes a training plan, logs the sets they do at
+the gym (often offline), and sees their progress. A visitor can try a demo account with
+invented data instead.
+
+**Whose data.** Adults who sign up, and anonymous demo visitors.
+
+**What is stored, and where.**
+
+| Data | Why | Where it lives |
+|---|---|---|
+| Email address | Sign-in (emailed link, or the address Google confirms) | `users`, `auth_identities`; while a link is pending also `login_tokens` (pruned once expired) |
+| Google account id (`sub`) | Sign-in with Google | `auth_identities` |
+| Session records: hashed token, CSRF token, created and last-used times, browser user agent | Keeping a person signed in; seeing which device a session belongs to | `auth_sessions`; deleted when they expire or on sign-out |
+| Settings: units, time zone, language, weight increments, time defaults | Showing the app the way the person asked | `user_settings` |
+| When the terms and the health-data consent were accepted | Proof of consent (GDPR Art. 7(1)) | `users` |
+| Plans, their full change history (who and when), custom exercises | The service itself | `plans`, `plan_revisions`, `exercises` |
+| Logged workouts and sets: weight, reps, time, distance, side, rest taken, start and end times, notes | The service itself | `workout_sessions`, `performed_sets` |
+| Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
+| **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
+| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
+| IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: API memory only, gone within an hour or on restart. Request logs: container logs on the server (see risk R6) |
+| Unsynced workouts, pain scores included, on the person's own device | Logging with no signal (spec §9.3) | The browser's IndexedDB, until the server has them; cleared on sign-out, consent withdrawal and account deletion |
+
+**Health data categories.** Stage 1 stores one: **pain scores** per set. Stage 4 adds **heart
+rate** (Apple Watch import) and optional **body measurements** (body weight and others). All are
+special-category data (GDPR Art. 9) and follow the same rules: separate explicit consent,
+withdrawal deletes them, never in logs. A free-text set note could contain health details the
+person chooses to write; it is treated as personal data, kept only in their account, and never
+logged.
+
+**Who else handles it (processors).**
+
+| Party | What they see | Why |
+|---|---|---|
+| VPS provider (server in Frankfurt, EU) | Everything on the server's disk, including its own backups of the whole server | Hosting |
+| Transactional email provider (chosen at go-live, spec §16) | The email address and the sign-in link | Sending sign-in links |
+| Google | That a Google account signed in to GymTracker | Only for people who choose "Continue with Google" |
+| The owner's Mac | Encrypted nightly database copies, and the key to decrypt them | Off-server backup (spec §16) |
+
+GitHub (code, CI and image registry) never receives user data: the repository, tests, fixtures
+and demo use invented data only (spec §11), and secret scanning runs on every change.
+
+**Data flow.** Browser → edge web server on the VPS (TLS) → GymTracker's web container →
+API → PostgreSQL. Nightly: PostgreSQL → `pg_dump` → encrypted with `age` to a public key on the
+server → kept 14 days → pulled to the owner's Mac daily, kept 30 days. Diagram:
+[`docs/architecture.md`](../architecture.md).
+
+## 2. Lawful bases
+
+| Processing | Basis |
+|---|---|
+| Account, plans, workouts, settings | Contract: the service the person signed up for (Art. 6(1)(b)) |
+| Pain scores | Explicit consent (Art. 9(2)(a)), separate from the terms, withdrawable at any time in Settings; withdrawing deletes them |
+| Security log, rate limits, request logs | Legitimate interests (Art. 6(1)(f)): keeping accounts and the service safe. The log holds no health data and no email addresses |
+| Backups | Same basis as the data they copy; used only to recover the service |
+| Demo accounts | No personal data beyond the IP address used for rate limits; the demo's content is invented |
+
+## 3. Necessity and proportionality
+
+- Only what the features need is collected: no name, age, sex, location or phone number.
+- Pain scores are optional per set, and the fields stay hidden until consent is given.
+- Sign-in stores no password; links and session tokens are stored only as hashes.
+- People can download everything as one JSON file (Settings → Download my data) and delete
+  their account and all its data at once (Settings → Delete my account). Demo accounts are
+  deleted automatically after 24 hours.
+
+## 4. Risks and mitigations
+
+Likelihood and severity are rated before mitigation, then the remaining risk after it.
+
+### R1. One user sees or changes another user's data (cross-user leak)
+
+The worst failure for a multi-user app holding health data (spec §4).
+
+- Every query runs inside a transaction that tells PostgreSQL who the user is; row-level
+  security with `FORCE ROW LEVEL SECURITY` on every user-owned table hides other users' rows,
+  and the API's database role has no `BYPASSRLS` (`backend/src/gymtracker/db/roles.sql`).
+  Tests: `backend/tests/test_rls.py`.
+- The application checks ownership too. An automated suite calls every route that takes an id,
+  built from the route inventory, as a second user and requires a 404 with the owner's data
+  unchanged: `backend/tests/security/test_cross_user.py` (including
+  `test_listings_show_only_the_callers_data`). A new route without a cross-user test fails
+  `test_every_route_is_public_by_choice_or_needs_sign_in`
+  (`backend/tests/security/test_route_inventory.py`).
+- Offline sync cannot overwrite another user's set or session by reusing its id
+  (`test_session_cannot_point_at_other_users_plan`, `backend/tests/test_sync.py`).
+- Identity tables are reachable only from the sign-in, audit, deletion and demo modules
+  (`backend/tests/security/test_identity_tables_access.py`).
+- Sessions: `HttpOnly`, `Secure`, `SameSite=Lax` cookie; CSRF token on every change
+  (`backend/tests/test_sessions_csrf.py`); API answers are never cached
+  (`test_api_no_store_header`, `test_signed_in_answers_are_not_stored`).
+
+Before: likely × high. **After: unlikely × high → low.** Two independent barriers must fail
+together, and CI runs the suites on every change.
+
+### R2. Backup theft or exposure
+
+Backups hold every user's data, health data included, and they exist in three places
+(spec §11, §16).
+
+- The nightly dump is encrypted with `age` before it is written; the server holds only the
+  public key, so neither the server nor anyone who copies its backup folder can read a dump.
+  The private key never leaves the owner's Mac (with one offline copy in a password manager)
+  (`deploy/backup.sh`, `deploy/README.md`).
+- Dumps on the server are readable only by `deploy` and `ubuntu` (directory 2750, files 0640),
+  kept 14 days; on the Mac they live in the owner's home folder, kept 30 days
+  (`deploy/pull-backups.sh`).
+- **The VPS provider's own backups are images of the whole server**, so they contain the live
+  database files unencrypted by us. They are protected by the provider's access controls only.
+  This is accepted: the provider already has the same access to the running server, and its
+  backups are the second off-server copy the spec asks for.
+- A restore drill proves the dumps are usable (`deploy/restore-check.sh`, once per stage).
+
+Before: possible × high. **After: unlikely × high → low** for our dumps; **medium** for the
+provider's backups, which depend on the provider.
+
+### R3. Agent misuse (stage 2)
+
+Stage 2 lets people connect their own AI agent over MCP. A manipulated or careless agent could
+read a person's history, including pain scores, or change their plan.
+
+- Not possible in stage 1: there is no MCP endpoint and no agent token.
+- Planned in stage 2 (spec §9.8): per-connection permissions approved on a consent screen;
+  short-lived tokens; agents can never export, delete the account or manage connections; demo
+  accounts cannot connect agents; every agent plan change is a revision with the agent's name
+  and a required reason, visible and undoable in one tap; untrusted text returned marked as
+  user data; MCP rate limits; cross-user tests through MCP. Plans already change only through
+  validated, id-addressed operations with full history and undo
+  ([ADR 0003](../adr/0003-plans-as-documents.md)), which is what stage 2 builds on.
+- Stage 2 must update this section with its tests before agents go live.
+
+**After (stage 2, planned): possible × medium → medium**, limited by permissions and undo.
+
+### R4. Health data used without valid consent
+
+- Pain fields stay unavailable until consent is given; the server drops pain scores sent
+  without consent (`test_pain_without_consent_dropped`, `backend/tests/test_sync.py`).
+- Withdrawing consent deletes every pain score on the server (`test_consent_withdraw_clears_pain`,
+  `backend/tests/test_users.py`) and on the device (`frontend/src/offline/queue.test.ts`,
+  "withdrawn consent removes every pain score from this device").
+- Consent and withdrawal are recorded in the security log without the data itself.
+
+**After: low.**
+
+### R5. Health data or tokens in logs
+
+- The security log stores ids and actions only (`test_sign_in_audited_without_token_or_email`);
+  the API never logs sign-in links or tokens (`test_token_not_in_logs`); a semgrep rule fails CI
+  on a log call that mentions secrets or health fields (`.semgrep.yml`,
+  `gymtracker-no-secrets-or-health-in-logs`).
+- The audit log cannot be changed or deleted by the API's database role
+  (`test_app_role_cannot_change_entries`, `backend/tests/test_audit.py`).
+
+**After: low.**
+
+### R6. Request logs kept without a limit
+
+uvicorn writes one line per request (client IP, method, path, status) to the container's
+standard output, which Docker keeps on the server. Paths contain ids, never health data or
+tokens. Docker's default log driver does not rotate, so these lines (with IP addresses) are
+kept until the container is recreated, which happens on every deploy but has no fixed limit.
+
+- Action before public launch: cap the container logs (Docker `json-file` with `max-size` and
+  `max-file`) and state the resulting retention here and on the privacy page. Logged as a
+  follow-up (`docs/superpowers/followups/2026-12-stage-1.md`, F-P1).
+
+**After: medium until the follow-up lands, then low.**
+
+### R7. Data left on a shared or lost device
+
+Offline logging keeps unsynced sets, pain scores included, in the browser until they reach the
+server (ASVS 14.3.3).
+
+- Cleared on sign-out, consent withdrawal and account deletion (`frontend/src/offline`,
+  "clearing offline data empties every store and the old localStorage copies").
+- The service worker never caches API answers (`frontend/vite.config.ts`).
+- The device's own lock screen is the remaining protection, as for any app.
+
+**After: low.** Accepted because logging without signal is a core feature (spec §9.3).
+
+### R8. Account takeover
+
+- No passwords. Sign-in links: 256 bits, stored hashed, single-use, 15 minutes; rate limited
+  per address and per IP (`backend/tests/test_auth_email.py`, `test_verify_limited_per_ip`).
+  Google sign-in checks signature, audience, nonce and a verified address
+  (`backend/tests/test_auth_google.py`).
+- Owner decisions still open from the stage 1 ASVS review (shorter links, an absolute session
+  lifetime, a session list): `docs/security/asvs-stage-1.md`.
+
+**After: low.** The mailbox or Google account is the single factor.
+
+## 5. Retention
+
+| Data | Kept |
+|---|---|
+| Account, plans, workouts, sets, settings | While the account exists; deleted at once when the person deletes the account (`test_delete_account_removes_everything`) |
+| Pain scores | Until consent is withdrawn or the account is deleted |
+| Pending sign-in links | 15 minutes, then pruned |
+| Sessions | 30 days after last use, or until sign-out |
+| Demo accounts and their data | 24 hours (`test_demo_expires_and_is_deleted`) |
+| Security log | Kept; on account deletion its entries lose the link to the person (`actor` set to null, a random target id) |
+| Encrypted nightly dumps | 14 days on the server, 30 days on the owner's Mac |
+| VPS provider's backups | The provider's rolling schedule (the owner records it at go-live: `docs/going-live-stage-1.md`) |
+| Request logs | See R6: no fixed limit yet (follow-up F-P1) |
+
+A deleted account remains in backups until they age out. Backups are used only to recover the
+whole service after a failure.
+
+## 6. Residual risk and sign-off
+
+With the mitigations above, the residual risk is **low** for stage 1, with two **medium**
+items: the VPS provider's unencrypted server backups (accepted, R2), and request-log retention
+(R6, to fix before public launch). No residual risk is high, so no consultation with a
+supervisory authority is needed (GDPR Art. 36).
+
+Review this assessment when a stage adds new data (stage 2 agents, stage 3 rehab answers,
+stage 4 heart rate and measurements), when a processor changes, and at every stage's security
+review.
+
+Owner review: _pending (owner reads and signs off before public launch)_.

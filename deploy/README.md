@@ -28,17 +28,26 @@ server's address and `<domain>` is GymTracker's host name (`gymtracker.` on the 
 
 ## What the owner must do
 
-Everything marked **You** below needs the owner's accounts or the server; nothing else does. In short:
+Everything marked **You** below needs the owner's accounts, the Mac or a decision; nothing else
+does. Steps marked **Claude — run with the owner present** are exact commands for Claude (or the
+owner) to run on the server in a session the owner watches and approves step by step; Claude
+never runs them alone. The go-live checklist, `docs/going-live-stage-1.md`, follows this order.
+In short:
 
 1. **You:** DNS `A` record for `<domain>` (no `AAAA`).
-2. **You:** on the server, `/opt/gymtracker` with its `.env`, `age`, the backup directory and timer.
-3. **You:** GymTracker's own deploy key; the `production` environment with secrets `DEPLOY_HOST`,
+2. **Claude — run with the owner present:** on the server, `/opt/gymtracker` with its `.env`
+   (secrets generated in place, never shown) and `age`.
+3. **You:** the backup key on the Mac. **Claude — run with the owner present:** the backup
+   recipient, directory and timer on the server. **You:** the provider's backups.
+4. **You:** GymTracker's own deploy key; the `production` environment with secrets `DEPLOY_HOST`,
    `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` and `GT_DOMAIN`.
-4. **You:** branch protection on `main` requiring `check`, `security`, `e2e` and `docker`.
-5. **You:** after the first deploy, make the two ghcr.io packages private (or decide to keep them
+5. **You:** branch protection on `main` requiring `check`, `security`, `e2e` and `docker`.
+6. **You:** merge to `main`. **Claude — run with the owner present:** watch the deploy and run
+   the smoke test.
+7. **You:** after the first deploy, make the two ghcr.io packages private (or decide to keep them
    public) and give the repository access to them; run the exercise seed.
-6. **You:** the backup key on the Mac and the launchd pull; the first restore drill.
-7. **You (when ready):** Google OAuth client and SMTP provider values in `/opt/gymtracker/.env`.
+8. **You:** the launchd pull on the Mac; the first restore drill.
+9. **You (when ready):** Google OAuth client and SMTP provider values in `/opt/gymtracker/.env`.
 
 ## First setup (once)
 
@@ -51,28 +60,54 @@ site file.
    `AAAA`). Wait until `dig +short <domain>` prints the address: the edge needs it for the
    certificate.
 
-2. **You: app directory and `.env`.** On the server:
+2. **Claude — run with the owner present: app directory and `.env`.** From the repository on
+   the Mac, copy the template (placeholders only), then on the server create the directory and
+   install `age`:
    ```
+   scp .env.example ubuntu@<server>:/tmp/gymtracker.env.example
+   ssh -t ubuntu@<server>
    sudo install -d -o deploy -g deploy -m 750 /opt/gymtracker
    sudo apt-get install -y age
    ```
-   Copy the repository's `.env.example` to the server as `/tmp/gymtracker.env`, fill it in there
-   (each secret with `openssl rand -hex 32`, typed into the file, never pasted into chat or a
-   command line that is logged; `GT_PUBLIC_URL=https://<domain>`), then:
+   Still on the server, write `.env` as `deploy` with mode 600, generating the four secrets in
+   place. `printf` is a shell built-in, so no secret appears on a command line, in a log or on
+   screen; type the real host name where it says `<domain>`:
    ```
-   sudo install -o deploy -g deploy -m 600 /tmp/gymtracker.env /opt/gymtracker/.env && shred -u /tmp/gymtracker.env
+   sudo -u deploy sh -c 'umask 077 && while IFS= read -r line; do
+     case "$line" in
+       GT_SECRET_KEY=|GT_DB_SUPERUSER_PASSWORD=|GT_DB_OWNER_PASSWORD=|GT_DB_APP_PASSWORD=)
+         printf "%s%s\n" "$line" "$(openssl rand -hex 32)" ;;
+       GT_PUBLIC_URL=*) printf "%s\n" "GT_PUBLIC_URL=https://<domain>" ;;
+       *) printf "%s\n" "$line" ;;
+     esac
+   done < /tmp/gymtracker.env.example > /opt/gymtracker/.env'
+   rm /tmp/gymtracker.env.example
+   ```
+   Check it without showing a value: the mode must be `-rw-------`, the owner `deploy`, each
+   secret 64 characters long, and `GT_PUBLIC_URL` the real address:
+   ```
+   sudo ls -l /opt/gymtracker/.env
+   sudo awk -F= '/^GT_(SECRET_KEY|DB_[A-Z]+_PASSWORD)=/ { print $1, length($2) }' /opt/gymtracker/.env
+   sudo grep '^GT_PUBLIC_URL=' /opt/gymtracker/.env
    ```
    Only `deploy` can read it (ASVS 13.3.2). The database passwords are used when the database is
-   first created: set them before the first deploy.
+   first created: set them before the first deploy. Nobody needs to know them; the "Rotating a
+   database password" section below changes one if it is ever needed. The Google and SMTP values
+   are added later (Settings, below).
 
-3. **You: backups on the server.** The server encrypts each dump to a public key; the private key
-   never leaves the Mac. On the Mac:
+3. **Backups.** The server encrypts each dump to a public key; the private key never leaves the
+   Mac.
+
+   **You: the key pair, on the Mac** (`brew install age` first if needed):
    ```
    mkdir -p ~/.config/gymtracker && chmod 700 ~/.config/gymtracker
    age-keygen -o ~/.config/gymtracker/backup.key    # prints the public key, age1...
    ```
    Keep a second copy of `backup.key` somewhere safe and offline (a password manager): without it
-   the backups cannot be read. Then on the server:
+   the backups cannot be read. Give Claude the public key (`age1...`); it is not a secret.
+
+   **Claude — run with the owner present: backups on the server.** With the public key in place
+   of `age1...`:
    ```
    echo 'age1...the public key...' | sudo install -o deploy -g deploy -m 644 /dev/stdin /opt/gymtracker/backup-recipient.txt
    sudo install -d -o deploy -g ubuntu -m 2750 /var/backups/gymtracker   # setgid: dumps stay readable by ubuntu (the Mac pull)
@@ -82,8 +117,12 @@ site file.
    sudo install -m 644 /tmp/gymtracker-backup.service /tmp/gymtracker-backup.timer /etc/systemd/system/
    sudo systemctl daemon-reload && sudo systemctl enable --now gymtracker-backup.timer
    ```
-   (`backup.sh` itself arrives with every deploy.) Also turn on the VPS provider's own backups if
-   they are not on yet: the second off-server copy.
+   (`backup.sh` itself arrives with every deploy.) Check: `systemctl list-timers gymtracker-backup.timer`
+   shows the next run at 03:30.
+
+   **You: the provider's backups.** Turn on the VPS provider's own backups if they are not on
+   yet: the second off-server copy. Note how long the provider keeps them, for the DPIA
+   (`docs/privacy/dpia.md`, retention).
 
 4. **You: deploy key and GitHub secrets.** GymTracker has its own key; MealPlan's is never reused.
    Make the pair on the server, add the public half to `deploy`'s keys (append: `deploy` also
@@ -107,8 +146,21 @@ site file.
 5. **You: branch protection.** On `main`, require pull requests and the status checks `check`,
    `security`, `e2e` and `docker`.
 
-6. **First deploy.** Merge to `main`. `deploy` runs after check, security, e2e and docker pass;
-   watch for its smoke step to go green, then open `https://<domain>`.
+6. **First deploy.** **You:** merge the pull request to `main`. `deploy` runs after check,
+   security, e2e and docker pass.
+
+   **Claude — run with the owner present: watch it and smoke-test.** From the repository on the
+   Mac:
+   ```
+   gh run list -R tiserrr/gymtracker --branch main --limit 1
+   gh run watch -R tiserrr/gymtracker <run-id> --exit-status
+   bash deploy/smoke.sh --headers https://<domain>
+   ssh ubuntu@<server> 'cd /opt/gymtracker && sudo -u deploy docker compose --env-file .env --env-file image.env --env-file edge.env ps'
+   ```
+   The run must end green (its own smoke step included), the local smoke test must print only
+   `ok` lines, and `postgres`, `api` and `web` must be `healthy`. Then open `https://<domain>`,
+   try the demo, and check the certificate in the browser. If anything fails, stop: see
+   Rollback.
 
 7. **You: image packages.** The first push creates `ghcr.io/tiserrr/gymtracker-api` and
    `gymtracker-web`. In GitHub (Packages > each package > settings) check that the repository has
@@ -222,8 +274,9 @@ Every value is described in `.env.example`. After a change, apply it with
   with the authorised redirect URI `https://<domain>/api/v1/auth/google/callback`. Put its ID and
   secret in `GT_GOOGLE_CLIENT_ID` and `GT_GOOGLE_CLIENT_SECRET`. With both empty the sign-in page
   hides the Google button.
-- **You: sign-in emails.** Create an account with a transactional email provider (spec §16) and
-  verify the sending domain there. Set `GT_EMAIL_BACKEND=smtp`, `GT_SMTP_HOST`, `GT_SMTP_PORT`
+- **You: sign-in emails.** Create an account with a transactional email provider with SMTP and a
+  free tier (spec §16), and verify the sending domain there: add the SPF and DKIM records it
+  gives you at the DNS provider (and a DMARC record if it suggests one). Set `GT_EMAIL_BACKEND=smtp`, `GT_SMTP_HOST`, `GT_SMTP_PORT`
   (587, STARTTLS), `GT_SMTP_USER`, `GT_SMTP_PASSWORD` and `GT_SMTP_FROM_ADDRESS`. Until then the
   backend is `console`, which sends nothing and, in production, logs no link: only the demo and
   Google sign-in work.
