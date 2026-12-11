@@ -97,7 +97,7 @@ async def add_time_ratio(db: AsyncSession, user_id: UUID, slug: str, ratio: Deci
 
 
 @dataclass(frozen=True)
-class _Stats:
+class SetStats:
     """One session's working sets of one exercise, boiled down."""
 
     top_kg: Decimal | None
@@ -106,7 +106,7 @@ class _Stats:
     total_reps: int
 
 
-def _stats(sets: Iterable[tuple[Decimal | None, int | None]]) -> _Stats:
+def set_stats(sets: Iterable[tuple[Decimal | None, int | None]]) -> SetStats:
     weights: list[Decimal] = []
     estimates: list[Decimal] = []
     volume = Decimal(0)
@@ -120,7 +120,7 @@ def _stats(sets: Iterable[tuple[Decimal | None, int | None]]) -> _Stats:
                 estimate = epley(kg, reps)
                 if estimate is not None:
                     estimates.append(estimate)
-    return _Stats(max(weights, default=None), max(estimates, default=None), volume, reps_total)
+    return SetStats(max(weights, default=None), max(estimates, default=None), volume, reps_total)
 
 
 def _beats(today: Decimal | None, before: Iterable[Decimal | None]) -> bool:
@@ -201,8 +201,8 @@ async def summarize(db: AsyncSession, session_id: UUID) -> SessionSummary:
     items = []
     for (_, slug), item_sets in groups.items():
         working = [(s.weight_kg, s.reps) for s in item_sets if s.kind == "working"]
-        today = _stats(working)
-        before = [_stats(previous) for _, previous in earlier.get(slug, [])]
+        today = set_stats(working)
+        before = [set_stats(previous) for _, previous in earlier.get(slug, [])]
         records: list[RecordKind] = []
         if _beats(today.top_kg, (b.top_kg for b in before)):
             records.append("heaviest")
