@@ -33,6 +33,7 @@ type Schemas = components["schemas"];
 export type PreparedWorkout = Schemas["PreparedWorkout"];
 export type PreparedItem = Schemas["PreparedItem"];
 export type LastSet = Schemas["LastSetOut"];
+export type SuggestionReason = Schemas["Suggestion"]["reason"];
 export type Target = Schemas["SetPrescription-Output"]["target"];
 export type PlanSide = "each" | "left" | "right" | null;
 export type Side = "left" | "right";
@@ -751,6 +752,8 @@ export interface StepView {
   target: Target;
   values: SetValues;
   last: LastSet | undefined;
+  /** Why today's working set is prefilled as it is; undefined for warm-ups and swaps. */
+  reason: SuggestionReason | undefined;
   stepKg: string;
   group: Block["group"];
 }
@@ -774,6 +777,10 @@ export function stepAt(state: WorkoutState, cursor: Cursor): StepView {
     target: set.target,
     values: set.values,
     last: lastTimeFor(state, exercise, set, cursor.side),
+    reason:
+      set.kind === "working" && exercise.slug === exercise.plannedSlug
+        ? preparedItemOf(state, exercise)?.suggestion.reason
+        : undefined,
     stepKg: preparedItemOf(state, exercise)?.step_kg ?? "2.500",
     group: block.group,
   };

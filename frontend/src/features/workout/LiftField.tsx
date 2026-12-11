@@ -14,6 +14,8 @@ import type { AdjustField, StepView } from "./workoutMachine";
 interface LiftFieldProps {
   step: StepView;
   units: Units;
+  /** Without it no pain is shown, not even as the reason a weight was held (spec §11). */
+  healthConsent?: boolean;
   timeLeftS: number;
   onAdjust: (field: AdjustField, value: string | number) => void;
 }
@@ -54,7 +56,23 @@ function Comparison({ step, units }: { step: StepView; units: Units }) {
   );
 }
 
-export function LiftField({ step, units, timeLeftS, onAdjust }: LiftFieldProps) {
+/** Spec §9.5: a weight that was held instead of increased says why. */
+function HeldReason({ step, healthConsent }: { step: StepView; healthConsent: boolean }) {
+  const { t } = useTranslation();
+  if (step.reason === "hold_pain" && healthConsent) {
+    return <p className="field__lead">{t("workout.held_pain")}</p>;
+  }
+  if (step.reason === "deload") return <p className="field__lead">{t("workout.held_deload")}</p>;
+  return null;
+}
+
+export function LiftField({
+  step,
+  units,
+  healthConsent = false,
+  timeLeftS,
+  onAdjust,
+}: LiftFieldProps) {
   const { t } = useTranslation();
   const { values, target } = step;
   const weighted = values.kg !== null || step.measure === "weight_reps";
@@ -112,6 +130,7 @@ export function LiftField({ step, units, timeLeftS, onAdjust }: LiftFieldProps) 
         )}
       </div>
       <Comparison step={step} units={units} />
+      <HeldReason step={step} healthConsent={healthConsent} />
     </section>
   );
 }

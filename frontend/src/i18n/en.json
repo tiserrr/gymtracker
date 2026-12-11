@@ -213,6 +213,8 @@
     "side_left": "left side",
     "with_side": "{{set}}, {{side}}",
     "warmup_say": "Warm-up: light, to get ready",
+    "held_pain": "Same weight as last time: you noted pain then.",
+    "held_deload": "Deload week: same weight, fewer sets.",
     "set_done": "Set done",
     "add_30": "+30 sec",
     "skip_rest": "Skip rest",

@@ -126,6 +126,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
         <LiftField
           step={step}
           units={units}
+          healthConsent={me?.health_consent ?? false}
           timeLeftS={left}
           onAdjust={(field, value) =>
             dispatch(

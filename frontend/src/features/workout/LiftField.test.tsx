@@ -66,3 +66,60 @@ test("a pound user who logged 135 lb is prefilled with 135 lb again", () => {
   expect(screen.getByLabelText("weight")).toHaveValue("135");
   expect(screen.getByText("1 rep more than last time")).toBeVisible();
 });
+
+function heldStep(reason: "hold_pain" | "deload") {
+  const prepared = benchWorkout({
+    suggestion: { reason, sets: [1, 2, 3].map(() => ({ kg: "50.000", reps: 10 })) },
+  });
+  return currentStep(createWorkout({ sessionId: "s-1", planId: "p-1", prepared }))!;
+}
+
+test("a weight held because of pain says why (spec 9.5)", () => {
+  render(
+    <LiftField
+      step={heldStep("hold_pain")}
+      units="kg"
+      healthConsent
+      timeLeftS={1500}
+      onAdjust={() => {}}
+    />,
+  );
+
+  expect(screen.getByText("Same weight as last time: you noted pain then.")).toBeVisible();
+});
+
+test("without health consent the pain reason is never shown", () => {
+  render(
+    <LiftField
+      step={heldStep("hold_pain")}
+      units="kg"
+      healthConsent={false}
+      timeLeftS={1500}
+      onAdjust={() => {}}
+    />,
+  );
+
+  expect(screen.queryByText(/pain/i)).not.toBeInTheDocument();
+});
+
+test("a deload week's weight says why", () => {
+  render(
+    <LiftField
+      step={heldStep("deload")}
+      units="kg"
+      healthConsent={false}
+      timeLeftS={1500}
+      onAdjust={() => {}}
+    />,
+  );
+
+  expect(screen.getByText("Deload week: same weight, fewer sets.")).toBeVisible();
+});
+
+test("an ordinary suggestion gives no reason line", () => {
+  render(
+    <LiftField step={benchStep()} units="kg" healthConsent timeLeftS={1500} onAdjust={() => {}} />,
+  );
+
+  expect(screen.queryByText(/pain|deload/i)).not.toBeInTheDocument();
+});
