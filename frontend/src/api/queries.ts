@@ -97,9 +97,10 @@ export async function signOut({ discardUnsynced = false } = {}): Promise<void> {
   if ((left.sets > 0 || left.workouts > 0) && !discardUnsynced) throw new UnsyncedWork(left);
   try {
     await api<void>("/api/v1/auth/logout", { method: "POST", allowUnauthenticated: true });
-  } catch {
-    // Offline or a server error: this device is signed out all the same once it is cleared. The
-    // server session it could not end expires on its own (30 days without use).
+  } catch (error) {
+    // Offline: this device is signed out all the same once it is cleared, and the server session
+    // it could not end expires on its own (30 days without use). A server error is reported.
+    if (!isNetworkError(error)) throw error;
   } finally {
     await forgetEverything();
   }

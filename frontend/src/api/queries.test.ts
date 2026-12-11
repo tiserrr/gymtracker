@@ -6,7 +6,7 @@ import { cachePrepared, db, rememberedUser } from "../offline/db";
 import { counts, loadSession, saveSession, saveSet } from "../offline/queue";
 import { fakeMe, json, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
-import { ME_KEY, setQueryClient } from "./client";
+import { ApiErrorClass, ME_KEY, setQueryClient } from "./client";
 import {
   deleteAccount,
   meQuery,
@@ -180,4 +180,20 @@ test("offline with nothing waiting, signing out still signs this device out", as
   await signOut();
   expect(await everythingStored()).toBe("[[],[],[],[]]");
   expect(client.getQueryData(ME_KEY)).toBeNull();
+});
+
+test("a server error on sign-out is reported, and this device is still cleared", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  await cachePrepared("plan-1", "w-a", benchWorkout());
+  stubFetch({
+    "POST /api/v1/auth/logout": () =>
+      new Response(JSON.stringify({ error: { code: "internal", detail: "boom" } }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      }),
+  });
+
+  const failed = await signOut().catch((error: unknown) => error);
+  expect(failed).toBeInstanceOf(ApiErrorClass);
+  expect(await everythingStored()).toBe("[[],[],[],[]]");
 });
