@@ -203,9 +203,9 @@ select {
   min-height: var(--button-height);
   width: 100%;
   padding: 0 var(--space-4);
-  border: 1px solid #8a9aa8; /* 3:1 against paper (WCAG 1.4.11) */
+  border: 1px solid var(--control-edge); /* 3:1 against paper (WCAG 1.4.11) */
   border-radius: var(--radius-lg);
-  background: #fff;
+  background: var(--input);
   font-size: var(--text-lg);
 }
 
@@ -323,13 +323,13 @@ select {
   width: var(--round-button);
   border: 0;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.16);
+  background: var(--on-field-button);
   font-size: 23px;
   cursor: pointer;
 }
 
 .field--rest .stepper__button {
-  background: rgb(255 255 255 / 0.28);
+  background: var(--on-rest-button);
 }
 
 /* ---- Empty and error states. */
@@ -393,7 +393,7 @@ select {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: rgb(28 46 70 / 45%);
+  background: var(--scrim);
   color: var(--ink);
 }
 
@@ -839,7 +839,7 @@ select {
 .workout__line {
   height: 4px;
   border-radius: 2px;
-  background: rgb(255 255 255 / 0.6);
+  background: var(--on-field-track);
   overflow: hidden;
 }
 
@@ -893,9 +893,9 @@ select {
 .workout__detail input {
   min-height: var(--target);
   padding: 0 var(--space-3);
-  border: 1px solid #8a9aa8;
+  border: 1px solid var(--control-edge);
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: var(--input);
 }
 
 .workout__change {
@@ -1354,7 +1354,7 @@ select {
 .grip {
   width: 10px;
   height: 14px;
-  background: radial-gradient(circle, #9fb0bd 1.6px, transparent 2px) 0 0 / 5px 5px;
+  background: radial-gradient(circle, var(--grip) 1.6px, transparent 2px) 0 0 / 5px 5px;
 }
 
 .blk {
@@ -1418,7 +1418,7 @@ select {
 }
 
 .adjuster__button:disabled {
-  color: #8a9aa8;
+  color: var(--control-edge);
   cursor: default;
 }
 
@@ -1450,7 +1450,7 @@ select {
   height: 28px;
   padding: 3px;
   border-radius: 14px;
-  background: #8a9aa8; /* 3:1 against the soft panel (WCAG 1.4.11) */
+  background: var(--control-edge); /* 3:1 against the soft panel (WCAG 1.4.11) */
   transition: background-color 0.2s;
 }
 
@@ -1460,7 +1460,7 @@ select {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--input);
   transition: transform 0.2s;
 }
 
@@ -1553,9 +1553,9 @@ select {
   min-height: var(--target);
   width: 100%;
   padding: 0 10px;
-  border: 1px solid #8a9aa8;
+  border: 1px solid var(--control-edge);
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: var(--input);
   font-size: var(--text-md);
 }
 
@@ -1991,9 +1991,9 @@ select {
 .library__search {
   height: var(--target);
   padding: 0 12px;
-  border: 1px solid #8a9aa8;
+  border: 1px solid var(--control-edge);
   border-radius: 9px;
-  background: #fff;
+  background: var(--input);
 }
 
 .library__chips {
@@ -2042,7 +2042,7 @@ select {
 }
 
 .library__item:hover {
-  background: #e2eaef;
+  background: var(--hover);
 }
 
 .library__item:disabled {

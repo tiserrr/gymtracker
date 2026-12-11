@@ -5,18 +5,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
-import { exerciseProgressQuery } from "../../api/queries";
+import { exerciseProgressQuery, meQuery } from "../../api/queries";
 import { Button } from "../../components/Button";
+import { type Increments, incrementFor, warmupWeights } from "../../lib/warmup";
 import { formatTarget, formatSet, formatWeight } from "../workout/format";
 import { itemName, minutes, muscleName, weekdayName } from "./format";
 import {
   type ExerciseItem,
   findItem,
   type PlanDocument,
+  moveItem,
   pairAsSuperset,
   removeEntity,
 } from "./ops";
-import { GroupFields, ItemFields, moveIntent, QuickControls } from "./ItemEditor";
+import { GroupFields, ItemFields, QuickControls } from "./ItemEditor";
 import { PlanSettings, WorkoutSettings } from "./PlanSettings";
 import { usePlan } from "./planContext";
 import type { PlanIntent } from "./usePlanMutation";
@@ -45,10 +47,20 @@ function useLastTime(slug: string) {
 
 function SetsTable({ item, name }: { item: ExerciseItem; name: string }) {
   const { t, i18n } = useTranslation();
-  const { units } = usePlan();
+  const { units, exerciseOf } = usePlan();
+  const { data: me } = useQuery(meQuery);
   const last = useLastTime(item.exercise);
-  const firstWeight = item.sets.find((s) => s.weight_kg && Number(s.weight_kg) > 0)?.weight_kg;
-  const warmups = item.warmup?.enabled ? (item.warmup.sets ?? []) : [];
+  const steps = item.warmup?.enabled ? (item.warmup.sets ?? []) : [];
+  // The weights the workout will show: by the server's rule, from the first working set's weight
+  // and the user's step for this equipment (lib/warmup).
+  const firstKg = item.sets[0]?.weight_kg;
+  const increments = me?.settings.increments as Increments | undefined;
+  const equipment = exerciseOf(item.exercise)?.equipment;
+  const stepKg = increments && equipment ? incrementFor(equipment, increments) : null;
+  const scalable = !!firstKg && Number(firstKg) > 0 && stepKg !== null;
+  /** One warm-up step's weight: undefined without a weight to scale, null when it is dropped. */
+  const warmupKg = (step: { percent: number; reps: number }) =>
+    scalable ? (warmupWeights([step], String(firstKg), stepKg)[0]?.kg ?? null) : undefined;
   const target = (kg: string | null | undefined, what: string) =>
     kg && Number(kg) > 0
       ? t("figures.weight_reps", { weight: formatWeight(kg, units, i18n.language), reps: what })
@@ -64,24 +76,24 @@ function SetsTable({ item, name }: { item: ExerciseItem; name: string }) {
         </tr>
       </thead>
       <tbody>
-        {warmups.map((step, i) => (
-          <tr key={`w${i}`}>
-            <th scope="row">{t("workout.warmup")}</th>
-            <td className="mute">{t("plan.percent", { n: step.percent })}</td>
-            <td>
-              {firstWeight
-                ? t("figures.weight_reps", {
-                    weight: formatWeight(
-                      ((Number(firstWeight) * step.percent) / 100).toFixed(3),
-                      units,
-                      i18n.language,
-                    ),
-                    reps: step.reps,
-                  })
-                : t("plan.warmup_step", { percent: step.percent, reps: step.reps })}
-            </td>
-          </tr>
-        ))}
+        {steps.map((step, i) => {
+          const kg = warmupKg(step);
+          if (kg === null) return null; // lighter than nothing: the workout leaves it out too
+          return (
+            <tr key={`w${i}`}>
+              <th scope="row">{t("plan.warmup_row", { percent: step.percent })}</th>
+              <td className="mute">{"–"}</td>
+              <td>
+                {kg
+                  ? t("figures.weight_reps", {
+                      weight: formatWeight(kg, units, i18n.language),
+                      reps: step.reps,
+                    })
+                  : t("plan.warmup_step", { percent: step.percent, reps: step.reps })}
+              </td>
+            </tr>
+          );
+        })}
         {item.sets.map((set, i) => {
           const done = last[i];
           return (
@@ -179,8 +191,8 @@ function ItemInspector({ itemId, onRemove }: { itemId: string; onRemove: Inspect
         <GroupFields item={item} />
       )}
       <div className="inspector__actions">
-        <Button onClick={() => void change(moveIntent(item.id, -1))}>{t("plan.move_up")}</Button>
-        <Button onClick={() => void change(moveIntent(item.id, 1))}>{t("plan.move_down")}</Button>
+        <Button onClick={() => void change((doc) => moveItem(doc, item.id, -1))}>{t("plan.move_up")}</Button>
+        <Button onClick={() => void change((doc) => moveItem(doc, item.id, 1))}>{t("plan.move_down")}</Button>
         <Button onClick={() => onRemove(() => [removeEntity(item.id)], name)}>{t("plan.remove")}</Button>
       </div>
     </>

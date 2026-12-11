@@ -1,10 +1,13 @@
 // "Removed Bench press. Undo": after a removal, a short note with a way back. Undo reverses
 // that revision on the server (only that change, spec §9.2), so it works even after other edits.
+// It joins the plan's change queue (usePlanMutation), so it runs after changes still being sent.
 // The live region is always in the page, so screen readers hear the note when it appears.
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { type PlanOut, undoRevision } from "../../api/queries";
+import { ApiErrorClass } from "../../api/client";
+import type { PlanOut } from "../../api/queries";
+import type { UndoMode } from "./UndoConflict";
 import type { PlanIntent } from "./usePlanMutation";
 
 const SHOW_MS = 8000;
@@ -17,8 +20,8 @@ interface Note {
 }
 
 export function useRemoveWithUndo(
-  planId: string,
   change: (intent: PlanIntent) => Promise<PlanOut | null>,
+  undo: (revisionId: string, mode: UndoMode) => Promise<PlanOut>,
 ) {
   const { t } = useTranslation();
   const [note, setNote] = useState<Note | null>(null);
@@ -54,10 +57,15 @@ export function useRemoveWithUndo(
               const revisionId = note.revisionId!;
               setNote({ text: t("plan.restoring"), revisionId: null, undoable: false });
               try {
-                await undoRevision(planId, revisionId, "only_this");
+                await undo(revisionId, "only_this");
                 setNote({ text: t("plan.restored"), revisionId: null, undoable: false });
-              } catch {
-                setNote({ text: t("plan.undo_failed"), revisionId: null, undoable: false });
+              } catch (error) {
+                const nothing = error instanceof ApiErrorClass && error.code === "nothing_to_undo";
+                setNote({
+                  text: t(nothing ? "history.nothing_to_undo" : "plan.undo_failed"),
+                  revisionId: null,
+                  undoable: false,
+                });
               }
             }}
           >

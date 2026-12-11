@@ -1463,6 +1463,8 @@ export interface components {
             number: number;
             /** Reason */
             reason: string | null;
+            /** Touched Ids */
+            touched_ids: string[];
             /** Undoes Revision Id */
             undoes_revision_id: string | null;
         };

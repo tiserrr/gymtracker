@@ -18,7 +18,7 @@ export function PlanScreen() {
   const { t } = useTranslation();
   const { planId } = useParams({ strict: false }) as { planId: string };
   const plan = useQuery(planQuery(planId));
-  const { change, error, dismissError } = usePlanMutation(planId);
+  const { change, undo, error, dismissError } = usePlanMutation(planId);
   const units = useUnits();
   const { nameOf, exerciseOf } = useExercises(plan.data?.document);
   const wide = useMediaQuery(WORKSPACE_QUERY);
@@ -38,7 +38,7 @@ export function PlanScreen() {
     );
   }
   return (
-    <PlanProvider value={{ plan: plan.data, change, units, nameOf, exerciseOf }}>
+    <PlanProvider value={{ plan: plan.data, change, undo, units, nameOf, exerciseOf }}>
       {wide ? (
         <PlanWorkspace error={error} onDismissError={dismissError} />
       ) : (

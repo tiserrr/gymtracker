@@ -1,6 +1,6 @@
 // Every planned set of an exercise, one row each: target type and range, weight, rest and side
 // (spec §9.2). Each field saves on its own when the user leaves it, as one `update` op.
-import { useId, useState } from "react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import { fromDisplay } from "../../lib/units";
@@ -14,63 +14,8 @@ import {
   type Target,
   updateSet,
 } from "./ops";
+import { NumberField } from "./fields";
 import { usePlan } from "./planContext";
-
-interface NumberFieldProps {
-  label: string;
-  value: number | null;
-  min: number;
-  max: number;
-  /** Allow an empty field (e.g. no planned weight). */
-  optional?: boolean;
-  decimals?: boolean;
-  onCommit: (value: number | null) => void;
-  className?: string;
-}
-
-/** A number input that saves on blur or Enter, clamped to the range the server accepts. */
-export function NumberField({
-  label,
-  value,
-  min,
-  max,
-  optional = false,
-  decimals = false,
-  onCommit,
-  className,
-}: NumberFieldProps) {
-  const id = useId();
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    if (draft === null) return;
-    setDraft(null);
-    const text = draft.trim().replace(",", ".");
-    if (text === "") {
-      if (optional && value !== null) onCommit(null);
-      return;
-    }
-    const typed = Number(text);
-    if (Number.isNaN(typed)) return;
-    const clean = Math.min(max, Math.max(min, decimals ? typed : Math.round(typed)));
-    if (clean !== value) onCommit(clean);
-  };
-  return (
-    <div className={["num-field", className].filter(Boolean).join(" ")}>
-      <label htmlFor={id} className="num-field__label">
-        {label}
-      </label>
-      <input
-        id={id}
-        className="num-field__input num"
-        inputMode={decimals ? "decimal" : "numeric"}
-        value={draft ?? (value === null ? "" : String(value))}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => event.key === "Enter" && commit()}
-      />
-    </div>
-  );
-}
 
 const TARGET_DEFAULTS: Record<Target["kind"], Target> = {
   reps: { kind: "reps", min: 8, max: 12 },

@@ -1,6 +1,10 @@
 import { exerciseItem, repsSet } from "../../test/workoutFixtures";
 import {
   addExercise,
+  addExerciseToWorkout,
+  addSubstitution,
+  moveItem,
+  removeSubstitution,
   addSet,
   addWorkout,
   applyOps,
@@ -121,4 +125,58 @@ test("applyOps inserts, updates, moves and deletes by id like the server", () =>
 
 test("applyOps throws on an unknown id, so an optimistic edit never half-applies", () => {
   expect(() => applyOps(doc(), [removeEntity("nope")])).toThrow("unknown_id");
+});
+
+test("addExerciseToWorkout appends to the workout's last section", () => {
+  const ops = addExerciseToWorkout(doc(), "w-1", "lat_pulldown", "new-item");
+  expect(ops).toHaveLength(1);
+  expect(ops[0]).toMatchObject({ op: "insert", parent_id: "s-1", index: 2 });
+  expect((ops[0] as unknown as { entity: { id: string } }).entity.id).toBe("new-item");
+});
+
+test("addExerciseToWorkout gives a workout with no sections an unnamed one first", () => {
+  const plan = doc();
+  plan.workouts!.push({ id: "w-2", name: "Empty", notes: "", weekday: 2, sections: [] });
+  const ops = addExerciseToWorkout(plan, "w-2", "lat_pulldown", "new-item");
+  const after = applyOps(plan, ops);
+  const sections = after.workouts![1]!.sections!;
+  expect(sections).toHaveLength(1);
+  expect(sections[0]!.name).toBeNull();
+  expect(sections[0]!.items!.map((i) => i.id)).toEqual(["new-item"]);
+});
+
+test("addExerciseToWorkout does nothing for a workout that is gone", () => {
+  expect(addExerciseToWorkout(doc(), "nope", "lat_pulldown", "x")).toEqual([]);
+});
+
+function twoSections(): PlanDocument {
+  const plan = doc();
+  plan.workouts![0]!.sections!.push({
+    id: "s-2",
+    name: "Finisher",
+    items: [exerciseItem("i-3", "bike", [repsSet("p9", 60)])],
+  });
+  return plan;
+}
+
+test("moveItem moves within its section", () => {
+  expect(moveItem(twoSections(), "i-2", -1)).toEqual([move("i-2", "s-1", 0)]);
+  expect(moveItem(twoSections(), "i-1", 1)).toEqual([move("i-1", "s-1", 1)]);
+});
+
+test("moveItem crosses into the neighbouring section at an edge, and stops at the ends", () => {
+  expect(moveItem(twoSections(), "i-2", 1)).toEqual([move("i-2", "s-2", 0)]);
+  expect(moveItem(twoSections(), "i-3", -1)).toEqual([move("i-3", "s-1", 2)]);
+  expect(moveItem(twoSections(), "i-1", -1)).toEqual([]);
+  expect(moveItem(twoSections(), "i-3", 1)).toEqual([]);
+});
+
+test("substitutions are added to and removed from the plan as it is now", () => {
+  const plan = doc();
+  plan.substitutions = [{ avoid: "Dips", use: "push_up", reason: "Shoulder" }];
+  const added = applyOps(plan, addSubstitution(plan, { avoid: "Lunges", use: "leg_press", reason: "" }));
+  expect(added.substitutions!.map((s) => s.avoid)).toEqual(["Dips", "Lunges"]);
+  const removed = applyOps(added, removeSubstitution(added, { avoid: "Dips", use: "push_up" }));
+  expect(removed.substitutions!.map((s) => s.avoid)).toEqual(["Lunges"]);
+  expect(removeSubstitution(removed, { avoid: "Dips", use: "push_up" })).toEqual([]);
 });

@@ -11,10 +11,11 @@ import { useTranslation } from "react-i18next";
 import { exerciseSearchQuery } from "../../api/queries";
 import { Button } from "../../components/Button";
 import { Markdown } from "../../lib/markdown";
-import { TextArea } from "./ItemEditor";
+import { DateField, NumberField, TextArea, TextField } from "./fields";
 import { WEEKDAYS, weekdayName } from "./format";
 import {
   addSection,
+  addSubstitution,
   DELOAD_WEEKS,
   MAX_NAME_LENGTH,
   MAX_NOTES_LENGTH,
@@ -22,54 +23,13 @@ import {
   type PlanDocument,
   type PlanOp,
   removeEntity,
+  removeSubstitution,
   renameWorkout,
   type Substitution,
   update,
   type Workout,
 } from "./ops";
 import { usePlan } from "./planContext";
-import { NumberField } from "./SetRows";
-
-/** A one-line text input that saves when the user leaves it (empty is refused). */
-export function TextField({
-  label,
-  value,
-  maxLength = MAX_NAME_LENGTH,
-  onCommit,
-  allowEmpty = false,
-}: {
-  label: string;
-  value: string;
-  maxLength?: number;
-  onCommit: (value: string) => void;
-  allowEmpty?: boolean;
-}) {
-  const id = useId();
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    const text = draft?.trim();
-    setDraft(null);
-    if (text === undefined || text === value) return;
-    if (text === "" && !allowEmpty) return;
-    onCommit(text);
-  };
-  return (
-    <div className="num-field num-field--wide">
-      <label htmlFor={id} className="num-field__label">
-        {label}
-      </label>
-      <input
-        id={id}
-        className="num-field__input"
-        maxLength={maxLength}
-        value={draft ?? value}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => event.key === "Enter" && commit()}
-      />
-    </div>
-  );
-}
 
 /** Seven day buttons; a day another workout already has says so and cannot be picked. */
 export function WeekdayPicker({ workout, doc }: { workout: Workout; doc: PlanDocument }) {
@@ -169,8 +129,6 @@ function Substitutions({ rows }: { rows: Substitution[] }) {
   const avoidId = useId();
   const useId_ = useId();
   const reasonId = useId();
-  const save = (next: Substitution[]) =>
-    void change(() => [update(PLAN_ID, { substitutions: next })]);
   const missing = !avoid.trim()
     ? t("plan.sub_need_avoid")
     : !chosen
@@ -203,7 +161,7 @@ function Substitutions({ rows }: { rows: Substitution[] }) {
                     type="button"
                     className="subs__remove"
                     aria-label={t("plan.remove_named", { name: row.avoid })}
-                    onClick={() => save(rows.filter((_, j) => j !== i))}
+                    onClick={() => void change((doc) => removeSubstitution(doc, row))}
                   >
                     <span aria-hidden="true">{"×"}</span>
                   </button>
@@ -220,7 +178,8 @@ function Substitutions({ rows }: { rows: Substitution[] }) {
         onSubmit={(event) => {
           event.preventDefault();
           if (missing || !chosen) return;
-          save([...rows, { avoid: avoid.trim(), use: chosen.slug, reason: reason.trim() }]);
+          const row = { avoid: avoid.trim(), use: chosen.slug, reason: reason.trim() };
+          void change((doc) => addSubstitution(doc, row));
           setAvoid("");
           setUse("");
           setReason("");
@@ -298,7 +257,6 @@ export function PlanSettings({ headingId }: { headingId?: string }) {
   const doc = plan.document;
   const save = (fields: Record<string, unknown>) =>
     void change(() => [update(PLAN_ID, fields)]);
-  const dateId = useId();
   const deload = doc.deload ?? null;
 
   return (
@@ -336,18 +294,11 @@ export function PlanSettings({ headingId }: { headingId?: string }) {
       </Group>
 
       <Group title={t("plan.started_on")}>
-        <div className="num-field">
-          <label htmlFor={dateId} className="num-field__label">
-            {t("plan.started_on_label")}
-          </label>
-          <input
-            id={dateId}
-            type="date"
-            className="num-field__input"
-            value={doc.started_on ?? ""}
-            onChange={(event) => save({ started_on: event.target.value || null })}
-          />
-        </div>
+        <DateField
+          label={t("plan.started_on_label")}
+          value={doc.started_on ?? null}
+          onCommit={(started_on) => save({ started_on })}
+        />
       </Group>
 
       <Group title={t("plan.deload")}>
@@ -356,7 +307,11 @@ export function PlanSettings({ headingId }: { headingId?: string }) {
             type="checkbox"
             checked={deload !== null}
             onChange={() =>
-              save({ deload: deload ? null : { every_weeks: 7, set_factor: 0.5 } })
+              void change((now) => [
+                update(PLAN_ID, {
+                  deload: now.deload ? null : { every_weeks: 7, set_factor: 0.5 },
+                }),
+              ])
             }
           />
           <span>{t("plan.deload_on")}</span>
@@ -368,7 +323,11 @@ export function PlanSettings({ headingId }: { headingId?: string }) {
               value={deload.every_weeks}
               min={DELOAD_WEEKS.min}
               max={DELOAD_WEEKS.max}
-              onCommit={(v) => save({ deload: { ...deload, every_weeks: v } })}
+              onCommit={(v) =>
+                void change((now) =>
+                  now.deload ? [update(PLAN_ID, { deload: { ...now.deload, every_weeks: v } })] : [],
+                )
+              }
             />
             <p className="form-field__hint">
               {t("plan.deload_hint", {

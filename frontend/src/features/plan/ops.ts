@@ -42,6 +42,8 @@ export const MAX_REPS = 200;
 export const MAX_NAME_LENGTH = 80;
 export const MAX_CUES_LENGTH = 2000;
 export const MAX_NOTES_LENGTH = 20_000;
+/** An item's own notes (shorter than a plan's or a workout's). */
+export const MAX_ITEM_NOTES_LENGTH = 2000;
 export const MAX_SECONDS_PER_REP = 60;
 export const DELOAD_WEEKS = { min: 2, max: 16 } as const;
 
@@ -140,6 +142,28 @@ export function addExercise(
   };
 }
 
+/**
+ * An exercise at the end of a workout (its last section). A workout with no sections gets an
+ * unnamed one first. `itemId` is chosen by the caller, so the screen can select the new item at
+ * once and a retry after a 409 keeps the same id. No ops if the workout is gone.
+ */
+export function addExerciseToWorkout(
+  doc: PlanDocument,
+  workoutId: string,
+  slug: string,
+  itemId: string,
+): PlanOp[] {
+  const workout = (doc.workouts ?? []).find((w) => w.id === workoutId);
+  if (!workout) return [];
+  const section = sectionsOf(workout).at(-1);
+  if (section) return [addExercise(section.id, slug, itemsOf(section).length, itemId)];
+  const sectionId = `${itemId}-s`;
+  return [
+    { op: "insert", parent_id: workoutId, index: 0, entity: { id: sectionId, name: null, items: [] } },
+    addExercise(sectionId, slug, 0, itemId),
+  ];
+}
+
 /** A superset or circuit of the given exercises, each doing `target` once per round. */
 export function addGroup(
   sectionId: string,
@@ -225,6 +249,22 @@ export function removeEntity(id: string): DeleteOp {
   return { op: "delete", id };
 }
 
+/**
+ * Move an item one place up (-1) or down (1) in its section; at the section's edge it goes to
+ * the end / start of the neighbouring section. No ops at the workout's first or last place.
+ */
+export function moveItem(doc: PlanDocument, itemId: string, direction: -1 | 1): PlanOp[] {
+  const place = findItem(doc, itemId);
+  if (!place) return [];
+  const sections = sectionsOf(place.workout);
+  const target = place.index + direction;
+  if (target >= 0 && target < itemsOf(place.section).length)
+    return [move(itemId, place.section.id, target)];
+  const neighbour = sections[sections.indexOf(place.section) + direction];
+  if (!neighbour) return [];
+  return [move(itemId, neighbour.id, direction < 0 ? itemsOf(neighbour).length : 0)];
+}
+
 /** Move to `index` in `parentId`'s list, counted after taking the entity out (as the server). */
 export function move(id: string, parentId: string, index: number): MoveOp {
   return { op: "move", id, parent_id: parentId, index };
@@ -248,6 +288,44 @@ export function toggleWarmup(doc: PlanDocument, itemId: string, extraHeavy: bool
       sets: heavy ? steps.filter((s) => !isHeavyStep(s)) : [...steps, HEAVY_WARMUP_STEP],
     },
   });
+}
+
+/** The top of the rep ranges of an item's sets (null when none is measured in reps). */
+export function mostReps(sets: SetPrescription[]): number | null {
+  const reps = sets.flatMap((s) => (s.target.kind === "reps" ? [s.target.max] : []));
+  return reps.length ? Math.max(...reps) : null;
+}
+
+// ---- Plan-level lists, always rebuilt from the plan as it is now --------------------------
+
+export function addSubstitution(doc: PlanDocument, row: Substitution): PlanOp[] {
+  return [update(PLAN_ID, { substitutions: [...(doc.substitutions ?? []), row] })];
+}
+
+/** Remove the row with this avoid + use (not a position, which may have shifted). */
+export function removeSubstitution(
+  doc: PlanDocument,
+  row: Pick<Substitution, "avoid" | "use">,
+): PlanOp[] {
+  const rows = doc.substitutions ?? [];
+  const at = rows.findIndex((r) => r.avoid === row.avoid && r.use === row.use);
+  if (at < 0) return [];
+  return [update(PLAN_ID, { substitutions: rows.filter((_, i) => i !== at) })];
+}
+
+/** A set prescription or group member by id (the two things that carry a target). */
+export function findTargetHolder(
+  doc: PlanDocument,
+  id: string,
+): SetPrescription | GroupMember | undefined {
+  for (const { item } of allItems(doc)) {
+    const found =
+      item.type === "exercise"
+        ? item.sets.find((s) => s.id === id)
+        : item.members.find((m) => m.id === id);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 export const isHeavyStep = (step: { percent: number; reps: number }) =>

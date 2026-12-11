@@ -2,6 +2,7 @@
 // Every function takes `t` (or a locale), so all text stays in the catalogue or comes from Intl.
 import type { TFunction } from "i18next";
 
+import type { RevisionSummary } from "../../api/queries";
 import { roundedMinutes } from "../../lib/time";
 import { toDisplay, type Units } from "../../lib/units";
 import { formatTarget, formatWeight, joinNames } from "../workout/format";
@@ -9,8 +10,10 @@ import {
   allItems,
   type PlanDocument,
   type PlanItem,
+  type Section,
   sectionsOf,
   type SetPrescription,
+  type Workout,
 } from "./ops";
 
 export const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const;
@@ -92,9 +95,45 @@ export function weightInput(kg: string | null | undefined, units: Units): string
   return kg === null || kg === undefined ? "" : String(toDisplay(kg, units));
 }
 
+interface Located {
+  workout: Workout;
+  /** The item the id is (or is inside); undefined for a workout or section. */
+  item?: PlanItem;
+  section?: Section;
+}
+
+/** Where an id sits in the plan: its workout, and its item if it is (or is inside) one. */
+function locate(doc: PlanDocument, id: string): Located | null {
+  for (const workout of doc.workouts ?? []) {
+    if (workout.id === id) return { workout };
+    const section = sectionsOf(workout).find((s) => s.id === id);
+    if (section) return { workout, section };
+  }
+  for (const { workout, item } of allItems(doc)) {
+    const inside =
+      item.id === id ||
+      (item.type === "exercise"
+        ? item.sets.some((s) => s.id === id)
+        : item.members.some((m) => m.id === id));
+    if (inside) return { workout, item };
+  }
+  return null;
+}
+
+function describeLocated(t: TFunction, where: Located, nameOf: NameOf): string {
+  if (where.item)
+    return t("history.in_workout", { name: itemName(t, where.item, nameOf), workout: where.workout.name });
+  if (where.section)
+    return t("history.in_workout", {
+      name: where.section.name ?? t("history.section"),
+      workout: where.workout.name,
+    });
+  return where.workout.name;
+}
+
 /**
- * What an id in the plan is, in words, for the undo conflict screen: "Bench press on Friday",
- * "Friday", "the plan's settings". Sets and members are named by their exercise. Null for an id
+ * What an id in the plan is, in words, for the undo conflict screen: "Bench press in Friday",
+ * "Friday", "The plan's settings". Sets and members are named by their exercise. Null for an id
  * that is no longer in the plan.
  */
 export function describeId(
@@ -104,26 +143,44 @@ export function describeId(
   nameOf: NameOf,
 ): string | null {
   if (id === "plan") return t("history.plan_settings");
-  for (const workout of doc.workouts ?? []) {
-    if (workout.id === id) return workout.name;
-    for (const section of sectionsOf(workout)) {
-      if (section.id === id)
-        return t("history.in_workout", {
-          name: section.name ?? t("history.section"),
-          workout: workout.name,
-        });
-    }
-  }
-  for (const { workout, item } of allItems(doc)) {
-    const inside =
-      item.id === id ||
-      (item.type === "exercise"
-        ? item.sets.some((s) => s.id === id)
-        : item.members.some((m) => m.id === id));
-    if (inside)
-      return t("history.in_workout", { name: itemName(t, item, nameOf), workout: workout.name });
-  }
-  return null;
+  const where = locate(doc, id);
+  return where ? describeLocated(t, where, nameOf) : null;
+}
+
+/**
+ * What one revision changed, for "You changed {{what}}": the exercise and its workout when it
+ * touched one item ("Barbell Squat in Day A"), the workout when several things in one workout,
+ * else "the plan" (the plan's own fields, several workouts, or nothing still in the plan).
+ */
+export function revisionSubject(
+  t: TFunction,
+  doc: PlanDocument,
+  touchedIds: string[],
+  nameOf: NameOf,
+): string {
+  const thePlan = t("history.the_plan");
+  if (touchedIds.length === 0 || touchedIds.includes("plan")) return thePlan;
+  const found = touchedIds.map((id) => locate(doc, id)).filter((w): w is Located => w !== null);
+  if (found.length === 0) return thePlan;
+  const workouts = new Set(found.map((w) => w.workout.id));
+  if (workouts.size > 1) return thePlan;
+  const items = new Set(found.map((w) => w.item?.id ?? null));
+  if (items.size === 1 && found[0]!.item) return describeLocated(t, found[0]!, nameOf);
+  return found[0]!.workout.name;
+}
+
+/** "You changed Barbell Squat in Day A", named from the plan as it is now. */
+export function revisionSentence(
+  t: TFunction,
+  revision: RevisionSummary,
+  doc: PlanDocument | undefined,
+  nameOf: NameOf,
+) {
+  const who = revision.actor_kind === "user" ? t("history.you") : revision.actor_label;
+  if (revision.number === 1) return t("history.created", { who });
+  if (revision.undoes_revision_id) return t("history.undid", { who });
+  const what = doc ? revisionSubject(t, doc, revision.touched_ids, nameOf) : t("history.the_plan");
+  return t("history.changed", { who, what });
 }
 
 /** "2 min ago", "yesterday": relative to now, in the user's language. */

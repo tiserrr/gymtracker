@@ -53,6 +53,7 @@ class RevisionSummary(BaseModel):
     actor_label: str
     reason: str | None
     undoes_revision_id: UUID | None
+    touched_ids: list[str]  # ids the change touched, so the history can say what changed
 
 
 # --- Reading ------------------------------------------------------------------------------

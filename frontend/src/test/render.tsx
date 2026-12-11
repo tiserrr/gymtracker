@@ -13,8 +13,11 @@ import type { ReactNode } from "react";
 
 import { setQueryClient } from "../api/client";
 
-/** Renders `ui` at `path`. "/" and "/onboarding" exist as markers to assert navigation. */
-export function renderScreen(ui: ReactNode, path = "/screen") {
+/**
+ * Renders `ui` at `path`. "/" and "/onboarding" exist as markers to assert navigation. For a
+ * route with params, `path` is the pattern ("/plan/$planId") and `url` the address opened.
+ */
+export function renderScreen(ui: ReactNode, path = "/screen", url = path) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   setQueryClient(queryClient);
   const root = createRootRoute({ component: Outlet });
@@ -29,7 +32,7 @@ export function renderScreen(ui: ReactNode, path = "/screen") {
   ];
   const router = createRouter({
     routeTree: root.addChildren(routes),
-    history: createMemoryHistory({ initialEntries: [path] }),
+    history: createMemoryHistory({ initialEntries: [url] }),
   });
   const result = render(
     <QueryClientProvider client={queryClient}>

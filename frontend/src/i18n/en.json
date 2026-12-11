@@ -264,7 +264,7 @@
     "load_failed": "This plan could not be loaded. Check your connection and try again.",
     "week_summary_one": "{{count}} workout, {{minutes}} min",
     "week_summary_other": "{{count}} workouts, {{minutes}} min",
-    "last_change": "{{who}} changed the plan {{when}}",
+    "last_change": "{{what}} {{when}}",
     "history": "History",
     "settings": "Plan settings",
     "add_workout": "Add workout",
@@ -389,7 +389,7 @@
     "deload": "Deload",
     "deload_on": "A lighter week every few weeks",
     "deload_every": "Every how many weeks",
-    "deload_hint": "Every {{weeks}}th week: same weights, {{percent}}% of the sets.",
+    "deload_hint": "Every {{weeks}} weeks: same weights, {{percent}}% of the sets.",
     "substitutions": "Substitutions",
     "sub_avoid": "Instead of",
     "sub_use": "Do",
@@ -415,14 +415,16 @@
     "remove_workout": "Remove workout",
     "about_min_inline_one": "about {{count}} min",
     "about_min_inline_other": "about {{count}} min",
-    "group_line": "{{kind}}, {{rounds}}, rest {{rest}}"
+    "group_line": "{{kind}}, {{rounds}}, rest {{rest}}",
+    "notes_item": "Notes",
+    "warmup_row": "Warm-up, {{percent}}%"
   },
   "history": {
     "title": "Plan history",
     "back": "Back to plan",
     "you": "You",
     "created": "{{who}} created the plan",
-    "changed": "{{who}} changed the plan",
+    "changed": "{{who}} changed {{what}}",
     "undid": "{{who}} undid a change",
     "when": " · {{when}}",
     "undo": "Undo",
@@ -441,6 +443,7 @@
     "plan_settings": "The plan's settings",
     "in_workout": "{{name}} in {{workout}}",
     "section": "A section",
-    "removed_later": "Something removed later"
+    "removed_later": "Something removed later",
+    "the_plan": "the plan"
   }
 }

@@ -53,8 +53,9 @@ test("plan on a computer, undo from history, edit on a phone", async ({ page }) 
   // History: undo the set change, and the minutes come back.
   await page.getByRole("link", { name: "History" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Plan history" })).toBeVisible();
-  await expect(page.getByText("You changed the plan").first()).toBeVisible();
-  await page.getByRole("button", { name: /^Undo: You changed the plan/ }).first().click();
+  // The newest change names what it touched: the bench press in Workout 1.
+  await expect(page.getByText(/^You changed .*Bench Press.* in Workout 1/).first()).toBeVisible();
+  await page.getByRole("button", { name: /^Undo: You changed .*Bench Press/ }).first().click();
   await expect(page.getByRole("status").filter({ hasText: "Undone." })).toBeVisible();
   await expect(page.getByText("You undid a change")).toBeVisible();
   await expectNoAxeViolations(page);

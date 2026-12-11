@@ -17,9 +17,9 @@ import { formatTarget } from "../workout/format";
 import { formatRest, itemSummary, minutes } from "./format";
 import { ItemEditor } from "./ItemEditor";
 import { LibraryPanel } from "./LibraryPanel";
-import { addExercise, addWorkout, itemsOf, newId, removeEntity, sectionsOf } from "./ops";
+import { addExerciseToWorkout, itemsOf, newId, removeEntity, sectionsOf } from "./ops";
 import { PlanSettings, WorkoutSettings } from "./PlanSettings";
-import { usePlan } from "./planContext";
+import { useAddWorkout, usePlan } from "./planContext";
 import { useRemoveWithUndo } from "./UndoToast";
 
 /** A failed save, with a way to get the latest plan. */
@@ -53,22 +53,21 @@ type Layer =
 
 export function PlanEditor({ error, onDismissError }: { error: string | null; onDismissError: () => void }) {
   const { t, i18n } = useTranslation();
-  const { plan, change, nameOf, units } = usePlan();
+  const { plan, change, undo, nameOf, units } = usePlan();
   const doc = plan.document;
   const workouts = doc.workouts ?? [];
   const [tab, setTab] = useState<string | null>(workouts[0]?.id ?? null);
   const [layer, setLayer] = useState<Layer>(null);
-  const { remove, toast } = useRemoveWithUndo(plan.id, change);
+  const { remove, toast } = useRemoveWithUndo(change, undo);
   const ids = useId();
   const workout = workouts.find((w) => w.id === tab) ?? workouts[0] ?? null;
   const total = workout ? plan.prediction.workouts[workout.id]?.total_s : undefined;
   const close = () => setLayer(null);
   const layerHeading = `${ids}-layer`;
 
+  const addWorkout = useAddWorkout();
   const addWorkoutNamed = () => {
-    const name = t("plan.workout_default", { n: workouts.length + 1 });
-    const id = newId();
-    void change((now) => [addWorkout(now, name, id)]);
+    const id = addWorkout();
     setTab(id);
   };
 
@@ -235,11 +234,8 @@ export function PlanEditor({ error, onDismissError }: { error: string | null; on
             onAdd={(exercise) => {
               const workoutId = workout.id;
               close();
-              void change((now) => {
-                const w = (now.workouts ?? []).find((x) => x.id === workoutId);
-                const section = w && sectionsOf(w).at(-1);
-                return section ? [addExercise(section.id, exercise.slug, itemsOf(section).length)] : [];
-              });
+              const itemId = newId();
+              void change((now) => addExerciseToWorkout(now, workoutId, exercise.slug, itemId));
             }}
           />
           <Button block onClick={close}>

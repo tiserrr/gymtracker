@@ -2,16 +2,20 @@
 // confirmed), how to change it, the user's units, and exercise names for slugs.
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 
 import { type ExerciseDetail, exerciseQuery, meQuery, type PlanOut } from "../../api/queries";
 import type { Units } from "../../lib/units";
 import { type NameOf, slugWords } from "./format";
-import { allItems, type PlanDocument } from "./ops";
+import { addWorkout, allItems, newId, type PlanDocument } from "./ops";
+import type { UndoMode } from "./UndoConflict";
 import type { PlanIntent } from "./usePlanMutation";
 
 export interface PlanContextValue {
   plan: PlanOut;
   change: (intent: PlanIntent) => Promise<PlanOut | null>;
+  /** Undo a revision, in the same queue as changes. */
+  undo: (revisionId: string, mode: UndoMode) => Promise<PlanOut>;
   units: Units;
   nameOf: NameOf;
   exerciseOf: (slug: string) => ExerciseDetail | undefined;
@@ -24,6 +28,21 @@ export function usePlan(): PlanContextValue {
   const value = useContext(PlanContext);
   if (!value) throw new Error("usePlan outside PlanProvider");
   return value;
+}
+
+/**
+ * "Add workout": a new workout named "Workout N", added at once. Returns its id (chosen here, so
+ * the screen can select it straight away, before the server answers).
+ */
+export function useAddWorkout(): () => string {
+  const { t } = useTranslation();
+  const { plan, change } = usePlan();
+  return () => {
+    const name = t("plan.workout_default", { n: (plan.document.workouts ?? []).length + 1 });
+    const id = newId();
+    void change((now) => [addWorkout(now, name, id)]);
+    return id;
+  };
 }
 
 export function useUnits(): Units {

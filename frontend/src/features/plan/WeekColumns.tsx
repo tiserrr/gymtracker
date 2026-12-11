@@ -13,13 +13,15 @@ import { useTranslation } from "react-i18next";
 
 import type { PlanOut } from "../../api/queries";
 import { itemName, itemSummary, minutes, weekdayName } from "./format";
-import { moveIntent } from "./ItemEditor";
 import { EXERCISE_DRAG } from "./LibraryPanel";
 import {
   addExercise,
+  addExerciseToWorkout,
   findItem,
   itemsOf,
   move,
+  moveItem,
+  newId,
   type PlanOp,
   removeEntity,
   sectionsOf,
@@ -82,7 +84,7 @@ export function WeekColumns({
     if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
       focusAfterRender.current = itemId;
-      void change(moveIntent(itemId, event.key === "ArrowUp" ? -1 : 1));
+      void change((now) => moveItem(now, itemId, event.key === "ArrowUp" ? -1 : 1));
       return;
     }
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -113,6 +115,23 @@ export function WeekColumns({
     }
   };
 
+  /**
+   * Drop on a day: a library exercise goes to its end (see addExerciseToWorkout, which gives an
+   * empty day a section first); a moved item goes to the end of its last section.
+   */
+  const dropOnDay = (event: DragEvent, workout: Workout) => {
+    const slug = event.dataTransfer.getData(EXERCISE_DRAG);
+    if (slug) {
+      event.preventDefault();
+      const workoutId = workout.id;
+      const itemId = newId();
+      void change((now) => addExerciseToWorkout(now, workoutId, slug, itemId));
+      return;
+    }
+    const lastSection = sectionsOf(workout).at(-1);
+    if (lastSection) drop(event, lastSection.id, itemsOf(lastSection).length);
+  };
+
   /** Drop at `index` of `sectionId`: an exercise from the library, or an item moved here. */
   const drop = (event: DragEvent, sectionId: string, index: number) => {
     const slug = event.dataTransfer.getData(EXERCISE_DRAG);
@@ -121,7 +140,8 @@ export function WeekColumns({
     event.preventDefault();
     event.stopPropagation();
     if (slug) {
-      void change(() => [addExercise(sectionId, slug, index)]);
+      const itemId = newId();
+      void change(() => [addExercise(sectionId, slug, index, itemId)]);
       return;
     }
     void change((now): PlanOp[] => {
@@ -148,16 +168,13 @@ export function WeekColumns({
       {workouts.map((workout, column) => {
         const sections = sectionsOf(workout);
         const total = minutes(prediction(plan, workout.id));
-        const lastSection = sections.at(-1);
         return (
           <section
             key={workout.id}
             className={workout.id === activeWorkoutId ? "day day--active" : "day"}
             aria-label={workout.name}
             onDragOver={allowDrop}
-            onDrop={(event) =>
-              lastSection && drop(event, lastSection.id, itemsOf(lastSection).length)
-            }
+            onDrop={(event) => dropOnDay(event, workout)}
           >
             <header className="day__head">
               <button

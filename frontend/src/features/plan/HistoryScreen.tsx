@@ -1,5 +1,5 @@
 // A plan's change history (spec §9.2): every revision, newest first, as a sentence ("You changed
-// the plan · 2 min ago"), each with "Undo". Undo reverses only that change, as a new revision.
+// Barbell Squat in Day A · 2 min ago"), each with "Undo". Undo reverses only that change, as a new revision.
 // If a later change touched the same things, UndoConflict explains it and offers the choice.
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
@@ -10,23 +10,15 @@ import { ApiErrorClass, NETWORK_ERROR } from "../../api/client";
 import {
   planQuery,
   revisionConflicts,
-  type RevisionSummary,
   revisionsQuery,
-  undoRevision,
 } from "../../api/queries";
 import { Button } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
 import { Page } from "../placeholders/Page";
-import { describeId, timeAgo } from "./format";
+import { describeId, revisionSentence as sentence, timeAgo } from "./format";
 import { useExercises } from "./planContext";
 import { UndoConflict, type UndoMode } from "./UndoConflict";
-
-function sentence(t: ReturnType<typeof useTranslation>["t"], revision: RevisionSummary) {
-  const who = revision.actor_kind === "user" ? t("history.you") : revision.actor_label;
-  if (revision.number === 1) return t("history.created", { who });
-  if (revision.undoes_revision_id) return t("history.undid", { who });
-  return t("history.changed", { who });
-}
+import { usePlanMutation } from "./usePlanMutation";
 
 export function HistoryScreen() {
   const { t, i18n } = useTranslation();
@@ -34,6 +26,7 @@ export function HistoryScreen() {
   const plan = useQuery(planQuery(planId));
   const revisions = useQuery(revisionsQuery(planId));
   const { nameOf } = useExercises(plan.data?.document);
+  const { undo } = usePlanMutation(planId);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [conflict, setConflict] = useState<{ revisionId: string; names: string[] } | null>(null);
@@ -48,7 +41,7 @@ export function HistoryScreen() {
   const runUndo = async (revisionId: string, mode: UndoMode) => {
     setBusy(revisionId);
     try {
-      await undoRevision(planId, revisionId, mode);
+      await undo(revisionId, mode);
       setMessage(t(mode === "only_this" ? "history.undone" : "history.restored"));
       setConflict(null);
     } catch (error) {
@@ -100,7 +93,7 @@ export function HistoryScreen() {
           <li key={revision.id} className="history__row">
             <div>
               <p>
-                {sentence(t, revision)}
+                {sentence(t, revision, plan.data?.document, nameOf)}
                 <time className="mute" dateTime={revision.created_at}>
                   {t("history.when", { when: timeAgo(revision.created_at, i18n.language) })}
                 </time>
@@ -111,7 +104,7 @@ export function HistoryScreen() {
               <Button
                 busy={busy === revision.id}
                 aria-label={t("history.undo_named", {
-                  what: sentence(t, revision),
+                  what: sentence(t, revision, plan.data?.document, nameOf),
                   when: timeAgo(revision.created_at, i18n.language),
                 })}
                 onClick={() => void startUndo(revision.id)}

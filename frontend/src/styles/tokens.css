@@ -15,6 +15,15 @@
   --soft-2: #f1f5f7; /* desktop side panels */
   --line: #d7e0e6;
   --line-soft: #e6edf1;
+  --input: #ffffff; /* fields, switches and checkboxes on paper or soft panels */
+  --hover: #e2eaef; /* a row under the pointer on a soft panel */
+  --control-edge: #8a9aa8; /* outlines of inputs and switches: 3:1 on paper and soft (WCAG 1.4.11) */
+  --grip: #9fb0bd; /* the dotted drag handle */
+  --scrim: rgb(28 46 70 / 45%); /* behind a sheet or dialog (dusk 900) */
+  /* Translucent white on the dusk and mist fields. */
+  --on-field-button: rgb(255 255 255 / 16%);
+  --on-rest-button: rgb(255 255 255 / 28%);
+  --on-field-track: rgb(255 255 255 / 60%);
   /* Text. */
   --ink: #1c2e46;
   --mute: #586a7b;

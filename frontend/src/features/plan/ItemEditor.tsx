@@ -5,7 +5,7 @@
 //
 // Every change is an intent on the plan as it is at that moment (`(doc) => ops`), so a change
 // can be applied again to a fresher plan after a 409 (see usePlanMutation).
-import { type ReactNode, useId, useState } from "react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
@@ -24,19 +24,21 @@ import {
   MAX_REPS,
   MAX_REST_S,
   MAX_SECONDS_PER_REP,
+  MAX_ITEM_NOTES_LENGTH,
   MIN_GROUP_MEMBERS,
-  move,
+  mostReps,
+  moveItem,
   type PlanDocument,
   type PlanItem,
   type PlanOp,
   removeEntity,
-  type SetPrescription,
   toggleWarmup,
   update,
   updateSet,
 } from "./ops";
 import { usePlan } from "./planContext";
-import { NumberField, SetRows, TargetFields } from "./SetRows";
+import { Adjuster, NumberField, Switch, TextArea } from "./fields";
+import { SetRows, TargetFields } from "./SetRows";
 import type { PlanIntent } from "./usePlanMutation";
 
 const REST_STEP_S = 15;
@@ -53,87 +55,6 @@ function onItem<T extends PlanItem["type"]>(
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-/** A row with a value and − / + buttons (mockup `.op` on the phone, `.fld` on desktop). */
-export function Adjuster({
-  label,
-  value,
-  lessLabel,
-  moreLabel,
-  onLess,
-  onMore,
-  lessDisabled = false,
-  moreDisabled = false,
-  reason,
-}: {
-  label: string;
-  value: ReactNode;
-  lessLabel: string;
-  moreLabel: string;
-  onLess: () => void;
-  onMore: () => void;
-  lessDisabled?: boolean;
-  moreDisabled?: boolean;
-  /** Why "more" is not possible (a limit), shown under the row. */
-  reason?: string;
-}) {
-  const reasonId = useId();
-  return (
-    <div className="adjuster">
-      <span className="adjuster__label">{label}</span>
-      <button
-        type="button"
-        className="adjuster__button"
-        aria-label={lessLabel}
-        disabled={lessDisabled}
-        onClick={onLess}
-      >
-        <span aria-hidden="true">{"−"}</span>
-      </button>
-      <b className="adjuster__value num" aria-live="polite">
-        {value}
-      </b>
-      <button
-        type="button"
-        className="adjuster__button"
-        aria-label={moreLabel}
-        aria-describedby={moreDisabled && reason ? reasonId : undefined}
-        disabled={moreDisabled}
-        onClick={onMore}
-      >
-        <span aria-hidden="true">{"+"}</span>
-      </button>
-      {moreDisabled && reason && (
-        <p id={reasonId} className="adjuster__reason">
-          {reason}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** An on/off switch (mockup `.tog`): a button with role="switch". */
-export function Switch({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: () => void;
-}) {
-  return (
-    <button type="button" role="switch" aria-checked={checked} className="switch" onClick={onChange}>
-      <span>{label}</span>
-      <i aria-hidden="true" />
-    </button>
-  );
-}
-
-function mostReps(sets: SetPrescription[]): number | null {
-  const reps = sets.flatMap((s) => (s.target.kind === "reps" ? [s.target.max] : []));
-  return reps.length ? Math.max(...reps) : null;
-}
 
 /** Sets, most reps, rest and the warm-up switches of an exercise item. */
 export function QuickControls({ item }: { item: ExerciseItem }) {
@@ -221,57 +142,25 @@ export function QuickControls({ item }: { item: ExerciseItem }) {
   );
 }
 
-/** A text area that saves when the user leaves it. */
-export function TextArea({
-  label,
-  value,
-  maxLength,
-  onCommit,
-  rows = 3,
-  hint,
-}: {
-  label: string;
-  value: string;
-  maxLength: number;
-  onCommit: (value: string) => void;
-  rows?: number;
-  hint?: string;
-}) {
-  const id = useId();
-  const [draft, setDraft] = useState<string | null>(null);
-  return (
-    <div className="text-field">
-      <label htmlFor={id} className="num-field__label">
-        {label}
-      </label>
-      <textarea
-        id={id}
-        className="text-field__input"
-        rows={rows}
-        maxLength={maxLength}
-        aria-describedby={hint ? `${id}-hint` : undefined}
-        value={draft ?? value}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => {
-          if (draft !== null && draft !== value) onCommit(draft);
-          setDraft(null);
-        }}
-      />
-      {hint && (
-        <p id={`${id}-hint`} className="form-field__hint">
-          {hint}
-        </p>
-      )}
-    </div>
-  );
-}
-
 /** Everything else about an exercise item: each set, progression, tempo, cues, protects. */
 export function ItemFields({ item }: { item: ExerciseItem }) {
   const { t } = useTranslation();
   const { change, units } = usePlan();
   const progression = item.progression ?? { kind: "double", hold_if_pain_at_least: 4 };
-  const save = (fields: Record<string, unknown>) => void change(() => [update(item.id, fields)]);
+  const id = item.id;
+  const save = (fields: Record<string, unknown>) => void change(() => [update(id, fields)]);
+  /** Change the progression rule as it is in the plan when the change is sent (not as shown). */
+  const saveProgression = (fields: Record<string, unknown>) =>
+    void change((doc) =>
+      onItem(doc, id, "exercise", (it) => [
+        update(id, {
+          progression: {
+            ...(it.progression ?? { kind: "double", hold_if_pain_at_least: 4 }),
+            ...fields,
+          },
+        }),
+      ]),
+    );
   const startId = useId();
   const oneSided = item.sets.some((s) => s.side !== null && s.side !== undefined);
 
@@ -289,7 +178,7 @@ export function ItemFields({ item }: { item: ExerciseItem }) {
               type="radio"
               name={`progression-${item.id}`}
               checked={progression.kind === kind}
-              onChange={() => save({ progression: { ...progression, kind } })}
+              onChange={() => saveProgression({ kind })}
             />
             {t(kind === "double" ? "plan.progression_double" : "plan.progression_none")}
           </label>
@@ -306,12 +195,7 @@ export function ItemFields({ item }: { item: ExerciseItem }) {
           optional
           decimals
           onCommit={(v) =>
-            save({
-              progression: {
-                ...progression,
-                increment_kg: v === null ? null : fromDisplay(v, units),
-              },
-            })
+            saveProgression({ increment_kg: v === null ? null : fromDisplay(v, units) })
           }
         />
       )}
@@ -348,6 +232,12 @@ export function ItemFields({ item }: { item: ExerciseItem }) {
         value={item.cues ?? ""}
         maxLength={MAX_CUES_LENGTH}
         onCommit={(cues) => save({ cues })}
+      />
+      <TextArea
+        label={t("plan.notes_item")}
+        value={item.notes ?? ""}
+        maxLength={MAX_ITEM_NOTES_LENGTH}
+        onCommit={(notes) => save({ notes })}
       />
       <TextArea
         label={t("plan.protects")}
@@ -470,22 +360,6 @@ export function GroupFields({ item }: { item: GroupItem }) {
   );
 }
 
-/** Move up / down inside its section (to the neighbouring section at an edge). */
-export function moveIntent(itemId: string, direction: -1 | 1) {
-  return (doc: PlanDocument): PlanOp[] => {
-    const place = findItem(doc, itemId);
-    if (!place) return [];
-    const sections = place.workout.sections ?? [];
-    const at = sections.indexOf(place.section);
-    const items = place.section.items ?? [];
-    const target = place.index + direction;
-    if (target >= 0 && target < items.length) return [move(itemId, place.section.id, target)];
-    const neighbour = sections[at + direction];
-    if (!neighbour) return [];
-    return [move(itemId, neighbour.id, direction < 0 ? (neighbour.items ?? []).length : 0)];
-  };
-}
-
 /** The phone's item editor: the whole item over the plan editor, "Done" to go back. */
 export function ItemEditor({
   itemId,
@@ -520,8 +394,8 @@ export function ItemEditor({
       </div>
       {item.type === "exercise" && <ItemFields item={item} />}
       <div className="item-editor__actions">
-        <Button onClick={() => void change(moveIntent(itemId, -1))}>{t("plan.move_up")}</Button>
-        <Button onClick={() => void change(moveIntent(itemId, 1))}>{t("plan.move_down")}</Button>
+        <Button onClick={() => void change((doc) => moveItem(doc, itemId, -1))}>{t("plan.move_up")}</Button>
+        <Button onClick={() => void change((doc) => moveItem(doc, itemId, 1))}>{t("plan.move_down")}</Button>
         <Button onClick={() => onRemove(() => [removeEntity(itemId)], itemName(t, item, nameOf))}>
           {t("plan.remove")}
         </Button>

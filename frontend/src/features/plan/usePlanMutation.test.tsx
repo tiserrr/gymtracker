@@ -6,7 +6,7 @@ import { ME_KEY, setQueryClient } from "../../api/client";
 import { planQuery, type PlanOut } from "../../api/queries";
 import { fakeMe, json, stubFetch } from "../../test/render";
 import { exerciseItem, repsSet } from "../../test/workoutFixtures";
-import { addSet } from "./ops";
+import { addSet, addSubstitution } from "./ops";
 import { usePlanMutation } from "./usePlanMutation";
 
 const PLAN_ID = "00000000-0000-4000-8000-0000000000b1";
@@ -149,4 +149,70 @@ test("a refetch that lands while a change waits keeps the change on screen", asy
     answer(json(plan("rev-2", ["p1", "p-new"])));
     await done;
   });
+});
+
+test("on a 409 re-apply, a substitution added by another device survives", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  setQueryClient(client);
+  client.setQueryData(ME_KEY, fakeMe);
+  client.setQueryData(planQuery(PLAN_ID).queryKey, plan("rev-1", ["p1"]));
+  const theirs = plan("rev-2", ["p1"]);
+  theirs.document.substitutions = [{ avoid: "Dips", use: "push_up", reason: "Shoulder" }];
+  const bodies: { ops: { fields?: { substitutions?: { avoid: string }[] } }[] }[] = [];
+  let patches = 0;
+  const fetchMock = stubFetch({
+    [`GET /api/v1/plans/${PLAN_ID}`]: () => json(theirs),
+    [`PATCH /api/v1/plans/${PLAN_ID}`]: () =>
+      patches++ === 0 ? changed() : json(plan("rev-3", ["p1"])),
+  });
+  const original = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (input, init) => {
+    if (init?.method === "PATCH") bodies.push(JSON.parse(String(init.body)));
+    return original(input, init);
+  });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const hook = renderHook(() => usePlanMutation(PLAN_ID), { wrapper });
+  await act(async () => {
+    await hook.result.current.change((doc) =>
+      addSubstitution(doc, { avoid: "Lunges", use: "leg_press", reason: "Knees" }),
+    );
+  });
+  const sent = bodies[1]!.ops[0]!.fields!.substitutions!.map((s) => s.avoid);
+  expect(sent).toEqual(["Dips", "Lunges"]);
+});
+
+test("undo waits for changes still being sent, then becomes the confirmed plan", async () => {
+  let answer!: (r: Response) => void;
+  const { client, hook } = setup([]);
+  const order: string[] = [];
+  stubFetch({
+    [`PATCH /api/v1/plans/${PLAN_ID}`]: () => {
+      order.push("PATCH");
+      return new Promise<Response>((r) => (answer = r)) as never;
+    },
+    [`POST /api/v1/plans/${PLAN_ID}/revisions/rev-1/undo`]: () => {
+      order.push("UNDO");
+      return json(plan("rev-4", ["p1"]));
+    },
+    [`GET /api/v1/plans/${PLAN_ID}/revisions`]: () => json([]),
+    "GET /api/v1/today": () => json({ plan_id: null, workouts: [], active_session_id: null }),
+  });
+  let changeDone: Promise<unknown>, undoDone: Promise<unknown>;
+  act(() => {
+    changeDone = hook.result.current.change((doc) => [addSet(doc, "i-1")]);
+    undoDone = hook.result.current.undo("rev-1", "only_this");
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(order).toEqual(["PATCH"]);
+  await act(async () => {
+    answer(json(plan("rev-2", ["p1", "p-new"])));
+    await changeDone;
+    await undoDone;
+  });
+  expect(order).toEqual(["PATCH", "UNDO"]);
+  expect(client.getQueryData<PlanOut>(planQuery(PLAN_ID).queryKey)!.revision_id).toBe("rev-4");
 });

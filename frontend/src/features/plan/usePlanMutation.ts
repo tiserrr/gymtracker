@@ -10,12 +10,16 @@
 //   also fails, the change is rolled back and the user is told to reload.
 // - Rollback: on any failure the cache goes back to the newest plan the server confirmed, with
 //   the changes still waiting in the queue on top.
-import { hashKey, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+// - Undo (a revision, from History or the "Removed …" note) joins the same queue: it waits for
+//   the changes before it, and its answer becomes the confirmed plan the next change builds on.
+// - One queue per plan (and query client), shared by every screen that edits it, so leaving the
+//   editor for History while a change is still being sent keeps the order.
+import { hashKey, type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiErrorClass, NETWORK_ERROR } from "../../api/client";
-import { planQuery, type PlanOut, revisionsQuery } from "../../api/queries";
+import { planQuery, type PlanOut, revisionsQuery, undoRevision } from "../../api/queries";
 import { applyOps, type PlanDocument, type PlanOp } from "./ops";
 
 /** Ops for the plan as it is now. Called again on a fresh plan after a 409. */
@@ -25,23 +29,38 @@ interface Waiting {
   ops: PlanOp[];
 }
 
+/**
+ * The queue: the tail of the promise chain, the changes not yet confirmed (in order), and the
+ * newest plan the server confirmed (what a rollback returns to).
+ */
+interface Queue {
+  tail: Promise<unknown>;
+  waiting: Waiting[];
+  confirmed: PlanOut | null;
+}
+
+const queues = new WeakMap<QueryClient, Map<string, Queue>>();
+
+function queueFor(client: QueryClient, planId: string): Queue {
+  let plans = queues.get(client);
+  if (!plans) queues.set(client, (plans = new Map()));
+  let queue = plans.get(planId);
+  if (!queue) plans.set(planId, (queue = { tail: Promise.resolve(), waiting: [], confirmed: null }));
+  return queue;
+}
+
 export function usePlanMutation(planId: string) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const key = useMemo(() => planQuery(planId).queryKey, [planId]);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(0);
-  // The queue: the tail of the promise chain, the changes not yet confirmed (in order), and the
-  // newest plan the server confirmed (what a rollback returns to).
-  const tail = useRef<Promise<unknown>>(Promise.resolve());
-  const waiting = useRef<Waiting[]>([]);
-  const confirmed = useRef<PlanOut | null>(null);
 
   /** The server's plan with every change still waiting shown on top. */
   const showWithWaiting = useCallback(
     (server: PlanOut) => {
+      const queue = queueFor(client, planId);
       let document = server.document;
-      for (const change of waiting.current) {
+      for (const change of queue.waiting) {
         try {
           document = applyOps(document, change.ops);
         } catch {
@@ -50,7 +69,7 @@ export function usePlanMutation(planId: string) {
       }
       client.setQueryData(key, { ...server, document });
     },
-    [client, key],
+    [client, key, planId],
   );
 
   // A refetch of the plan (on mount, on focus) must not wipe out changes still waiting: cancel
@@ -63,38 +82,39 @@ export function usePlanMutation(planId: string) {
           event.type === "updated" &&
           event.action.type === "success" &&
           !event.action.manual &&
-          waiting.current.length > 0 &&
+          queueFor(client, planId).waiting.length > 0 &&
           event.query.queryHash === hashKey(key)
         ) {
           showWithWaiting(event.action.data as PlanOut);
         }
       }),
-    [client, key, showWithWaiting],
+    [client, key, planId, showWithWaiting],
   );
 
   const send = useCallback(
     async (intent: PlanIntent, change: Waiting): Promise<PlanOut | null> => {
+      const queue = queueFor(client, planId);
       const patch = (base: string, ops: PlanOp[]) =>
         api<PlanOut>(`/api/v1/plans/${planId}`, {
           method: "PATCH",
           json: { base_revision_id: base, ops },
         });
       const done = (result: PlanOut) => {
-        confirmed.current = result;
-        waiting.current.splice(waiting.current.indexOf(change), 1);
+        queue.confirmed = result;
+        queue.waiting.splice(queue.waiting.indexOf(change), 1);
         showWithWaiting(result);
         void client.invalidateQueries({ queryKey: revisionsQuery(planId).queryKey });
         return result;
       };
       const fail = (message: string) => {
-        waiting.current.splice(waiting.current.indexOf(change), 1);
-        if (confirmed.current) showWithWaiting(confirmed.current);
+        queue.waiting.splice(queue.waiting.indexOf(change), 1);
+        if (queue.confirmed) showWithWaiting(queue.confirmed);
         setError(message);
         return null;
       };
 
       // The revision the previous change produced (optimistic updates keep `revision_id`).
-      const base = confirmed.current?.revision_id ?? client.getQueryData<PlanOut>(key)!.revision_id;
+      const base = queue.confirmed?.revision_id ?? client.getQueryData<PlanOut>(key)!.revision_id;
       try {
         return done(await patch(base, change.ops));
       } catch (first) {
@@ -105,7 +125,7 @@ export function usePlanMutation(planId: string) {
       // Changed elsewhere: apply the same intent to the fresh plan, once.
       try {
         const fresh = await api<PlanOut>(`/api/v1/plans/${planId}`);
-        confirmed.current = fresh;
+        queue.confirmed = fresh;
         const ops = intent(fresh.document);
         if (ops.length === 0) {
           return done(fresh);
@@ -125,6 +145,7 @@ export function usePlanMutation(planId: string) {
   /** Make a change. Resolves with the server's plan, or null if it was not saved. */
   const change = useCallback(
     (intent: PlanIntent): Promise<PlanOut | null> => {
+      const queue = queueFor(client, planId);
       const current = client.getQueryData<PlanOut>(key);
       if (!current) return Promise.resolve(null);
       let ops: PlanOp[];
@@ -136,21 +157,36 @@ export function usePlanMutation(planId: string) {
         return Promise.resolve(null); // the thing it changes is gone already
       }
       if (ops.length === 0) return Promise.resolve(null);
-      if (waiting.current.length === 0) confirmed.current = current;
+      if (queue.waiting.length === 0) queue.confirmed = current;
       void client.cancelQueries({ queryKey: key, exact: true });
       setError(null);
       const entry: Waiting = { ops };
-      waiting.current.push(entry);
+      queue.waiting.push(entry);
       client.setQueryData(key, { ...current, document });
-      setSaving((n) => n + 1);
-      const result = tail.current.then(() => send(intent, entry));
-      tail.current = result.finally(() => setSaving((n) => n - 1));
+      const result = queue.tail.then(() => send(intent, entry));
+      queue.tail = result;
       return result;
     },
-    [client, key, send],
+    [client, key, planId, send],
   );
 
-  return { change, error, saving: saving > 0, dismissError: () => setError(null) };
+  /** Undo one revision, after every change before it. Rejects with the API's error. */
+  const undo = useCallback(
+    (revisionId: string, mode: "only_this" | "restore_before"): Promise<PlanOut> => {
+      const queue = queueFor(client, planId);
+      const result = queue.tail.then(async () => {
+        const plan = await undoRevision(planId, revisionId, mode);
+        queue.confirmed = plan;
+        showWithWaiting(plan);
+        return plan;
+      });
+      queue.tail = result.catch(() => undefined);
+      return result;
+    },
+    [client, planId, showWithWaiting],
+  );
+
+  return { change, undo, error, dismissError: () => setError(null) };
 }
 
 function errorMessage(t: ReturnType<typeof useTranslation>["t"], error: unknown): string {

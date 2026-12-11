@@ -160,6 +160,20 @@ async def test_patch_creates_revision_with_actor_and_reason(
     assert latest["undoes_revision_id"] is None
 
 
+async def test_revisions_list_what_each_change_touched(
+    signed_in_client: SignedInClient,
+) -> None:
+    """The history can name what changed ("You changed Barbell Squat in Day A")."""
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    set_id = MONDAY_SQUAT["sets"][0]["id"]
+    await patch(http, plan, [rest_update(set_id, 90)])
+
+    first, latest = await revisions(http, plan["id"])
+    assert first["touched_ids"] == []
+    assert latest["touched_ids"] == [set_id]
+
+
 async def test_invalid_op_is_rejected_with_its_code(signed_in_client: SignedInClient) -> None:
     http = await signed_in_client("a@example.org")
     plan = await create(http)

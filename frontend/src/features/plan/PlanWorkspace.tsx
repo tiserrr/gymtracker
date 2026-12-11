@@ -9,28 +9,27 @@ import { useTranslation } from "react-i18next";
 import { revisionsQuery } from "../../api/queries";
 import { Button, buttonClass } from "../../components/Button";
 import { roundedMinutes } from "../../lib/time";
-import { timeAgo } from "./format";
+import { revisionSentence, timeAgo } from "./format";
 import { Inspector, type Selection } from "./Inspector";
 import { LibraryPanel } from "./LibraryPanel";
 import { MuscleFooter } from "./MuscleFooter";
 import {
-  addExercise,
+  addExerciseToWorkout,
   addMember,
-  addWorkout,
   findItem,
   itemsOf,
   MAX_GROUP_MEMBERS,
   newId,
   sectionsOf,
 } from "./ops";
-import { usePlan } from "./planContext";
+import { useAddWorkout, usePlan } from "./planContext";
 import { MutationError } from "./PlanEditor";
 import { useRemoveWithUndo } from "./UndoToast";
 import { WeekColumns } from "./WeekColumns";
 
 export function PlanWorkspace({ error, onDismissError }: { error: string | null; onDismissError: () => void }) {
   const { t, i18n } = useTranslation();
-  const { plan, change } = usePlan();
+  const { plan, change, undo, nameOf } = usePlan();
   const doc = plan.document;
   const workouts = doc.workouts ?? [];
   const firstItem = workouts
@@ -40,7 +39,7 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
     firstItem ? { kind: "item", id: firstItem.id } : { kind: "plan" },
   );
   const [activeId, setActiveId] = useState<string | null>(workouts[0]?.id ?? null);
-  const { remove, toast } = useRemoveWithUndo(plan.id, change);
+  const { remove, toast } = useRemoveWithUndo(change, undo);
   const revisions = useQuery(revisionsQuery(plan.id));
   const latest = revisions.data?.at(-1);
 
@@ -52,10 +51,9 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
 
   // The new workout's id is chosen here, so it is selected at once (and stays the same if the
   // change is applied again after a 409).
+  const addWorkout = useAddWorkout();
   const addWorkoutNamed = () => {
-    const name = t("plan.workout_default", { n: workouts.length + 1 });
-    const id = newId();
-    void change((now) => [addWorkout(now, name, id)]);
+    const id = addWorkout();
     setActiveId(id);
     setSelection({ kind: "workout", id });
   };
@@ -73,7 +71,7 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
         <span className="plan-ws__spacer mute">
           {latest &&
             t("plan.last_change", {
-              who: latest.actor_kind === "user" ? t("history.you") : latest.actor_label,
+              what: revisionSentence(t, latest, doc, nameOf),
               when: timeAgo(latest.created_at, i18n.language),
             })}
         </span>
@@ -119,20 +117,7 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
             if (!active) return;
             const workoutId = active.id;
             const itemId = newId();
-            void change((now) => {
-              const workout = (now.workouts ?? []).find((w) => w.id === workoutId);
-              if (!workout) return [];
-              const section = sectionsOf(workout).at(-1);
-              if (!section) {
-                // A workout with no sections yet gets an unnamed one first.
-                const sectionId = `${itemId}-s`;
-                return [
-                  { op: "insert", parent_id: workoutId, index: 0, entity: { id: sectionId, name: null } },
-                  addExercise(sectionId, exercise.slug, 0, itemId),
-                ];
-              }
-              return [addExercise(section.id, exercise.slug, itemsOf(section).length, itemId)];
-            });
+            void change((now) => addExerciseToWorkout(now, workoutId, exercise.slug, itemId));
             setSelection({ kind: "item", id: itemId });
           }}
         />
