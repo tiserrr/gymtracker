@@ -3,7 +3,7 @@ name: Weekly security
 # New vulnerabilities are published even when our code does not change (spec §11), so the
 # dependency and secret scans of the `security` CI job run again on main every week, and the
 # images that are actually deployed are scanned too. A failure opens an issue labelled
-# `security`.
+# `security`, or comments on the one already open.
 on:
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
@@ -25,7 +25,7 @@ jobs:
           fetch-depth: 0
       - name: Secrets (gitleaks)
         run: >-
-          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
           detect --source /repo --config /repo/.gitleaks.toml --redact --verbose
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - name: Python dependencies (pip-audit)
@@ -46,20 +46,20 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Deployed API image (Trivy)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: ghcr.io/tiserrr/gymtracker-api:latest-deployed
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-      - name: Deployed web image (Trivy)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: ghcr.io/tiserrr/gymtracker-web:latest-deployed
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+      # The images that are live (tagged by the deploy job), with the same scan as CI's `docker`
+      # job. Before the first deploy there is nothing to scan yet, which is not a failure.
+      - name: Deployed images (Trivy)
+        run: |
+          set -euo pipefail
+          for app in api web; do
+            image="ghcr.io/tiserrr/gymtracker-$app:latest-deployed"
+            if ! docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
+              echo "::notice::$image does not exist yet (nothing deployed); not scanned"
+              continue
+            fi
+            docker pull --quiet "$image"
+            bash deploy/scan-image.sh "$image"
+          done
 
   report:
     needs: scan
@@ -68,13 +68,21 @@ jobs:
     permissions:
       issues: write
     steps:
-      - name: Open an issue labelled security
+      # One open issue collects the failures: a new comment each week, not a new issue.
+      - name: Open or update the issue labelled security
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          set -euo pipefail
           gh label create security --repo "$GITHUB_REPOSITORY" --color B60205 --force \
             --description "Found by the weekly security scan"
-          gh issue create --repo "$GITHUB_REPOSITORY" --label security \
-            --title "Weekly security scan failed ($(date -u +%Y-%m-%d))" \
-            --body "The weekly security scan on main found a problem. Details: $RUN_URL"
+          body="The weekly security scan on main found a problem ($(date -u +%Y-%m-%d)). Details: $RUN_URL"
+          open_issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --label security --state open \
+            --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$open_issue" ]; then
+            gh issue comment "$open_issue" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --label security \
+              --title "Weekly security scan failed" --body "$body"
+          fi

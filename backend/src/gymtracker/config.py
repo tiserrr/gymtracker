@@ -8,7 +8,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="GT_", extra="ignore")
+    # Empty means unset: the production compose file passes every optional setting, empty when
+    # `.env` leaves it out. A required setting left empty is then refused at startup.
+    model_config = SettingsConfigDict(env_prefix="GT_", extra="ignore", env_ignore_empty=True)
 
     environment: Literal["dev", "test", "prod"]
     # The API connects as the non-owner role `gymtracker_app`, so row-level security applies.

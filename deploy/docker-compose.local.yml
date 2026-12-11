@@ -1,0 +1,17 @@
+# Local production-like run (and CI's `docker` job): the production stack, built from this
+# checkout, with the web container published on a host port and throwaway values from local.env.
+#   docker network create edge        # once; the production stack joins it
+#   docker compose --env-file deploy/local.env -f deploy/docker-compose.yml \
+#     -f deploy/docker-compose.local.yml up -d --build --wait
+#   bash deploy/smoke.sh --headers http://localhost:8080
+#   docker compose --env-file deploy/local.env -f deploy/docker-compose.yml \
+#     -f deploy/docker-compose.local.yml down -v
+services:
+  postgres:
+    volumes:
+      # On the server the deploy job copies this file next to docker-compose.yml.
+      - ../backend/src/gymtracker/db/roles.sql:/docker-entrypoint-initdb.d/05-roles.sql:ro
+
+  web:
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:80"

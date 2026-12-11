@@ -1,0 +1,72 @@
+# The app's own web server, inside Docker on plain http :80. The shared edge Caddy (/opt/edge)
+# terminates TLS and reaches this container as gymtracker-web:80 over the `edge` network.
+#
+# The security headers below are exactly the expected values in
+# backend/tests/security/test_headers.py; deploy/smoke.sh --headers compares them.
+{
+	servers {
+		# Forwarded client addresses are believed only from the edge Caddy (its address is
+		# written to /opt/gymtracker/edge.env by remote-deploy.sh). From anyone else, including
+		# other apps' containers on `edge`, {client_ip} is the direct peer.
+		trusted_proxies static {$EDGE_PROXY_IP}
+	}
+}
+
+# On every answer, errors included (handle_errors below).
+(security_headers) {
+	header {
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+}
+
+:80 {
+	import security_headers
+
+	# The API sets its own Cache-Control (no-store). Both forwarded-address headers are
+	# overwritten, never passed on from the client: the API believes them only from this
+	# container's network (GT_TRUSTED_PROXY_CIDR).
+	handle /api/* {
+		reverse_proxy gymtracker-api:8000 {
+			header_up X-Real-IP {client_ip}
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	# Exercise pictures from the `media` volume (filled by the `seed` service). No listings.
+	handle /media/* {
+		header >Cache-Control "public, max-age=2592000"
+		root * /
+		file_server
+	}
+
+	# Hashed build output: cached for good. A missing file is a 404, never index.html, and the
+	# 404 is not marked immutable (Cache-Control is deferred until file_server picked a status).
+	handle /assets/* {
+		encode zstd gzip
+		header >Cache-Control "public, max-age=31536000, immutable"
+		root * /srv
+		file_server
+	}
+
+	# The app shell: index.html, sw.js, the manifest and icons. All are revalidated on every
+	# load, so a new release is picked up at once. Any other path is a client-side route and
+	# gets index.html.
+	handle {
+		encode zstd gzip
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+
+	# Caddy's own errors (a missing file under /media or /assets) start with fresh headers.
+	handle_errors {
+		import security_headers
+		respond "{err.status_code} {err.status_text}"
+	}
+}

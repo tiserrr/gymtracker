@@ -8,8 +8,16 @@ on:
 permissions:
   contents: read
 
-# Third-party actions are pinned to a commit, not a tag: a tag can be moved to other code.
-# Dependabot (github-actions) proposes the updates.
+# Third-party actions are pinned to a commit and container images to a digest, not a tag: a tag
+# can be moved to other code. Dependabot (github-actions, docker) proposes the updates.
+#
+# Pull requests run check, security, e2e and docker (required for merge). A push to main also
+# publishes the images and deploys them (job `deploy`, environment `production`).
+
+# A newer commit on the same pull request cancels the older, still-running checks.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -66,7 +74,7 @@ jobs:
           fetch-depth: 0 # gitleaks scans the whole history, not only this commit
       - name: Secrets (gitleaks)
         run: >-
-          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
           detect --source /repo --config /repo/.gitleaks.toml --redact --verbose
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
@@ -86,3 +94,194 @@ jobs:
         run: >-
           uvx semgrep==1.189.0 scan --metrics=off --error
           --config p/python --config p/typescript --config p/owasp-top-ten --config .semgrep.yml
+
+  # The browser tests (frontend/e2e) against a real API, Vite and `vite preview` (the service
+  # worker), with Postgres and Mailpit as in `make e2e`. Playwright starts the servers itself.
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: gymtracker
+          POSTGRES_PASSWORD: dev
+          POSTGRES_DB: gymtracker
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gymtracker"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mailpit:
+        image: axllent/mailpit
+        ports:
+          - 1025:1025
+          - 8025:8025
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: cd backend && uv sync --frozen
+      - run: cd frontend && pnpm install --frozen-lockfile
+      - run: psql postgresql://gymtracker:dev@localhost:5432/gymtracker -f backend/src/gymtracker/db/roles.sql
+      - run: cd frontend && pnpm exec playwright install --with-deps chromium
+      # CI=true (set by GitHub) gives longer waits and one retry: see playwright.config.ts.
+      - run: cd frontend && pnpm e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: frontend/playwright-report
+          retention-days: 7
+
+  # The production images: deploy script tests, build, Trivy, then the production stack started
+  # locally and checked with `smoke.sh --headers`. A push to main publishes the images by SHA.
+  docker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      COMPOSE: >-
+        docker compose --env-file deploy/local.env
+        -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Deploy script tests
+        run: bash deploy/tests/test_remote_deploy.sh
+      - name: Shell scripts (shellcheck)
+        run: shellcheck -x deploy/*.sh deploy/tests/*.sh
+      # Build context is the repository root, as in deploy/docker-compose.yml.
+      - name: Build the API image
+        run: docker build -f deploy/api.Dockerfile -t "ghcr.io/tiserrr/gymtracker-api:$IMAGE_TAG" .
+      - name: Build the web image
+        run: docker build -f deploy/web.Dockerfile -t "ghcr.io/tiserrr/gymtracker-web:$IMAGE_TAG" .
+      - name: API image (Trivy)
+        run: bash deploy/scan-image.sh "ghcr.io/tiserrr/gymtracker-api:$IMAGE_TAG"
+      - name: Web image (Trivy)
+        run: bash deploy/scan-image.sh "ghcr.io/tiserrr/gymtracker-web:$IMAGE_TAG"
+      # IMAGE_TAG from the job environment wins over local.env, so compose runs the images just built.
+      - name: Start the production stack
+        run: |
+          docker network create edge
+          $COMPOSE up -d --no-build --wait
+      - name: Smoke test with headers
+        run: bash deploy/smoke.sh --headers http://localhost:8080
+      - name: Stack logs
+        if: failure()
+        run: $COMPOSE logs --no-color
+      - name: Log in to ghcr.io
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push the images
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker push "ghcr.io/tiserrr/gymtracker-api:$IMAGE_TAG"
+          docker push "ghcr.io/tiserrr/gymtracker-web:$IMAGE_TAG"
+
+  # Production, one deploy at a time. The server address, SSH key, host key and domain are
+  # secrets of the `production` environment (deploy/README.md lists what to set). Rollback:
+  # re-run the `deploy` job of an earlier successful run (its images are still in ghcr.io).
+  deploy:
+    needs: [check, security, e2e, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write # tag the deployed images `latest-deployed`
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      GT_DOMAIN: ${{ secrets.GT_DOMAIN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Check the secrets
+        run: |
+          set -euo pipefail
+          [ -n "$DEPLOY_HOST" ] || { echo "secret DEPLOY_HOST is not set" >&2; exit 1; }
+          # A plain host name only: it is written into the edge Caddy's configuration.
+          [[ "$GT_DOMAIN" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] ||
+            { echo "secret GT_DOMAIN must be a lower-case host name" >&2; exit 1; }
+      - name: Prepare SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
+          printf 'Host %s\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' \
+            "$DEPLOY_HOST" > ~/.ssh/config
+          chmod 600 ~/.ssh/config
+      - name: Render the edge site file
+        run: |
+          set -euo pipefail
+          sed "s/{\$GT_DOMAIN}/$GT_DOMAIN/g" deploy/edge-site/gymtracker.caddy > "$RUNNER_TEMP/gymtracker.caddy"
+          if grep -q 'GT_DOMAIN}' "$RUNNER_TEMP/gymtracker.caddy"; then
+            echo "the domain placeholder was not replaced" >&2
+            exit 1
+          fi
+      - name: Copy deploy files
+        run: |
+          set -euo pipefail
+          scp deploy/docker-compose.yml deploy/remote-deploy.sh deploy/backup.sh \
+            deploy/postgres-roles.sh backend/src/gymtracker/db/roles.sql \
+            "deploy@$DEPLOY_HOST:/opt/gymtracker/"
+          scp "$RUNNER_TEMP/gymtracker.caddy" "deploy@$DEPLOY_HOST:/opt/edge/sites/gymtracker.caddy.new"
+      - name: Pull and start the new version
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # The token goes over stdin only, never into a remote command line.
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$GITHUB_TOKEN" | ssh "deploy@$DEPLOY_HOST" bash /opt/gymtracker/remote-deploy.sh "${{ github.sha }}"
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          i=0
+          while [ "$SECONDS" -lt 120 ]; do
+            i=$((i + 1))
+            if timeout 30 bash deploy/smoke.sh --headers "https://$GT_DOMAIN"; then
+              exit 0
+            fi
+            echo "smoke try $i failed; retrying in 5s"
+            sleep 5
+          done
+          echo "smoke test did not pass within 2 minutes" >&2
+          exit 1
+      - name: Log in to ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # What is live now; the weekly security scan checks these tags.
+      - name: Tag the images latest-deployed
+        run: |
+          set -euo pipefail
+          for app in api web; do
+            docker buildx imagetools create \
+              -t "ghcr.io/tiserrr/gymtracker-$app:latest-deployed" \
+              "ghcr.io/tiserrr/gymtracker-$app:${{ github.sha }}"
+          done

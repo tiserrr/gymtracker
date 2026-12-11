@@ -28,3 +28,9 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+  - package-ecosystem: docker-compose # images of deploy/docker-compose*.yml (postgres)
+    directory: /deploy
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

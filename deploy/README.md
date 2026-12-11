@@ -1,0 +1,273 @@
+# Production runbook
+
+GymTracker runs on the owner's VPS next to MealPlan, behind MealPlan's shared edge Caddy (spec §16).
+Day to day nothing is done on the server: merge to `main`, and GitHub tests, builds and deploys.
+
+```
+internet -> edge Caddy (/opt/edge: ports 80/443, TLS; shared by every app on the server)
+         -> gymtracker-web (our Caddy: the PWA, /media, /api proxy)  -> api -> postgres
+```
+
+The server address and the domain are never written in this repository. Below, `<server>` is the
+server's address and `<domain>` is GymTracker's host name (`gymtracker.` on the owner's domain).
+
+| File | What it is |
+|---|---|
+| `docker-compose.yml` | The `gymtracker` compose project in `/opt/gymtracker`: `postgres`, `api`, `web`, and the one-off `seed`. No host ports; only `web` joins the external `edge` network, as `gymtracker-web`. |
+| `api.Dockerfile`, `api-entrypoint.sh` | The API image: migrations as the owner role, then uvicorn with one worker. |
+| `web.Dockerfile`, `Caddyfile` | The web image: the built PWA served by Caddy, with the security headers. |
+| `postgres-roles.sh` | Creates the production database roles on the first start (with `backend/src/gymtracker/db/roles.sql`). |
+| `edge-site/gymtracker.caddy` | Our site on the edge: `/opt/edge/sites/gymtracker.caddy`. |
+| `remote-deploy.sh` | Runs on the server for each deploy. Tests: `bash deploy/tests/test_remote_deploy.sh`. |
+| `smoke.sh` | Checks a running stack; `--headers` also checks the security headers and caching. |
+| `scan-image.sh` | Trivy on a built image (CI and the weekly scan). Reviewed exceptions: `/.trivyignore.yaml`. |
+| `backup.sh`, `systemd/` | Nightly encrypted `pg_dump` on the server. |
+| `pull-backups.sh`, `install-backup-pull.sh` | The Mac's daily pull of those backups. |
+| `restore-check.sh` | Restore drill on the Mac. |
+| `local.env`, `docker-compose.local.yml` | A local production-like run (throwaway values). |
+
+## What the owner must do
+
+Everything marked **You** below needs the owner's accounts or the server; nothing else does. In short:
+
+1. **You:** DNS `A` record for `<domain>` (no `AAAA`).
+2. **You:** on the server, `/opt/gymtracker` with its `.env`, `age`, the backup directory and timer.
+3. **You:** GymTracker's own deploy key; the `production` environment with secrets `DEPLOY_HOST`,
+   `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` and `GT_DOMAIN`.
+4. **You:** branch protection on `main` requiring `check`, `security`, `e2e` and `docker`.
+5. **You:** after the first deploy, make the two ghcr.io packages private (or decide to keep them
+   public) and give the repository access to them; run the exercise seed.
+6. **You:** the backup key on the Mac and the launchd pull; the first restore drill.
+7. **You (when ready):** Google OAuth client and SMTP provider values in `/opt/gymtracker/.env`.
+
+## First setup (once)
+
+The server already runs MealPlan, so Docker, the firewall (22/80/443), the `deploy` user, the
+`edge` network and the edge Caddy in `/opt/edge` exist. Log in as `ubuntu` (passwordless sudo);
+`ubuntu` runs docker as `sudo -u deploy docker ...`. Never touch `/opt/mealplan` or another app's
+site file.
+
+1. **You: DNS.** At the domain's DNS provider add an `A` record `gymtracker` -> `<server>` (no
+   `AAAA`). Wait until `dig +short <domain>` prints the address: the edge needs it for the
+   certificate.
+
+2. **You: app directory and `.env`.** On the server:
+   ```
+   sudo install -d -o deploy -g deploy -m 750 /opt/gymtracker
+   sudo apt-get install -y age
+   ```
+   Copy the repository's `.env.example` to the server as `/tmp/gymtracker.env`, fill it in there
+   (each secret with `openssl rand -hex 32`, typed into the file, never pasted into chat or a
+   command line that is logged; `GT_PUBLIC_URL=https://<domain>`), then:
+   ```
+   sudo install -o deploy -g deploy -m 600 /tmp/gymtracker.env /opt/gymtracker/.env && shred -u /tmp/gymtracker.env
+   ```
+   Only `deploy` can read it (ASVS 13.3.2). The database passwords are used when the database is
+   first created: set them before the first deploy.
+
+3. **You: backups on the server.** The server encrypts each dump to a public key; the private key
+   never leaves the Mac. On the Mac:
+   ```
+   mkdir -p ~/.config/gymtracker && chmod 700 ~/.config/gymtracker
+   age-keygen -o ~/.config/gymtracker/backup.key    # prints the public key, age1...
+   ```
+   Keep a second copy of `backup.key` somewhere safe and offline (a password manager): without it
+   the backups cannot be read. Then on the server:
+   ```
+   echo 'age1...the public key...' | sudo install -o deploy -g deploy -m 644 /dev/stdin /opt/gymtracker/backup-recipient.txt
+   sudo install -d -o deploy -g ubuntu -m 750 /var/backups/gymtracker
+   ```
+   Copy `deploy/systemd/gymtracker-backup.{service,timer}` to `/tmp` on the server, then:
+   ```
+   sudo install -m 644 /tmp/gymtracker-backup.service /tmp/gymtracker-backup.timer /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now gymtracker-backup.timer
+   ```
+   (`backup.sh` itself arrives with every deploy.) Also turn on the VPS provider's own backups if
+   they are not on yet: the second off-server copy.
+
+4. **You: deploy key and GitHub secrets.** GymTracker has its own key; MealPlan's is never reused.
+   Make the pair on the server, add the public half to `deploy`'s keys (append: `deploy` also
+   holds MealPlan's key), store the private half in GitHub and delete it from the server:
+   ```
+   ssh ubuntu@<server> 'rm -f ~/gt_deploy_key ~/gt_deploy_key.pub; ssh-keygen -q -t ed25519 -N "" -C gymtracker-deploy -f ~/gt_deploy_key'
+   ssh ubuntu@<server> 'printf "restrict %s\n" "$(cat ~/gt_deploy_key.pub)" | sudo tee -a /home/deploy/.ssh/authorized_keys >/dev/null'
+   gh api -X PUT repos/tiserrr/gymtracker/environments/production >/dev/null
+   ssh ubuntu@<server> 'cat ~/gt_deploy_key' | gh secret set DEPLOY_SSH_KEY --env production -R tiserrr/gymtracker
+   ssh ubuntu@<server> 'echo "<server> $(cut -d" " -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"' \
+     | gh secret set DEPLOY_KNOWN_HOSTS --env production -R tiserrr/gymtracker
+   gh secret set DEPLOY_HOST --env production -R tiserrr/gymtracker      # paste <server> at the prompt
+   gh secret set GT_DOMAIN --env production -R tiserrr/gymtracker        # paste <domain> at the prompt
+   ssh ubuntu@<server> 'shred -u ~/gt_deploy_key; rm -f ~/gt_deploy_key.pub'
+   ```
+   `restrict` turns off pty, port and agent forwarding; scp and the deploy command still work.
+   MealPlan's runbook rewrites `authorized_keys` with `tee` (no `-a`) when it rotates its key:
+   after a MealPlan key rotation, append GymTracker's public key again (or rotate it too).
+   Optionally, in the `production` environment's settings, allow deployments from `main` only.
+
+5. **You: branch protection.** On `main`, require pull requests and the status checks `check`,
+   `security`, `e2e` and `docker`.
+
+6. **First deploy.** Merge to `main`. `deploy` runs after check, security, e2e and docker pass;
+   watch for its smoke step to go green, then open `https://<domain>`.
+
+7. **You: image packages.** The first push creates `ghcr.io/tiserrr/gymtracker-api` and
+   `gymtracker-web`. In GitHub (Packages > each package > settings) check that the repository has
+   access (Actions: write) and choose the visibility. They contain no secrets (built from this
+   public repository); private is the safer default, and the deploy logs in either way.
+
+8. **You: exercise library.** After the first deploy (it starts the database and runs the
+   migrations), load the exercises and their pictures into the `media` volume:
+   ```
+   ssh -t ubuntu@<server> 'cd /opt/gymtracker && sudo -u deploy docker compose --env-file .env \
+     --env-file image.env --env-file edge.env --profile tools run --rm seed'
+   ```
+   Safe to repeat (rows are upserted, pictures already present are skipped).
+
+9. **You:** after the first nightly backup, install the Mac pull and run the restore drill
+   (see Backups).
+
+## Deploying
+
+Merge to `main`. The `docker` job pushes `ghcr.io/tiserrr/gymtracker-{api,web}:<sha>`. The `deploy`
+job (environment `production`, one at a time):
+
+1. copies `docker-compose.yml`, `remote-deploy.sh`, `backup.sh`, `postgres-roles.sh` and `roles.sql`
+   to `/opt/gymtracker/`, and `edge-site/gymtracker.caddy` (with the domain filled in from
+   `GT_DOMAIN`) to `/opt/edge/sites/gymtracker.caddy.new`;
+2. runs `remote-deploy.sh <sha>` over SSH, with the GitHub token on stdin. It refuses anything but a
+   full commit SHA, logs in to ghcr.io, writes `IMAGE_TAG=<sha>` to `image.env`, writes the edge
+   Caddy's address on the `edge` network to `edge.env` (`EDGE_PROXY_IP`, the only address our Caddy
+   believes forwarded client addresses from), pulls, runs `up -d --wait`, then swaps in the new site
+   file, validates and reloads the edge, restoring the previous file on failure. Finally it removes
+   older GymTracker images, keeping the current and the previous release;
+3. runs `smoke.sh --headers https://<domain>` for up to 2 minutes;
+4. tags the deployed images `latest-deployed` (the weekly security scan checks those).
+
+Migrations run when the API container starts, as the owner role. A failing migration keeps the API
+unhealthy, `up --wait` fails and the deploy stops before the edge is touched. Migrations are frozen
+from the first deploy on: change the schema only with new migrations.
+
+If the edge Caddy is restarted and gets a new address, our Caddy stops believing its forwarded
+addresses until the next deploy: every visitor then shares the edge's address for rate limits
+(nothing can be spoofed). Re-run the last deploy job to fix it.
+
+## Rollback
+
+Rollback never touches the edge's own files or other apps.
+
+- Easiest: in the Actions tab, re-run the `deploy` job of an earlier successful run on `main`. Its
+  images are still in ghcr.io, and it ships that commit's compose file and site file.
+- By hand (when GitHub is unavailable), with the full 40-character SHA and a personal token with
+  `read:packages` typed at the prompt:
+  ```
+  ssh -t ubuntu@<server>
+  echo IMAGE_TAG=<good-sha> | sudo -u deploy tee /opt/gymtracker/image.env
+  sudo -u deploy docker login ghcr.io -u <github-user>
+  cd /opt/gymtracker
+  dc="sudo -u deploy docker compose --env-file .env --env-file image.env --env-file edge.env -f docker-compose.yml"
+  $dc pull && $dc up -d --no-build --remove-orphans --wait
+  sudo -u deploy docker logout ghcr.io
+  ```
+
+Database migrations are not reverted: roll back only to a version that works with the current
+schema, or restore a backup.
+
+## Backups and restore drill
+
+- **Server, nightly.** `gymtracker-backup.timer` runs `/opt/gymtracker/backup.sh` as `deploy` at
+  03:30 (MealPlan's runs at 03:00). It pipes `pg_dump -Fc` through `age` to the public key in
+  `/opt/gymtracker/backup-recipient.txt` and writes `/var/backups/gymtracker/gymtracker-<UTC>.dump.age`
+  (0640, group `ubuntu`); a dump is renamed into place only when complete; dumps older than 14 days
+  are deleted. The backups hold health data, so they are never stored unencrypted, and the server
+  cannot decrypt them.
+  Check: `ssh ubuntu@<server> 'systemctl list-timers gymtracker-backup.timer; ls -l /var/backups/gymtracker'`.
+  Run one now: `sudo systemctl start gymtracker-backup.service`; logs: `journalctl -u gymtracker-backup.service`.
+- **You: Mac, daily.** Install the launchd agent once (and again after every change to
+  `pull-backups.sh`, because launchd runs a copy in `~/Library/Application Support/GymTracker`):
+  ```
+  bash deploy/install-backup-pull.sh ubuntu@<server>:/var/backups/gymtracker/
+  ```
+  At 09:30 it pulls new dumps into `~/GymTrackerBackups/`, deletes local copies older than 30 days,
+  and shows a macOS notification when the pull fails or the newest dump is older than 2 days. The
+  Mac's SSH key for `ubuntu@<server>` must work without a prompt (key in the agent or keychain).
+- **You: restore drill** (once after the first nightly dump, then now and then):
+  ```
+  bash deploy/restore-check.sh ~/GymTrackerBackups/gymtracker-<UTC>.dump.age
+  ```
+  It decrypts with `~/.config/gymtracker/backup.key`, restores into a throwaway
+  `pgvector/pgvector:pg17` container, prints the row count of every table and removes the container.
+- **Restore into production** (data loss). Decrypt on the Mac and copy the dump over:
+  ```
+  age -d -i ~/.config/gymtracker/backup.key ~/GymTrackerBackups/gymtracker-<UTC>.dump.age \
+    | ssh ubuntu@<server> 'umask 077; cat > /tmp/restore.dump'
+  ssh -t ubuntu@<server>
+  cd /opt/gymtracker
+  dc="sudo -u deploy docker compose --env-file .env --env-file image.env --env-file edge.env -f docker-compose.yml"
+  $dc stop web api
+  $dc exec -T postgres psql -U postgres -c 'DROP DATABASE gymtracker' -c 'CREATE DATABASE gymtracker OWNER gymtracker'
+  $dc exec -T postgres pg_restore -U postgres -d gymtracker --exit-on-error < /tmp/restore.dump
+  $dc up -d --no-build --wait
+  shred -u /tmp/restore.dump
+  ```
+
+## Settings in `/opt/gymtracker/.env`
+
+Every value is described in `.env.example`. After a change, apply it with
+`cd /opt/gymtracker && sudo -u deploy docker compose --env-file .env --env-file image.env --env-file edge.env up -d --no-build`.
+
+- **You: Google sign-in.** In Google Cloud Console create an OAuth client (type "Web application")
+  with the authorised redirect URI `https://<domain>/api/v1/auth/google/callback`. Put its ID and
+  secret in `GT_GOOGLE_CLIENT_ID` and `GT_GOOGLE_CLIENT_SECRET`. With both empty the sign-in page
+  hides the Google button.
+- **You: sign-in emails.** Create an account with a transactional email provider (spec §16) and
+  verify the sending domain there. Set `GT_EMAIL_BACKEND=smtp`, `GT_SMTP_HOST`, `GT_SMTP_PORT`
+  (587, STARTTLS), `GT_SMTP_USER`, `GT_SMTP_PASSWORD` and `GT_SMTP_FROM_ADDRESS`. Until then the
+  backend is `console`, which sends nothing and, in production, logs no link: only the demo and
+  Google sign-in work.
+- **Rotating a database password.** The passwords in `.env` are applied when the database is first
+  created only. To change `GT_DB_APP_PASSWORD` later, edit `.env`, then recreate Postgres so it sees
+  the new value, set it on the role (the password never appears on a command line) and restart:
+  ```
+  cd /opt/gymtracker
+  dc="sudo -u deploy docker compose --env-file .env --env-file image.env --env-file edge.env -f docker-compose.yml"
+  $dc up -d --no-build --wait postgres
+  $dc exec -T postgres bash -c 'echo "ALTER ROLE gymtracker_app PASSWORD :'\''pw'\'';" | psql -U postgres -d gymtracker -v pw="$GT_DB_APP_PASSWORD"'
+  $dc up -d --no-build --wait
+  ```
+  The owner password works the same way (role `gymtracker`, variable `GT_DB_OWNER_PASSWORD`).
+
+## Security notes
+
+- Every container drops all Linux capabilities, cannot gain privileges and has a read-only root
+  filesystem (writable: tmpfs `/tmp`, and the `pgdata` and `media` volumes); memory limits:
+  postgres 512 MB, api 384 MB, web 64 MB (revisit at stage 3). The API and web run as uid 10001,
+  Postgres as its own `postgres` user.
+- The API connects as `gymtracker_app` (no `BYPASSRLS`); migrations and the seed use `gymtracker`,
+  which owns the database and has `BYPASSRLS` but is not a superuser. The superuser is used only
+  inside the Postgres container (backups, maintenance).
+- Every container on `edge` can reach every app's web container. Our Caddy believes forwarded
+  client addresses only from the edge Caddy (`trusted_proxies` = `EDGE_PROXY_IP`) and overwrites
+  `X-Real-IP` and `X-Forwarded-For` towards the API; uvicorn believes them only from our own
+  network (`172.30.77.0/24`). Nothing authenticates by network position.
+- TLS ends at the edge Caddy (automatic certificates, TLS 1.2+). On plain http, pages redirect to
+  https and the API answers 403 instead of redirecting (ASVS 4.1.2). Behind the edge, traffic stays
+  on the server's private Docker networks without TLS: accepted for one host (ASVS 12.3.1, 12.3.3).
+- Images are scanned with Trivy in CI and weekly (`scan-image.sh`); accepted findings live in
+  `/.trivyignore.yaml` with a reason and an expiry date.
+
+## Local production-like run
+
+```
+docker network create edge        # once
+docker compose --env-file deploy/local.env -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml up -d --build --wait
+bash deploy/smoke.sh --headers http://localhost:8080
+docker compose --env-file deploy/local.env -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml --profile tools run --rm seed   # optional: exercises and pictures
+docker compose --env-file deploy/local.env -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml down -v
+```
+
+The project is `gymtracker`, separate from the development stack (`gymtracker-dev`). Set `HTTP_PORT`
+to publish another port. To try the backup and the restore drill locally: make a throwaway key
+with `age-keygen` in a scratch folder, put its public key, `local.env` (as `.env`), `image.env`
+(`IMAGE_TAG=local`), `edge.env` (`EDGE_PROXY_IP=127.0.0.1`) and `docker-compose.yml` in a scratch
+"app" folder, run `APP_DIR=<app folder> BACKUP_DIR=<folder> bash deploy/backup.sh`, then
+`AGE_IDENTITY=<throwaway key> bash deploy/restore-check.sh <folder>/gymtracker-*.dump.age`.

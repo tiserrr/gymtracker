@@ -58,8 +58,8 @@ Task 20 against the constants in `tests/security/test_headers.py`.
 | # | Requirement (short) | Status | Evidence |
 |---|---|---|---|
 | 4.1.1 | Content-Type matches the body | done | JSON answers use `application/json` (FastAPI `JSONResponse`, `errors.py`); JSON has no charset parameter (RFC 8259) |
-| 4.1.2 | Only user-facing endpoints redirect HTTP to HTTPS | follow-up | Caddy configuration, Task 20 |
-| 4.1.3 | Headers set by an intermediary cannot be overridden by clients | done | `X-Real-IP` trusted only from the proxy network (`test_forwarded_ip_ignored_from_untrusted_peer`); Caddy overwrites it (Task 20) |
+| 4.1.2 | Only user-facing endpoints redirect HTTP to HTTPS | done | edge site `deploy/edge-site/gymtracker.caddy`: on plain http, pages get a 308 to https and `/api/*` a 403 (checked with a local Caddy, Task 20 report) |
+| 4.1.3 | Headers set by an intermediary cannot be overridden by clients | done | `X-Real-IP` trusted only from the proxy network (`test_forwarded_ip_ignored_from_untrusted_peer`); our Caddy overwrites `X-Real-IP` and `X-Forwarded-For` with `{client_ip}`, which believes forwarded addresses only from the edge Caddy (`trusted_proxies` = `EDGE_PROXY_IP`, `deploy/Caddyfile`, `remote-deploy.sh`, `test_writes_edge_proxy_ip_before_up`) |
 | 4.2.1 | Message boundaries determined consistently | done | uvicorn behind Caddy; uvicorn rejects ambiguous `Content-Length`/`Transfer-Encoding`; bodies capped (`test_oversized_body_without_length_is_413`) |
 | 4.3.1 | GraphQL query limits | N/A | no GraphQL |
 | 4.3.2 | GraphQL introspection off in production | N/A | no GraphQL |
@@ -133,13 +133,13 @@ Task 20 against the constants in `tests/security/test_headers.py`.
 
 | # | Requirement (short) | Status | Evidence |
 |---|---|---|---|
-| 12.1.1 | Only TLS 1.2/1.3 | follow-up | Caddy defaults (TLS 1.2+), Task 20 |
-| 12.1.2 | Recommended cipher suites only | follow-up | Caddy defaults, Task 20 |
-| 12.2.1 | TLS for all external HTTP, no fallback | follow-up | Caddy with HSTS, Task 20; cookies are `Secure` (done) |
-| 12.2.2 | Publicly trusted certificates | follow-up | Caddy automatic HTTPS, Task 20 |
-| 12.3.1 | TLS for all inbound and outbound connections | follow-up | outbound: Google over HTTPS (done), SMTP with STARTTLS by default (`config.smtp_starttls`). The database is on the private Docker network of the same host without TLS: accepted for stage 1, record in the Task 20 runbook |
+| 12.1.1 | Only TLS 1.2/1.3 | done | TLS ends at the shared edge Caddy, whose defaults allow TLS 1.2 and 1.3 only (`deploy/README.md`, security notes) |
+| 12.1.2 | Recommended cipher suites only | done | Caddy's default cipher suites (forward-secret AEAD only) at the edge |
+| 12.2.1 | TLS for all external HTTP, no fallback | done | the edge serves `<domain>` over HTTPS with HSTS (`SECURITY_HEADERS`, asserted by `smoke.sh --headers https://<domain>` after every deploy); plain http only redirects or refuses (4.1.2); cookies are `Secure` |
+| 12.2.2 | Publicly trusted certificates | done | Caddy automatic HTTPS (ACME) at the edge; the deploy smoke test uses curl's certificate verification |
+| 12.3.1 | TLS for all inbound and outbound connections | done | outbound: Google over HTTPS, SMTP with STARTTLS by default (`config.smtp_starttls`). Edge → web → API → Postgres run on private Docker networks of one host without TLS: accepted for stage 1 and recorded in `deploy/README.md` (security notes) |
 | 12.3.2 | TLS clients validate certificates | done | httpx2 and aiosmtplib verify by default; nothing turns verification off (semgrep `p/python`) |
-| 12.3.3 | TLS between internal HTTP services | follow-up | Caddy → API on the private network, same host; as 12.3.1 |
+| 12.3.3 | TLS between internal HTTP services | done | as 12.3.1: same host, private Docker networks, accepted and recorded in `deploy/README.md` |
 | 12.3.4 | Internal certificates trusted | N/A | no internal certificates |
 
 ## V13 Configuration
@@ -149,14 +149,14 @@ Task 20 against the constants in `tests/security/test_headers.py`.
 | 13.1.1 | All communication needs documented | follow-up | spec §16 lists them; Task 21 writes the runbook (Google, SMTP, Postgres, ghcr) |
 | 13.2.1 | Backend components authenticate to each other | done | API → Postgres with its own role and password (`config.database_url`) |
 | 13.2.2 | Least privilege between components | done | `gymtracker_app` has no `BYPASSRLS`, owns nothing, and cannot change or delete audit entries (migration `0005_audit_log_append_only.py`, `test_audit.py`) |
-| 13.2.3 | No default credentials | follow-up | dev and CI use the throwaway password `dev` (`db/roles.sql`); production sets its own (Task 20) |
+| 13.2.3 | No default credentials | done | dev and CI use the throwaway password `dev` (`db/roles.sql`); production replaces it with generated passwords from `/opt/gymtracker/.env` on first start (`deploy/postgres-roles.sh`; checked in the Task 20 report: `dev` is refused) |
 | 13.2.4 | Allow-list of external systems | done | the API calls only Google's fixed endpoints (`auth/google.py`) and the configured SMTP host |
 | 13.2.5 | Server-side request allow-list | done | no user-supplied URLs are fetched |
 | 13.3.1 | Secrets in a secrets manager, never in source | follow-up | secrets in environment variables / `.env` outside the repo and GitHub secrets (spec §11); gitleaks in CI (`.gitleaks.toml`). No vault for a one-person VPS: record the rationale in Task 21 |
-| 13.3.2 | Least-privilege access to secrets | follow-up | `.env` readable by the deploy user only (Task 20 runbook) |
-| 13.4.1 | No source control metadata deployed | follow-up | images built from a clean context (Task 20 `.dockerignore`) |
+| 13.3.2 | Least-privilege access to secrets | done | `/opt/gymtracker/.env` is mode 600, owned by `deploy` (`deploy/README.md`, first setup); the backup key never leaves the owner's Mac (the server holds only the public key) |
+| 13.4.1 | No source control metadata deployed | done | images built from a clean context: `.dockerignore` excludes `.git`, `.env*`, tests and local data; the web image holds only the built `dist/` |
 | 13.4.2 | Debug modes off in production | done | FastAPI `debug` is never set; docs off (`test_docs_disabled_in_prod`) |
-| 13.4.3 | No directory listings | follow-up | Caddy `file_server` without `browse` (Task 20) |
+| 13.4.3 | No directory listings | done | `file_server` without `browse` (`deploy/Caddyfile`); `smoke.sh` asserts `/media/` is a 404 |
 | 13.4.4 | HTTP TRACE not supported | done | no TRACE routes: the API answers 405 (`errors.py` `method_not_allowed`) |
 | 13.4.5 | Docs and monitoring endpoints not exposed | done | `test_docs_disabled_in_prod`; `/api/v1/health` returns only `{"status": "ok"}` |
 
@@ -190,7 +190,7 @@ Task 20 against the constants in `tests/security/test_headers.py`.
 | 16.3.4 | Unexpected errors and control failures logged | done | uvicorn logs unhandled exceptions; a failed sign-in email is logged by type only (`auth/routes.py`) |
 | 16.4.1 | Log injection prevented | done | log calls use `%s` arguments and log no user-supplied text |
 | 16.4.2 | Logs protected from change | done | audit log append-only for the API role (`test_app_role_cannot_change_entries`, `test_app_role_cannot_delete_entries`) |
-| 16.4.3 | Logs sent to a separate system | follow-up | backups of the database (with `audit_log`) leave the server (spec §11, Task 20); no separate log system in stage 1 |
+| 16.4.3 | Logs sent to a separate system | follow-up | encrypted nightly backups of the database (with `audit_log`) leave the server for the owner's Mac (`deploy/backup.sh`, `deploy/pull-backups.sh`); no separate log system in stage 1 |
 | 16.5.1 | Generic message on unexpected errors | done | one error shape with stable codes, no stack traces (`test_api_error_uses_envelope`, `errors.py`) |
 | 16.5.2 | Secure operation when external resources fail | done | Google unreachable → sign-in page (`test_google_unreachable_at_start_is_a_failed_sign_in`, `test_google_malformed_token_response_is_a_failed_sign_in`); mail outage still 202 (`auth/routes.py`) |
 | 16.5.3 | Fail securely, no fail-open | done | CSRF and session checks refuse on any doubt; a sync batch with an invalid item is rejected whole (`test_invalid_set_rejected_whole_request`) |
@@ -202,5 +202,5 @@ Task 20 against the constants in `tests/security/test_headers.py`.
 3. Log failed sign-ins, CSRF and rate-limit refusals, and cross-user 404s, count-only (16.3.1–16.3.3).
 4. Per-user API rate limit (2.4.1) with stage 2's MCP limits.
 5. Session list with "sign out other devices" (7.5.2); admin session termination (7.4.5).
-6. Deploy (Task 20): TLS, Caddy headers checked by `smoke.sh --headers`, HTTP → HTTPS, directory listing off, production database password, `.dockerignore`, Trivy on images.
+6. Deploy: done in Task 20 (TLS at the edge, Caddy headers checked by `smoke.sh --headers`, HTTP → HTTPS for pages only, no directory listing, production database passwords, `.dockerignore`, Trivy on images).
 7. Docs (Task 21): communication needs, log inventory, secrets rationale (13.1.1, 13.3.1, 16.1.1).
