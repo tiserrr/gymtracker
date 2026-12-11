@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from gymtracker.audit.service import AuditAction, record
 from gymtracker.auth.sessions import prune_expired
 from gymtracker.clock import Clock
-from gymtracker.db.engine import system_db
+from gymtracker.db.engine import set_current_user, system_db
 from gymtracker.demo.generator import build_demo_history
 from gymtracker.plans.service import Actor, activate, create_plan
 from gymtracker.users.delete import hard_delete_user
@@ -38,8 +38,8 @@ MAINTENANCE_INTERVAL_S = 15 * 60
 SETUP = Actor("system", "Demo setup")
 
 
-# Held (until the transaction ends) while the cap is checked and a demo is made, so two
-# simultaneous requests cannot both take the last place.
+# Held only for the short transaction that checks the cap and inserts the user (never while
+# seeding), so two simultaneous requests cannot both take the last place.
 DEMO_CREATION_LOCK = 7_301_013
 
 
@@ -56,11 +56,11 @@ async def live_demo_count(db: AsyncSession, now: datetime) -> int:
     )
 
 
-async def create_demo_user(db: AsyncSession, now: datetime) -> User:
-    """A new demo user with its plan and history, in the caller's transaction.
+async def reserve_demo_user(db: AsyncSession, now: datetime) -> User:
+    """Insert the demo user (with default settings) so it counts towards the cap at once.
 
-    The user is created first and the transaction then acts as them (`create_user` does this),
-    so the seeding below runs under row-level security exactly like their own requests would.
+    Step one of making a demo, in a short transaction that also holds the creation lock. The
+    history is added afterwards by `seed_demo_user`, in a second transaction.
     """
     email = f"demo-{uuid4()}@{DEMO_EMAIL_DOMAIN}"
     user = await create_user(db, email=email, provider="email", subject=email)
@@ -71,8 +71,19 @@ async def create_demo_user(db: AsyncSession, now: datetime) -> User:
     user.health_consent_at = now
     await db.flush()
     await record(db, AuditAction.demo_created, actor=user.id)  # no email: it is a throwaway
-    await _seed_history(db, user.id, now)
     return user
+
+
+async def seed_demo_user(db: AsyncSession, user: User, now: datetime) -> None:
+    """Step two: the plan and twelve weeks of history, as that user (row-level security)."""
+    await set_current_user(db, user.id)
+    await _seed_history(db, user.id, now)
+
+
+async def discard_demo_user(user: User) -> None:
+    """Remove a demo whose seeding failed, so no empty demo is left behind."""
+    async with system_db() as db:
+        await hard_delete_user(db, user.id, user.email)
 
 
 async def _seed_history(db: AsyncSession, user_id: UUID, now: datetime) -> None:

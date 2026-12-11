@@ -7,7 +7,13 @@ from gymtracker.auth.deps import CurrentUser, LimitsDep, NowDep, SettingsDep
 from gymtracker.auth.routes import Me, build_me
 from gymtracker.clientip import client_ip
 from gymtracker.db.engine import system_db, user_db
-from gymtracker.demo.service import create_demo_user, live_demo_count, lock_demo_creation
+from gymtracker.demo.service import (
+    discard_demo_user,
+    live_demo_count,
+    lock_demo_creation,
+    reserve_demo_user,
+    seed_demo_user,
+)
 from gymtracker.errors import ApiError
 from gymtracker.ratelimit import enforce
 
@@ -21,25 +27,31 @@ async def start_demo(
     """Give the visitor their own copy of the demo, expiring in 24 hours.
 
     No sign-in or CSRF token is needed: there is nothing to protect yet, and the limits are
-    5 demos per hour per address and `demo_max_live` alive at once (503 `demo_busy`). Creations
-    take a database lock, so the cap is strict.
+    5 demos per hour per address and `demo_max_live` alive at once (503 `demo_busy`). The cap is
+    strict: it is checked and the user inserted under a short database lock.
     """
     if not settings.demo_enabled:
         raise ApiError("demo_disabled", 404)
+    # Short transaction: the cap is checked and the user inserted under a lock, so the cap is
+    # strict, and the lock is released before the (slow) seeding starts.
     async with system_db() as db:
-        # Strict cap: creations take turns here. A full house is answered before the visitor's
-        # rate-limit token is spent, so "busy" does not also use up their hourly demos.
         await lock_demo_creation(db)
+        # A full house is answered before the visitor's rate-limit token is spent.
         if await live_demo_count(db, at) >= settings.demo_max_live:
             raise ApiError("demo_busy", 503)
         enforce(limits.demo_per_ip, client_ip(request))
-        user = await create_demo_user(db, at)
-        started = await sessions.create_session(
-            db, user, provider="demo", now=at, user_agent=request.headers.get("user-agent")
-        )
-        current = CurrentUser(
-            id=user.id, email=user.email, is_demo=True, csrf_token=started.csrf_token
-        )
+        user = await reserve_demo_user(db, at)
+    try:
+        async with system_db() as db:
+            await seed_demo_user(db, user, at)
+            started = await sessions.create_session(
+                db, user, provider="demo", now=at, user_agent=request.headers.get("user-agent")
+            )
+    except Exception:
+        # Expiry cleanup is the backstop if even this does not run (a crash between the two).
+        await discard_demo_user(user)
+        raise
+    current = CurrentUser(id=user.id, email=user.email, is_demo=True, csrf_token=started.csrf_token)
     sessions.set_session_cookie(response, started.cookie)
     async with user_db(current.id) as session:
         return await build_me(session, current)

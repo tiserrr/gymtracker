@@ -18,6 +18,7 @@ from gymtracker.audit.models import AuditLog
 from gymtracker.auth.models import AuthSession, LoginToken
 from gymtracker.config import Settings
 from gymtracker.db.engine import system_db
+from gymtracker.demo import service
 from gymtracker.demo.generator import build_demo_history
 from gymtracker.demo.service import cleanup_expired_demos, run_maintenance
 from gymtracker.main import create_app
@@ -249,6 +250,45 @@ async def test_demo_busy_when_too_many_live_demos(settings: Settings, clock: Fak
             # Expired demos do not count: once they are due, there is room again.
             clock.advance(hours=25)
             assert (await c.post(DEMO)).status_code == 200
+
+
+async def test_creation_lock_is_not_held_while_seeding(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Seeding takes over a second; other visitors must not queue behind it."""
+    seed = service._seed_history
+    free_during_seeding: list[bool] = []
+
+    async def probe_then_seed(db: Any, user_id: Any, now: datetime) -> None:
+        async with system_db() as other:  # another connection, like another request
+            got = await other.scalar(
+                select(func.pg_try_advisory_xact_lock(service.DEMO_CREATION_LOCK))
+            )
+        free_during_seeding.append(bool(got))
+        await seed(db, user_id, now)
+
+    monkeypatch.setattr(service, "_seed_history", probe_then_seed)
+    async with new_client(app) as http:
+        await start_demo(http)
+
+    assert free_during_seeding == [True]
+
+
+async def test_failed_seeding_leaves_no_demo_behind(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, owner_engine: AsyncEngine
+) -> None:
+    async def broken(*_: Any) -> None:
+        raise RuntimeError("seeding broke")
+
+    monkeypatch.setattr(service, "_seed_history", broken)
+    async with new_client(app) as http:
+        with pytest.raises(RuntimeError, match="seeding broke"):
+            await http.post(DEMO)
+
+    async with owner_engine.connect() as conn:
+        for table in ("users", "user_settings", "auth_sessions", "plans", "workout_sessions"):
+            count = (await conn.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()
+            assert count == 0, table
 
 
 # --- Expiry -------------------------------------------------------------------------------
