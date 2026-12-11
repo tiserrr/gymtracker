@@ -15,7 +15,7 @@
 // Set counts are left out in a deload week: today's workout has fewer sets than the plan, so
 // "the plan minus a set" cannot be told apart from the deload.
 import type { components } from "../../api/schema";
-import type { Block, WorkoutState } from "./workoutMachine";
+import { type Block, MAX_GROUP_ROUNDS, type WorkoutState } from "./workoutMachine";
 
 type Schemas = components["schemas"];
 type Workout = Schemas["Workout-Output"];
@@ -40,8 +40,9 @@ function prescriptions(block: Block, planned: SetPrescription[]): SetPrescriptio
   });
 }
 
+/** A group's rounds as performed, within what a plan allows (1 to 20), so it always validates. */
 function rounds(block: Block): number {
-  return block.members[0]!.sets.length;
+  return Math.min(MAX_GROUP_ROUNDS, Math.max(1, block.members[0]!.sets.length));
 }
 
 function performedItem(item: PlanItem, block: Block | undefined): PlanItem {

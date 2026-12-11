@@ -14,7 +14,7 @@ import { Sheet } from "../../components/Sheet";
 import { describeChange } from "../../lib/sentences";
 import { roundedMinutes } from "../../lib/time";
 import type { Units } from "../../lib/units";
-import { forgetSession, hasUnsynced } from "../../offline/queue";
+import { currentSessionId, forgetSession, hasUnsynced } from "../../offline/queue";
 import { syncNow } from "../../offline/sync";
 import { joinNames } from "./format";
 import { type ExpressedChange, planOps } from "./planOps";
@@ -31,7 +31,8 @@ interface FinishSummaryProps {
 
 /** Send what waits; true when the server has all of this workout. */
 async function synced(state: WorkoutState): Promise<boolean> {
-  await saveChange(null, state); // waits for any save still running; repeats stay synced
+  // Waits for any save still running (repeats stay synced). Not saved: not synced either.
+  if (!(await saveChange(null, state).then(() => true, () => false))) return false;
   await syncNow();
   return !(await hasUnsynced(state.sessionId));
 }
@@ -154,7 +155,9 @@ export function FinishSummary({ state, units }: FinishSummaryProps) {
     queryFn: async () => {
       // The summary is computed from what the server has: send everything first.
       if (!(await synced(state))) throw new NotSynced();
-      return api<SessionSummary>(`/api/v1/sessions/${state.sessionId}/summary`);
+      // The session may have a new id after an id conflict (offline/queue.ts).
+      const id = await currentSessionId(state.sessionId);
+      return api<SessionSummary>(`/api/v1/sessions/${id}/summary`);
     },
     retry: false,
   });

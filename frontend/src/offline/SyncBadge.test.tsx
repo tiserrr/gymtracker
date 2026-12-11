@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 
 import { SyncBadgeView } from "./SyncBadge";
 
-const synced = { pending: 0, failed: 0, stalled: false };
+const synced = { pending: 0, failed: 0, stalled: false, unsaved: false };
 
 test("says nothing when everything is synced", () => {
   render(<SyncBadgeView status={synced} online />);
@@ -30,4 +30,9 @@ test("offline: says so, and that what was logged will sync", () => {
 test("says when something could not be synced at all", () => {
   render(<SyncBadgeView status={{ ...synced, failed: 1 }} online />);
   expect(screen.getByRole("status")).toHaveTextContent("Some changes could not be synced");
+});
+
+test("says when a change could not even be saved on this phone", () => {
+  render(<SyncBadgeView status={{ ...synced, unsaved: true }} online />);
+  expect(screen.getByRole("status")).toHaveTextContent("Could not save on this phone");
 });

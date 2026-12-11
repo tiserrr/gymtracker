@@ -61,8 +61,16 @@ export function useWorkout(initial: WorkoutState) {
     }
     latest.current = after;
     setState(after);
-    const saved = saveChange(before, after);
-    if (event.type === "SET_DONE") void saved.then(syncNow);
+    // A failed save shows in the badge ("Could not save on this phone"); nothing to do here.
+    const saved = saveChange(before, after).then(
+      () => true,
+      () => false,
+    );
+    if (event.type === "SET_DONE") {
+      void saved.then((ok) => {
+        if (ok) void syncNow();
+      });
+    }
   }, []);
   return [state, dispatch] as const;
 }
@@ -79,7 +87,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   useEffect(() => {
     // Opening the workout: make sure the queue holds it and every set so far (versions the
     // server already has stay synced), then send whatever waits.
-    void saveChange(null, initial).then(syncNow);
+    void saveChange(null, initial).then(syncNow, () => undefined);
   }, [initial]);
 
   useWakeLock(state.status === "active");

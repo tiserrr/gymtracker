@@ -384,6 +384,29 @@ select {
   padding: var(--space-2) 0;
 }
 
+/* ---- Confirm sheet: a sheet over a dimmed screen ("Sign out anyway?"). */
+
+.confirm-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(28 46 70 / 45%);
+  color: var(--ink);
+}
+
+.confirm-layer__sheet {
+  width: min(100%, 520px);
+  margin-top: 0;
+  font-size: var(--text-base);
+}
+
+.confirm-layer__sheet .workout__actions {
+  margin-top: var(--space-5);
+}
+
 /* ---- App shell: bottom bar on the phone, dark sidebar from 900 px. */
 
 .skip-link {

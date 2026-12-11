@@ -1,3 +1,4 @@
+import { ApiErrorClass } from "../api/client";
 import type { components } from "../api/schema";
 import {
   createWorkout,
@@ -50,10 +51,16 @@ function fakeServer() {
     offline: false,
     /** The server stores the batch but the answer is lost on the way back. */
     loseAnswer: false,
+    /** Ids the server cannot validate: a request containing one is refused whole (422). */
+    invalid: new Set<string>(),
     bodies: [] as SyncIn[],
     async send(body: SyncIn): Promise<SyncResult> {
       server.bodies.push(body);
       if (server.offline) throw new Error("offline");
+      const ids = [...body.sessions.map((s) => s.id), ...body.sets.map((s) => s.id)];
+      if (ids.some((id) => server.invalid.has(id))) {
+        throw new ApiErrorClass("validation_error", 422);
+      }
       const accepted: string[] = [];
       const rejected: Rejected[] = [];
       for (const s of body.sessions) {
@@ -320,4 +327,36 @@ test("sends at most 500 sets per request", async () => {
 
   expect(server.bodies.map((b) => b.sets.length)).toEqual([500, 500, 201]);
   expect(server.sets.size).toBe(1201);
+});
+
+test("one item the server refuses as invalid does not hold back the others", async () => {
+  const server = fakeServer();
+  server.invalid.add("set-2");
+  const timers = fakeTimers();
+  const syncer = syncerFor(server, timers);
+  await queueWorkout(workout(3));
+
+  const outcome = await syncer.syncNow();
+
+  expect(outcome).toEqual({ reached: true, pending: 0, failed: 1 });
+  expect([...server.sets.keys()].sort()).toEqual(["set-1", "set-3"]);
+  expect(syncer.status()).toMatchObject({ failed: 1, stalled: false });
+  expect(timers.waiting()).toBeUndefined(); // no back-off: the server answered
+});
+
+test("a set for a session deleted on the server sends the session again, once", async () => {
+  const server = fakeServer();
+  const state = workout(1);
+  await queueWorkout(state);
+  const syncer = syncerFor(server);
+  await syncer.syncNow();
+
+  server.sessions.clear(); // deleted on the server (no tombstone)
+  server.sets.clear();
+  const edited = reduce(state, { type: "SET_NOTE", setId: "set-1", note: "again" }, T0 + 90_000);
+  await saveSet("s-1", edited.sets["set-1"]!);
+
+  expect(await syncer.syncNow()).toEqual({ reached: true, pending: 0, failed: 0 });
+  expect([...server.sessions.keys()]).toEqual(["s-1"]);
+  expect([...server.sets.keys()]).toEqual(["set-1"]);
 });

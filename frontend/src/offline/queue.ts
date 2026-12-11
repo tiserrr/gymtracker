@@ -140,38 +140,90 @@ export async function hasUnsynced(sessionId: string): Promise<boolean> {
   return record?.synced === 0 || sets.some((s) => s.synced === 0);
 }
 
-/** Drop a workout and its sets from this device (the server has them, or deleted them). */
-export async function forgetSession(sessionId: string): Promise<void> {
-  const tx = (await db()).transaction(["sessions", "sets"], "readwrite");
-  const ids = await tx.objectStore("sets").index("sessionId").getAllKeys(sessionId);
-  await Promise.all([
-    tx.objectStore("sessions").delete(sessionId),
-    ...ids.map((id) => tx.objectStore("sets").delete(id)),
-  ]);
-  await tx.done;
-  changed();
+/** The id a session has now (after an `id_conflict` rename), or the id itself. */
+export async function currentSessionId(sessionId: string): Promise<string> {
+  return currentId((await db()).transaction("meta").store, sessionId);
 }
 
-/** Health consent withdrawn: no pain score stays on this device (spec §11). */
-export async function dropAllPain(): Promise<void> {
-  const tx = (await db()).transaction("sets", "readwrite");
-  for await (const cursor of tx.store) {
-    if (cursor.value.set.pain !== null) {
-      await cursor.update({ ...cursor.value, set: { ...cursor.value.set, pain: null } });
-    }
+/**
+ * Drop a workout and its sets from this device (the server has them, or deleted them), and the
+ * `renamed:` pointers to any of them: nothing is left for an old id to point at.
+ */
+export async function forgetSession(sessionId: string): Promise<void> {
+  const tx = (await db()).transaction(["sessions", "sets", "meta"], "readwrite");
+  const meta = tx.objectStore("meta");
+  const id = await currentId(meta, sessionId);
+  const setIds = await tx.objectStore("sets").index("sessionId").getAllKeys(id);
+  await tx.objectStore("sessions").delete(id);
+  for (const setId of setIds) await tx.objectStore("sets").delete(setId);
+  const gone = new Set<unknown>([id, ...setIds]);
+  for await (const cursor of meta.iterate(IDBKeyRange.bound("renamed:", "renamed:\uffff"))) {
+    if (gone.has(cursor.value)) await cursor.delete();
   }
   await tx.done;
   changed();
 }
 
+const PAIN_KEYS = new Set(["pain", "max_pain", "last_max_pain"]);
+
+/** A copy with every pain score (at any depth) set to null. */
+function withoutPain<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(withoutPain) as T;
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, v]) => [key, PAIN_KEYS.has(key) ? null : withoutPain(v)]),
+  ) as T;
+}
+
+/**
+ * Health consent withdrawn: no pain score stays on this device (spec §11), neither in logged
+ * sets nor in last time's sets inside prepared workouts. Cached prepared workouts are dropped
+ * (Today prepares them again); stored workouts keep theirs, with pain removed.
+ */
+export async function dropAllHealthData(): Promise<void> {
+  const tx = (await db()).transaction(["sets", "sessions", "prepared"], "readwrite");
+  for await (const cursor of tx.objectStore("sets")) {
+    await cursor.update(withoutPain(cursor.value));
+  }
+  for await (const cursor of tx.objectStore("sessions")) {
+    await cursor.update(withoutPain(cursor.value));
+  }
+  await tx.objectStore("prepared").clear();
+  await tx.done;
+  changed();
+}
+
+/** Logged sets that have not reached the server (waiting, or refused): lost if cleared now. */
+export async function unsyncedSets(): Promise<number> {
+  return (await db()).countFromIndex("sets", "synced", 0);
+}
+
 // ---- Used by sync.ts once the server has answered
+
+// Each of these reads, compares and writes in one transaction, so a save made while the answer
+// is being recorded is either before it (and the stamps differ) or after it: never overwritten.
 
 /** The server has this version of the session (a newer save meanwhile stays pending). */
 export async function settleSession(id: string, stamp: number, failed: string | null) {
-  const database = await db();
-  const record = await database.get("sessions", id);
-  if (!record || record.state.sessionUpdatedAt !== stamp) return;
-  await database.put("sessions", { ...record, synced: failed ? 0 : 1, failed });
+  const tx = (await db()).transaction("sessions", "readwrite");
+  const record = await tx.store.get(id);
+  if (record && record.state.sessionUpdatedAt === stamp) {
+    await tx.store.put({ ...record, synced: failed ? 0 : 1, failed });
+  }
+  await tx.done;
+}
+
+/**
+ * A set was refused because the server has no such session (deleted there, or never arrived):
+ * send the session again, once. False if it was already sent again, or is not on this device.
+ */
+export async function resendSession(sessionId: string): Promise<boolean> {
+  const tx = (await db()).transaction("sessions", "readwrite");
+  const record = await tx.store.get(sessionId);
+  const again = !!record && !record.resent && record.failed === null;
+  if (record && again) await tx.store.put({ ...record, synced: 0, resent: true });
+  await tx.done;
+  return again;
 }
 
 /**
@@ -183,17 +235,19 @@ export async function settleSet(
   sent: { stamp: number; sessionId: string },
   answer: { failed: string | null; dropPain: boolean },
 ) {
-  const database = await db();
-  const record = await database.get("sets", id);
-  if (!record) return;
-  const set = answer.dropPain ? { ...record.set, pain: null } : record.set;
-  if (record.set.updatedAt !== sent.stamp || record.sessionId !== sent.sessionId) {
-    // Changed meanwhile: still pending, but a dropped pain score must not come back.
-    if (answer.dropPain) await database.put("sets", { ...record, set });
-    return;
+  const tx = (await db()).transaction("sets", "readwrite");
+  const record = await tx.store.get(id);
+  if (record) {
+    const set = answer.dropPain ? { ...record.set, pain: null } : record.set;
+    if (record.set.updatedAt === sent.stamp && record.sessionId === sent.sessionId) {
+      const synced = answer.failed ? 0 : 1;
+      await tx.store.put({ ...record, set, synced, failed: answer.failed });
+    } else if (answer.dropPain) {
+      // Changed meanwhile: still pending, but a dropped pain score must not come back.
+      await tx.store.put({ ...record, set });
+    }
   }
-  const synced = answer.failed ? 0 : 1;
-  await database.put("sets", { ...record, set, synced, failed: answer.failed });
+  await tx.done;
 }
 
 /**

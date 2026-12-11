@@ -32,6 +32,8 @@ interface SyncFields {
 export interface SessionRecord extends SyncFields {
   id: string;
   state: StoredWorkout;
+  /** Sent again once already because the server had lost it (`unknown_session`). */
+  resent?: boolean;
 }
 
 export interface SetRecord extends SyncFields {

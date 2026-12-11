@@ -34,9 +34,11 @@ export const NETWORK_ERROR = "network";
 
 const PUBLIC_PATHS = ["/sign-in", "/auth/verify", "/privacy"];
 
-// "offlineFirst": every request is tried once even when the browser says it is offline, instead
-// of TanStack Query pausing it until the network returns. The app answers offline itself (the
-// remembered user, today's kept answer, prepared workouts in IndexedDB); only retries wait.
+// "offlineFirst": the first attempt runs even when the browser says it is offline (the default,
+// "online", would pause it until the network returns, so starting a workout offline hung). The
+// app answers offline itself: the remembered user, today's kept answer, prepared workouts in
+// IndexedDB. Retries still pause while offline, so a query with no offline answer (and retries
+// left) shows its loading state until the network is back, rather than an error.
 let queryClient = new QueryClient({
   defaultOptions: {
     queries: { networkMode: "offlineFirst" },
@@ -86,6 +88,23 @@ async function readError(response: Response): Promise<ApiErrorClass> {
   return new ApiErrorClass("http_error", response.status);
 }
 
+/**
+ * The CSRF token from the cached `Me`. A `Me` remembered offline has none (no token is stored on
+ * the device): ask the server again before the write, so it does not fail with a 403.
+ */
+async function csrfToken(): Promise<string | null> {
+  const me = queryClient.getQueryData<Me | null>(ME_KEY);
+  if (!me) return null;
+  if (me.csrf_token) return me.csrf_token;
+  try {
+    const fresh = await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true });
+    queryClient.setQueryData(ME_KEY, fresh);
+    return fresh.csrf_token;
+  } catch {
+    return null; // still offline or signed out: the write fails on its own terms
+  }
+}
+
 export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   const { json, allowUnauthenticated = false, headers: extraHeaders, ...rest } = init;
   const method = (rest.method ?? "GET").toUpperCase();
@@ -95,9 +114,9 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
   if (method !== "GET" && method !== "HEAD") {
-    const me = queryClient.getQueryData<Me | null>(ME_KEY);
-    if (me) {
-      headers.set("X-CSRF-Token", me.csrf_token);
+    const token = await csrfToken();
+    if (token) {
+      headers.set("X-CSRF-Token", token);
     }
   }
 

@@ -2,7 +2,7 @@
 import { QueryClient } from "@tanstack/react-query";
 
 import { createWorkout, reduce } from "../features/workout/workoutMachine";
-import { cachePrepared, rememberedUser } from "../offline/db";
+import { cachePrepared, db, rememberedUser } from "../offline/db";
 import { counts, loadSession, saveSession, saveSet } from "../offline/queue";
 import { fakeMe, json, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
@@ -10,8 +10,10 @@ import { ME_KEY, setQueryClient } from "./client";
 import {
   deleteAccount,
   meQuery,
+  prepareQuery,
   signOut,
   todayQuery,
+  UnsyncedWork,
   withdrawHealthConsent,
 } from "./queries";
 
@@ -26,14 +28,30 @@ beforeEach(() => {
   setQueryClient(client);
 });
 
+/** Last time's sets with a pain score, as `prepare` answers for a user with consent. */
+function preparedWithPain() {
+  const workout = benchWorkout();
+  const last = workout.items[0]!.last!;
+  workout.items[0]!.last = { ...last, sets: last.sets.map((s) => ({ ...s, pain: 5 })) };
+  return workout;
+}
+
 async function workoutWithPain() {
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: preparedWithPain() });
   state = reduce(state, { type: "START" }, T0);
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
   state = reduce(state, { type: "SET_PAIN", setId: "set-1", value: 4 }, T0 + 40_000);
   await saveSession(state);
   await saveSet("s-1", state.sets["set-1"]!);
-  await cachePrepared("plan-1", "w-a", benchWorkout());
+  await cachePrepared("plan-1", "w-a", preparedWithPain());
+}
+
+/** Every value stored in IndexedDB, as text. */
+async function everythingStored(): Promise<string> {
+  const store = await db();
+  const names = ["prepared", "sessions", "sets", "meta"] as const;
+  const all = await Promise.all(names.map((name) => store.getAll(name)));
+  return JSON.stringify(all);
 }
 
 test("without signal, the app still knows who is signed in, but keeps no token", async () => {
@@ -68,16 +86,31 @@ test("without signal, Today answers with what it said earlier the same day", asy
   expect(await client.fetchQuery({ ...todayQuery, staleTime: 0 })).toEqual(today);
 });
 
-test("signing out clears everything this device holds", async () => {
+test("signing out refuses while sets have not reached the server", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  await workoutWithPain();
+  const fetchMock = stubFetch({
+    "GET /api/v1/auth/me": offline, // the last try to sync fails
+    "POST /api/v1/sync": offline,
+  });
+
+  const refused = await signOut().catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(UnsyncedWork);
+  expect((refused as UnsyncedWork).count).toBe(1);
+  expect(await loadSession("s-1")).not.toBeNull();
+  expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContain("/api/v1/auth/logout");
+});
+
+test("signing out anyway clears everything this device holds", async () => {
   client.setQueryData(ME_KEY, fakeMe);
   await workoutWithPain();
   stubFetch({
-    "GET /api/v1/auth/me": offline, // the last try to sync fails: cleared all the same
+    "GET /api/v1/auth/me": offline,
     "POST /api/v1/sync": offline,
     "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }),
   });
 
-  await signOut();
+  await signOut({ discardUnsynced: true });
   expect(await loadSession("s-1")).toBeNull();
   expect(await counts()).toEqual({ pending: 0, failed: 0 });
   expect(await rememberedUser()).toBeUndefined();
@@ -105,8 +138,12 @@ test("withdrawing health consent removes pain scores from this device", async ()
     "GET /api/v1/auth/me": () => json(fakeMe),
   });
 
+  client.setQueryData(prepareQuery("plan-1", "w-a").queryKey, preparedWithPain());
+
   await withdrawHealthConsent();
   expect((await loadSession("s-1"))!.sets["set-1"]!.pain).toBeNull();
+  expect(await everythingStored()).not.toMatch(/"(pain|max_pain|last_max_pain)":\s*\d/);
+  expect(client.getQueryData(prepareQuery("plan-1", "w-a").queryKey)).toBeUndefined();
 });
 
 test("deleting the account clears everything this device holds", async () => {

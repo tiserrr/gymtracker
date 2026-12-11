@@ -9,6 +9,7 @@ import {
   changedSets,
   createWorkout,
   currentStep,
+  MAX_GROUP_ROUNDS,
   reduce,
   type WorkoutEvent,
   type WorkoutState,
@@ -326,4 +327,36 @@ test("events that do not apply leave the state alone", () => {
   const state = start();
   const ignored: WorkoutEvent[] = [{ type: "REST_SKIP" }, { type: "REST_ADD_30" }];
   for (const event of ignored) expect(reduce(state, event, T0 + 1)).toBe(state);
+});
+
+test("a superset or circuit cannot grow past the plan's 20 rounds", () => {
+  const member = (id: string, exercise: string) => ({
+    id,
+    exercise,
+    cues: "",
+    side: null,
+    target: { kind: "reps" as const, min: 12, max: 15 },
+    weight_kg: "20.000",
+  });
+  const workout = prepared(
+    [
+      {
+        type: "group",
+        id: "g-1",
+        kind: "superset",
+        rounds: 19,
+        rest_after_round_s: 60,
+        members: [member("m-a", "cable_row"), member("m-b", "pushdown")],
+      },
+    ],
+    [
+      preparedItem("m-a", "cable_row", "Cable row", { group_id: "g-1" }),
+      preparedItem("m-b", "pushdown", "Pushdown", { group_id: "g-1" }),
+    ],
+  );
+  const state = reduce(start(workout), { type: "ADD_SET", setKey: "r20" }, T0 + 1_000);
+  expect(state.blocks[0]!.members[0]!.sets).toHaveLength(20);
+  const capped = reduce(state, { type: "ADD_SET", setKey: "r21" }, T0 + 2_000);
+  expect(capped).toBe(state);
+  expect(MAX_GROUP_ROUNDS).toBe(20);
 });

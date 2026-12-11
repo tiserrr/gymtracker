@@ -105,3 +105,47 @@ test("a move is listed once, for the exercise the user moved", () => {
   const state = workoutAfter([{ type: "MOVE_ITEM", itemId: "i-bench", toIndex: 2 }]);
   expect(planOps(state).changes).toEqual([{ type: "move", itemId: "i-bench" }]);
 });
+
+test("the snapshot keeps a group's rounds within what a plan allows (1 to 20)", () => {
+  const member = (id: string, exercise: string) => ({
+    id,
+    exercise,
+    cues: "",
+    side: null,
+    target: { kind: "reps" as const, min: 12, max: 15 },
+    weight_kg: "20.000",
+  });
+  const workout = prepared(
+    [
+      {
+        type: "group",
+        id: "g-1",
+        kind: "superset",
+        rounds: 2,
+        rest_after_round_s: 60,
+        members: [member("m-a", "cable_row"), member("m-b", "pushdown")],
+      },
+    ],
+    [
+      preparedItem("m-a", "cable_row", "Cable row", { group_id: "g-1" }),
+      preparedItem("m-b", "pushdown", "Pushdown", { group_id: "g-1" }),
+    ],
+  );
+  const state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: workout });
+  const withRounds = (n: number) => ({
+    ...state,
+    blocks: state.blocks.map((b) => ({
+      ...b,
+      members: b.members.map((m) => ({
+        ...m,
+        sets: Array.from({ length: n }, (_, i) => ({ ...m.sets[0]!, key: `${m.itemId}:${i}` })),
+      })),
+    })),
+  });
+  const roundsIn = (n: number) => {
+    const item = performedSnapshot(withRounds(n)).sections![0]!.items![0]!;
+    return item.type === "group" ? item.rounds : null;
+  };
+  expect(roundsIn(0)).toBe(1);
+  expect(roundsIn(25)).toBe(20);
+});

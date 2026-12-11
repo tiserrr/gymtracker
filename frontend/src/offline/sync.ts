@@ -7,7 +7,13 @@
 //   health_consent_required   -> stored without its pain score: drop the pain score here too
 //   id_conflict               -> the id is someone else's: give it a new id and send it again,
 //                                once; a second conflict marks it failed (no loop)
+//   unknown_session (a set)   -> the server lost its session (deleted there): send the session
+//                                again, once, then the set
 //   any other code            -> failed for good, shown by the badge
+//
+// A whole request refused as invalid (a 4xx other than 401/403/408/429, e.g. 422) is split in
+// halves and sent again, down to the single item at fault, which is marked failed "invalid";
+// everything else still goes. Only a network failure or a 5xx makes the syncer back off.
 //
 // Sending twice is safe: the server keeps one row per id and the newest `client_updated_at`.
 //
@@ -15,7 +21,7 @@
 // every 30 s while something is pending, and on start. If the network fails, it backs off
 // exponentially from 2 s to 5 min, with jitter so phones that regain signal together do not
 // all retry in the same second. Timers, randomness and ids are injected, so tests drive them.
-import { api, getQueryClient, ME_KEY, type Me } from "../api/client";
+import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me } from "../api/client";
 import type { components } from "../api/schema";
 import { performedSnapshot } from "../features/workout/planOps";
 import type { LoggedSet } from "../features/workout/workoutMachine";
@@ -28,6 +34,7 @@ import {
   queueChanged,
   renameSession,
   renameSet,
+  resendSession,
   settleSession,
   settleSet,
 } from "./queue";
@@ -105,11 +112,13 @@ export interface SyncDeps {
   newId(): string;
 }
 
-/** What the badge shows: counts, and whether the last attempt failed to reach the server. */
+/** What the badge shows: counts, whether the last attempt failed to reach the server, and
+ * whether the last change could not even be saved on this phone. */
 export interface SyncStatus {
   pending: number;
   failed: number;
   stalled: boolean;
+  unsaved: boolean;
 }
 
 export interface SyncOutcome {
@@ -129,6 +138,21 @@ export function backoffMs(failures: number, random: number): number {
 interface Batch {
   sessions: SessionRecord[];
   sets: SetRecord[];
+}
+
+/** The server understood the request and refused it (not: offline, signed out, busy, broken). */
+function isRefusal(error: unknown): boolean {
+  if (!(error instanceof ApiErrorClass)) return false;
+  return error.status >= 400 && error.status < 500 && ![401, 403, 408, 429].includes(error.status);
+}
+
+function halves({ sessions, sets }: Batch): Batch[] {
+  const items = [...sessions.map((s) => ({ s })), ...sets.map((t) => ({ t }))];
+  const middle = Math.ceil(items.length / 2);
+  return [items.slice(0, middle), items.slice(middle)].map((part) => ({
+    sessions: part.flatMap((i) => ("s" in i ? [i.s] : [])),
+    sets: part.flatMap((i) => ("t" in i ? [i.t] : [])),
+  }));
 }
 
 /** Sessions first (100 per request), then sets (500 per request) with the last sessions. */
@@ -153,14 +177,15 @@ export function createSyncer(deps: SyncDeps) {
   let timer: unknown = null;
   let running: Promise<SyncOutcome> | null = null;
   let again = false;
-  let current: SyncStatus = { pending: 0, failed: 0, stalled: false };
+  let current: SyncStatus = { pending: 0, failed: 0, stalled: false, unsaved: false };
   const listeners = new Set<() => void>();
 
   function publish(next: SyncStatus) {
     if (
       next.pending === current.pending &&
       next.failed === current.failed &&
-      next.stalled === current.stalled
+      next.stalled === current.stalled &&
+      next.unsaved === current.unsaved
     ) {
       return;
     }
@@ -200,6 +225,8 @@ export function createSyncer(deps: SyncDeps) {
         await settleSet(id, sent, { failed: null, dropPain });
       } else if (got.includes("id_conflict")) {
         await renameSet(id, deps.newId());
+      } else if (got.includes("unknown_session") && (await resendSession(sessionId))) {
+        // Left pending: it goes again in the next round, after its session.
       } else if (got.length > 0) {
         await settleSet(id, sent, { failed: got[0]!, dropPain: false });
       }
@@ -216,14 +243,37 @@ export function createSyncer(deps: SyncDeps) {
         waiting = await pending(); // `ready` may have cleared another user's data
       }
       for (const batch of batches(waiting)) {
-        const answer = await deps.send({
-          sessions: batch.sessions.map((r) => toSessionUpsert(r.state)),
-          sets: batch.sets.map((r) => toSetUpsert(r.set, r.sessionId)),
-        });
-        await settle(batch, answer);
+        await sendBatch(batch);
         queueChanged();
       }
     }
+  }
+
+  /** Send one batch; if the server refuses it as invalid, find the item at fault by halving. */
+  async function sendBatch(batch: Batch): Promise<void> {
+    let answer: SyncAnswer;
+    try {
+      answer = await deps.send({
+        sessions: batch.sessions.map((r) => toSessionUpsert(r.state)),
+        sets: batch.sets.map((r) => toSetUpsert(r.set, r.sessionId)),
+      });
+    } catch (error) {
+      if (!isRefusal(error)) throw error;
+      if (batch.sessions.length + batch.sets.length > 1) {
+        for (const half of halves(batch)) await sendBatch(half);
+        return;
+      }
+      const invalid = "invalid";
+      for (const { id, state } of batch.sessions) {
+        await settleSession(id, state.sessionUpdatedAt, invalid);
+      }
+      for (const { id, set, sessionId } of batch.sets) {
+        const sent = { stamp: set.updatedAt, sessionId };
+        await settleSet(id, sent, { failed: invalid, dropPain: false });
+      }
+      return;
+    }
+    await settle(batch, answer);
   }
 
   function syncNow(): Promise<SyncOutcome> {
@@ -245,7 +295,7 @@ export function createSyncer(deps: SyncDeps) {
         }
       } while (again && reached);
       const left = await counts();
-      publish({ ...left, stalled: !reached });
+      publish({ ...left, stalled: !reached, unsaved: current.unsaved });
       if (!reached) wakeIn(backoffMs(failures, deps.random()));
       else if (left.pending > 0) wakeIn(POLL_MS);
       else cancelTimer();
@@ -260,7 +310,11 @@ export function createSyncer(deps: SyncDeps) {
     /** Something was queued: make sure it goes within 30 s, and refresh the counts. */
     nudge() {
       if (timer === null && running === null) wakeIn(POLL_MS);
-      void counts().then((c) => publish({ ...c, stalled: current.stalled }));
+      void counts().then((c) => publish({ ...current, ...c }));
+    },
+    /** Whether the last change was saved on this phone (IndexedDB can fail: full, blocked). */
+    saved(ok: boolean) {
+      publish({ ...current, unsaved: !ok });
     },
     /** The network is back: forget the back-off and try now. */
     retryNow() {
@@ -271,7 +325,7 @@ export function createSyncer(deps: SyncDeps) {
     reset() {
       cancelTimer();
       failures = 0;
-      publish({ pending: 0, failed: 0, stalled: false });
+      publish({ pending: 0, failed: 0, stalled: false, unsaved: false });
     },
     status: (): SyncStatus => current,
     subscribe(listener: () => void) {

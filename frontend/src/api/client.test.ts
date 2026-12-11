@@ -95,3 +95,17 @@ test("204 has no body", async () => {
   stubResponse(new Response(null, { status: 204 }));
   await expect(api("/api/v1/sessions/x", { method: "DELETE" })).resolves.toBeUndefined();
 });
+
+test("a remembered Me without a CSRF token is fetched again before a write", async () => {
+  queryClient.setQueryData(ME_KEY, { ...fakeMe, csrf_token: "" });
+  const fetchMock = vi.fn(async (path: string) =>
+    path === "/api/v1/auth/me" ? json(fakeMe) : json({ accepted_ids: [], rejected: [] }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+
+  await api("/api/v1/sync", { method: "POST", json: { sets: [] } });
+
+  expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(["/api/v1/auth/me", "/api/v1/sync"]);
+  const init = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+  expect((init[1].headers as Headers).get("X-CSRF-Token")).toBe("csrf-test-token");
+});

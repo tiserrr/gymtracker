@@ -3,12 +3,14 @@ import { createWorkout, reduce, type WorkoutState } from "../features/workout/wo
 import { clearOfflineData, db, LEGACY_WORKOUT_PREFIX } from "./db";
 import {
   counts,
-  dropAllPain,
+  dropAllHealthData,
   forgetSession,
   loadSession,
   pending,
+  renameSet,
   saveSession,
   saveSet,
+  settleSet,
 } from "./queue";
 
 const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
@@ -59,7 +61,7 @@ test("withdrawn consent removes every pain score from this device", async () => 
   await saveSession(state);
   await saveSet("s-1", state.sets["set-1"]!);
 
-  await dropAllPain();
+  await dropAllHealthData();
   expect((await loadSession("s-1"))?.sets["set-1"]?.pain).toBeNull();
 });
 
@@ -88,4 +90,35 @@ test("clearing offline data empties every store and the old localStorage copies"
   expect(localStorage.getItem(`${LEGACY_WORKOUT_PREFIX}s-1`)).toBeNull();
   // Not workout data: a device preference stays.
   expect(localStorage.getItem("gt.rest-sound-off")).toBe("1");
+});
+
+test("an edit saved while the server's answer is being recorded stays pending", async () => {
+  const state = oneSetLogged();
+  const sent = state.sets["set-1"]!;
+  await saveSet("s-1", sent);
+  const edited = reduce(state, { type: "SET_NOTE", setId: "set-1", note: "late" }, T0 + 50_000);
+
+  // Both start together: the answer for the old version must not overwrite the new one.
+  await Promise.all([
+    settleSet(
+      "set-1",
+      { stamp: sent.updatedAt, sessionId: "s-1" },
+      { failed: null, dropPain: false },
+    ),
+    saveSet("s-1", edited.sets["set-1"]!),
+  ]);
+
+  const waiting = await pending();
+  expect(waiting.sets.map((r) => r.set.note)).toEqual(["late"]);
+});
+
+test("a renamed id's pointer goes when its workout is forgotten", async () => {
+  const state = oneSetLogged();
+  await saveSession(state);
+  await saveSet("s-1", state.sets["set-1"]!);
+  await renameSet("set-1", "set-1b");
+
+  await forgetSession("s-1");
+  const keys = await (await db()).getAllKeys("meta");
+  expect(keys.filter((k) => String(k).startsWith("renamed:"))).toEqual([]);
 });

@@ -9,6 +9,7 @@ import { api, ApiErrorClass, getQueryClient, NETWORK_ERROR } from "../../api/cli
 import { prepareQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { cachedPrepared, cachePrepared, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
+import { syncer } from "../../offline/sync";
 import {
   forgetSession,
   listWorkouts,
@@ -46,7 +47,11 @@ export function saveChange(before: WorkoutState | null, after: WorkoutState): Pr
     await saveSession(after);
     for (const set of sets) await saveSet(after.sessionId, set);
   });
-  writing = next.catch(() => {}); // one failed save must not block the next
+  // The badge says when saving on the phone failed; one failed save must not block the next.
+  writing = next.then(
+    () => syncer.saved(true),
+    () => syncer.saved(false),
+  );
   return next;
 }
 
@@ -98,16 +103,19 @@ export async function migrateLegacyWorkouts(): Promise<void> {
     if (key?.startsWith(LEGACY_WORKOUT_PREFIX)) keys.push(key);
   }
   for (const key of keys) {
+    type Legacy = { version: number; state: WorkoutState } | null;
+    let saved: Legacy = null;
     try {
-      const saved = JSON.parse(localStorage.getItem(key) ?? "null") as {
-        version: number;
-        state: WorkoutState;
-      } | null;
-      if (saved?.version === 1) await saveChange(null, saved.state);
+      saved = JSON.parse(localStorage.getItem(key) ?? "null") as Legacy;
     } catch {
       // Unreadable: nothing to rescue.
     }
-    localStorage.removeItem(key);
+    try {
+      if (saved?.version === 1) await saveChange(null, saved.state);
+      localStorage.removeItem(key); // only once IndexedDB has it
+    } catch {
+      // Not saved: keep the old copy and try again on the next start.
+    }
   }
 }
 

@@ -3,7 +3,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { clearOfflineData, getMeta, rememberedUser, rememberUser, setMeta } from "../offline/db";
-import { dropAllPain } from "../offline/queue";
+import { dropAllHealthData, unsyncedSets } from "../offline/queue";
 import { syncer } from "../offline/sync";
 import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
 import type { components } from "./schema";
@@ -73,22 +73,41 @@ async function forgetEverything(): Promise<void> {
   client.setQueryData(ME_KEY, null);
 }
 
-/** Sign out (also how a visitor leaves the demo). */
-export async function signOut(): Promise<void> {
+/** Signing out would delete `count` logged sets that never reached the server. */
+export class UnsyncedWork extends Error {
+  readonly count: number;
+
+  constructor(count: number) {
+    super("unsynced_work");
+    this.name = "UnsyncedWork";
+    this.count = count;
+  }
+}
+
+/**
+ * Sign out (also how a visitor leaves the demo). Signing out clears this device, so the next
+ * person on it sees nothing. Sets logged offline are sent first; if some still have not reached
+ * the server, this throws `UnsyncedWork` unless the user chose `discardUnsynced`.
+ */
+export async function signOut({ discardUnsynced = false } = {}): Promise<void> {
+  await syncer.syncNow();
+  const unsynced = await unsyncedSets();
+  if (unsynced > 0 && !discardUnsynced) throw new UnsyncedWork(unsynced);
   try {
-    // Last chance to send sets logged offline; what cannot be sent is cleared all the same, so
-    // the next person on this device sees none of it.
-    await syncer.syncNow();
     await api<void>("/api/v1/auth/logout", { method: "POST", allowUnauthenticated: true });
   } finally {
     await forgetEverything();
   }
 }
 
-/** Withdraw health consent: the server deletes pain scores, and so does this device. */
+/**
+ * Withdraw health consent: the server deletes pain scores, and so does this device, everywhere
+ * it keeps one (logged sets, last time inside prepared workouts, the prepare cache).
+ */
 export async function withdrawHealthConsent(): Promise<void> {
   await api<void>("/api/v1/me/consent/health", { method: "DELETE" });
-  await dropAllPain();
+  await dropAllHealthData();
+  getQueryClient().removeQueries({ queryKey: ["prepare"] });
   await getQueryClient().fetchQuery({ ...meQuery, staleTime: 0 });
 }
 

@@ -41,6 +41,8 @@ export type Phase = "lift" | "rest" | "done";
 /** Spec §9.4 and the time prediction (WARMUP_REST_S): the pause after a warm-up set. */
 export const WARMUP_REST_S = 60;
 const REST_ADD_MS = 30_000;
+/** The plan document's upper bound for a group's rounds (backend plans/document.py). */
+export const MAX_GROUP_ROUNDS = 20;
 /** The API's upper bound for `rest_taken_s` (two hours). */
 const MAX_REST_S = 7200;
 
@@ -540,6 +542,8 @@ function addSet(state: WorkoutState, setKey: string, now: number): WorkoutState 
   const index = currentBlockIndex(state);
   const block = state.blocks[index];
   if (!block) return state;
+  // A group's rounds are capped by the plan format; a longer one could never be synced.
+  if (block.group && block.members[0]!.sets.length >= MAX_GROUP_ROUNDS) return state;
   const members = block.members.map((m, mi) => {
     const working = m.sets.filter((s) => s.kind === "working");
     const model = working[working.length - 1];

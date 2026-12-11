@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 
 export type ButtonVariant = "main" | "secondary" | "quiet";
 
@@ -8,6 +8,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   block?: boolean;
   /** Shows the label as busy and ignores clicks, but stays focusable and announced. */
   busy?: boolean;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /** The class list for a button-styled element, so links can look like buttons. */

@@ -242,6 +242,14 @@
   "sync": {
     "offline": "Offline",
     "waiting": "Saved on this phone, will sync",
-    "failed": "Some changes could not be synced"
+    "failed": "Some changes could not be synced",
+    "unsaved": "Could not save on this phone"
+  },
+  "sign_out": {
+    "unsynced_one": "{{count}} set has not reached the server yet. Signing out deletes it from this phone.",
+    "unsynced_other": "{{count}} sets have not reached the server yet. Signing out deletes them from this phone.",
+    "keep": "Keep",
+    "anyway": "Sign out anyway",
+    "failed": "Could not sign out. Try again."
   }
 }
