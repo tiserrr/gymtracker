@@ -1,0 +1,168 @@
+// The route tree, written out in code so it reads top to bottom.
+//
+//   /sign-in, /auth/verify, /privacy       public
+//   (authed)                               must be signed in, else -> /sign-in
+//     /onboarding                          only while the terms are not yet accepted
+//     (shell)                              terms accepted, else -> /onboarding; AppShell frame
+//       /, /workout/$sessionId, /plan, /plan/$planId, /plan/$planId/history,
+//       /exercises, /exercises/$slug, /progress, /settings, /rehab, /agents
+//
+// Guards read `Me` through the query cache (`ensureQueryData`), so a guard and the screens
+// share one request and one answer.
+import type { QueryClient } from "@tanstack/react-query";
+import {
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  type ErrorComponentProps,
+  Outlet,
+  redirect,
+  type RouterHistory,
+  useRouter,
+} from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
+
+import { meQuery } from "./api/queries";
+import { AppShell } from "./components/AppShell";
+import { EmptyState } from "./components/EmptyState";
+import { ErrorState } from "./components/ErrorState";
+import { Onboarding } from "./features/auth/Onboarding";
+import { SignIn } from "./features/auth/SignIn";
+import { Verify } from "./features/auth/Verify";
+import {
+  BuildingPlaceholder,
+  LaterPlaceholder,
+  SettingsPlaceholder,
+  TodayPlaceholder,
+} from "./features/placeholders/Placeholders";
+import { Privacy } from "./features/privacy/Privacy";
+
+interface RouterContext {
+  queryClient: QueryClient;
+}
+
+function RouteError({ reset }: ErrorComponentProps) {
+  const { t } = useTranslation();
+  const router = useRouter();
+  return (
+    <main className="route-message">
+      <ErrorState
+        headingLevel={1}
+        body={t("errors.network")}
+        onRetry={() => {
+          reset();
+          void router.invalidate();
+        }}
+      />
+    </main>
+  );
+}
+
+function NotFound() {
+  const { t } = useTranslation();
+  return (
+    <main className="route-message">
+      <EmptyState headingLevel={1} title={t("errors.not_found")} />
+    </main>
+  );
+}
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: Outlet,
+  errorComponent: RouteError,
+  notFoundComponent: NotFound,
+});
+
+// ---- Public
+
+const signInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/sign-in",
+  beforeLoad: async ({ context }) => {
+    if (await context.queryClient.ensureQueryData(meQuery)) throw redirect({ to: "/" });
+  },
+  component: SignIn,
+});
+
+const verifyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/auth/verify",
+  component: Verify,
+});
+
+const privacyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/privacy",
+  component: Privacy,
+});
+
+// ---- Signed in
+
+const authedRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: "authed",
+  beforeLoad: async ({ context }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery);
+    if (!me) throw redirect({ to: "/sign-in" });
+    return { me };
+  },
+});
+
+const onboardingRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/onboarding",
+  beforeLoad: ({ context }) => {
+    if (!context.me.needs_terms) throw redirect({ to: "/" });
+  },
+  component: Onboarding,
+});
+
+const shellRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  id: "shell",
+  beforeLoad: ({ context }) => {
+    if (context.me.needs_terms) throw redirect({ to: "/onboarding" });
+  },
+  component: AppShell,
+});
+
+function shellPage<TPath extends string>(path: TPath, component: () => React.ReactNode) {
+  return createRoute({ getParentRoute: () => shellRoute, path, component });
+}
+
+const shellPages = [
+  shellPage("/", TodayPlaceholder),
+  shellPage("/workout/$sessionId", () => <BuildingPlaceholder title="nav.today" />),
+  shellPage("/plan", () => <BuildingPlaceholder title="nav.plan" />),
+  shellPage("/plan/$planId", () => <BuildingPlaceholder title="nav.plan" />),
+  shellPage("/plan/$planId/history", () => <BuildingPlaceholder title="nav.plan" />),
+  shellPage("/exercises", () => <BuildingPlaceholder title="nav.exercises" />),
+  shellPage("/exercises/$slug", () => <BuildingPlaceholder title="nav.exercises" />),
+  shellPage("/progress", () => <BuildingPlaceholder title="nav.progress" />),
+  shellPage("/settings", SettingsPlaceholder),
+  shellPage("/rehab", () => <LaterPlaceholder title="nav.rehab" body="placeholder.rehab" />),
+  shellPage("/agents", () => <LaterPlaceholder title="nav.agents" body="placeholder.agents" />),
+] as const;
+
+const routeTree = rootRoute.addChildren([
+  signInRoute,
+  verifyRoute,
+  privacyRoute,
+  authedRoute.addChildren([onboardingRoute, shellRoute.addChildren([...shellPages])]),
+]);
+
+export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {
+  return createRouter({
+    routeTree,
+    history,
+    context: { queryClient },
+    defaultPreload: "intent",
+    scrollRestoration: true,
+  });
+}
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: ReturnType<typeof createAppRouter>;
+  }
+}

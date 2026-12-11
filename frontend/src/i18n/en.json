@@ -1,0 +1,114 @@
+{
+  "app": {
+    "name": "GymTracker",
+    "loading": "Loading"
+  },
+  "nav": {
+    "label": "Main",
+    "today": "Today",
+    "plan": "Plan",
+    "progress": "Progress",
+    "exercises": "Exercises",
+    "rehab": "Rehab",
+    "agents": "Agents",
+    "settings": "Settings",
+    "sign_out": "Sign out",
+    "skip": "Skip to content"
+  },
+  "sign_in": {
+    "title": "One thing at a time.",
+    "intro": "Plan your training, log each set at the gym, and see what changed since last time.",
+    "heading": "Sign in",
+    "google": "Continue with Google",
+    "or_email": "Or get a sign-in link by email. No password needed.",
+    "email_label": "Email",
+    "email_submit": "Email me a sign-in link",
+    "demo": "Try the demo",
+    "demo_note": "A private copy with invented training history. It is deleted after 24 hours.",
+    "privacy": "Privacy",
+    "failed": {
+      "access_denied": "Google sign-in was cancelled. Try again or use your email.",
+      "sign_in_failed": "Signing in did not work. Try again or use your email."
+    },
+    "by_email": "Get a sign-in link by email. No password needed."
+  },
+  "check_email": {
+    "heading": "Check your email",
+    "body": "We sent a sign-in link to {{email}}. Open it on this device. It works once and expires in 15 minutes.",
+    "spam": "Nothing after a few minutes? Check your spam folder, or ask for another link.",
+    "again": "Use a different email"
+  },
+  "verify": {
+    "heading": "Signing you in",
+    "failed_heading": "This link no longer works",
+    "failed_body": "Sign-in links work once and expire after 15 minutes. Ask for a new one and open it on this device.",
+    "new_link": "Get a new link"
+  },
+  "onboarding": {
+    "heading": "Before you start",
+    "intro": "Three choices, all of which you can change later in Settings.",
+    "terms_heading": "Terms",
+    "terms_label": "I accept the terms and the privacy notice",
+    "terms_read": "Read the privacy notice (opens in a new tab)",
+    "terms_required": "Accept the terms to continue.",
+    "health_heading": "Pain scores (optional)",
+    "health_label": "Let me log pain scores with my sets",
+    "health_body": "A pain score from 0 to 10 is health data. It is stored only for you and used to hold back weight increases when something hurts. You can turn this off in Settings at any time, which deletes the scores.",
+    "units_heading": "Weights in",
+    "units_kg": "kg",
+    "units_lb": "lb",
+    "timezone_label": "Time zone",
+    "timezone_hint": "Decides which day's workout is today. Detected from this device.",
+    "submit": "Continue"
+  },
+  "demo_banner": {
+    "text": "This is a demo with invented data. Your changes are private and deleted after 24 hours.",
+    "leave": "Leave the demo",
+    "label": "Demo"
+  },
+  "placeholder": {
+    "later": "Coming in a later update",
+    "rehab": "Guides for common niggles and safe ways to keep training.",
+    "agents": "Connect your own AI assistant to plan and adjust workouts with you.",
+    "soon": "This screen is being built.",
+    "today_empty": "No plan yet",
+    "today_body": "Once you have a plan, today's workout appears here."
+  },
+  "settings": {
+    "signed_in_as": "Signed in as {{email}}"
+  },
+  "privacy": {
+    "heading": "Privacy",
+    "stored_heading": "What is stored",
+    "stored": "Your email address, your settings, your plans and the sets you log. Pain scores only if you agree to them.",
+    "why_heading": "Why",
+    "why": "To show your training back to you, suggest the next weights and predict how long a workout takes. Nothing is sold or shared, and there are no ads or trackers.",
+    "rights_heading": "Your choices",
+    "rights": "You can export all your data, withdraw consent to pain scores (which deletes them), and delete your account and everything in it from Settings.",
+    "back": "Back"
+  },
+  "stepper": {
+    "less": "Less {{label}}",
+    "more": "More {{label}}"
+  },
+  "change": {
+    "first_time": "First time: pick a comfortable weight",
+    "same": "Same as last time",
+    "more_kg": "{{amount}} more than last time",
+    "less_kg": "{{amount}} less than last time",
+    "more_reps_one": "{{n}} rep more than last time",
+    "more_reps_other": "{{n}} reps more than last time",
+    "fewer_reps_one": "{{n}} rep fewer than last time",
+    "fewer_reps_other": "{{n}} reps fewer than last time"
+  },
+  "errors": {
+    "heading": "Something went wrong",
+    "retry": "Try again",
+    "network": "Could not reach GymTracker. Check your connection and try again.",
+    "rate_limited": "Too many attempts. Wait a few minutes and try again.",
+    "invalid_email": "Enter an email address like name@example.com.",
+    "demo_busy": "The demo is full right now. Try again in a while.",
+    "unknown": "That did not work. Try again in a moment.",
+    "not_found": "There is nothing at this address"
+  }
+}

@@ -19,3 +19,6 @@ coverage/
 
 # Hypothesis example database (local replay cache, never committed)
 .hypothesis/
+
+# Intermediate file of `make gen-api`
+/frontend/openapi.json

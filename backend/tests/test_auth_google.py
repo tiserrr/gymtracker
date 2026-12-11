@@ -269,3 +269,20 @@ async def test_google_disabled_without_client_id(settings: Settings) -> None:
     for response in (start, callback):
         assert response.status_code == 404
         assert response.json()["error"]["code"] == "google_not_configured"
+
+
+async def test_providers_reports_google_when_configured(api: httpx2.AsyncClient) -> None:
+    response = await api.get("/api/v1/auth/providers")
+
+    assert response.status_code == 200
+    assert response.json() == {"google": True, "demo": True}
+
+
+async def test_providers_reports_what_is_switched_off(settings: Settings) -> None:
+    """The sign-in page hides the Google and demo buttons instead of offering a dead end."""
+    off = settings.model_copy(update={"google_client_id": None, "demo_enabled": False})
+    transport = httpx2.ASGITransport(app=create_app(off, maintenance_interval_s=None))
+    async with httpx2.AsyncClient(transport=transport, base_url="https://testserver") as http:
+        response = await http.get("/api/v1/auth/providers")
+
+    assert response.json() == {"google": False, "demo": False}

@@ -1,0 +1,110 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { type FormEvent, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { providersQuery, startDemo, startEmailSignIn } from "../../api/queries";
+import { Button, buttonClass } from "../../components/Button";
+import { Field } from "../../components/Field";
+import { AuthLayout } from "./AuthLayout";
+import { CheckEmail } from "./CheckEmail";
+import { signInErrorKey } from "./errorMessage";
+
+const GOOGLE_START = "/api/v1/auth/google/start";
+
+/** Codes the Google callback sends back as `/sign-in?error=...`. */
+function googleFailureKey(code: unknown) {
+  if (code === undefined) return null;
+  return code === "access_denied" ? "sign_in.failed.access_denied" : "sign_in.failed.sign_in_failed";
+}
+
+export function SignIn() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const search = useLocation({ select: (location) => location.search as { error?: unknown } });
+  const providers = useQuery(providersQuery);
+  const [email, setEmail] = useState("");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+
+  const emailLink = useMutation({
+    mutationFn: startEmailSignIn,
+    onSuccess: (_, address) => setSentTo(address),
+  });
+  const demo = useMutation({
+    mutationFn: startDemo,
+    onSuccess: () => navigate({ to: "/" }),
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    emailLink.mutate(email.trim());
+  };
+
+  const googleFailure = googleFailureKey(search.error);
+
+  return (
+    <AuthLayout title={t("sign_in.title")} lead={t("sign_in.intro")}>
+      {sentTo ? (
+        <CheckEmail
+          email={sentTo}
+          onUseAnother={() => {
+            emailLink.reset();
+            setSentTo(null);
+          }}
+        />
+      ) : (
+        <section className="auth__section" aria-labelledby="sign-in-heading">
+          <h2 id="sign-in-heading" className="auth__heading">
+            {t("sign_in.heading")}
+          </h2>
+          {googleFailure && (
+            <p className="auth__notice" role="alert">
+              {t(googleFailure)}
+            </p>
+          )}
+          {providers.data?.google && (
+            <a href={GOOGLE_START} className={buttonClass("secondary", true)}>
+              {t("sign_in.google")}
+            </a>
+          )}
+          <form className="auth__form" onSubmit={submit}>
+            <p className="mute">
+              {t(providers.data?.google ? "sign_in.or_email" : "sign_in.by_email")}
+            </p>
+            <Field
+              label={t("sign_in.email_label")}
+              type="email"
+              name="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              error={emailLink.isError ? t(signInErrorKey(emailLink.error)) : undefined}
+            />
+            <Button type="submit" variant="main" block busy={emailLink.isPending}>
+              {t("sign_in.email_submit")}
+            </Button>
+          </form>
+        </section>
+      )}
+      {providers.data?.demo && (
+        <section className="auth__demo" aria-label={t("sign_in.demo")}>
+          <Button variant="quiet" busy={demo.isPending} onClick={() => demo.mutate()}>
+            {t("sign_in.demo")}
+          </Button>
+          <p className="mute auth__small">{t("sign_in.demo_note")}</p>
+          {demo.isError && (
+            <p className="auth__notice" role="alert">
+              {t(signInErrorKey(demo.error))}
+            </p>
+          )}
+        </section>
+      )}
+      <p className="auth__small">
+        <Link to="/privacy" className="auth__link">
+          {t("sign_in.privacy")}
+        </Link>
+      </p>
+    </AuthLayout>
+  );
+}

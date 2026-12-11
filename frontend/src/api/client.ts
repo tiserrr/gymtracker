@@ -1,0 +1,113 @@
+// The one way the app talks to the API.
+//
+// - Cookies: the session cookie `gt_session` is HttpOnly, so the browser sends it for us
+//   (`credentials: "same-origin"`); the app never sees it.
+// - CSRF: every non-GET request carries `X-CSRF-Token`, read from the cached `Me`.
+// - Errors: the API answers `{"error": {"code", "detail"}}`; we throw `ApiErrorClass` with the
+//   code, which screens translate. A 401 means the session ended: go to sign-in.
+// - Weights: the API sends kg as decimal strings ("61.235") and accepts number | string. The
+//   app keeps kg as strings end to end (see lib/units.ts `kgString`), so no float ever drifts.
+import { QueryClient } from "@tanstack/react-query";
+
+import type { components } from "./schema";
+
+export type Me = components["schemas"]["Me"];
+
+export const ME_KEY = ["me"] as const;
+
+export class ApiErrorClass extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly detail: unknown;
+
+  constructor(code: string, status: number, detail: unknown = null) {
+    super(code);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+/** Thrown when the request never got an answer (offline, server down). */
+export const NETWORK_ERROR = "network";
+
+const PUBLIC_PATHS = ["/sign-in", "/auth/verify", "/privacy"];
+
+let queryClient = new QueryClient();
+
+/** The app's query cache. Tests swap in a fresh one per test. */
+export function getQueryClient(): QueryClient {
+  return queryClient;
+}
+
+export function setQueryClient(client: QueryClient): void {
+  queryClient = client;
+}
+
+export interface ApiInit extends Omit<RequestInit, "body"> {
+  /** Sent as JSON. */
+  json?: unknown;
+  /** On 401, throw instead of going to sign-in (the `Me` query uses this to learn "signed out"). */
+  allowUnauthenticated?: boolean;
+}
+
+function redirectToSignIn(): void {
+  queryClient.setQueryData(ME_KEY, null);
+  if (!PUBLIC_PATHS.includes(window.location.pathname)) {
+    window.location.assign("/sign-in");
+  }
+}
+
+async function readError(response: Response): Promise<ApiErrorClass> {
+  try {
+    const body = (await response.json()) as { error?: { code?: string; detail?: unknown } };
+    if (body.error?.code) {
+      return new ApiErrorClass(body.error.code, response.status, body.error.detail ?? null);
+    }
+  } catch {
+    // Not our JSON envelope (a proxy error page, say): fall through.
+  }
+  return new ApiErrorClass("http_error", response.status);
+}
+
+export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
+  const { json, allowUnauthenticated = false, headers: extraHeaders, ...rest } = init;
+  const method = (rest.method ?? "GET").toUpperCase();
+  const headers = new Headers(extraHeaders);
+  headers.set("Accept", "application/json");
+  if (json !== undefined) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (method !== "GET" && method !== "HEAD") {
+    const me = queryClient.getQueryData<Me | null>(ME_KEY);
+    if (me) {
+      headers.set("X-CSRF-Token", me.csrf_token);
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...rest,
+      method,
+      headers,
+      credentials: "same-origin",
+      body: json === undefined ? undefined : JSON.stringify(json),
+    });
+  } catch {
+    throw new ApiErrorClass(NETWORK_ERROR, 0);
+  }
+
+  if (!response.ok) {
+    const error = await readError(response);
+    if (response.status === 401 && !allowUnauthenticated) {
+      redirectToSignIn();
+    }
+    throw error;
+  }
+  if (response.status === 204 || response.status === 202) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
+}

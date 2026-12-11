@@ -150,6 +150,18 @@ async def verify(
         return await build_me(session, current)
 
 
+class Providers(BaseModel):
+    """Which ways in the sign-in page should offer."""
+
+    google: bool
+    demo: bool
+
+
+@router.get("/providers")
+async def providers(request: Request, settings: SettingsDep) -> Providers:
+    return Providers(google=google_client(request) is not None, demo=settings.demo_enabled)
+
+
 def _sign_in_failed(code: str) -> RedirectResponse:
     return RedirectResponse(f"/sign-in?error={code}", status_code=302)
 

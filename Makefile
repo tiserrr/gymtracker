@@ -37,11 +37,17 @@ frontend-check:
 	cd frontend && pnpm typecheck
 	cd frontend && pnpm test
 
+# Playwright starts the API (port 8100, mail to Mailpit) and Vite (port 5180) itself.
+# First time only: `cd frontend && pnpm exec playwright install chromium`.
 e2e:
-	@echo "Playwright end-to-end tests are added in a later task." >&2; exit 1
+	$(COMPOSE_DEV) up -d --wait
+	cd frontend && pnpm e2e
 
+# Frontend API types from the backend's OpenAPI schema (no server needed). The result is
+# committed; CI regenerates it and fails if it differs.
 gen-api:
-	@echo "API client generation is added in a later task." >&2; exit 1
+	cd backend && uv run python -m gymtracker.export_openapi > ../frontend/openapi.json
+	cd frontend && pnpm exec openapi-typescript openapi.json -o src/api/schema.d.ts && rm openapi.json
 
 # Migration round trip used while developing migrations (not part of `make check`).
 migrate-roundtrip:

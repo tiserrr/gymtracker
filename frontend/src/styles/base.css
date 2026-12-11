@@ -1,0 +1,710 @@
+/* Base styles and the small set of shared layout classes. Components keep their own rules here
+   too, grouped by component, so the whole look can be read in one place. */
+
+@import "@fontsource/golos-text/latin-400.css";
+@import "@fontsource/golos-text/latin-500.css";
+@import "@fontsource/golos-text/latin-600.css";
+@import "@fontsource/golos-text/cyrillic-400.css";
+@import "@fontsource/golos-text/cyrillic-500.css";
+@import "@fontsource/golos-text/cyrillic-600.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--text-base);
+  line-height: 1.45;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* On the dark field a blue ring would vanish; white keeps 3:1 against both ends of it. */
+.on-dusk {
+  --focus: var(--on-dusk);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.mute {
+  color: var(--mute);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- Field and sheet: the phone layout (a coloured field saying what to do, a sheet below). */
+
+.field {
+  background: var(--field-lift);
+  color: var(--on-dusk);
+  padding: var(--space-7) var(--space-6) var(--space-field-bottom);
+}
+
+.field--rest {
+  background: var(--field-rest);
+  color: var(--ink);
+}
+
+.field__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-base);
+  min-height: var(--target);
+}
+
+.field__brand {
+  font-weight: var(--weight-bold);
+}
+
+.field__title {
+  font-size: var(--text-display);
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+
+.field__title--small {
+  font-size: var(--text-display-sm);
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+}
+
+.field__lead {
+  font-size: var(--text-lg);
+  margin-top: var(--space-3);
+  max-width: 40ch;
+}
+
+.field__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0 var(--space-1);
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+.sheet {
+  position: relative;
+  margin-top: calc(-1 * var(--radius-sheet));
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--paper);
+  padding: var(--space-6) var(--space-6) var(--space-8);
+}
+
+/* ---- Buttons. Pills on the phone (56 px); the main button is the one sand thing on screen. */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--button-height);
+  padding: 0 var(--space-6);
+  border: 0;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  cursor: pointer;
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.button--main {
+  background: var(--sand);
+  font-weight: var(--weight-bold);
+}
+
+.button--quiet {
+  background: transparent;
+  min-height: var(--target);
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.button--block {
+  width: 100%;
+}
+
+.button:disabled,
+.button[aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+/* ---- Form fields. */
+
+.form-field {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.form-field__label {
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+}
+
+.form-field__input {
+  min-height: var(--button-height);
+  width: 100%;
+  padding: 0 var(--space-4);
+  border: 1px solid #8a9aa8; /* 3:1 against paper (WCAG 1.4.11) */
+  border-radius: var(--radius-lg);
+  background: #fff;
+  font-size: var(--text-lg);
+}
+
+.form-field__input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.form-field__hint {
+  font-size: var(--text-sm);
+  color: var(--mute);
+}
+
+.form-field__error {
+  font-size: var(--text-sm);
+  color: var(--error);
+}
+
+/* ---- Choice rows: a checkbox or radio with a 44 px target and an explanation. */
+
+.check {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: var(--space-3);
+  align-items: start;
+  min-height: var(--target);
+  padding: 10px 0;
+  cursor: pointer;
+  font-size: var(--text-base);
+}
+
+.check input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--dusk-900);
+}
+
+.segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--space-2);
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.segmented label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--target);
+  border-radius: var(--radius-md);
+  background: var(--soft);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.segmented label:has(input:checked) {
+  background: var(--select);
+  box-shadow: inset 0 0 0 2px var(--select-edge);
+}
+
+.segmented label:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- Stepper: a figure with large - and + buttons (Lift field). */
+
+.stepper {
+  display: grid;
+  grid-template-columns: 1fr var(--round-button) var(--round-button);
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.stepper__value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-size: var(--text-xl);
+  white-space: nowrap;
+}
+
+.stepper__input {
+  width: 4.2ch;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: var(--text-figure);
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.055em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+}
+
+.stepper--small .stepper__input {
+  font-size: 42px;
+  letter-spacing: -0.04em;
+}
+
+.stepper__button {
+  height: var(--round-button);
+  width: var(--round-button);
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.16);
+  font-size: 23px;
+  cursor: pointer;
+}
+
+.field--rest .stepper__button {
+  background: rgb(255 255 255 / 0.28);
+}
+
+/* ---- Empty and error states. */
+
+.state {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-6) 0;
+  max-width: 52ch;
+}
+
+.state__title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.01em;
+}
+
+.state__body {
+  color: var(--mute);
+}
+
+.state__action {
+  margin-top: var(--space-3);
+}
+
+.state--error {
+  background: var(--warn-bg);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+}
+
+.state--error .state__body {
+  color: var(--ink);
+}
+
+/* ---- Demo banner. */
+
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-1) var(--space-6);
+  background: var(--select);
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.demo-banner p {
+  padding: var(--space-2) 0;
+}
+
+/* ---- App shell: bottom bar on the phone, dark sidebar from 900 px. */
+
+.skip-link {
+  position: absolute;
+  left: var(--space-2);
+  top: -100px;
+  z-index: 10;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.skip-link:focus {
+  top: var(--space-2);
+}
+
+.shell {
+  min-height: 100dvh;
+}
+
+.shell__content {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.shell__main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+
+.sidebar {
+  display: none;
+}
+
+.bottom-nav {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 0 10px max(14px, env(safe-area-inset-bottom));
+  background: var(--paper);
+  border-top: 1px solid var(--line-soft);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.bottom-nav__link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--target);
+  padding: 10px 0;
+  color: var(--mute);
+  text-decoration: none;
+}
+
+.bottom-nav__link[aria-current="page"] {
+  color: var(--ink);
+  font-weight: var(--weight-bold);
+}
+
+.phone-only {
+  display: inline-flex;
+}
+
+@media (min-width: 900px) {
+  .shell {
+    display: grid;
+    grid-template-columns: var(--sidebar-width) 1fr;
+  }
+
+  .bottom-nav,
+  .phone-only {
+    display: none;
+  }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--space-6) 14px;
+    background: var(--dusk-900);
+    color: var(--on-dusk-mute);
+    font-size: var(--text-md);
+  }
+
+  .sidebar__brand {
+    color: var(--on-dusk);
+    font-weight: var(--weight-bold);
+    font-size: var(--text-lg);
+    padding: 0 var(--space-3) var(--space-5);
+  }
+
+  .sidebar__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 2px;
+  }
+
+  .sidebar__link {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: var(--target);
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .sidebar__link:hover {
+    color: var(--on-dusk);
+  }
+
+  .sidebar__link[aria-current="page"] {
+    background: var(--dusk-700);
+    color: var(--on-dusk);
+    font-weight: var(--weight-medium);
+  }
+
+  .sidebar__foot {
+    margin-top: auto;
+    display: grid;
+    gap: 2px;
+    font-size: var(--text-sm);
+  }
+}
+
+/* ---- A signed-in page: field over sheet on the phone, title bar over panel on desktop. */
+
+.page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.page__head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-top: 56px;
+}
+
+.page__title {
+  font-size: var(--text-display-sm);
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+}
+
+.page__body {
+  flex: 1;
+}
+
+@media (min-width: 900px) {
+  .page__head {
+    align-items: center;
+    min-height: var(--desktop-bar);
+    padding: 0 var(--space-6);
+    background: var(--paper);
+    color: var(--ink);
+    border-bottom: 1px solid var(--line);
+    --focus: var(--focus-on-light);
+  }
+
+  .page__title {
+    font-size: var(--text-2xl);
+    font-weight: var(--weight-bold);
+    letter-spacing: -0.01em;
+  }
+
+  .page__body {
+    margin-top: 0;
+    border-radius: 0;
+  }
+}
+
+.route-message {
+  padding: var(--space-8) var(--space-6);
+}
+
+/* ---- Signed-out screens and onboarding. */
+
+.auth {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.auth__brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  text-decoration: none;
+}
+
+.auth__words {
+  margin-top: var(--space-8);
+}
+
+.auth__sheet {
+  flex: 1;
+}
+
+.auth__panel {
+  display: grid;
+  gap: var(--space-6);
+  max-width: 420px;
+}
+
+.auth__section {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.auth__heading {
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.01em;
+}
+
+.auth__subheading {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  padding: 0;
+}
+
+.auth__form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.auth__demo {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.auth__small {
+  font-size: var(--text-sm);
+}
+
+.auth__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  text-underline-offset: 3px;
+}
+
+.auth__notice {
+  background: var(--warn-bg);
+  border-radius: var(--radius-md);
+  padding: 11px 14px;
+}
+
+.onboarding {
+  gap: var(--space-6);
+}
+
+.onboarding__group {
+  display: grid;
+  gap: var(--space-2);
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.onboarding__explain {
+  margin-left: 36px; /* under the checkbox label, past the box */
+}
+
+@media (min-width: 900px) {
+  .auth {
+    display: grid;
+    grid-template-columns: minmax(360px, 5fr) 6fr;
+  }
+
+  .auth__field {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-8) 48px 56px;
+  }
+
+  .auth__words {
+    margin-top: auto;
+  }
+
+  .auth__field .field__title {
+    font-size: 56px;
+    max-width: 12ch;
+  }
+
+  .auth__sheet {
+    margin-top: 0;
+    border-radius: 0;
+    display: flex;
+    align-items: center;
+    padding: 56px 64px;
+  }
+
+  .auth__panel {
+    width: 100%;
+  }
+}
