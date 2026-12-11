@@ -22,10 +22,11 @@ from gymtracker.auth.deps import (
 )
 from gymtracker.auth.google import (
     GoogleSignInError,
-    callback_url,
     google_client,
     read_profile,
+    redirect_to_google,
 )
+from gymtracker.auth.identities import IdentityConflict
 from gymtracker.clientip import client_ip
 from gymtracker.db.engine import system_db, user_db
 from gymtracker.email.templates import sign_in_email
@@ -107,8 +108,10 @@ async def start(
     sender: SenderDep,
 ) -> Response:
     """Email a sign-in link. Always 202, whether or not the address has an account."""
-    enforce(limits.email_start_per_ip, client_ip(request))
-    enforce(limits.email_start_per_email, body.email)
+    enforce(
+        (limits.email_start_per_ip, client_ip(request)),
+        (limits.email_start_per_email, body.email),
+    )
     async with system_db() as session:
         token = await magic_link.issue_link(session, body.email, at)
     link = magic_link.verify_url(settings.public_url, token)
@@ -131,7 +134,7 @@ async def verify(
     limits: LimitsDep,
 ) -> Me:
     """Spend a link: create the user if new, start a session, set the cookie."""
-    enforce(limits.email_verify_per_ip, client_ip(request))
+    enforce((limits.email_verify_per_ip, client_ip(request)))
     async with system_db() as session:
         email = await magic_link.spend_link(session, body.token, at)
         user = await find_or_create_user(session, email=email, provider="email", subject=email)
@@ -141,6 +144,7 @@ async def verify(
             provider="email",
             now=at,
             user_agent=request.headers.get("user-agent"),
+            replacing=request.cookies.get(sessions.COOKIE_NAME),
         )
         current = CurrentUser(
             id=user.id, email=user.email, is_demo=user.is_demo, csrf_token=started.csrf_token
@@ -167,21 +171,31 @@ def _sign_in_failed(code: str) -> RedirectResponse:
 
 
 @router.get("/google/start")
-async def google_start(request: Request, settings: SettingsDep) -> Response:
-    """Send the browser to Google. `state` and `nonce` go into the signed `gt_oauth` cookie."""
+async def google_start(request: Request, settings: SettingsDep, limits: LimitsDep) -> Response:
+    """Send the browser to Google. `state` and `nonce` go into the signed `gt_oauth` cookie.
+
+    Both Google routes are browser navigations, so a refusal is a redirect to the sign-in page
+    with a code, never a JSON error page.
+    """
     client = google_client(request)
     if client is None:
         raise ApiError("google_not_configured", 404)
-    redirect: Response = await client.authorize_redirect(request, callback_url(settings))
-    return redirect
+    if not limits.google_per_ip.hit(client_ip(request)):
+        return _sign_in_failed("rate_limited")
+    try:
+        return await redirect_to_google(client, request, settings)
+    except GoogleSignInError as error:
+        return _sign_in_failed(error.code)
 
 
 @router.get("/google/callback")
-async def google_callback(request: Request, at: NowDep) -> Response:
+async def google_callback(request: Request, at: NowDep, limits: LimitsDep) -> Response:
     """Google sends the browser back here. Failures redirect to the sign-in page with a code."""
     client = google_client(request)
     if client is None:
         raise ApiError("google_not_configured", 404)
+    if not limits.google_per_ip.hit(client_ip(request)):
+        return _sign_in_failed("rate_limited")
     try:
         profile = await read_profile(client, request)
         async with system_db() as session:
@@ -194,10 +208,15 @@ async def google_callback(request: Request, at: NowDep) -> Response:
                 provider="google",
                 now=at,
                 user_agent=request.headers.get("user-agent"),
+                replacing=request.cookies.get(sessions.COOKIE_NAME),
             )
     except GoogleSignInError as error:
         return _sign_in_failed(error.code)
-    except ApiError:  # a deleted account
+    except IdentityConflict:
+        return _sign_in_failed("sign_in_failed")
+    except ApiError as error:
+        if error.code != "account_deleted":
+            raise
         return _sign_in_failed("sign_in_failed")
     response = RedirectResponse("/", status_code=302)
     sessions.set_session_cookie(response, started.cookie)

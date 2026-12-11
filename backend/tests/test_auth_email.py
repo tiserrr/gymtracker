@@ -1,5 +1,6 @@
 """Emailed sign-in links: start, verify, single use, expiry, and what must not leak."""
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from email.message import EmailMessage
@@ -8,10 +9,12 @@ from typing import Any
 import aiosmtplib
 import httpx2
 import pytest
+from fastapi import FastAPI
 from sqlalchemy import func, select
 
 from conftest import FakeClock, Mailbox, MakeUser, SignIn
 from gymtracker.audit.models import AuditLog
+from gymtracker.auth.models import AuthSession
 from gymtracker.db.engine import system_db
 from gymtracker.email.sender import ConsoleEmailSender, SmtpEmailSender
 from gymtracker.users.models import User
@@ -247,3 +250,40 @@ async def test_smtp_sender_names_the_recipient_explicitly(
     await sender.send("ada@example.org", "Hi", "text", "<p>html</p>")
 
     assert sent["recipients"] == ["ada@example.org"]
+
+
+async def test_one_link_spent_twice_at_once_signs_in_once(app: FastAPI, mailbox: Mailbox) -> None:
+    """Two tabs (or a mail scanner and the user) open the same link at the same moment: the
+    row lock in `spend_link` lets exactly one through."""
+    transport = httpx2.ASGITransport(app=app, client=("203.0.113.9", 50000))
+    async with (
+        httpx2.AsyncClient(transport=transport, base_url="https://testserver") as first,
+        httpx2.AsyncClient(transport=transport, base_url="https://testserver") as second,
+    ):
+        await first.post(START, json={"email": "ada@example.org"})
+        token = await mailbox.last_token("ada@example.org")
+
+        answers = await asyncio.gather(
+            first.post(VERIFY, json={"token": token}), second.post(VERIFY, json={"token": token})
+        )
+
+    assert sorted(answer.status_code for answer in answers) == [200, 400]
+    refused = next(answer for answer in answers if answer.status_code == 400)
+    assert refused.json()["error"]["code"] == "link_used"
+    async with system_db() as db:
+        assert await db.scalar(select(func.count()).select_from(AuthSession)) == 1
+
+
+async def test_signing_in_again_ends_the_previous_session(
+    api: httpx2.AsyncClient, sign_in: SignIn
+) -> None:
+    await sign_in(api, "ada@example.org")
+    old_cookie = api.cookies["gt_session"]
+
+    await sign_in(api, "bo@example.org")  # same browser, another account
+
+    async with system_db() as db:
+        assert await db.scalar(select(func.count()).select_from(AuthSession)) == 1
+    api.cookies.clear()
+    api.cookies.set("gt_session", old_cookie, domain="testserver")
+    assert (await api.get("/api/v1/auth/me")).status_code == 401

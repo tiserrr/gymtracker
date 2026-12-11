@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import httpx2
+import pytest
 from sqlalchemy import func, select
 
 from conftest import FakeClock, SignIn
@@ -138,10 +139,95 @@ async def test_csrf_exemption_covers_exactly_the_demo_route(
 ) -> None:
     await sign_in(api, "ada@example.org")
 
-    # Exempt, so the missing header is not what stops it (there is no such route yet: 404/405).
+    # Exempt, so the missing header is not what stops it: the demo itself answers.
     exempt = await api.post("/api/v1/demo")
     lookalike = await api.post("/api/v1/demo-evil")
 
-    assert exempt.status_code != 403
+    assert exempt.status_code == 200, exempt.text
+    assert exempt.json()["is_demo"] is True
     assert lookalike.status_code == 403
     assert lookalike.json()["error"]["code"] == "csrf_failed"
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/api/v1/me/export"),  # answers with its own JSONResponse (a download)
+        ("POST", "/api/v1/me/terms"),  # answers with its own 204 Response
+    ],
+)
+async def test_sliding_renewal_reaches_the_browser_on_every_route(
+    api: httpx2.AsyncClient, sign_in: SignIn, clock: FakeClock, method: str, path: str
+) -> None:
+    me = await sign_in(api, "ada@example.org")
+    clock.advance(hours=2)
+
+    response = await api.request(method, path, headers={"X-CSRF-Token": me["csrf_token"]})
+
+    assert response.status_code in (200, 204)
+    renewed = [c for c in response.headers.get_list("set-cookie") if c.startswith("gt_session=")]
+    assert len(renewed) == 1
+    assert "max-age=2592000" in renewed[0].lower()
+
+
+async def test_renewal_does_not_undo_a_sign_out(
+    api: httpx2.AsyncClient, sign_in: SignIn, clock: FakeClock
+) -> None:
+    me = await sign_in(api, "ada@example.org")
+    clock.advance(hours=2)  # the logout request also slides the session first
+
+    response = await api.post(LOGOUT, headers={"X-CSRF-Token": me["csrf_token"]})
+
+    cookies = [c for c in response.headers.get_list("set-cookie") if c.startswith("gt_session=")]
+    assert cookies == [c for c in cookies if c.startswith('gt_session=""')]
+    assert len(cookies) == 1
+
+
+SIGN_IN_POSTS = [
+    ("/api/v1/auth/email/start", {"email": "ada@example.org"}),
+    ("/api/v1/auth/email/verify", {"token": "not-a-real-token"}),
+    ("/api/v1/demo", None),
+]
+
+
+@pytest.mark.parametrize(("path", "body"), SIGN_IN_POSTS)
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param({"Sec-Fetch-Site": "cross-site"}, id="cross-site"),
+        pytest.param({"Sec-Fetch-Site": "same-site"}, id="same-site"),  # a sibling subdomain
+        pytest.param({"Origin": "https://evil.example"}, id="foreign-origin-old-browser"),
+    ],
+)
+async def test_sign_in_posts_from_another_site_are_refused(
+    api: httpx2.AsyncClient, path: str, body: dict[str, str] | None, headers: dict[str, str]
+) -> None:
+    """Login CSRF: a hostile page must not sign the visitor in to an account of its choosing.
+    These routes have no CSRF token yet, so the browser's own fetch metadata decides."""
+    response = await api.post(path, json=body, headers=headers)
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "csrf_failed"
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param({"Sec-Fetch-Site": "same-origin", "Origin": "https://testserver"}, id="app"),
+        # Dev and e2e: the page is served on another port and proxies /api, so the browser
+        # still reports same-origin; Origin is only checked when fetch metadata is missing.
+        pytest.param(
+            {"Sec-Fetch-Site": "same-origin", "Origin": "http://localhost:5181"}, id="proxied"
+        ),
+        pytest.param({"Origin": "https://testserver"}, id="old-browser-same-origin"),
+        pytest.param({}, id="not-a-browser"),
+    ],
+)
+async def test_sign_in_posts_from_the_app_are_allowed(
+    api: httpx2.AsyncClient, headers: dict[str, str]
+) -> None:
+    response = await api.post(
+        "/api/v1/auth/email/start", json={"email": "ada@example.org"}, headers=headers
+    )
+
+    assert response.status_code == 202

@@ -1,0 +1,80 @@
+name: Weekly security
+
+# New vulnerabilities are published even when our code does not change (spec §11), so the
+# dependency and secret scans of the `security` CI job run again on main every week, and the
+# images that are actually deployed are scanned too. A failure opens an issue labelled
+# `security`.
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read # pull the deployed images from ghcr.io
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Secrets (gitleaks)
+        run: >-
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
+          detect --source /repo --config /repo/.gitleaks.toml --redact --verbose
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: Python dependencies (pip-audit)
+        run: cd backend && uv sync --frozen && uv run pip-audit --skip-editable
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: JavaScript dependencies (pnpm audit)
+        run: cd frontend && pnpm audit --audit-level high
+      - name: Static analysis (semgrep)
+        run: >-
+          uvx semgrep==1.189.0 scan --metrics=off --error
+          --config p/python --config p/typescript --config p/owasp-top-ten --config .semgrep.yml
+      - name: Log in to ghcr.io
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Deployed API image (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/tiserrr/gymtracker-api:latest-deployed
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Deployed web image (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/tiserrr/gymtracker-web:latest-deployed
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  report:
+    needs: scan
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue labelled security
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create security --repo "$GITHUB_REPOSITORY" --color B60205 --force \
+            --description "Found by the weekly security scan"
+          gh issue create --repo "$GITHUB_REPOSITORY" --label security \
+            --title "Weekly security scan failed ($(date -u +%Y-%m-%d))" \
+            --body "The weekly security scan on main found a problem. Details: $RUN_URL"

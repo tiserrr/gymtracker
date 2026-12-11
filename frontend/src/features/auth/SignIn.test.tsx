@@ -40,3 +40,19 @@ test("without Google configured the button is not shown", async () => {
   expect(screen.queryByRole("link", { name: "Continue with Google" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Try the demo" })).toBeNull();
 });
+
+test("a refused Google sign-in says why when it was too many attempts", async () => {
+  stubFetch({ "GET /api/v1/auth/providers": () => json({ google: true, demo: true }) });
+  renderScreen(<SignIn />, "/sign-in", "/sign-in?error=rate_limited");
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Too many attempts. Wait a few minutes and try again.",
+  );
+});
+
+test("any other refused Google sign-in gets the general message", async () => {
+  stubFetch({ "GET /api/v1/auth/providers": () => json({ google: true, demo: true }) });
+  renderScreen(<SignIn />, "/sign-in", "/sign-in?error=sign_in_failed");
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Signing in did not work.");
+});

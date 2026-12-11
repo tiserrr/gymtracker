@@ -1,5 +1,6 @@
 """Google sign-in, against a fake Google (see `FakeGoogle`)."""
 
+import logging
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -15,10 +16,14 @@ from sqlalchemy import func, select
 
 from conftest import FakeClock, MakeUser, SignIn
 from gymtracker.audit.models import AuditLog
+from gymtracker.auth import routes as auth_routes
+from gymtracker.auth.identities import IdentityConflict
 from gymtracker.auth.models import AuthIdentity
 from gymtracker.config import Settings
 from gymtracker.db.engine import system_db
+from gymtracker.errors import ApiError
 from gymtracker.main import create_app
+from gymtracker.ratelimit import GOOGLE_LIMIT
 from gymtracker.users.models import User
 
 START = "/api/v1/auth/google/start"
@@ -51,11 +56,16 @@ class FakeGoogle:
 
     def __init__(self) -> None:
         self.token_response: dict[str, Any] = {}
+        # Set to answer the token request with this text instead of JSON.
+        self.token_text: str | None = None
+        self.down = False  # when True, every request fails as if Google were unreachable
         self.requests: list[httpx2.Request] = []
         self.transport = httpx2.MockTransport(self._handle)
 
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
+        if self.down:
+            raise httpx2.ConnectError("Google is unreachable", request=request)
         url = str(request.url)
         if url == f"{ISSUER}/.well-known/openid-configuration":
             return httpx2.Response(
@@ -70,6 +80,8 @@ class FakeGoogle:
         if url == JWKS_URL:
             return httpx2.Response(200, json=KeySet([KEY]).as_dict(private=False))
         if url == TOKEN_URL and request.method == "POST":
+            if self.token_text is not None:
+                return httpx2.Response(200, text=self.token_text)
             return httpx2.Response(200, json=self.token_response)
         raise AssertionError(f"unexpected request to Google: {request.method} {url}")
 
@@ -286,3 +298,100 @@ async def test_providers_reports_what_is_switched_off(settings: Settings) -> Non
         response = await http.get("/api/v1/auth/providers")
 
     assert response.json() == {"google": False, "demo": False}
+
+
+async def test_google_unreachable_at_start_is_a_failed_sign_in(
+    api: httpx2.AsyncClient, google: FakeGoogle
+) -> None:
+    google.down = True  # discovery cannot be fetched
+
+    started = await api.get(START)
+
+    assert started.status_code == 302
+    assert started.headers["location"] == "/sign-in?error=sign_in_failed"
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        pytest.param({"token_text": "<html>Bad gateway</html>"}, id="not-json"),
+        pytest.param(
+            {"token_response": {"access_token": "a", "token_type": "Bearer", "expires_in": "soon"}},
+            id="bad-expiry",
+        ),
+    ],
+)
+async def test_google_malformed_token_response_is_a_failed_sign_in(
+    api: httpx2.AsyncClient, google: FakeGoogle, malformed: dict[str, Any]
+) -> None:
+    flow = await begin(api)
+    for name, value in malformed.items():
+        setattr(google, name, value)
+
+    done = await api.get(CALLBACK, params={"code": "auth-code", "state": flow["state"]})
+
+    assert done.status_code == 302
+    assert done.headers["location"] == "/sign-in?error=sign_in_failed"
+
+
+async def test_google_callback_passes_other_api_errors_through(
+    api: httpx2.AsyncClient, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the expected refusals become `sign_in_failed`; anything else is not hidden."""
+
+    async def unexpected(*_: Any, **__: Any) -> User:
+        raise ApiError("something_else", 409)
+
+    monkeypatch.setattr(auth_routes, "find_or_create_user", unexpected)
+
+    done = await finish(api, google, await begin(api))
+
+    assert done.status_code == 409
+    assert done.json()["error"]["code"] == "something_else"
+
+
+async def test_google_identity_conflict_is_a_failed_sign_in(
+    api: httpx2.AsyncClient, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def conflict(*_: Any, **__: Any) -> User:
+        raise IdentityConflict
+
+    monkeypatch.setattr(auth_routes, "find_or_create_user", conflict)
+
+    done = await finish(api, google, await begin(api))
+
+    assert done.headers["location"] == "/sign-in?error=sign_in_failed"
+
+
+async def test_google_routes_are_rate_limited(api: httpx2.AsyncClient, google: FakeGoogle) -> None:
+    for _ in range(GOOGLE_LIMIT):
+        assert (await api.get(START)).headers["location"].startswith(ISSUER)
+
+    refused_start = await api.get(START)
+    refused_callback = await api.get(CALLBACK, params={"code": "x", "state": "y"})
+
+    for refused in (refused_start, refused_callback):
+        assert refused.status_code == 302
+        assert refused.headers["location"] == "/sign-in?error=rate_limited"
+
+
+@pytest.mark.parametrize("missing", ["google_client_id", "google_client_secret"])
+def test_half_configured_google_warns_at_startup(
+    settings: Settings, missing: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    half = settings.model_copy(update={missing: None})
+
+    with caplog.at_level(logging.WARNING):
+        create_app(half, maintenance_interval_s=None)
+
+    assert "Google sign-in is off" in caplog.text
+    assert "test-client" not in caplog.text  # neither value is logged
+
+
+def test_fully_configured_google_does_not_warn(
+    settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        create_app(settings, maintenance_interval_s=None)
+
+    assert "Google sign-in" not in caplog.text

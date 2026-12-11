@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from gymtracker.auth.models import AuthIdentity
+from gymtracker.auth.identities import add_identity, link_identity, user_for_identity
 from gymtracker.db.engine import set_current_user
 from gymtracker.users.models import User, UserSettings
 
@@ -24,7 +24,7 @@ async def create_user(db: AsyncSession, *, email: str, provider: str, subject: s
     user = User(email=email)
     db.add(user)
     await db.flush()
-    db.add(AuthIdentity(user_id=user.id, provider=provider, subject=subject))
+    add_identity(db, user.id, provider, subject)
     await _add_default_settings(db, user)
     return user
 
@@ -38,13 +38,11 @@ async def find_or_create_user(db: AsyncSession, *, email: str, provider: str, su
 
     Two first sign-ins for the same person can arrive together. So both inserts use
     `ON CONFLICT DO NOTHING`: the loser waits for the winner's commit, inserts nothing, and
-    then reads the winner's row instead of failing on the unique constraint.
+    then reads the winner's row instead of failing on the unique constraint. If the racing
+    request linked the identity to a different user (Google reported another address), this
+    one fails with `IdentityConflict` and its transaction, new user included, rolls back.
     """
-    by_identity = await db.scalar(
-        select(User)
-        .join(AuthIdentity, AuthIdentity.user_id == User.id)
-        .where(AuthIdentity.provider == provider, AuthIdentity.subject == subject)
-    )
+    by_identity = await user_for_identity(db, provider, subject)
     if by_identity is not None:
         return by_identity
 
@@ -62,9 +60,5 @@ async def find_or_create_user(db: AsyncSession, *, email: str, provider: str, su
         if existing is None:  # unreachable: a conflict means the row exists
             raise RuntimeError("user vanished during sign-in")
         user = existing
-    await db.execute(
-        insert(AuthIdentity)
-        .values(user_id=user.id, provider=provider, subject=subject)
-        .on_conflict_do_nothing(index_elements=["provider", "subject"])
-    )
+    await link_identity(db, user.id, provider, subject)
     return user

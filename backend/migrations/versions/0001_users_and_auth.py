@@ -63,6 +63,9 @@ def upgrade() -> None:
         sa.Column(
             "increments",
             postgresql.JSONB(),
+            # The formatted value is a constant of this migration, never input, so semgrep's
+            # avoid-sqlalchemy-text is silenced for this line.
+            # nosemgrep
             server_default=sa.text(f"'{DEFAULT_INCREMENTS_JSON}'::jsonb"),
             nullable=False,
         ),

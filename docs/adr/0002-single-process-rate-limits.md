@@ -6,7 +6,7 @@ Status: accepted
 ## Context
 
 Sign-in needs abuse limits: emailed links per address and per IP, link verification per IP,
-and demo creation per IP (spec §11). A limit must be cheap, easy to explain, and must not add
+Google sign-in (start and callback) per IP, and demo creation per IP (spec §11). A limit must be cheap, easy to explain, and must not add
 a service to a one-person deployment.
 
 ## Options considered

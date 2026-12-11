@@ -3,10 +3,15 @@
 The cookie is sent automatically by the browser, even on a request a malicious page triggers.
 The `X-CSRF-Token` header is not: only our own page can read the token (from `GET /auth/me`)
 and add the header. `SameSite=Lax` already blocks most cross-site posts; this is the second wall.
+
+The sign-in routes cannot ask for a token (there is no session yet). For them the browser's own
+word decides: a post another site made is refused, so a hostile page cannot sign its visitor in
+to an account of the attacker's choosing ("login CSRF").
 """
 
 import secrets
 from collections.abc import Awaitable, Callable
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response
 
@@ -22,23 +27,49 @@ EXEMPT_PATHS = ("/api/v1/demo",)  # exact: "/api/v1/demo-anything" is still prot
 HEADER = "X-CSRF-Token"
 
 
-def _needs_check(request: Request) -> bool:
+def _is_write(request: Request) -> bool:
+    return request.method not in SAFE_METHODS and request.url.path.startswith(PROTECTED_PREFIX)
+
+
+def _is_exempt(request: Request) -> bool:
     path = request.url.path
-    return (
-        request.method not in SAFE_METHODS
-        and path.startswith(PROTECTED_PREFIX)
-        and path not in EXEMPT_PATHS
-        and not path.startswith(EXEMPT_PREFIXES)
-    )
+    return path in EXEMPT_PATHS or path.startswith(EXEMPT_PREFIXES)
+
+
+def _origin(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def from_another_site(request: Request) -> bool:
+    """Did a page of another site make this request?
+
+    Browsers send `Sec-Fetch-Site`; only `same-origin` (our page) and `none` (typed or
+    bookmarked) are ours. `same-site` is refused too: on a shared domain a sibling subdomain is
+    a different app. Older browsers without it still send `Origin` on a cross-site post, which
+    must then be our public address. A request with neither comes from no browser at all, and
+    there is no visitor to attack.
+    """
+    site = request.headers.get("sec-fetch-site")
+    if site is not None:
+        return site not in ("same-origin", "none")
+    origin = request.headers.get("origin")
+    return origin is not None and origin != _origin(request.app.state.settings.public_url)
 
 
 async def _csrf_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
+    if not _is_write(request):
+        return await call_next(request)
+    if _is_exempt(request):
+        if from_another_site(request):
+            return error_response("csrf_failed", 403, None)
+        return await call_next(request)
     token = request.cookies.get(COOKIE_NAME)
     # With no session cookie (or one that matches no live session) there is no session to
     # forge a request for: the route itself answers 401.
-    if token is not None and _needs_check(request):
+    if token is not None:
         async with system_db() as db:
             found = await find_live_session(db, token, request.app.state.now())
         if found is not None:

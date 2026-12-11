@@ -21,11 +21,17 @@ class RateLimiter:
     """Allows `limit` hits per key in any window of `window_s` seconds."""
 
     def __init__(
-        self, limit: int, window_s: int, clock: Callable[[], float] = time.monotonic
+        self,
+        limit: int,
+        window_s: int,
+        clock: Callable[[], float] = time.monotonic,
+        sweep_threshold: int = SWEEP_THRESHOLD,
     ) -> None:
         self._limit = limit
         self._window_s = window_s
         self._clock = clock
+        self._sweep_threshold = sweep_threshold
+        self._sweep_above = sweep_threshold
         # Per key, the times of the hits that still count, oldest first.
         self._hits: dict[str, deque[float]] = {}
 
@@ -34,15 +40,19 @@ class RateLimiter:
 
         A refused request is not counted, so hammering a blocked key does not extend the block.
         """
-        if len(self._hits) > SWEEP_THRESHOLD:
-            self.sweep()
-        now = self._clock()
-        hits = self._live(key, now)
-        if len(hits) >= self._limit:
+        if not self.allows(key):
             return False
-        hits.append(now)
-        self._hits[key] = hits
+        self._hits.setdefault(key, deque()).append(self._clock())
         return True
+
+    def allows(self, key: str) -> bool:
+        """Would `hit` allow this key now? Counts nothing."""
+        if len(self._hits) > self._sweep_above:
+            self.sweep()
+            # If most keys are still live, the next sweep waits until the table has doubled.
+            # A flood of live keys then costs a few scans in all, not a full scan per request.
+            self._sweep_above = max(self._sweep_threshold, 2 * len(self._hits))
+        return len(self._live(key, self._clock())) < self._limit
 
     def retry_after(self, key: str) -> int:
         """Whole seconds until `key` may hit again (at least 1)."""
@@ -73,13 +83,22 @@ class RateLimiter:
         return hits
 
 
-def enforce(limiter: RateLimiter, key: str) -> None:
-    """Raise 429 `rate_limited` (with `Retry-After`) if `key` is over the limit."""
-    if not limiter.hit(key):
-        raise HTTPException(429, headers={"Retry-After": str(limiter.retry_after(key))})
+def enforce(*checks: tuple[RateLimiter, str]) -> None:
+    """Raise 429 `rate_limited` (with `Retry-After`) if any `(limiter, key)` is over its limit.
+
+    Every limit is checked before any is counted, so a request one limit refuses does not use
+    up another (a retried address must not eat the budget of everyone behind the same IP).
+    """
+    for limiter, key in checks:
+        if not limiter.allows(key):
+            raise HTTPException(429, headers={"Retry-After": str(limiter.retry_after(key))})
+    for limiter, key in checks:
+        limiter.hit(key)
 
 
 FIFTEEN_MINUTES = 15 * 60
+# Google sign-in, start and callback together, per address: a real sign-in uses two.
+GOOGLE_LIMIT = 30
 
 
 @dataclass
@@ -96,3 +115,6 @@ class RateLimits:
         default_factory=lambda: RateLimiter(20, FIFTEEN_MINUTES)
     )
     demo_per_ip: RateLimiter = field(default_factory=lambda: RateLimiter(5, 60 * 60))
+    google_per_ip: RateLimiter = field(
+        default_factory=lambda: RateLimiter(GOOGLE_LIMIT, FIFTEEN_MINUTES)
+    )

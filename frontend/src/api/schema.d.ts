@@ -74,6 +74,9 @@ export interface paths {
         /**
          * Google Start
          * @description Send the browser to Google. `state` and `nonce` go into the signed `gt_oauth` cookie.
+         *
+         *     Both Google routes are browser navigations, so a refusal is a redirect to the sign-in page
+         *     with a code, never a JSON error page.
          */
         get: operations["google_start_api_v1_auth_google_start_get"];
         put?: never;

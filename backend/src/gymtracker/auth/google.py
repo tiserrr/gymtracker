@@ -6,15 +6,18 @@ own rules: the email must be verified, and what we keep is only Google's stable 
 (`sub`) and the email address.
 """
 
+import logging
 from dataclasses import dataclass
 
 from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client import OAuth, StarletteOAuth2App
-from fastapi import Request
+from fastapi import Request, Response
 from httpx2 import AsyncBaseTransport, HTTPError
 from joserfc.errors import JoseError
 
 from gymtracker.config import Settings
+
+logger = logging.getLogger(__name__)
 
 DISCOVERY_URL = "https://accounts.google.com/.well-known/openid-configuration"
 CLIENT_NAME = "google"
@@ -45,6 +48,11 @@ def build_oauth(settings: Settings, transport: AsyncBaseTransport | None = None)
     pass a fake Google here; production leaves it unset.
     """
     oauth = OAuth()
+    if (settings.google_client_id is None) != (settings.google_client_secret is None):
+        # Easy to miss in a deploy: the button just disappears. Neither value is logged.
+        logger.warning(
+            "Google sign-in is off: set both GT_GOOGLE_CLIENT_ID and GT_GOOGLE_CLIENT_SECRET"
+        )
     if settings.google_client_id is not None and settings.google_client_secret is not None:
         oauth.register(
             CLIENT_NAME,
@@ -66,13 +74,29 @@ def callback_url(settings: Settings) -> str:
     return settings.public_url.rstrip("/") + CALLBACK_PATH
 
 
+# What talking to Google can raise: a protocol refusal (state mismatch or expired cookie, the
+# user pressing "Cancel", a rejected code), a bad ID token, Google being unreachable, or an
+# answer that is not what OpenID Connect promises (Authlib raises ValueError or KeyError for
+# a token response that is not JSON or has malformed fields). None of them is the user's to fix.
+GOOGLE_FAILURES = (OAuthError, JoseError, HTTPError, ValueError, KeyError)
+
+
+async def redirect_to_google(
+    client: StarletteOAuth2App, request: Request, settings: Settings
+) -> Response:
+    """Start the sign-in: the redirect to Google's consent page."""
+    try:
+        redirect: Response = await client.authorize_redirect(request, callback_url(settings))
+    except GOOGLE_FAILURES:  # Google's discovery document could not be fetched or read
+        raise GoogleSignInError("sign_in_failed") from None
+    return redirect
+
+
 async def read_profile(client: StarletteOAuth2App, request: Request) -> GoogleProfile:
     """Finish the sign-in: exchange the code, validate the ID token, apply our rules."""
     try:
         token = await client.authorize_access_token(request)
-    except (OAuthError, JoseError, HTTPError):
-        # State mismatch or expired cookie, the user pressing "Cancel", a rejected code,
-        # a bad ID token or Google being unreachable. None of them is the user's to fix.
+    except GOOGLE_FAILURES:
         raise GoogleSignInError("sign_in_failed") from None
     claims = token.get("userinfo")
     if not isinstance(claims, dict) or not claims.get("sub") or not claims.get("email"):

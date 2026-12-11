@@ -1,16 +1,18 @@
 """Application factory. All routers mount under `/api/v1`."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request, Response
 from httpx2 import AsyncBaseTransport
 from starlette.middleware.sessions import SessionMiddleware
 
 from gymtracker.auth.csrf import install_csrf
 from gymtracker.auth.google import STATE_COOKIE, STATE_MAX_AGE_S, build_oauth
 from gymtracker.auth.routes import router as auth_router
+from gymtracker.auth.sessions import install_cookie_renewal
+from gymtracker.body_limit import BodySizeLimit
 from gymtracker.clock import Clock, utc_now
 from gymtracker.config import Settings, get_settings
 from gymtracker.db.engine import dispose_engine, init_engine
@@ -74,7 +76,12 @@ def create_app(
     app.state.rate_limits = RateLimits()
     app.state.oauth = build_oauth(settings, google_transport)
     install_error_handlers(app)
+    # Middleware added later runs first: the no-store header is put on every answer, including
+    # the CSRF and body-size refusals.
+    app.add_middleware(BodySizeLimit)
+    install_cookie_renewal(app)
     install_csrf(app)
+    _install_no_store(app)
     # Only Google sign-in uses a session, for its `state` and `nonce`: a signed cookie that
     # lives 10 minutes and is sent to the Google routes only.
     app.add_middleware(
@@ -103,3 +110,16 @@ def create_app(
     api.include_router(workout_routes.router)
     app.include_router(api)
     return app
+
+
+def _install_no_store(app: FastAPI) -> None:
+    """Every API answer is personal or short-lived: no browser or proxy may keep a copy."""
+
+    @app.middleware("http")
+    async def no_store(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        if request.url.path.startswith(f"{API_PREFIX}/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response

@@ -1,10 +1,11 @@
 """Sessions: a random cookie value whose hash is stored, with a 30-day sliding expiry."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from fastapi import Response
+from fastapi import FastAPI, Request, Response
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,11 +29,24 @@ class NewSession:
 
 
 async def create_session(
-    db: AsyncSession, user: User, *, provider: str, now: datetime, user_agent: str | None
+    db: AsyncSession,
+    user: User,
+    *,
+    provider: str,
+    now: datetime,
+    user_agent: str | None,
+    replacing: str | None,
 ) -> NewSession:
-    """Start a session and audit the sign-in. A deleted account gets `account_deleted` (400)."""
+    """Start a session and audit the sign-in. A deleted account gets `account_deleted` (400).
+
+    `replacing` is the session cookie the browser already sent, if any. Its new cookie will
+    overwrite that one, so the old session could never be used again: it is ended now rather
+    than left alive until it expires.
+    """
     if user.deleted_at is not None:
         raise ApiError("account_deleted", 400)
+    if replacing is not None:
+        await db.execute(delete(AuthSession).where(AuthSession.token_hash == hash_token(replacing)))
     token, token_hash = new_token()
     csrf_token, _ = new_token()
     db.add(
@@ -76,6 +90,35 @@ def slide(session: AuthSession, now: datetime) -> bool:
     session.last_seen_at = now
     session.expires_at = now + SESSION_LIFETIME
     return True
+
+
+def mark_for_renewal(request: Request, token: str) -> None:
+    """Ask `install_cookie_renewal` to send the cookie again with this answer (see there)."""
+    request.state.renew_session_cookie = token
+
+
+def install_cookie_renewal(app: FastAPI) -> None:
+    """Send the renewed cookie when `current_user` slid the session.
+
+    The browser expires the cookie on its own clock, so it must be renewed with the session.
+    Setting it on the route's injected `Response` is not enough: routes that return their own
+    `Response` (downloads, 204s) drop it. A middleware sees every answer. An answer that already
+    sets the cookie (sign-in, sign-out) is left alone, so a sign-out is never undone.
+    """
+
+    @app.middleware("http")
+    async def renew_session_cookie(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        token = getattr(request.state, "renew_session_cookie", None)
+        sets_cookie = any(
+            header.startswith(f"{COOKIE_NAME}=")
+            for header in response.headers.getlist("set-cookie")
+        )
+        if token is not None and not sets_cookie:
+            set_session_cookie(response, token)
+        return response
 
 
 def set_session_cookie(response: Response, token: str) -> None:

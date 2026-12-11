@@ -1,0 +1,77 @@
+# Project rules for semgrep, run in CI next to the registry rule sets (p/python, p/typescript,
+# p/owasp-top-ten). Each one guards a promise from spec §11 that a general rule set cannot know.
+# A justified exception is marked inline with `# nosemgrep: <rule id>` and a reason.
+rules:
+  - id: gymtracker-no-formatted-sql
+    message: >-
+      SQL built with string formatting. Pass values as bound parameters
+      (text("... :name"), {"name": value}) or use the SQLAlchemy query builder.
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: [backend/src/]
+    pattern-either:
+      - pattern: sqlalchemy.text(f"...")
+      - pattern: sqlalchemy.text("..." % ...)
+      - pattern: sqlalchemy.text("...".format(...))
+      - pattern: sqlalchemy.text("..." + ...)
+
+  - id: gymtracker-system-db-only-in-auth
+    message: >-
+      system_db() opens a transaction with no user, so row-level security cannot narrow it to
+      the caller. Outside sign-in, audit and demo housekeeping, use the request's DbDep
+      (user_db) instead.
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: [backend/src/]
+      exclude:
+        - backend/src/gymtracker/auth/
+        - backend/src/gymtracker/audit/
+        - backend/src/gymtracker/demo/
+        - backend/src/gymtracker/db/engine.py
+    pattern: gymtracker.db.engine.system_db()
+
+  - id: gymtracker-no-secrets-or-health-in-logs
+    message: >-
+      This log call passes something named like a token, cookie, secret or pain score. Logs
+      never contain tokens or health details (spec §11): log a type or a count instead.
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: [backend/src/]
+    patterns:
+      - pattern-either:
+          - pattern: logging.$METHOD(..., $VALUE, ...)
+          - pattern: $LOGGER.$METHOD(..., $VALUE, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(debug|info|warning|error|exception|critical|log)$
+      - metavariable-regex:
+          metavariable: $VALUE
+          # A variable or attribute (not a string literal) named like a secret or health data.
+          regex: (?i)^[\w.]*(token|cookie|secret|password|pain)[\w.]*$
+
+  - id: gymtracker-session-cookie-flags
+    message: Cookies are always Secure, HttpOnly and SameSite (spec §11).
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: [backend/src/]
+    patterns:
+      - pattern: $RESPONSE.set_cookie(...)
+      - pattern-not: $RESPONSE.set_cookie(..., secure=True, httponly=True, samesite=$SAME, ...)
+
+  - id: gymtracker-no-raw-html
+    message: >-
+      Raw HTML in the web app. Render text through React (which escapes it); markdown goes
+      through lib/markdown.tsx, which never produces HTML.
+    severity: ERROR
+    languages: [typescript]
+    paths:
+      include: [frontend/src/]
+    pattern-either:
+      - pattern: <$EL dangerouslySetInnerHTML={...} />
+      - pattern: $NODE.innerHTML = $VALUE
+      - pattern: $NODE.outerHTML = $VALUE
+      - pattern: document.write(...)

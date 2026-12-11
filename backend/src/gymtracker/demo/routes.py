@@ -39,13 +39,18 @@ async def start_demo(
         # A full house is answered before the visitor's rate-limit token is spent.
         if await live_demo_count(db, at) >= settings.demo_max_live:
             raise ApiError("demo_busy", 503)
-        enforce(limits.demo_per_ip, client_ip(request))
+        enforce((limits.demo_per_ip, client_ip(request)))
         user = await reserve_demo_user(db, at)
     try:
         async with system_db() as db:
             await seed_demo_user(db, user, at)
             started = await sessions.create_session(
-                db, user, provider="demo", now=at, user_agent=request.headers.get("user-agent")
+                db,
+                user,
+                provider="demo",
+                now=at,
+                user_agent=request.headers.get("user-agent"),
+                replacing=request.cookies.get(sessions.COOKIE_NAME),
             )
     except Exception:
         # Expiry cleanup is the backstop if even this does not run (a crash between the two).

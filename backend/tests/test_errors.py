@@ -1,7 +1,10 @@
+from collections.abc import Iterator
+
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from gymtracker.body_limit import MAX_BODY_BYTES
 from gymtracker.config import Settings
 from gymtracker.errors import ApiError
 from gymtracker.main import create_app
@@ -57,3 +60,42 @@ def test_http_exception_headers_survive(settings: Settings) -> None:
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "30"
     assert response.json()["error"]["code"] == "rate_limited"
+
+
+def test_oversized_body_is_413(settings: Settings) -> None:
+    client = TestClient(create_app(settings), base_url="https://testserver")
+    too_big = b"x" * (MAX_BODY_BYTES + 1)
+
+    response = client.post(
+        "/api/v1/auth/email/start", content=too_big, headers={"content-type": "application/json"}
+    )
+
+    assert response.status_code == 413
+    assert response.json() == {"error": {"code": "body_too_large", "detail": None}}
+
+
+def test_oversized_body_without_length_is_413(settings: Settings) -> None:
+    """A chunked upload announces no length, so the limit is counted as the body arrives."""
+    client = TestClient(create_app(settings), base_url="https://testserver")
+
+    def chunks() -> Iterator[bytes]:
+        for _ in range(MAX_BODY_BYTES // 65536 + 2):
+            yield b"x" * 65536
+
+    response = client.post(
+        "/api/v1/auth/email/start", content=chunks(), headers={"content-type": "application/json"}
+    )
+
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "body_too_large"
+
+
+def test_body_at_the_limit_is_read(settings: Settings) -> None:
+    client = TestClient(create_app(settings), base_url="https://testserver")
+    at_limit = b" " * (MAX_BODY_BYTES - 2) + b"{}"
+
+    response = client.post(
+        "/api/v1/auth/email/start", content=at_limit, headers={"content-type": "application/json"}
+    )
+
+    assert response.status_code == 422  # read and validated, not refused for its size

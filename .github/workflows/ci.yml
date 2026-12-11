@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+# Third-party actions are pinned to a commit, not a tag: a tag can be moved to other code.
+# Dependabot (github-actions) proposes the updates.
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -31,15 +34,15 @@ jobs:
           - 1025:1025
           - 8025:8025
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -52,3 +55,34 @@ jobs:
       # The committed frontend API types must match the backend's schema.
       - name: API types are up to date
         run: make gen-api && git diff --exit-code frontend/src/api/schema.d.ts
+
+  # Blocks merge like `check`. The same scans run weekly on main (weekly-security.yml), and the
+  # `docker` job adds Trivy on the built images.
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # gitleaks scans the whole history, not only this commit
+      - name: Secrets (gitleaks)
+        run: >-
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
+          detect --source /repo --config /repo/.gitleaks.toml --redact --verbose
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Python dependencies (pip-audit)
+        run: cd backend && uv sync --frozen && uv run pip-audit --skip-editable
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: JavaScript dependencies (pnpm audit)
+        run: cd frontend && pnpm audit --audit-level high
+      - name: Static analysis (semgrep)
+        run: >-
+          uvx semgrep==1.189.0 scan --metrics=off --error
+          --config p/python --config p/typescript --config p/owasp-top-ten --config .semgrep.yml

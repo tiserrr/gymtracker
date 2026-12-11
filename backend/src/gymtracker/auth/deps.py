@@ -6,10 +6,10 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Request, Response
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from gymtracker.auth.sessions import COOKIE_NAME, find_live_session, set_session_cookie, slide
+from gymtracker.auth.sessions import COOKIE_NAME, find_live_session, mark_for_renewal, slide
 from gymtracker.config import Settings
 from gymtracker.db.engine import system_db, user_db
 from gymtracker.email.sender import EmailSender
@@ -51,7 +51,7 @@ class CurrentUser:
     csrf_token: str
 
 
-async def current_user(request: Request, response: Response, at: NowDep) -> CurrentUser:
+async def current_user(request: Request, at: NowDep) -> CurrentUser:
     """The signed-in user, or 401 `not_signed_in`. Also keeps the session sliding."""
     token = request.cookies.get(COOKIE_NAME)
     if token is None:
@@ -62,8 +62,7 @@ async def current_user(request: Request, response: Response, at: NowDep) -> Curr
             raise ApiError("not_signed_in", 401)
         session, user = found
         if slide(session, at):
-            # The browser expires the cookie on its own clock, so renew it with the session.
-            set_session_cookie(response, token)
+            mark_for_renewal(request, token)
         return CurrentUser(
             id=user.id, email=user.email, is_demo=user.is_demo, csrf_token=session.csrf_token
         )

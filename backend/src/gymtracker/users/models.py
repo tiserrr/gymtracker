@@ -46,7 +46,11 @@ class UserSettings(Base):
     timezone: Mapped[str] = mapped_column(server_default=text("'UTC'"))
     locale: Mapped[str] = mapped_column(server_default=text("'en'"))
     increments: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, server_default=text(f"'{DEFAULT_INCREMENTS_JSON}'::jsonb")
+        JSONB,
+        # The formatted value is a constant of this module, never input, so the SQL-formatting
+        # rules (ours and the registry's avoid-sqlalchemy-text) are silenced for this line.
+        # nosemgrep
+        server_default=text(f"'{DEFAULT_INCREMENTS_JSON}'::jsonb"),
     )
     default_seconds_per_rep: Mapped[Decimal] = mapped_column(
         Numeric(5, 2), server_default=text("3")

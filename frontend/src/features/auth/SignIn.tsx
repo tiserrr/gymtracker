@@ -12,10 +12,18 @@ import { signInErrorKey } from "./errorMessage";
 
 const GOOGLE_START = "/api/v1/auth/google/start";
 
-/** Codes the Google callback sends back as `/sign-in?error=...`. */
+/** Codes the Google routes send back as `/sign-in?error=...`. */
 function googleFailureKey(code: unknown) {
-  if (code === undefined) return null;
-  return code === "access_denied" ? "sign_in.failed.access_denied" : "sign_in.failed.sign_in_failed";
+  switch (code) {
+    case undefined:
+      return null;
+    case "access_denied":
+      return "sign_in.failed.access_denied";
+    case "rate_limited":
+      return "errors.rate_limited";
+    default:
+      return "sign_in.failed.sign_in_failed";
+  }
 }
 
 export function SignIn() {
