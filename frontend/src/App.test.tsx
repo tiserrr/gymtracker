@@ -36,8 +36,10 @@ test("a new user must finish onboarding first", async () => {
   expect(router.state.location.pathname).toBe("/onboarding");
 });
 
+const noPlan = () => json({ plan_id: null, workouts: [], active_session_id: null });
+
 test("a signed-in user sees Today with the navigation", async () => {
-  stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe) });
+  stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe), "GET /api/v1/today": noPlan });
   renderAppAt("/");
 
   expect(await screen.findByRole("heading", { level: 1, name: "Today" })).toBeVisible();
@@ -45,7 +47,10 @@ test("a signed-in user sees Today with the navigation", async () => {
 });
 
 test("a demo visitor sees the demo banner", async () => {
-  stubFetch({ "GET /api/v1/auth/me": () => json({ ...fakeMe, is_demo: true }) });
+  stubFetch({
+    "GET /api/v1/auth/me": () => json({ ...fakeMe, is_demo: true }),
+    "GET /api/v1/today": noPlan,
+  });
   renderAppAt("/");
 
   expect(await screen.findByText(/This is a demo/)).toBeVisible();

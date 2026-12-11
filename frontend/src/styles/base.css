@@ -708,3 +708,439 @@ select {
     width: 100%;
   }
 }
+
+/* ---- Workout (mockup phone-core-screens.html, Lift and Rest): a field saying what to do now,
+   the sets sheet, and the next exercise tucked underneath. The bottom bar steps aside. */
+
+.shell:has(.workout) .bottom-nav {
+  display: none;
+}
+
+.workout {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  font-variant-numeric: tabular-nums;
+}
+
+.workout__field {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 340px;
+}
+
+.workout__grow {
+  flex: 1;
+}
+
+.workout__sub {
+  margin-top: 3px;
+}
+
+.workout__phase {
+  margin-bottom: var(--space-2);
+}
+
+.workout__phase-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.workout__mute {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.workout__mute input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--dusk-900);
+}
+
+.workout__figures {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.workout__say {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
+  margin-top: var(--space-3);
+}
+
+.workout__clock {
+  font-size: var(--text-clock);
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.06em;
+  line-height: 1;
+  margin: 2px 0 14px -4px;
+}
+
+.workout__line {
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.6);
+  overflow: hidden;
+}
+
+.workout__line i {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transform-origin: left;
+  transition: transform 0.25s linear;
+}
+
+.workout__field .workout__line + .workout__say {
+  margin-top: var(--space-4);
+}
+
+.workout__sheet {
+  padding-top: 18px;
+  padding-bottom: 38px;
+}
+
+.workout__actions {
+  margin-top: var(--space-3);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 10px;
+}
+
+.workout__details {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-5) 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.workout__details legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+  font-weight: var(--weight-bold);
+}
+
+.workout__detail {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-md);
+}
+
+.workout__detail select,
+.workout__detail input {
+  min-height: var(--target);
+  padding: 0 var(--space-3);
+  border: 1px solid #8a9aa8;
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+
+.workout__change {
+  margin-top: var(--space-4);
+}
+
+.workout__change summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  cursor: pointer;
+  color: var(--mute);
+}
+
+.workout__change-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+}
+
+/* The sets table: Set / Last time / Today. */
+
+.sets {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-base);
+}
+
+.sets th,
+.sets td {
+  height: 42px;
+  padding: 0;
+  text-align: left;
+  font-weight: var(--weight-regular);
+}
+
+.sets thead th {
+  height: 26px;
+  font-size: var(--text-sm);
+  color: var(--mute);
+}
+
+.sets th:first-child {
+  width: 76px;
+}
+
+.sets td:last-child,
+.sets thead th:last-child {
+  text-align: right;
+}
+
+.sets__now th,
+.sets__now td {
+  font-weight: var(--weight-bold);
+}
+
+/* The next exercise, tucked under the sheet. */
+
+.next {
+  position: relative;
+  margin-top: -22px;
+  border-radius: 22px 22px 0 0;
+  background: var(--soft);
+  font-size: var(--text-md);
+}
+
+.next__toggle {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: var(--target);
+  padding: 15px var(--space-6) 19px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.next__body {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0 var(--space-6) var(--space-6);
+}
+
+.next__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.next__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 36px;
+  align-items: center;
+}
+
+/* Swapping an exercise. */
+
+.swap {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.swap__heading {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  outline: none;
+}
+
+.swap__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The summary after finishing. */
+
+.summary__heading {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+.summary__items,
+.summary__changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.summary__item {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.summary__name {
+  font-weight: var(--weight-bold);
+}
+
+.summary__record {
+  justify-self: start;
+  margin-top: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--select);
+  box-shadow: inset 3px 0 0 var(--sand);
+  font-size: var(--text-sm);
+}
+
+.summary__offline,
+.summary__save {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--soft);
+}
+
+.summary__changes li {
+  padding: 2px 0;
+}
+
+.summary__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+.summary__error {
+  color: var(--error);
+}
+
+/* ---- Today (mockup "Today"): the day's workout in the field, what is in it on the sheet. */
+
+.today__field {
+  padding-bottom: var(--space-field-bottom);
+}
+
+.today__title {
+  margin-top: 26px;
+}
+
+.today__sheet {
+  display: flex;
+  flex-direction: column;
+}
+
+.today__items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today__item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 46px;
+}
+
+.today__name {
+  font-weight: var(--weight-bold);
+}
+
+.today__note {
+  margin: var(--space-2) 0;
+  color: var(--mute);
+}
+
+.today__others {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  justify-items: start;
+}
+
+.today__list {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today__start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* Desktop: the field on the left, sets and what comes next on the right. */
+@media (min-width: 900px) {
+  .workout {
+    display: grid;
+    grid-template-columns: minmax(380px, 1fr) minmax(380px, 460px);
+    grid-template-rows: 1fr auto;
+    min-height: 100dvh;
+  }
+
+  .workout__field {
+    grid-row: 1 / span 2;
+    padding: 48px 56px;
+  }
+
+  .workout .sheet {
+    margin-top: 0;
+    border-radius: 0;
+    overflow-y: auto;
+  }
+
+  .next {
+    margin-top: 0;
+    border-radius: 0;
+  }
+
+  .today__field {
+    padding: var(--space-6);
+  }
+}
+
+.next__body[hidden] {
+  display: none;
+}
+
+.next .num,
+.today__item .num {
+  white-space: nowrap;
+}
+
+/* The figure input is as wide as its figure, so the unit sits right after it (mockup "60kg"). */
+@supports (field-sizing: content) {
+  .stepper__input {
+    field-sizing: content;
+    width: auto;
+    min-width: 1ch;
+    padding-right: 0.08em;
+  }
+}
+
+.today__top-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.summary__save .button:not(.button--quiet) {
+  background: var(--paper);
+}

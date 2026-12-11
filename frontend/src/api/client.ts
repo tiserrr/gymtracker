@@ -52,10 +52,17 @@ export interface ApiInit extends Omit<RequestInit, "body"> {
   allowUnauthenticated?: boolean;
 }
 
+/** Full-page navigation, behind an object so tests can watch it (jsdom cannot navigate). */
+export const browser = {
+  assign(url: string): void {
+    window.location.assign(url);
+  },
+};
+
 function redirectToSignIn(): void {
   queryClient.setQueryData(ME_KEY, null);
   if (!PUBLIC_PATHS.includes(window.location.pathname)) {
-    window.location.assign("/sign-in");
+    browser.assign("/sign-in");
   }
 }
 

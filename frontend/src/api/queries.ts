@@ -8,6 +8,9 @@ import type { components } from "./schema";
 export type Settings = components["schemas"]["SettingsOut"];
 export type SettingsIn = components["schemas"]["SettingsIn"];
 export type Providers = components["schemas"]["Providers"];
+export type Today = components["schemas"]["Today"];
+export type PlanOut = components["schemas"]["PlanOut"];
+export type PreparedWorkout = components["schemas"]["PreparedWorkout"];
 
 /** The signed-in user, or null when signed out. */
 export const meQuery = queryOptions({
@@ -80,4 +83,39 @@ export async function completeOnboarding(current: Settings, choices: OnboardingC
   await api<void>("/api/v1/me/terms", { method: "POST" });
   // Fresh `Me` (needs_terms is now false) before the route guard looks again.
   return getQueryClient().fetchQuery({ ...meQuery, staleTime: 0 });
+}
+
+// ---- Training
+
+export const todayQuery = queryOptions({
+  queryKey: ["today"],
+  queryFn: () => api<Today>("/api/v1/today"),
+});
+
+export const planQuery = (planId: string) =>
+  queryOptions({
+    queryKey: ["plans", planId],
+    queryFn: () => api<PlanOut>(`/api/v1/plans/${planId}`),
+  });
+
+/** Everything the phone needs for one workout. A POST, but it changes nothing on the server. */
+export const prepareQuery = (planId: string, workoutId: string) =>
+  queryOptions({
+    queryKey: ["prepare", planId, workoutId],
+    queryFn: () =>
+      api<PreparedWorkout>("/api/v1/workouts/prepare", {
+        method: "POST",
+        json: { plan_id: planId, workout_id: workoutId },
+      }),
+    staleTime: 60_000,
+  });
+
+/** Import the invented reference plan shipped with the app and make it the active plan. */
+export async function tryReferencePlan(): Promise<PlanOut> {
+  // Loaded only when asked for, so the plan is not in the main bundle.
+  const { default: document } = await import("../features/today/reference-plan.json");
+  const plan = await api<PlanOut>("/api/v1/plans/import", { method: "POST", json: { document } });
+  const active = await api<PlanOut>(`/api/v1/plans/${plan.id}/activate`, { method: "POST" });
+  await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+  return active;
 }

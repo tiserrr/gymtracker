@@ -1,38 +1,8 @@
 // Sign in with an emailed link read from Mailpit, accept the terms, land on Today.
 // Every screen on the way must pass an axe scan with zero violations.
-import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-const MAILPIT = "http://localhost:8025";
-
-async function expectNoAxeViolations(page: Page) {
-  const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  expect(results.violations).toEqual([]);
-}
-
-/** The newest sign-in link sent to `to`, polling Mailpit's HTTP API until it arrives. */
-async function readSignInLink(page: Page, to: string): Promise<string> {
-  let link = "";
-  await expect
-    .poll(
-      async () => {
-        const search = await page.request.get(
-          `${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`,
-        );
-        const { messages } = (await search.json()) as { messages: { ID: string }[] };
-        if (messages.length === 0) return "";
-        const message = await page.request.get(`${MAILPIT}/api/v1/message/${messages[0]!.ID}`);
-        const { Text } = (await message.json()) as { Text: string };
-        link = /https?:\/\/\S+\/auth\/verify#token=\S+/.exec(Text)?.[0] ?? "";
-        return link;
-      },
-      { timeout: 15_000 },
-    )
-    .not.toBe("");
-  return link;
-}
+import { expectNoAxeViolations, readSignInLink } from "./helpers";
 
 test("sign in by email, accept the terms, reach Today", async ({ page }) => {
   // A fresh address every run: the dev database keeps users between runs.

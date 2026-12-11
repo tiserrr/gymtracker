@@ -1,0 +1,268 @@
+// Today (spec §9.2-9.3, mockup "Today"): the workout planned for today with its predicted time
+// and what is in it, one sand button to start (or resume), and any other workout of the plan.
+// Without a plan: start one, or try the invented reference plan.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import {
+  meQuery,
+  planQuery,
+  prepareQuery,
+  type Today,
+  todayQuery,
+  tryReferencePlan,
+} from "../../api/queries";
+import { Button, buttonClass } from "../../components/Button";
+import { EmptyState } from "../../components/EmptyState";
+import { ErrorState } from "../../components/ErrorState";
+import { Sheet } from "../../components/Sheet";
+import { roundedMinutes } from "../../lib/time";
+import { Page } from "../placeholders/Page";
+import { formatItem } from "../workout/format";
+import { saveLocal, startWorkout } from "../workout/workoutStore";
+
+type TodayWorkout = Today["workouts"][number];
+
+function SettingsLink() {
+  const { t } = useTranslation();
+  return (
+    <Link to="/settings" className="field__link phone-only">
+      {t("nav.settings")}
+    </Link>
+  );
+}
+
+/** Starting means: prepare the workout, create the session on this device, open it. */
+function useStart(planId: string) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  return useMutation({
+    mutationFn: async (workoutId: string) => {
+      const prepared = await queryClient.fetchQuery(prepareQuery(planId, workoutId));
+      const state = startWorkout(crypto.randomUUID(), planId, prepared);
+      saveLocal(state);
+      return state.sessionId;
+    },
+    onSuccess: (sessionId) => navigate({ to: "/workout/$sessionId", params: { sessionId } }),
+  });
+}
+
+function OtherWorkouts({
+  planId,
+  exclude,
+  onStart,
+  busy,
+}: {
+  planId: string;
+  exclude: string[];
+  onStart: (workoutId: string) => void;
+  busy: boolean;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const plan = useQuery({ ...planQuery(planId), enabled: open });
+  const others = (plan.data?.document.workouts ?? []).filter((w) => !exclude.includes(w.id));
+
+  return (
+    <div className="today__others">
+      <Button variant="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {t("today.start_another")}
+      </Button>
+      {open && plan.isError && (
+        <ErrorState body={t("errors.network")} onRetry={() => void plan.refetch()} />
+      )}
+      {open && others.length > 0 && (
+        <ul className="today__list" aria-label={t("today.other_workouts")}>
+          {others.map((workout) => (
+            <li key={workout.id}>
+              <Button
+                block
+                busy={busy}
+                aria-label={t("today.start_named", { name: workout.name })}
+                onClick={() => onStart(workout.id)}
+              >
+                {workout.name}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function WorkoutContents({ planId, workoutId }: { planId: string; workoutId: string }) {
+  const { t } = useTranslation();
+  const prepared = useQuery(prepareQuery(planId, workoutId));
+  if (!prepared.data) return null;
+  const names = new Map(prepared.data.items.map((i) => [i.item_id, i.exercise?.name]));
+  const items = (prepared.data.session_template.workout.sections ?? []).flatMap(
+    (s) => s.items ?? [],
+  );
+
+  return (
+    <>
+      {prepared.data.deload_week && <p className="today__note">{t("today.deload")}</p>}
+      <ul className="today__items" aria-label={t("today.contents")}>
+        {items.map((item) => {
+          const name =
+            item.type === "exercise"
+              ? (names.get(item.id) ?? item.exercise)
+              : t("today.group", {
+                  kind: t(item.kind === "superset" ? "today.superset" : "today.circuit"),
+                  names: item.members.map((m) => names.get(m.id) ?? m.exercise).join(" + "),
+                });
+          return (
+            <li key={item.id} className="today__item">
+              <span className="today__name">{name}</span>
+              <span className="num mute">{formatItem(t, item)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+function PlannedToday({ today, planId }: { today: Today; planId: string }) {
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const me = useQuery(meQuery).data;
+  const start = useStart(planId);
+  const workout: TodayWorkout = today.workouts[0]!;
+  const weekday = new Intl.DateTimeFormat(i18n.language, {
+    weekday: "long",
+    timeZone: me?.settings.timezone ?? "UTC",
+  }).format(new Date());
+  const active = today.active_session_id;
+
+  return (
+    <div className="page today">
+      <header className="field on-dusk today__field">
+        <div className="field__top">
+          <p className="field__brand">{weekday}</p>
+          <div className="today__top-end">
+            <p className="num">
+              {t("today.about_min", { count: roundedMinutes(workout.predicted_s) })}
+            </p>
+            <SettingsLink />
+          </div>
+        </div>
+        <h1 className="field__title today__title">{workout.name}</h1>
+      </header>
+      <Sheet as="div" className="page__body today__sheet">
+        <WorkoutContents planId={planId} workoutId={workout.workout_id} />
+        {active && <p className="today__note">{t("today.resume_body")}</p>}
+        {start.isError && <ErrorState body={t("today.start_failed")} />}
+        <div className="workout__actions">
+          {active ? (
+            <Button
+              variant="main"
+              block
+              onClick={() => navigate({ to: "/workout/$sessionId", params: { sessionId: active } })}
+            >
+              {t("today.resume")}
+            </Button>
+          ) : (
+            <Button
+              variant="main"
+              block
+              busy={start.isPending}
+              onClick={() => start.mutate(workout.workout_id)}
+            >
+              {t("today.start")}
+            </Button>
+          )}
+        </div>
+        <OtherWorkouts
+          planId={planId}
+          exclude={active ? [] : [workout.workout_id]}
+          busy={start.isPending}
+          onStart={(id) => start.mutate(id)}
+        />
+      </Sheet>
+    </div>
+  );
+}
+
+function RestDay({ today, planId }: { today: Today; planId: string }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const start = useStart(planId);
+  const active = today.active_session_id;
+  return (
+    <Page title={t("nav.today")} aside={<SettingsLink />}>
+      <EmptyState
+        title={t("today.rest_day")}
+        body={t("today.rest_day_body")}
+        action={
+          active && (
+            <Button
+              variant="main"
+              onClick={() => navigate({ to: "/workout/$sessionId", params: { sessionId: active } })}
+            >
+              {t("today.resume")}
+            </Button>
+          )
+        }
+      />
+      {start.isError && <ErrorState body={t("today.start_failed")} />}
+      <OtherWorkouts
+        planId={planId}
+        exclude={[]}
+        busy={start.isPending}
+        onStart={(id) => start.mutate(id)}
+      />
+    </Page>
+  );
+}
+
+function NoPlan() {
+  const { t } = useTranslation();
+  const tryIt = useMutation({ mutationFn: tryReferencePlan });
+  return (
+    <Page title={t("nav.today")} aside={<SettingsLink />}>
+      <EmptyState
+        title={t("today.no_plan")}
+        body={t("today.no_plan_body")}
+        action={
+          <div className="today__start">
+            <Link to="/plan" className={buttonClass("main")}>
+              {t("today.create_plan")}
+            </Link>
+            <Button busy={tryIt.isPending} onClick={() => tryIt.mutate()}>
+              {t("today.try_reference")}
+            </Button>
+          </div>
+        }
+      />
+      {tryIt.isError && <ErrorState body={t("errors.unknown")} />}
+    </Page>
+  );
+}
+
+export function TodayScreen() {
+  const { t } = useTranslation();
+  const today = useQuery(todayQuery);
+
+  if (today.isPending) {
+    return (
+      <Page title={t("nav.today")}>
+        <p role="status">{t("app.loading")}</p>
+      </Page>
+    );
+  }
+  if (today.isError) {
+    return (
+      <Page title={t("nav.today")}>
+        <ErrorState body={t("errors.network")} onRetry={() => void today.refetch()} />
+      </Page>
+    );
+  }
+  const planId = today.data.plan_id;
+  if (!planId) return <NoPlan />;
+  if (today.data.workouts.length === 0) return <RestDay today={today.data} planId={planId} />;
+  return <PlannedToday today={today.data} planId={planId} />;
+}

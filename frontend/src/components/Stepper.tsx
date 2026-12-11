@@ -12,6 +12,9 @@ interface StepperProps {
   max?: number;
   onChange: (value: number) => void;
   size?: "large" | "small";
+  /** Button names when "Less …"/"More …" reads badly ("Fewer reps"). */
+  lessLabel?: string;
+  moreLabel?: string;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -28,6 +31,8 @@ export function Stepper({
   max = 9999,
   onChange,
   size = "large",
+  lessLabel,
+  moreLabel,
 }: StepperProps) {
   const { t } = useTranslation();
   const id = useId();
@@ -68,7 +73,7 @@ export function Stepper({
       <button
         type="button"
         className="stepper__button"
-        aria-label={t("stepper.less", { label })}
+        aria-label={lessLabel ?? t("stepper.less", { label })}
         onClick={() => nudge(-1)}
         disabled={value <= min}
       >
@@ -77,7 +82,7 @@ export function Stepper({
       <button
         type="button"
         className="stepper__button"
-        aria-label={t("stepper.more", { label })}
+        aria-label={moreLabel ?? t("stepper.more", { label })}
         onClick={() => nudge(1)}
         disabled={value >= max}
       >

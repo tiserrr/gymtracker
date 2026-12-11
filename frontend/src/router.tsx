@@ -33,9 +33,10 @@ import {
   BuildingPlaceholder,
   LaterPlaceholder,
   SettingsPlaceholder,
-  TodayPlaceholder,
 } from "./features/placeholders/Placeholders";
 import { Privacy } from "./features/privacy/Privacy";
+import { TodayScreen } from "./features/today/TodayScreen";
+import { WorkoutScreen } from "./features/workout/WorkoutScreen";
 
 interface RouterContext {
   queryClient: QueryClient;
@@ -131,8 +132,8 @@ function shellPage<TPath extends string>(path: TPath, component: () => React.Rea
 }
 
 const shellPages = [
-  shellPage("/", TodayPlaceholder),
-  shellPage("/workout/$sessionId", () => <BuildingPlaceholder title="nav.today" />),
+  shellPage("/", TodayScreen),
+  shellPage("/workout/$sessionId", WorkoutScreen),
   shellPage("/plan", () => <BuildingPlaceholder title="nav.plan" />),
   shellPage("/plan/$planId", () => <BuildingPlaceholder title="nav.plan" />),
   shellPage("/plan/$planId/history", () => <BuildingPlaceholder title="nav.plan" />),
