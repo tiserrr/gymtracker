@@ -500,22 +500,47 @@ function adjust(state: WorkoutState, field: AdjustField, value: string | number 
   };
 }
 
+/**
+ * The prefilled figures of a set not done yet, for the exercise now in its place. The planned
+ * exercise gets its suggestion back. A substitute is a different lift: last time's weight
+ * means nothing for it (80 kg of bench press is not 80 kg of push-ups), so the weight is left
+ * empty and the reps start from the target.
+ */
+function prefillFor(set: PlannedSet, item: PreparedItem | undefined, planned: boolean): SetValues {
+  if (!planned) return plannedValues(set.target, set.index, null, undefined);
+  if (set.kind === "warmup") {
+    const warmup = item?.warmups[set.index];
+    const reps = warmup?.reps ?? null;
+    return { kg: warmup?.kg ?? null, reps, duration_s: null, distance_m: null };
+  }
+  return plannedValues(set.target, set.index, set.planWeightKg, item);
+}
+
 function swap(state: WorkoutState, itemId: string, slug: string, now: number): WorkoutState {
   let from: string | null = null;
+  const done = doneKeys(state.sets);
   const blocks = state.blocks.map((block) => ({
     ...block,
     members: block.members.map((m) => {
       if (m.itemId !== itemId || m.slug === slug) return m;
       from = m.plannedSlug;
-      const substitute = state.prepared.items[m.preparedIndex]?.substitutes.find(
-        (s) => s.slug === slug,
-      );
-      // The prefilled figures and weight step stay as they were; the user adjusts them.
+      const item = state.prepared.items[m.preparedIndex];
+      const substitute = item?.substitutes.find((s) => s.slug === slug);
+      // Logged sets (and a set with one side logged) keep their figures; the rest are
+      // prefilled for the exercise now in place.
+      const started = (set: PlannedSet) =>
+        (set.sides.length ? set.sides : [null]).some((side) => done.has(stepKey(set, side)));
+      const planned = slug === m.plannedSlug;
       return {
         ...m,
         slug,
-        name: substitute?.name ?? slug,
-        measure: substitute?.measure ?? m.measure,
+        name: planned ? (item?.exercise?.name ?? slug) : (substitute?.name ?? slug),
+        measure: planned
+          ? (item?.exercise?.measure ?? m.measure)
+          : (substitute?.measure ?? m.measure),
+        sets: m.sets.map((set) =>
+          started(set) ? set : { ...set, values: prefillFor(set, item, planned) },
+        ),
       };
     }),
   }));

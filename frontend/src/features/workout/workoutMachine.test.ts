@@ -180,6 +180,41 @@ test("swap keeps logged sets and changes slug for remaining", () => {
   ]);
 });
 
+test("swap to a bodyweight substitute clears the weight of the sets still to do", () => {
+  const pushups = preparedItem("x", "pushups", "Push-ups").exercise!;
+  const workout = benchWorkout({ substitutes: [{ ...pushups, measure: "reps" }] });
+  let state = done(start(workout), T0 + 30_000);
+  state = reduce(state, { type: "REST_SKIP" }, T0 + 60_000);
+  state = reduce(state, { type: "SWAP", itemId: "i-bench", slug: "pushups" }, T0 + 61_000);
+
+  // Bench was 52.5 kg x 8; push-ups have no weight and start from the range minimum.
+  expect(currentStep(state)).toMatchObject({
+    slug: "pushups",
+    measure: "reps",
+    values: { kg: null, reps: 8 },
+  });
+  const { sets } = logAll(state, T0 + 61_000);
+  expect(sets.map((s) => [s.slug, s.kg])).toEqual([
+    ["bench_press", "52.500"],
+    ["pushups", null],
+    ["pushups", null],
+  ]);
+});
+
+test("swap to a weighted substitute asks for a new weight, and swapping back restores it", () => {
+  const dumbbells = preparedItem("x", "dumbbell_bench_press", "Dumbbell bench press").exercise!;
+  const workout = benchWorkout({ substitutes: [dumbbells] });
+  let state = reduce(
+    start(workout),
+    { type: "SWAP", itemId: "i-bench", slug: "dumbbell_bench_press" },
+    T0 + 1_000,
+  );
+  expect(currentStep(state)?.values).toMatchObject({ kg: null, reps: 8 });
+
+  state = reduce(state, { type: "SWAP", itemId: "i-bench", slug: "bench_press" }, T0 + 2_000);
+  expect(currentStep(state)?.values).toMatchObject({ kg: "52.500", reps: 8 });
+});
+
 test("finish with unlogged items marks them skipped", () => {
   const workout = prepared(
     [
