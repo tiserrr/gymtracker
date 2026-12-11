@@ -1,0 +1,345 @@
+// Plan ops from UI intents, and the plan document types every plan screen shares.
+//
+// A plan changes only through ops (backend plans/ops.py): insert, update, delete and move,
+// addressing entities by id, never by position. The editor turns each user action into a short
+// list of ops with the builders below and sends them as one PATCH. The post-workout offer
+// (features/workout/planOps.ts) uses the same types.
+//
+// `applyOps` is a small copy of the server's rules, so the editor can show a change at once
+// (optimistic update) and still agree with the server: it works on a copy, addresses by id, and
+// throws (with the server's error code) instead of applying half a list.
+import type { components } from "../../api/schema";
+
+type Schemas = components["schemas"];
+
+export type PlanDocument = Schemas["PlanDocument-Output"];
+export type Workout = Schemas["Workout-Output"];
+export type Section = Schemas["Section-Output"];
+export type ExerciseItem = Schemas["ExerciseItem-Output"];
+export type GroupItem = Schemas["GroupItem-Output"];
+export type GroupMember = Schemas["GroupMember-Output"];
+export type PlanItem = ExerciseItem | GroupItem;
+export type SetPrescription = Schemas["SetPrescription-Output"];
+export type Target = SetPrescription["target"];
+export type WarmupConfig = Schemas["WarmupConfig"];
+export type Substitution = Schemas["PlanSubstitution"];
+
+export type InsertOp = Schemas["InsertOp"];
+export type UpdateOp = Schemas["UpdateOp"];
+export type DeleteOp = Schemas["DeleteOp"];
+export type MoveOp = Schemas["MoveOp"];
+export type PlanOp = Schemas["PlanChange"]["ops"][number];
+
+/** The plan itself, in ops (backend document.PLAN_ID). */
+export const PLAN_ID = "plan";
+
+/** Limits the server enforces (backend plans/document.py), checked before sending. */
+export const MAX_GROUP_ROUNDS = 20;
+export const MIN_GROUP_MEMBERS = 2;
+export const MAX_GROUP_MEMBERS = 8;
+export const MAX_REST_S = 900;
+export const MAX_REPS = 200;
+export const MAX_NAME_LENGTH = 80;
+export const MAX_CUES_LENGTH = 2000;
+export const MAX_NOTES_LENGTH = 20_000;
+export const MAX_SECONDS_PER_REP = 60;
+export const DELOAD_WEEKS = { min: 2, max: 16 } as const;
+
+/** Defaults for what the editor adds (the mockup's library "Add": 3 × 8–12, 1:30 rest). */
+const NEW_SETS = 3;
+const NEW_TARGET: Target = { kind: "reps", min: 8, max: 12 };
+const NEW_REST_S = 90;
+/** Spec §9.4: the default warm-up, and the optional "heavier warm-up" step. */
+export const DEFAULT_WARMUP_STEP = { percent: 40, reps: 10 } as const;
+export const HEAVY_WARMUP_STEP = { percent: 80, reps: 6 } as const;
+
+/** Ids are client-made uuids (36 characters; the server allows up to 64). */
+export const newId = (): string => crypto.randomUUID();
+
+// ---- Finding things --------------------------------------------------------------------
+
+export interface ItemPlace {
+  workout: Workout;
+  section: Section;
+  item: PlanItem;
+  index: number;
+}
+
+export const sectionsOf = (workout: Workout): Section[] => workout.sections ?? [];
+export const itemsOf = (section: Section): PlanItem[] => section.items ?? [];
+
+/** Every item of the plan with where it sits, in document order. */
+export function allItems(doc: PlanDocument): ItemPlace[] {
+  return (doc.workouts ?? []).flatMap((workout) =>
+    sectionsOf(workout).flatMap((section) =>
+      itemsOf(section).map((item, index) => ({ workout, section, item, index })),
+    ),
+  );
+}
+
+export function findItem(doc: PlanDocument, itemId: string): ItemPlace | undefined {
+  return allItems(doc).find((place) => place.item.id === itemId);
+}
+
+function exerciseItem(doc: PlanDocument, itemId: string): ExerciseItem {
+  const item = findItem(doc, itemId)?.item;
+  if (!item || item.type !== "exercise") throw new Error("unknown_id");
+  return item;
+}
+
+// ---- Builders: one per UI intent ---------------------------------------------------------
+
+/** A new workout at the end, on the first free weekday (weekday plans), with one unnamed section. */
+export function addWorkout(doc: PlanDocument, name: string, id: string = newId()): InsertOp {
+  const workouts = doc.workouts ?? [];
+  const taken = new Set(workouts.map((w) => w.weekday));
+  const weekday =
+    doc.schedule === "weekdays" ? ([0, 1, 2, 3, 4, 5, 6].find((d) => !taken.has(d)) ?? null) : null;
+  return {
+    op: "insert",
+    parent_id: PLAN_ID,
+    index: workouts.length,
+    entity: { id, name, weekday, notes: "", sections: [{ id: `${id}-s`, name: null }] },
+  };
+}
+
+export function renameWorkout(workoutId: string, name: string): UpdateOp {
+  return update(workoutId, { name });
+}
+
+/** A section at the end of a workout; `name` null is an unnamed block with no header. */
+export function addSection(workout: Workout, name: string | null): InsertOp {
+  return {
+    op: "insert",
+    parent_id: workout.id,
+    index: sectionsOf(workout).length,
+    entity: { id: newId(), name, items: [] },
+  };
+}
+
+function newSet(): SetPrescription {
+  return { id: newId(), target: NEW_TARGET, weight_kg: null, rest_s: NEW_REST_S, side: null };
+}
+
+export function addExercise(
+  sectionId: string,
+  slug: string,
+  index: number,
+  id: string = newId(),
+): InsertOp {
+  return {
+    op: "insert",
+    parent_id: sectionId,
+    index,
+    entity: {
+      type: "exercise",
+      id,
+      exercise: slug,
+      sets: Array.from({ length: NEW_SETS }, newSet),
+    },
+  };
+}
+
+/** A superset or circuit of the given exercises, each doing `target` once per round. */
+export function addGroup(
+  sectionId: string,
+  index: number,
+  members: Pick<GroupMember, "exercise" | "target" | "weight_kg" | "side">[],
+  { kind = "superset", rounds = NEW_SETS, restS = NEW_REST_S } = {},
+): InsertOp {
+  return {
+    op: "insert",
+    parent_id: sectionId,
+    index,
+    entity: {
+      type: "group",
+      id: newId(),
+      kind,
+      rounds: Math.min(MAX_GROUP_ROUNDS, Math.max(1, rounds)),
+      rest_after_round_s: restS,
+      members: members.map((m) => ({ id: newId(), cues: "", ...m })),
+    },
+  };
+}
+
+/** Another exercise at the end of a group, with the first member's target. */
+export function addMember(group: GroupItem, slug: string): InsertOp {
+  return {
+    op: "insert",
+    parent_id: group.id,
+    index: group.members.length,
+    entity: { id: newId(), exercise: slug, target: group.members[0]?.target ?? NEW_TARGET, cues: "" },
+  };
+}
+
+/**
+ * Turn an exercise and the one after it into a superset: each becomes a member with its first
+ * set's target and weight, for as many rounds as the first had sets.
+ */
+export function pairAsSuperset(doc: PlanDocument, itemId: string): PlanOp[] {
+  const place = findItem(doc, itemId);
+  const next = place && itemsOf(place.section)[place.index + 1];
+  if (!place || place.item.type !== "exercise" || next?.type !== "exercise") return [];
+  const asMember = (item: ExerciseItem) => {
+    const first = item.sets[0];
+    return {
+      exercise: item.exercise,
+      target: first?.target ?? NEW_TARGET,
+      weight_kg: first?.weight_kg ?? null,
+      side: first?.side ?? null,
+    };
+  };
+  const first = place.item.sets[0];
+  return [
+    addGroup(place.section.id, place.index, [asMember(place.item), asMember(next)], {
+      rounds: place.item.sets.length || NEW_SETS,
+      restS: first?.rest_s ?? NEW_REST_S,
+    }),
+    removeEntity(place.item.id),
+    removeEntity(next.id),
+  ];
+}
+
+/** Any leaf fields of one entity (the plan itself is `PLAN_ID`). */
+export function update(id: string, fields: Record<string, unknown>): UpdateOp {
+  return { op: "update", id, fields };
+}
+
+export function updateSet(setId: string, fields: Partial<Omit<SetPrescription, "id">>): UpdateOp {
+  return update(setId, fields);
+}
+
+/** Another set like the last one (or a default set when there is none), with a new id. */
+export function addSet(doc: PlanDocument, itemId: string): InsertOp {
+  const item = exerciseItem(doc, itemId);
+  const last = item.sets.at(-1);
+  return {
+    op: "insert",
+    parent_id: itemId,
+    index: item.sets.length,
+    entity: last ? { ...last, id: newId() } : newSet(),
+  };
+}
+
+export function removeEntity(id: string): DeleteOp {
+  return { op: "delete", id };
+}
+
+/** Move to `index` in `parentId`'s list, counted after taking the entity out (as the server). */
+export function move(id: string, parentId: string, index: number): MoveOp {
+  return { op: "move", id, parent_id: parentId, index };
+}
+
+/**
+ * The warm-up switch. `extraHeavy` false: warm-up sets on or off (on starts at 40% × 10).
+ * `extraHeavy` true: "Add a heavier warm-up" adds the 80% × 6 step (turning warm-ups on), or
+ * takes it away again.
+ */
+export function toggleWarmup(doc: PlanDocument, itemId: string, extraHeavy: boolean): UpdateOp {
+  const current = exerciseItem(doc, itemId).warmup;
+  const steps = current?.sets?.length ? current.sets : [DEFAULT_WARMUP_STEP];
+  if (!extraHeavy) {
+    return update(itemId, { warmup: { enabled: !current?.enabled, sets: steps } });
+  }
+  const heavy = steps.some(isHeavyStep);
+  return update(itemId, {
+    warmup: {
+      enabled: true,
+      sets: heavy ? steps.filter((s) => !isHeavyStep(s)) : [...steps, HEAVY_WARMUP_STEP],
+    },
+  });
+}
+
+export const isHeavyStep = (step: { percent: number; reps: number }) =>
+  step.percent === HEAVY_WARMUP_STEP.percent && step.reps === HEAVY_WARMUP_STEP.reps;
+
+// ---- Applying ops locally (the optimistic copy) -----------------------------------------
+
+type Json = Record<string, unknown>;
+
+type Kind = "plan" | "workout" | "section" | "item" | "set";
+
+/** Each kind's child list and the kind of its children, as in the server's CHILDREN table. */
+function childList(entity: Json, kind: Kind): [Json[], Kind] | null {
+  switch (kind) {
+    case "plan":
+      return [(entity.workouts ??= []) as Json[], "workout"];
+    case "workout":
+      return [(entity.sections ??= []) as Json[], "section"];
+    case "section":
+      return [(entity.items ??= []) as Json[], "item"];
+    case "item":
+      return [(entity.type === "group" ? entity.members : entity.sets) as Json[], "set"];
+    case "set":
+      return null;
+  }
+}
+
+interface Node {
+  entity: Json;
+  kind: Kind;
+  siblings: Json[] | null; // null for the plan
+}
+
+function index(tree: Json): Map<string, Node> {
+  const nodes = new Map<string, Node>([[PLAN_ID, { entity: tree, kind: "plan", siblings: null }]]);
+  const visit = (entity: Json, kind: Kind) => {
+    const children = childList(entity, kind);
+    if (!children) return;
+    const [list, childKind] = children;
+    for (const child of list) {
+      nodes.set(String(child.id), { entity: child, kind: childKind, siblings: list });
+      visit(child, childKind);
+    }
+  };
+  visit(tree, "plan");
+  return nodes;
+}
+
+function existing(nodes: Map<string, Node>, id: string): Node {
+  const node = nodes.get(id);
+  if (!node) throw new Error("unknown_id");
+  return node;
+}
+
+function targetList(nodes: Map<string, Node>, parentId: string): Json[] {
+  const parent = existing(nodes, parentId);
+  const children = childList(parent.entity, parent.kind);
+  if (!children) throw new Error("wrong_parent_type");
+  return children[0];
+}
+
+/** `ops` applied in order to a copy of `doc`. Throws the server's error code on a bad op. */
+export function applyOps(doc: PlanDocument, ops: PlanOp[]): PlanDocument {
+  const tree = structuredClone(doc) as unknown as Json;
+  for (const op of ops) {
+    const nodes = index(tree);
+    switch (op.op) {
+      case "insert": {
+        const list = targetList(nodes, op.parent_id);
+        if (op.index > list.length) throw new Error("index_out_of_range");
+        list.splice(op.index, 0, structuredClone(op.entity));
+        break;
+      }
+      case "update":
+        Object.assign(existing(nodes, op.id).entity, structuredClone(op.fields));
+        break;
+      case "delete": {
+        const node = existing(nodes, op.id);
+        if (!node.siblings) throw new Error("unknown_id");
+        node.siblings.splice(node.siblings.indexOf(node.entity), 1);
+        break;
+      }
+      case "move": {
+        const node = existing(nodes, op.id);
+        if (!node.siblings) throw new Error("unknown_id");
+        const list = targetList(nodes, op.parent_id);
+        node.siblings.splice(node.siblings.indexOf(node.entity), 1);
+        if (op.index > list.length) throw new Error("index_out_of_range");
+        list.splice(op.index, 0, node.entity);
+        break;
+      }
+    }
+  }
+  return tree as unknown as PlanDocument;
+}

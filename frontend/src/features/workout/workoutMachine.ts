@@ -27,6 +27,7 @@
 // none between members and `rest_after_round_s` after the round's last member. After the last
 // step of the whole workout there is no rest: the phase is "done" and the user finishes.
 import type { components } from "../../api/schema";
+import { MAX_GROUP_ROUNDS } from "../plan/ops";
 
 type Schemas = components["schemas"];
 export type PreparedWorkout = Schemas["PreparedWorkout"];
@@ -41,8 +42,8 @@ export type Phase = "lift" | "rest" | "done";
 /** Spec §9.4 and the time prediction (WARMUP_REST_S): the pause after a warm-up set. */
 export const WARMUP_REST_S = 60;
 const REST_ADD_MS = 30_000;
-/** The plan document's upper bound for a group's rounds (backend plans/document.py). */
-export const MAX_GROUP_ROUNDS = 20;
+/** The plan document's upper bound for a group's rounds, shared with the plan editor. */
+export { MAX_GROUP_ROUNDS };
 /** The API's upper bound for `rest_taken_s` (two hours). */
 const MAX_REST_S = 7200;
 

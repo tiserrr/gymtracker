@@ -1,0 +1,159 @@
+// Editing a plan: every change is an intent ("add a set to this item") that becomes ops, is shown
+// at once, and is sent as PATCH /plans/{id} with the revision it was made against.
+//
+// - Optimistic: the cached plan shows the change straight away; the server's answer (the new
+//   revision, and the new time prediction) replaces it.
+// - One at a time: changes made quickly queue up, so no two PATCHes are in flight with the same
+//   base. Each is sent on the revision the one before it produced.
+// - Changed elsewhere: a 409 `plan_changed` means another device (or an agent) changed the plan
+//   first. The plan is fetched again and the same intent is applied to it once more. If that
+//   also fails, the change is rolled back and the user is told to reload.
+// - Rollback: on any failure the cache goes back to the newest plan the server confirmed, with
+//   the changes still waiting in the queue on top.
+import { hashKey, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { api, ApiErrorClass, NETWORK_ERROR } from "../../api/client";
+import { planQuery, type PlanOut, revisionsQuery } from "../../api/queries";
+import { applyOps, type PlanDocument, type PlanOp } from "./ops";
+
+/** Ops for the plan as it is now. Called again on a fresh plan after a 409. */
+export type PlanIntent = (doc: PlanDocument) => PlanOp[];
+
+interface Waiting {
+  ops: PlanOp[];
+}
+
+export function usePlanMutation(planId: string) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const key = useMemo(() => planQuery(planId).queryKey, [planId]);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(0);
+  // The queue: the tail of the promise chain, the changes not yet confirmed (in order), and the
+  // newest plan the server confirmed (what a rollback returns to).
+  const tail = useRef<Promise<unknown>>(Promise.resolve());
+  const waiting = useRef<Waiting[]>([]);
+  const confirmed = useRef<PlanOut | null>(null);
+
+  /** The server's plan with every change still waiting shown on top. */
+  const showWithWaiting = useCallback(
+    (server: PlanOut) => {
+      let document = server.document;
+      for (const change of waiting.current) {
+        try {
+          document = applyOps(document, change.ops);
+        } catch {
+          // It no longer fits this plan; the server will say so when it is sent.
+        }
+      }
+      client.setQueryData(key, { ...server, document });
+    },
+    [client, key],
+  );
+
+  // A refetch of the plan (on mount, on focus) must not wipe out changes still waiting: cancel
+  // one in flight when a change is made, and put the waiting changes back on top of any that
+  // lands meanwhile.
+  useEffect(
+    () =>
+      client.getQueryCache().subscribe((event) => {
+        if (
+          event.type === "updated" &&
+          event.action.type === "success" &&
+          !event.action.manual &&
+          waiting.current.length > 0 &&
+          event.query.queryHash === hashKey(key)
+        ) {
+          showWithWaiting(event.action.data as PlanOut);
+        }
+      }),
+    [client, key, showWithWaiting],
+  );
+
+  const send = useCallback(
+    async (intent: PlanIntent, change: Waiting): Promise<PlanOut | null> => {
+      const patch = (base: string, ops: PlanOp[]) =>
+        api<PlanOut>(`/api/v1/plans/${planId}`, {
+          method: "PATCH",
+          json: { base_revision_id: base, ops },
+        });
+      const done = (result: PlanOut) => {
+        confirmed.current = result;
+        waiting.current.splice(waiting.current.indexOf(change), 1);
+        showWithWaiting(result);
+        void client.invalidateQueries({ queryKey: revisionsQuery(planId).queryKey });
+        return result;
+      };
+      const fail = (message: string) => {
+        waiting.current.splice(waiting.current.indexOf(change), 1);
+        if (confirmed.current) showWithWaiting(confirmed.current);
+        setError(message);
+        return null;
+      };
+
+      // The revision the previous change produced (optimistic updates keep `revision_id`).
+      const base = confirmed.current?.revision_id ?? client.getQueryData<PlanOut>(key)!.revision_id;
+      try {
+        return done(await patch(base, change.ops));
+      } catch (first) {
+        if (!(first instanceof ApiErrorClass) || first.code !== "plan_changed") {
+          return fail(errorMessage(t, first));
+        }
+      }
+      // Changed elsewhere: apply the same intent to the fresh plan, once.
+      try {
+        const fresh = await api<PlanOut>(`/api/v1/plans/${planId}`);
+        confirmed.current = fresh;
+        const ops = intent(fresh.document);
+        if (ops.length === 0) {
+          return done(fresh);
+        }
+        change.ops = ops;
+        return done(await patch(fresh.revision_id, ops));
+      } catch (second) {
+        const changedAgain =
+          (second instanceof ApiErrorClass && second.code === "plan_changed") ||
+          (second instanceof Error && second.message === "unknown_id");
+        return fail(changedAgain ? t("plan.changed_elsewhere") : errorMessage(t, second));
+      }
+    },
+    [client, key, planId, showWithWaiting, t],
+  );
+
+  /** Make a change. Resolves with the server's plan, or null if it was not saved. */
+  const change = useCallback(
+    (intent: PlanIntent): Promise<PlanOut | null> => {
+      const current = client.getQueryData<PlanOut>(key);
+      if (!current) return Promise.resolve(null);
+      let ops: PlanOp[];
+      let document: PlanDocument;
+      try {
+        ops = intent(current.document);
+        document = applyOps(current.document, ops);
+      } catch {
+        return Promise.resolve(null); // the thing it changes is gone already
+      }
+      if (ops.length === 0) return Promise.resolve(null);
+      if (waiting.current.length === 0) confirmed.current = current;
+      void client.cancelQueries({ queryKey: key, exact: true });
+      setError(null);
+      const entry: Waiting = { ops };
+      waiting.current.push(entry);
+      client.setQueryData(key, { ...current, document });
+      setSaving((n) => n + 1);
+      const result = tail.current.then(() => send(intent, entry));
+      tail.current = result.finally(() => setSaving((n) => n - 1));
+      return result;
+    },
+    [client, key, send],
+  );
+
+  return { change, error, saving: saving > 0, dismissError: () => setError(null) };
+}
+
+function errorMessage(t: ReturnType<typeof useTranslation>["t"], error: unknown): string {
+  if (error instanceof ApiErrorClass && error.code === NETWORK_ERROR) return t("plan.save_offline");
+  return t("plan.save_failed");
+}

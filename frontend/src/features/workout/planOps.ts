@@ -14,14 +14,14 @@
 //   moved exercise     -> moves inside its own section, to the order the user did them in
 // Set counts are left out in a deload week: today's workout has fewer sets than the plan, so
 // "the plan minus a set" cannot be told apart from the deload.
-import type { components } from "../../api/schema";
-import { type Block, MAX_GROUP_ROUNDS, type WorkoutState } from "./workoutMachine";
-
-type Schemas = components["schemas"];
-type Workout = Schemas["Workout-Output"];
-type PlanItem = Schemas["ExerciseItem-Output"] | Schemas["GroupItem-Output"];
-type SetPrescription = Schemas["SetPrescription-Output"];
-export type PlanOp = Schemas["PlanChange"]["ops"][number];
+import {
+  MAX_GROUP_ROUNDS,
+  type PlanItem,
+  type PlanOp,
+  type SetPrescription,
+  type Workout,
+} from "../plan/ops";
+import type { Block, WorkoutState } from "./workoutMachine";
 
 function blocksById(state: Pick<WorkoutState, "blocks">): Map<string, Block> {
   return new Map(state.blocks.map((b) => [b.id, b]));

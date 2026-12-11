@@ -34,6 +34,9 @@ import {
   LaterPlaceholder,
   SettingsPlaceholder,
 } from "./features/placeholders/Placeholders";
+import { HistoryScreen } from "./features/plan/HistoryScreen";
+import { PlanList } from "./features/plan/PlanList";
+import { PlanScreen } from "./features/plan/PlanScreen";
 import { Privacy } from "./features/privacy/Privacy";
 import { TodayScreen } from "./features/today/TodayScreen";
 import { WorkoutScreen } from "./features/workout/WorkoutScreen";
@@ -134,9 +137,9 @@ function shellPage<TPath extends string>(path: TPath, component: () => React.Rea
 const shellPages = [
   shellPage("/", TodayScreen),
   shellPage("/workout/$sessionId", WorkoutScreen),
-  shellPage("/plan", () => <BuildingPlaceholder title="nav.plan" />),
-  shellPage("/plan/$planId", () => <BuildingPlaceholder title="nav.plan" />),
-  shellPage("/plan/$planId/history", () => <BuildingPlaceholder title="nav.plan" />),
+  shellPage("/plan", PlanList),
+  shellPage("/plan/$planId", PlanScreen),
+  shellPage("/plan/$planId/history", HistoryScreen),
   shellPage("/exercises", () => <BuildingPlaceholder title="nav.exercises" />),
   shellPage("/exercises/$slug", () => <BuildingPlaceholder title="nav.exercises" />),
   shellPage("/progress", () => <BuildingPlaceholder title="nav.progress" />),

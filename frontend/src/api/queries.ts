@@ -202,3 +202,97 @@ export async function tryReferencePlan(): Promise<PlanOut> {
   await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
   return active;
 }
+
+// ---- Plans and the exercise library (plan editor)
+
+export type ExerciseSummary = components["schemas"]["ExerciseSummary"];
+export type ExerciseDetail = components["schemas"]["ExerciseDetail"];
+export type RevisionSummary = components["schemas"]["RevisionSummary"];
+export type ExerciseProgress = components["schemas"]["ExerciseProgress"];
+export type PlanDocumentIn = components["schemas"]["PlanDocument-Input"];
+
+export const plansQuery = queryOptions({
+  queryKey: ["plans"],
+  queryFn: () => api<PlanOut[]>("/api/v1/plans"),
+});
+
+export const revisionsQuery = (planId: string) =>
+  queryOptions({
+    queryKey: ["plans", planId, "revisions"],
+    queryFn: () => api<RevisionSummary[]>(`/api/v1/plans/${planId}/revisions`),
+  });
+
+/** One exercise (its name, muscles, substitutes). Library text rarely changes. */
+export const exerciseQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["exercise", slug],
+    queryFn: () => api<ExerciseDetail>(`/api/v1/exercises/${encodeURIComponent(slug)}`),
+    staleTime: Infinity,
+  });
+
+export const exerciseSearchQuery = (q: string, muscle: string | null) =>
+  queryOptions({
+    queryKey: ["exercises", q, muscle],
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: "60" });
+      if (q.trim()) params.set("q", q.trim());
+      if (muscle) params.set("muscle", muscle);
+      return api<ExerciseSummary[]>(`/api/v1/exercises?${params}`);
+    },
+    staleTime: 5 * 60_000,
+  });
+
+export const musclesQuery = queryOptions({
+  queryKey: ["muscles"],
+  queryFn: () => api<string[]>("/api/v1/muscles"),
+  staleTime: Infinity,
+});
+
+export const exerciseProgressQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["progress", "exercise", slug],
+    queryFn: () => api<ExerciseProgress>(`/api/v1/progress/exercises/${encodeURIComponent(slug)}`),
+    staleTime: 60_000,
+  });
+
+/** A new, empty plan; it becomes the active one when the user has none yet. */
+export async function createPlan(document: PlanDocumentIn): Promise<PlanOut> {
+  const plans = await getQueryClient().fetchQuery(plansQuery);
+  let plan = await api<PlanOut>("/api/v1/plans", { method: "POST", json: { document } });
+  if (!plans.some((p) => p.is_active)) {
+    plan = await api<PlanOut>(`/api/v1/plans/${plan.id}/activate`, { method: "POST" });
+    await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+  }
+  getQueryClient().setQueryData(planQuery(plan.id).queryKey, plan);
+  await getQueryClient().invalidateQueries({ queryKey: plansQuery.queryKey, exact: true });
+  return plan;
+}
+
+export async function activatePlan(planId: string): Promise<PlanOut> {
+  const plan = await api<PlanOut>(`/api/v1/plans/${planId}/activate`, { method: "POST" });
+  await getQueryClient().invalidateQueries({ queryKey: plansQuery.queryKey, exact: true });
+  await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+  return plan;
+}
+
+/** Conflicts of undoing one revision: ids a later revision changed again (spec §9.2). */
+export function revisionConflicts(planId: string, revisionId: string): Promise<string[]> {
+  return api<string[]>(`/api/v1/plans/${planId}/revisions/${revisionId}/conflicts`);
+}
+
+/** Undo one revision (recorded as a new one). Refreshes the plan and its history. */
+export async function undoRevision(
+  planId: string,
+  revisionId: string,
+  mode: "only_this" | "restore_before",
+): Promise<PlanOut> {
+  const plan = await api<PlanOut>(`/api/v1/plans/${planId}/revisions/${revisionId}/undo`, {
+    method: "POST",
+    json: { mode },
+  });
+  const client = getQueryClient();
+  client.setQueryData(planQuery(planId).queryKey, plan);
+  await client.invalidateQueries({ queryKey: revisionsQuery(planId).queryKey });
+  await client.invalidateQueries({ queryKey: todayQuery.queryKey });
+  return plan;
+}
