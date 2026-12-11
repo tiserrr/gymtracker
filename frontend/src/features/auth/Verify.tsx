@@ -28,7 +28,7 @@ export function Verify() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const token = useRef<string | null | undefined>(undefined);
-  const [failure, setFailure] = useState<"link" | "network" | null>(null);
+  const [failure, setFailure] = useState<"link" | "network" | "rate_limited" | null>(null);
 
   const attempt = useCallback(() => {
     const sent = token.current
@@ -37,8 +37,11 @@ export function Verify() {
     sent.then(
       (me) => navigate({ to: me.needs_terms ? "/onboarding" : "/", replace: true }),
       (error: unknown) => {
-        const offline = error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
-        setFailure(offline ? "network" : "link");
+        // Offline or rate limited: the link was not spent, so the same one can be tried again.
+        const code = error instanceof ApiErrorClass ? error.code : null;
+        if (code === NETWORK_ERROR) setFailure("network");
+        else if (code === "rate_limited") setFailure("rate_limited");
+        else setFailure("link");
       },
     );
   }, [navigate]);
@@ -63,9 +66,9 @@ export function Verify() {
           }
         />
       )}
-      {failure === "network" && (
+      {(failure === "network" || failure === "rate_limited") && (
         <ErrorState
-          body={t("errors.network")}
+          body={t(failure === "network" ? "errors.network" : "errors.rate_limited")}
           onRetry={() => {
             setFailure(null);
             attempt();

@@ -1,4 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { fakeMe, json, renderScreen, stubFetch } from "../../test/render";
 import { Verify } from "./Verify";
@@ -46,4 +47,27 @@ test("a used or expired link explains what to do", async () => {
   expect(await screen.findByRole("heading", { name: "This link no longer works" })).toBeVisible();
   expect(screen.getByRole("link", { name: "Get a new link" })).toHaveAttribute("href", "/sign-in");
   expect(window.location.hash).toBe("");
+});
+
+test("too many attempts says so, and the same link can be tried again", async () => {
+  window.location.hash = "#token=link-token-789";
+  let calls = 0;
+  stubFetch({
+    "POST /api/v1/auth/email/verify": () => {
+      calls += 1;
+      return calls === 1
+        ? json({ error: { code: "rate_limited", detail: null } }, 429)
+        : json(fakeMe);
+    },
+  });
+
+  renderScreen(<Verify />, "/auth/verify");
+
+  // The link was not spent (the limit is checked first), so it is not called a bad link.
+  expect(
+    await screen.findByText("Too many attempts. Wait a few minutes and try again."),
+  ).toBeVisible();
+  expect(screen.queryByText("This link no longer works")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Home marker")).toBeInTheDocument();
 });
