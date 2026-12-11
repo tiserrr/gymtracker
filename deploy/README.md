@@ -75,7 +75,7 @@ site file.
    the backups cannot be read. Then on the server:
    ```
    echo 'age1...the public key...' | sudo install -o deploy -g deploy -m 644 /dev/stdin /opt/gymtracker/backup-recipient.txt
-   sudo install -d -o deploy -g ubuntu -m 750 /var/backups/gymtracker
+   sudo install -d -o deploy -g ubuntu -m 2750 /var/backups/gymtracker   # setgid: dumps stay readable by ubuntu (the Mac pull)
    ```
    Copy `deploy/systemd/gymtracker-backup.{service,timer}` to `/tmp` on the server, then:
    ```
