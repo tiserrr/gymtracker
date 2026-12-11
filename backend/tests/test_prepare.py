@@ -252,3 +252,91 @@ async def test_prepare_and_summary_for_bodyweight_exercise(
     [summary_item] = summary["items"]
     assert summary_item["records"] == []
     assert summary_item["compared_to_last"] == {"kg_delta_top": None, "reps_delta_total": 0}
+
+
+LB_SETTINGS: dict[str, Any] = {
+    "units": "lb",
+    "timezone": "UTC",
+    "locale": "en",
+    "increments": {
+        "barbell": 2.5,
+        "dumbbell": 2.0,
+        "machine": 5.0,
+        "cable": 2.5,
+        "kettlebell": 4.0,
+        "other": 1.0,
+    },
+    "default_seconds_per_rep": 3.0,
+    "default_setup_s": 60,
+}
+POUNDS_135 = "61.235"  # 135 lb, as the app stores it (kg, 3 places)
+
+
+def squat_plan_with_step(increment_kg: str) -> dict[str, Any]:
+    """The test plan with the squat's own weight step, so an increase is easy to predict."""
+    document = plan_document()
+    squat = document["workouts"][0]["sections"][0]["items"][0]
+    squat["progression"] = {"increment_kg": increment_kg}
+    return document
+
+
+async def test_prepare_lb_user_keeps_135(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    """Review Focus 3: a weight the rule does not change comes back exactly as logged."""
+    http = await signed_in_client("ada@example.org")
+    assert (await http.put("/api/v1/me/settings", json=LB_SETTINGS)).status_code == 200
+    plan = await create_plan(http, plan_document())
+    await log_session(http, plan, MONDAY, [(POUNDS_135, 7)] * 3)
+
+    squat = item(await prepare(http, plan["id"], "day-a"), "a-squat")
+
+    assert squat["suggestion"]["reason"] == "same_more_reps"
+    assert kgs(squat["suggestion"]["sets"]) == [Decimal(POUNDS_135)] * 3
+    # Warm-up: 40% of 135 lb is 54 lb, rounded to the 5 lb step: 55 lb.
+    assert [(Decimal(w["kg"]), w["reps"]) for w in squat["warmups"]] == [(Decimal("24.948"), 10)]
+
+
+async def test_prepare_lb_user_increase_lands_on_a_pound_step(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    assert (await http.put("/api/v1/me/settings", json=LB_SETTINGS)).status_code == 200
+    plan = await create_plan(http, squat_plan_with_step("2.5"))
+    await log_session(http, plan, MONDAY, [(POUNDS_135, 8)] * 3)
+
+    squat = item(await prepare(http, plan["id"], "day-a"), "a-squat")
+
+    # 135 lb + 2.5 kg is 140.5 lb, rounded to the 5 lb step: 140 lb.
+    assert squat["suggestion"]["reason"] == "increase"
+    assert kgs(squat["suggestion"]["sets"]) == [Decimal("63.503")] * 3
+
+
+async def test_prepare_kg_user_unchanged_weight_is_not_rounded(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    """A weight typed off the step (61 kg on a 2.5 kg bar) is not pulled to 60."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    await log_session(http, plan, MONDAY, [("61", 7)] * 3)
+
+    squat = item(await prepare(http, plan["id"], "day-a"), "a-squat")
+
+    assert squat["suggestion"]["reason"] == "same_more_reps"
+    assert kgs(squat["suggestion"]["sets"]) == [Decimal(61)] * 3
+    # The warm-up is still rounded to the kg step: 40% of 61 is 24.4, so 25.
+    assert [(Decimal(w["kg"]), w["reps"]) for w in squat["warmups"]] == [(Decimal(25), 10)]
+
+
+async def test_prepare_kg_user_increase_still_rounds_to_the_kg_step(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, squat_plan_with_step("2"))
+    await log_session(http, plan, MONDAY, [("60", 8)] * 3)
+
+    squat = item(await prepare(http, plan["id"], "day-a"), "a-squat")
+
+    # 60 + 2 = 62, rounded to the 2.5 kg barbell step: 62.5.
+    assert squat["suggestion"]["reason"] == "increase"
+    assert kgs(squat["suggestion"]["sets"]) == [Decimal("62.5")] * 3

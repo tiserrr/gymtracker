@@ -43,7 +43,7 @@ from gymtracker.training.progression import (
     deload_set_count,
     suggest,
 )
-from gymtracker.training.rounding import increment_for, round_to_increment
+from gymtracker.training.rounding import Units, increment_for, round_for_user
 from gymtracker.training.warmup import WarmupSet, compute_warmups
 from gymtracker.users.models import UserSettings
 from gymtracker.users.settings_routes import Increments
@@ -294,10 +294,17 @@ def for_progression(last: LastSession) -> list[LastSet]:
     return folded
 
 
-def _rounded(suggestion: Suggestion, step: Decimal) -> Suggestion:
-    """Suggested weights rounded to what the user can load (an increase may not fit)."""
+def _rounded(suggestion: Suggestion, step: Decimal, units: Units) -> Suggestion:
+    """An increased weight rounded to what the user can load, in the unit they load.
+
+    Only an increase is a new weight. Every other reason repeats a weight the user logged or
+    planned, which is exactly what they can load: rounding it again would turn 135 lb into
+    132.3 lb, or 61 kg into 60.
+    """
+    if suggestion.reason != "increase":
+        return suggestion
     sets = [
-        SetSuggestion(None if s.kg is None else round_to_increment(s.kg, step), s.reps)
+        SetSuggestion(None if s.kg is None else round_for_user(s.kg, step, units), s.reps)
         for s in suggestion.sets
     ]
     return replace(suggestion, sets=sets)
@@ -325,6 +332,7 @@ async def prepare_workout(
     if settings is None:
         raise RuntimeError("user has no settings row")  # create_user always inserts one
     increments = Increments.model_validate(settings.increments)
+    units: Units = "lb" if settings.units == "lb" else "kg"
     deload_week = is_deload_week(doc, local_today(now, settings.timezone))
     set_factor = doc.deload.set_factor if doc.deload else DEFAULT_SET_FACTOR
 
@@ -353,6 +361,7 @@ async def prepare_workout(
                 set_factor=set_factor,
             ),
             step,
+            units,
         )
         warmups: list[WarmupSet] = []
         if p.warmup is not None:
@@ -363,6 +372,7 @@ async def prepare_workout(
                 working_kg=heaviest or _first_weight(s.weight_kg for s in p.sets),
                 first_working_kg=_first_weight(s.kg for s in suggestion.sets),
                 step=step,
+                units=units,
             )
         items.append(
             PreparedItem(

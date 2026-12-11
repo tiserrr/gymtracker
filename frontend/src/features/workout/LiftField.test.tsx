@@ -41,3 +41,28 @@ test("a pound user sees pounds and steps in pounds", async () => {
   await user.click(screen.getByRole("button", { name: "More weight" }));
   expect(onAdjust).toHaveBeenLastCalledWith("kg", "54.749");
 });
+
+test("a pound user who logged 135 lb is prefilled with 135 lb again", () => {
+  // Review Focus 3: the server repeats the logged kg exactly (61.235 kg = 135 lb).
+  const last = (reps: number, set_index: number) => ({
+    set_index,
+    kg: "61.235",
+    reps,
+    side: null,
+    duration_s: null,
+    distance_m: null,
+    pain: null,
+  });
+  const prepared = benchWorkout({
+    last: { date: "2026-12-07", sets: [8, 8, 8].map(last) },
+    suggestion: {
+      reason: "same_more_reps",
+      sets: [1, 2, 3].map(() => ({ kg: "61.235", reps: 9 })),
+    },
+  });
+  const step = currentStep(createWorkout({ sessionId: "s-1", planId: "p-1", prepared }))!;
+  render(<LiftField step={step} units="lb" timeLeftS={1500} onAdjust={() => {}} />);
+
+  expect(screen.getByLabelText("weight")).toHaveValue("135");
+  expect(screen.getByText("1 rep more than last time")).toBeVisible();
+});

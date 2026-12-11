@@ -39,3 +39,19 @@ def test_no_weight_gives_nothing() -> None:
     assert compute_warmups(ONE, working_kg=None, first_working_kg=None, step=STEP) == []
     assert compute_warmups(ONE, working_kg=D("0"), first_working_kg=None, step=STEP) == []
     assert compute_warmups(ONE, working_kg=D("-5"), first_working_kg=None, step=STEP) == []
+
+
+def test_pound_user_warmups_land_on_pound_steps() -> None:
+    # 40% of 135 lb (61.235 kg) is 54 lb -> 55 lb; 80% is 108 lb -> 110 lb.
+    result = compute_warmups(
+        TWO, working_kg=D("61.235"), first_working_kg=None, step=STEP, units="lb"
+    )
+    assert result == [WarmupSet(D("24.948"), 10), WarmupSet(D("49.895"), 6)]
+
+
+def test_pound_user_cap_is_one_pound_step_below() -> None:
+    # 40% of 135 lb rounds to 55 lb, which is not below a 45 lb (20.412 kg) first set: 40 lb.
+    result = compute_warmups(
+        ONE, working_kg=D("61.235"), first_working_kg=D("20.412"), step=STEP, units="lb"
+    )
+    assert result == [WarmupSet(D("18.144"), 10)]
