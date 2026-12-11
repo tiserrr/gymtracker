@@ -1,6 +1,6 @@
 """Fill the shared exercise library: free-exercise-db plus our own rehab exercises.
 
-    uv run python -m gymtracker.exercises.seed [--media-dir PATH]
+    uv run python -m gymtracker.exercises.seed [--media-dir PATH] [--dataset FILE]
 
 The command downloads the dataset and its images from a pinned commit, then loads everything.
 Fetching and loading are separate functions, so tests load a small sample file offline.
@@ -242,10 +242,16 @@ async def download_dataset(media_dir: Path, http: httpx2.AsyncClient) -> list[di
     return dataset
 
 
-async def run(media_dir: Path) -> None:
-    async with httpx2.AsyncClient(timeout=60, follow_redirects=True) as http:
-        dataset = await download_dataset(media_dir, http)
-    engine = create_async_engine(async_url(get_settings().database_owner_url))
+async def run(
+    media_dir: Path, *, dataset_file: Path | None = None, owner_url: str | None = None
+) -> None:
+    """Download (or read `dataset_file`, offline and without images) and load the library."""
+    if dataset_file is None:
+        async with httpx2.AsyncClient(timeout=60, follow_redirects=True) as http:
+            dataset = await download_dataset(media_dir, http)
+    else:
+        dataset = json.loads(dataset_file.read_text("utf-8"))
+    engine = create_async_engine(async_url(owner_url or get_settings().database_owner_url))
     try:
         async with async_sessionmaker(engine)() as session, session.begin():
             await load_library(session, dataset, load_custom_exercises(), load_substitutions())
@@ -259,7 +265,13 @@ def main() -> None:
     parser.add_argument(
         "--media-dir", type=Path, default=Path("media"), help="where images are copied"
     )
-    asyncio.run(run(parser.parse_args().media_dir))
+    parser.add_argument(
+        "--dataset",
+        type=Path,
+        help="load this dataset JSON instead of downloading (no images); the e2e tests use it",
+    )
+    args = parser.parse_args()
+    asyncio.run(run(args.media_dir, dataset_file=args.dataset))
 
 
 if __name__ == "__main__":

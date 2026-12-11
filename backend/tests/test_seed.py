@@ -1,5 +1,6 @@
 """Seeding the shared library: the dataset mapping, idempotency and our own YAML."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -7,6 +8,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+from conftest import SAMPLE_DATASET, TEST_OWNER_URL
 from gymtracker.db.engine import system_db, user_db
 from gymtracker.exercises.models import Exercise, ExerciseSubstitution, ExerciseText
 from gymtracker.exercises.seed import (
@@ -15,6 +17,7 @@ from gymtracker.exercises.seed import (
     load_library,
     load_substitutions,
     map_dataset_record,
+    run,
 )
 from gymtracker.users.models import User
 
@@ -68,6 +71,17 @@ async def test_seed_is_idempotent(
     async with async_sessionmaker(owner_engine)() as session, session.begin():
         await load_library(session, sample_dataset, load_custom_exercises(), load_substitutions())
     assert await table_counts(owner_engine) == first
+
+
+async def test_seed_from_a_file_loads_offline_without_images(
+    owner_engine: AsyncEngine, sample_dataset: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    # The end-to-end tests seed this way: no network, so CI and a laptop get the same library.
+    await run(tmp_path, dataset_file=SAMPLE_DATASET, owner_url=TEST_OWNER_URL)
+
+    exercises, _ = await table_counts(owner_engine)
+    assert exercises == len(sample_dataset) + len(load_custom_exercises())
+    assert list(tmp_path.iterdir()) == []  # nothing downloaded
 
 
 def test_custom_yaml_has_cues_and_body_areas() -> None:

@@ -54,7 +54,11 @@ export default defineConfig({
   webServer: [
     {
       command:
+        // Migrate, then load the committed exercise sample offline, so a fresh CI database has
+        // the same library as a laptop (the specs search and open exercises by name).
         `cd ../backend && env ${apiEnv} uv run alembic upgrade head && ` +
+        `env ${apiEnv} uv run python -m gymtracker.exercises.seed ` +
+        `--dataset tests/data/free-exercise-sample.json && ` +
         `env ${apiEnv} uv run uvicorn gymtracker.main:create_app --factory --port ${API_PORT}`,
       url: `http://localhost:${API_PORT}/api/v1/health`,
       reuseExistingServer: false,
