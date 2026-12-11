@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 
 import { AuthLayout } from "../auth/AuthLayout";
 
-// Heading and text pairs, in reading order. The wording is reviewed with the privacy docs
-// (stage 1 Task 21); every statement must stay true of the code and the hosting.
+// Heading and text pairs, in reading order. The wording matches docs/privacy/dpia.md (reviewed
+// in stage 1 Task 21); every statement must stay true of the code and the hosting.
 const SECTIONS = [
   ["privacy.stored_heading", "privacy.stored"],
   ["privacy.why_heading", "privacy.why"],
