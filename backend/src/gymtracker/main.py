@@ -1,7 +1,8 @@
 """Application factory. All routers mount under `/api/v1`."""
 
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import APIRouter, FastAPI
 from httpx2 import AsyncBaseTransport
@@ -13,6 +14,8 @@ from gymtracker.auth.routes import router as auth_router
 from gymtracker.clock import Clock, utc_now
 from gymtracker.config import Settings, get_settings
 from gymtracker.db.engine import dispose_engine, init_engine
+from gymtracker.demo import routes as demo_routes
+from gymtracker.demo.service import MAINTENANCE_INTERVAL_S, maintenance_loop
 from gymtracker.email.sender import get_email_sender
 from gymtracker.errors import install_error_handlers
 from gymtracker.exercises import routes as exercise_routes
@@ -30,14 +33,28 @@ def create_app(
     *,
     now: Clock = utc_now,
     google_transport: AsyncBaseTransport | None = None,
+    maintenance_interval_s: float | None = MAINTENANCE_INTERVAL_S,
 ) -> FastAPI:
-    """Build the app. Tests pass a settable clock `now` and a fake Google as `google_transport`."""
+    """Build the app. Tests pass a settable clock `now` and a fake Google as `google_transport`.
+
+    `maintenance_interval_s` is how often the background housekeeping (expired demos, sessions
+    and sign-in links) runs; None turns it off, which most tests want.
+    """
     settings = settings or get_settings()
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         init_engine(settings.database_url)
+        maintenance = None
+        if maintenance_interval_s is not None:
+            # The first round runs at startup, then one every interval.
+            maintenance = asyncio.create_task(maintenance_loop(maintenance_interval_s, now))
+            app.state.maintenance_task = maintenance
         yield
+        if maintenance is not None:
+            maintenance.cancel()
+            with suppress(asyncio.CancelledError):
+                await maintenance
         await dispose_engine()
 
     app = FastAPI(
@@ -75,6 +92,7 @@ def create_app(
         return {"status": "ok"}
 
     api.include_router(auth_router)
+    api.include_router(demo_routes.router)
     for users_router in (settings_routes.router, consent.router, export.router, delete.router):
         api.include_router(users_router)
     api.include_router(exercise_routes.router)

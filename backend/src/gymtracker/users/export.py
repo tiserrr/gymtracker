@@ -7,14 +7,14 @@ file does not need to know their tables.
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.audit.service import AuditAction, record
-from gymtracker.auth.deps import CurrentUserDep, NowDep
+from gymtracker.auth.deps import CurrentUserDep, NowDep, forbid_demo
 from gymtracker.auth.routes import SettingsOut
 from gymtracker.db.engine import user_db
 from gymtracker.users.models import User, UserSettings
@@ -40,7 +40,7 @@ def register_exporter(name: str, exporter: Exporter) -> None:
     _exporters[name] = exporter
 
 
-@router.get("/export")
+@router.get("/export", dependencies=[Depends(forbid_demo)])
 async def export_my_data(current: CurrentUserDep, at: NowDep) -> Response:
     async with user_db(current.id) as session:
         user = await session.get_one(User, current.id)

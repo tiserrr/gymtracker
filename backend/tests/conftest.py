@@ -51,7 +51,9 @@ def settings() -> Settings:
 @pytest.fixture
 def client(settings: Settings) -> TestClient:
     # https base URL so Secure cookies round-trip in later tasks (ruling R4).
-    return TestClient(create_app(settings), base_url="https://testserver")
+    return TestClient(
+        create_app(settings, maintenance_interval_s=None), base_url="https://testserver"
+    )
 
 
 @pytest.fixture(scope="session")
@@ -173,7 +175,7 @@ def clock() -> FakeClock:
 
 @pytest.fixture
 def app(settings: Settings, clock: FakeClock) -> FastAPI:
-    return create_app(settings, now=clock)
+    return create_app(settings, now=clock, maintenance_interval_s=None)
 
 
 @pytest.fixture

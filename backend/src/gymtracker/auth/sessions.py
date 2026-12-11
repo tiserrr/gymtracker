@@ -5,11 +5,11 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from fastapi import Response
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.audit.service import AuditAction, record
-from gymtracker.auth.models import AuthSession
+from gymtracker.auth.models import AuthSession, LoginToken
 from gymtracker.auth.tokens import hash_token, new_token
 from gymtracker.errors import ApiError
 from gymtracker.users.models import User
@@ -100,3 +100,10 @@ async def end_session(db: AsyncSession, token: str, user_id: UUID) -> None:
     if found is not None:
         await db.delete(found)
     await record(db, AuditAction.sign_out, actor=user_id)
+
+
+async def prune_expired(db: AsyncSession, now: datetime) -> None:
+    """Delete sessions and emailed sign-in links that are past their expiry (they can never be
+    used again, so keeping them only grows the tables)."""
+    await db.execute(delete(AuthSession).where(AuthSession.expires_at <= now))
+    await db.execute(delete(LoginToken).where(LoginToken.expires_at <= now))

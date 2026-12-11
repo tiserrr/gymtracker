@@ -79,3 +79,10 @@ async def db(user: CurrentUserDep) -> AsyncIterator[AsyncSession]:
 
 
 DbDep = Annotated[AsyncSession, Depends(db)]
+
+
+async def forbid_demo(user: CurrentUserDep) -> None:
+    """Dependency for routes a demo account may not use (export, withdrawing consent, agents,
+    imports): 403 `not_in_demo`. Account deletion deliberately does not use it."""
+    if user.is_demo:
+        raise ApiError("not_in_demo", 403)

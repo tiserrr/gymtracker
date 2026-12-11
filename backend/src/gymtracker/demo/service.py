@@ -1,0 +1,134 @@
+"""Creating, seeding and expiring demo accounts.
+
+A demo is an ordinary user (`is_demo`, with an expiry) whose plan and twelve weeks of history
+are made by `build_demo_history` and stored through the code a real user reaches: `create_plan`,
+then `sync` for each session, oldest first (which runs `finish_session`, so the app learns the
+user's pace the way it would have). Only the sets skip `sync`'s per-set upsert, for speed.
+
+This module may touch the identity and audit tables, as the user is created and deleted here
+(ruling R1).
+"""
+
+import asyncio
+import logging
+from collections import defaultdict
+from datetime import datetime, timedelta
+from uuid import UUID, uuid4
+
+from sqlalchemy import func, insert, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from gymtracker.audit.service import AuditAction, record
+from gymtracker.auth.sessions import prune_expired
+from gymtracker.clock import Clock
+from gymtracker.db.engine import system_db
+from gymtracker.demo.generator import build_demo_history
+from gymtracker.plans.service import Actor, activate, create_plan
+from gymtracker.users.delete import hard_delete_user
+from gymtracker.users.models import User
+from gymtracker.users.service import create_user
+from gymtracker.workouts.models import PerformedSet
+from gymtracker.workouts.sync import SetUpsert, SyncIn, sync
+
+logger = logging.getLogger(__name__)
+
+DEMO_LIFETIME = timedelta(hours=24)
+DEMO_EMAIL_DOMAIN = "demo.invalid"  # a reserved name: no mail to it can ever be delivered
+MAINTENANCE_INTERVAL_S = 15 * 60
+SETUP = Actor("system", "Demo setup")
+
+
+async def live_demo_count(db: AsyncSession, now: datetime) -> int:
+    return (
+        await db.scalar(
+            select(func.count()).select_from(User).where(User.is_demo, User.demo_expires_at > now)
+        )
+        or 0
+    )
+
+
+async def create_demo_user(db: AsyncSession, now: datetime) -> User:
+    """A new demo user with its plan and history, in the caller's transaction.
+
+    The user is created first and the transaction then acts as them (`create_user` does this),
+    so the seeding below runs under row-level security exactly like their own requests would.
+    """
+    email = f"demo-{uuid4()}@{DEMO_EMAIL_DOMAIN}"
+    user = await create_user(db, email=email, provider="email", subject=email)
+    user.is_demo = True
+    user.demo_expires_at = now + DEMO_LIFETIME
+    user.terms_accepted_at = now
+    # Needed so the invented pain scores are stored (sync drops them without consent).
+    user.health_consent_at = now
+    await db.flush()
+    await record(db, AuditAction.demo_created, actor=user.id)  # no email: it is a throwaway
+    await _seed_history(db, user.id, now)
+    return user
+
+
+async def _seed_history(db: AsyncSession, user_id: UUID, now: datetime) -> None:
+    data = build_demo_history(today=now.date(), owner=user_id)
+    plan = await create_plan(db, user_id, data.plan, actor=SETUP)
+    await activate(db, plan.id)
+
+    sets_of: dict[UUID, list[SetUpsert]] = defaultdict(list)
+    for performed in data.sets:
+        sets_of[performed.session_id].append(performed)
+    for session in data.sessions:  # oldest first
+        finished = session.model_copy(
+            update={"plan_id": plan.id, "plan_revision_id": plan.current_revision_id}
+        )
+        # The way a phone does it: the session starts (active), its sets arrive, then it is
+        # finished, which is when sync learns the pace and checks for records.
+        started = finished.model_copy(
+            update={"status": "active", "ended_at": None, "client_updated_at": finished.started_at}
+        )
+        await _sync_one(db, user_id, now, SyncIn(sessions=[started]))
+        # The sets of a brand-new user cannot clash with anything, so one multi-row INSERT per
+        # session replaces `sync`'s per-set upsert (each costs a savepoint: ~1000 round trips).
+        await db.execute(
+            insert(PerformedSet),
+            [{**performed.model_dump(), "user_id": user_id} for performed in sets_of[session.id]],
+        )
+        await _sync_one(db, user_id, now, SyncIn(sessions=[finished]))
+
+
+async def _sync_one(db: AsyncSession, user_id: UUID, now: datetime, body: SyncIn) -> None:
+    result = await sync(db, user_id, body, now)
+    if result.rejected:  # cannot happen with our own ids; never ship a half-made demo
+        raise RuntimeError(f"demo seeding was rejected: {result.rejected[0].code}")
+
+
+async def cleanup_expired_demos(db: AsyncSession, now: datetime) -> int:
+    """Delete every demo past its expiry, with all it owns. Returns how many were deleted."""
+    expired = (
+        await db.execute(
+            select(User.id, User.email).where(User.is_demo, User.demo_expires_at <= now)
+        )
+    ).all()
+    for user_id, email in expired:
+        await hard_delete_user(db, user_id, email)
+    return len(expired)
+
+
+async def run_maintenance(db: AsyncSession, now: datetime) -> None:
+    """One round of housekeeping: expired demos, then sessions and sign-in links past expiry."""
+    removed = await cleanup_expired_demos(db, now)
+    await prune_expired(db, now)
+    if removed:
+        logger.info("Deleted %d expired demo accounts", removed)
+
+
+async def maintenance_loop(interval_s: float, clock: Clock) -> None:
+    """Run `run_maintenance` now and then every `interval_s` seconds until cancelled.
+
+    A failed round is logged by its error type only (messages can carry addresses) and the
+    next round tries again.
+    """
+    while True:
+        try:
+            async with system_db() as db:
+                await run_maintenance(db, clock())
+        except Exception as error:
+            logger.error("Demo maintenance failed: %s", type(error).__name__)
+        await asyncio.sleep(interval_s)

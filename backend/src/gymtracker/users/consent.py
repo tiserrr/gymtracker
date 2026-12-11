@@ -6,11 +6,11 @@ tasks, so they register a hook here instead of this module knowing about them.
 
 from collections.abc import Awaitable, Callable
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.audit.service import AuditAction, record
-from gymtracker.auth.deps import CurrentUserDep, DbDep, NowDep
+from gymtracker.auth.deps import CurrentUserDep, DbDep, NowDep, forbid_demo
 from gymtracker.db.engine import user_db
 from gymtracker.errors import ApiError
 from gymtracker.users.models import User
@@ -33,7 +33,10 @@ async def give_health_consent(current: CurrentUserDep, at: NowDep) -> Response:
     return Response(status_code=204)
 
 
-@router.delete("/health", status_code=204, response_class=Response)
+# A demo account keeps its invented health data: its consent is part of the demo.
+@router.delete(
+    "/health", status_code=204, response_class=Response, dependencies=[Depends(forbid_demo)]
+)
 async def withdraw_health_consent(current: CurrentUserDep) -> Response:
     async with user_db(current.id) as session:
         user = await session.get_one(User, current.id)

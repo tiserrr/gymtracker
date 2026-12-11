@@ -134,7 +134,7 @@ def deloaded(workout: Workout, set_factor: float) -> Workout:
 # --- What each item asks for --------------------------------------------------------------
 
 
-class _Planned:
+class Planned:
     """One exercise to prepare: an exercise item, or a group member as `rounds` sets."""
 
     def __init__(
@@ -153,12 +153,12 @@ class _Planned:
         self.warmup = item.warmup if item else None
 
 
-def _planned_items(workout: Workout) -> list[_Planned]:
-    planned: list[_Planned] = []
+def planned_items(workout: Workout) -> list[Planned]:
+    planned: list[Planned] = []
     for section in workout.sections:
         for item in section.items:
             if isinstance(item, ExerciseItem):
-                planned.append(_Planned(item.id, None, item.exercise, item.sets, item))
+                planned.append(Planned(item.id, None, item.exercise, item.sets, item))
                 continue
             assert isinstance(item, GroupItem)
             for member in item.members:
@@ -173,7 +173,7 @@ def _planned_items(workout: Workout) -> list[_Planned]:
                     )
                     for n in range(item.rounds)
                 ]
-                planned.append(_Planned(member.id, item.id, member.exercise, rounds, None))
+                planned.append(Planned(member.id, item.id, member.exercise, rounds, None))
     return planned
 
 
@@ -274,7 +274,7 @@ async def _last_sessions(
 # --- Suggestions --------------------------------------------------------------------------
 
 
-def _for_progression(last: LastSession) -> list[LastSet]:
+def for_progression(last: LastSession) -> list[LastSet]:
     """Last time's sets as `suggest` lines them up: one per position in the item.
 
     The left and right halves of a one-sided set share a position, so they are folded into
@@ -328,7 +328,7 @@ async def prepare_workout(
     deload_week = is_deload_week(doc, local_today(now, settings.timezone))
     set_factor = doc.deload.set_factor if doc.deload else DEFAULT_SET_FACTOR
 
-    planned = _planned_items(workout)
+    planned = planned_items(workout)
     slugs = [p.slug for p in planned]
     exercises = await _summaries(db, slugs, settings.locale)
     substitutes = await _substitutes(db, doc, exercises, settings.locale)
@@ -346,7 +346,7 @@ async def prepare_workout(
             suggest(
                 p.rule,
                 p.sets,
-                _for_progression(last) if last else None,
+                for_progression(last) if last else None,
                 last_max_pain=max(pains, default=None),
                 step=default_increment(body_region, equipment),
                 deload_week=deload_week,

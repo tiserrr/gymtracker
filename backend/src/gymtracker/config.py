@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     google_client_secret: SecretStr | None = None
 
     demo_enabled: bool = True
+    # Most demo accounts alive at once; more visitors get 503 `demo_busy` until some expire.
+    demo_max_live: int = 500
     trusted_proxy_cidr: str = "172.30.77.0/24"
 
 
