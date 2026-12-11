@@ -52,4 +52,15 @@ test("without consent, offers to give it", async () => {
   queryClient.setQueryData(ME_KEY, fakeMe);
   await user.click(await screen.findByRole("button", { name: "Allow pain scores" }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  const calls = fetchMock.mock.calls.map(
+    ([url, init]) => `${init?.method ?? "GET"} ${new URL(String(url), "http://localhost").pathname}`,
+  );
+  expect(calls).toEqual(["POST /api/v1/me/consent/health", "GET /api/v1/auth/me"]);
+  // The CSRF token goes with the write, and the cached Me now says consent was given.
+  expect(new Headers(fetchMock.mock.calls[0]![1]?.headers).get("X-CSRF-Token")).toBe(
+    fakeMe.csrf_token,
+  );
+  await waitFor(() =>
+    expect(queryClient.getQueryData<typeof fakeMe>(ME_KEY)?.health_consent).toBe(true),
+  );
 });

@@ -79,9 +79,36 @@ test("with no points says so instead of drawing", () => {
   expect(screen.queryByRole("button", { name: "Show as table" })).not.toBeInTheDocument();
 });
 
-test("one point and a flat series draw without dividing by zero", () => {
+/** Every coordinate the chart drew, as numbers. */
+function coordinates(container: HTMLElement): number[] {
+  const circles = [...container.querySelectorAll("circle.chart__point")];
+  const lines = [...container.querySelectorAll("line")];
+  return [
+    ...circles.flatMap((c) => [c.getAttribute("cx"), c.getAttribute("cy")]),
+    ...lines.flatMap((l) => [l.getAttribute("x1"), l.getAttribute("y1"), l.getAttribute("y2")]),
+  ].map(Number);
+}
+
+test("a single point draws in the middle without dividing by zero", () => {
   const { container } = renderChart([{ x: new Date(Date.UTC(2026, 9, 7)), y: 40 }]);
-  const circle = container.querySelector("circle.chart__point")!;
-  expect(Number(circle.getAttribute("cx"))).not.toBeNaN();
-  expect(Number(circle.getAttribute("cy"))).not.toBeNaN();
+  const values = coordinates(container);
+  expect(values.length).toBeGreaterThan(2);
+  expect(values.every(Number.isFinite)).toBe(true);
+  expect(container.querySelector("path.chart__line")!.getAttribute("d")).not.toMatch(/NaN|Infinity/);
+});
+
+test("a flat series (the same value every session) draws a level line inside the grid", () => {
+  const flat = [7, 14, 21, 28].map((day) => ({ x: new Date(Date.UTC(2026, 9, day)), y: 60 }));
+  const { container } = renderChart(flat);
+  expect(coordinates(container).every(Number.isFinite)).toBe(true);
+  const ys = [...container.querySelectorAll("circle.chart__point")].map((c) => c.getAttribute("cy"));
+  expect(new Set(ys).size).toBe(1); // level
+  const xs = [...container.querySelectorAll("circle.chart__point")].map((c) => Number(c.getAttribute("cx")));
+  expect(new Set(xs).size).toBe(4); // spread along the dates
+  // The grid has a band around the value, so 60 sits between its lowest and highest tick.
+  const ticks = [...container.querySelectorAll("text.chart__tick")]
+    .map((t) => Number(t.textContent))
+    .filter((n) => !Number.isNaN(n));
+  expect(Math.min(...ticks)).toBeLessThan(60);
+  expect(Math.max(...ticks)).toBeGreaterThan(60);
 });

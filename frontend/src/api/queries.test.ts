@@ -9,6 +9,8 @@ import { benchWorkout } from "../test/workoutFixtures";
 import { ApiErrorClass, ME_KEY, setQueryClient } from "./client";
 import {
   deleteAccount,
+  type ExerciseProgress,
+  exerciseProgressQuery,
   meQuery,
   prepareQuery,
   signOut,
@@ -35,6 +37,48 @@ function preparedWithPain() {
   item.last = { ...item.last!, sets: item.last!.sets.map((s) => ({ ...s, pain: 5 })) };
   item.suggestion = { ...item.suggestion, reason: "hold_pain" }; // held because of pain
   return workout;
+}
+
+/** An exercise's progress as cached by its page: a point and a set with a pain score. */
+function progressWithPain(): ExerciseProgress {
+  return {
+    measure: "weight_reps",
+    unilateral: false,
+    points: [
+      {
+        session_id: "s-1",
+        date: "2026-12-07",
+        side: null,
+        heaviest_kg: "60.000",
+        e1rm_kg: "76.000",
+        volume_kg: "480.000",
+        best_reps: 8,
+        best_time_s: null,
+        best_distance_m: null,
+        max_pain: 5,
+        records: [],
+      },
+    ],
+    records: { heaviest: null, e1rm: null, volume: null },
+    sessions: [
+      {
+        session_id: "s-1",
+        date: "2026-12-07",
+        sets: [
+          {
+            set_index: 0,
+            side: null,
+            weight_kg: "60.000",
+            reps: 8,
+            duration_s: null,
+            distance_m: null,
+            pain: 5,
+            completed_at: "2026-12-07T18:05:00Z",
+          },
+        ],
+      },
+    ],
+  };
 }
 
 async function workoutWithPain() {
@@ -140,6 +184,7 @@ test("withdrawing health consent removes pain scores from this device", async ()
   });
 
   client.setQueryData(prepareQuery("plan-1", "w-a").queryKey, preparedWithPain());
+  client.setQueryData(exerciseProgressQuery("barbell_squat").queryKey, progressWithPain());
 
   await withdrawHealthConsent();
   expect((await loadSession("s-1"))!.sets["set-1"]!.pain).toBeNull();
@@ -147,15 +192,18 @@ test("withdrawing health consent removes pain scores from this device", async ()
   expect(stored).not.toMatch(/"(pain|max_pain|last_max_pain)":\s*\d/);
   expect(stored).not.toContain("hold_pain");
   expect(client.getQueryData(prepareQuery("plan-1", "w-a").queryKey)).toBeUndefined();
+  expect(client.getQueryData(exerciseProgressQuery("barbell_squat").queryKey)).toBeUndefined();
 });
 
 test("deleting the account clears everything this device holds", async () => {
   client.setQueryData(ME_KEY, fakeMe);
   await workoutWithPain();
+  client.setQueryData(exerciseProgressQuery("barbell_squat").queryKey, progressWithPain());
   stubFetch({ "DELETE /api/v1/me": () => new Response(null, { status: 204 }) });
 
   await deleteAccount(fakeMe.email);
   expect(await loadSession("s-1")).toBeNull();
+  expect(client.getQueryData(exerciseProgressQuery("barbell_squat").queryKey)).toBeUndefined();
   expect(client.getQueryData(ME_KEY)).toBeNull();
 });
 

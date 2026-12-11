@@ -9,6 +9,7 @@ import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { Field } from "../../components/Field";
 import { muscleName } from "../plan/format";
+import { equipmentName } from "./equipment";
 
 const REGIONS = ["upper", "lower", "core", "full"] as const;
 const MEASURES = ["weight_reps", "reps", "time", "distance", "intervals"] as const;
@@ -108,7 +109,7 @@ export function CustomExerciseForm({ initialName = "", onClose, onCreated }: Cus
           "equipment",
           t("exercises.form.equipment"),
           chosenEquipment,
-          (equipment.data ?? ["other"]).map((e) => ({ value: e, label: muscleName(e) })),
+          (equipment.data ?? ["other"]).map((e) => ({ value: e, label: equipmentName(t, e) })),
           (value) => setForm({ ...form, equipment: value }),
         )}
         {select(

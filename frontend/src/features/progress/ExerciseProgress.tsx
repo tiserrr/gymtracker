@@ -218,15 +218,16 @@ function SetHistory({ sessions, units }: { sessions: Progress["sessions"]; units
             {formatChartDate(calendarDay(session.date), i18n.language)}
           </h3>
           <ol className="set-history__sets">
-            {session.sets.map((set, index) => (
-              <li key={index}>
+            {session.sets.map((set) => (
+              // Left and right of one set share its number (set_index), as logged.
+              <li key={`${set.set_index}-${set.side ?? ""}`}>
                 <span className="mute">
                   {set.side
                     ? t("workout.with_side", {
-                        set: t("progress.set_number", { n: index + 1 }),
+                        set: t("progress.set_number", { n: set.set_index + 1 }),
                         side: t(set.side === "right" ? "workout.side_right" : "workout.side_left"),
                       })
-                    : t("progress.set_number", { n: index + 1 })}
+                    : t("progress.set_number", { n: set.set_index + 1 })}
                 </span>
                 <span className="num">
                   {formatSet(

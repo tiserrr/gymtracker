@@ -13,6 +13,7 @@ import { ErrorState } from "../../components/ErrorState";
 import { Page } from "../placeholders/Page";
 import { muscleName, slugWords } from "../plan/format";
 import { ExerciseProgress } from "../progress/ExerciseProgress";
+import { equipmentName } from "./equipment";
 
 export function ExerciseDetail() {
   const { t } = useTranslation();
@@ -63,7 +64,7 @@ function About({ exercise }: { exercise: Detail }) {
         )}
         <div>
           <dt>{t("exercises.equipment")}</dt>
-          <dd>{muscleName(exercise.equipment)}</dd>
+          <dd>{equipmentName(t, exercise.equipment)}</dd>
         </div>
       </dl>
       {exercise.is_unilateral && <p className="mute">{t("exercises.one_sided")}</p>}

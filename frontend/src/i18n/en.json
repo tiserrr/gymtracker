@@ -595,6 +595,22 @@
       "save": "Create exercise",
       "cancel": "Cancel",
       "failed": "Could not create the exercise. Check the fields and try again."
+    },
+    "equipment_names": {
+      "bands": "Bands",
+      "barbell": "Barbell",
+      "body_only": "Body only",
+      "cable": "Cable",
+      "dumbbell": "Dumbbell",
+      "e_z_curl_bar": "EZ curl bar",
+      "exercise_ball": "Exercise ball",
+      "foam_roll": "Foam roller",
+      "kettlebell": "Kettlebell",
+      "kettlebells": "Kettlebells",
+      "machine": "Machine",
+      "medicine_ball": "Medicine ball",
+      "none": "None",
+      "other": "Other"
     }
   }
 }

@@ -110,12 +110,14 @@ export async function signOut({ discardUnsynced = false } = {}): Promise<void> {
 
 /**
  * Withdraw health consent: the server deletes pain scores, and so does this device, everywhere
- * it keeps one (logged sets, last time inside prepared workouts, the prepare cache).
+ * it keeps one (logged sets, last time inside prepared workouts, the prepare cache, and the
+ * progress cache, whose points and set history carry pain).
  */
 export async function withdrawHealthConsent(): Promise<void> {
   await api<void>("/api/v1/me/consent/health", { method: "DELETE" });
   await dropAllHealthData();
   getQueryClient().removeQueries({ queryKey: ["prepare"] });
+  getQueryClient().removeQueries({ queryKey: ["progress"] });
   await getQueryClient().fetchQuery({ ...meQuery, staleTime: 0 });
 }
 

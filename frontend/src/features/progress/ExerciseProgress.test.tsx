@@ -155,3 +155,33 @@ test("the set history starts with the newest five sessions", async () => {
   await user.click(screen.getByRole("button", { name: "Show all 6 sessions" }));
   expect(screen.getByRole("heading", { name: "Nov 2, 2026" })).toBeInTheDocument();
 });
+
+test("a one-sided set keeps its own number on both sides", async () => {
+  const row = (set_index: number, side: string, kg: string) => ({
+    set_index,
+    side,
+    weight_kg: kg,
+    reps: 10,
+    duration_s: null,
+    distance_m: null,
+    pain: null,
+    completed_at: "2026-12-07T18:10:00Z",
+  });
+  renderProgress(
+    progress({
+      unilateral: true,
+      points: [point("2026-12-07", { side: "left", heaviest_kg: "20.000" })],
+      sessions: [
+        {
+          session_id: "s-1",
+          date: "2026-12-07",
+          sets: [row(0, "left", "20.000"), row(0, "right", "20.000"), row(1, "left", "22.000")],
+        },
+      ],
+    }),
+  );
+  expect(await screen.findAllByText("Set 1, left side")).toHaveLength(1);
+  expect(screen.getByText("Set 1, right side")).toBeInTheDocument();
+  expect(screen.getByText("Set 2, left side")).toBeInTheDocument();
+  expect(screen.queryByText(/^Set 3/)).not.toBeInTheDocument();
+});
