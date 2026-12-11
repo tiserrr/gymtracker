@@ -2,7 +2,10 @@
 // `Me` (who is signed in, their settings and CSRF token) is cached under ME_KEY.
 import { queryOptions } from "@tanstack/react-query";
 
-import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me } from "./client";
+import { clearOfflineData, getMeta, rememberedUser, rememberUser, setMeta } from "../offline/db";
+import { dropAllPain } from "../offline/queue";
+import { syncer } from "../offline/sync";
+import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
 import type { components } from "./schema";
 
 export type Settings = components["schemas"]["SettingsOut"];
@@ -12,14 +15,24 @@ export type Today = components["schemas"]["Today"];
 export type PlanOut = components["schemas"]["PlanOut"];
 export type PreparedWorkout = components["schemas"]["PreparedWorkout"];
 
-/** The signed-in user, or null when signed out. */
+const isNetworkError = (error: unknown) =>
+  error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
+
+/**
+ * The signed-in user, or null when signed out. Without signal: the user remembered on this
+ * device (without a CSRF token), so the app still opens at the gym.
+ */
 export const meQuery = queryOptions({
   queryKey: ME_KEY,
   queryFn: async (): Promise<Me | null> => {
     try {
-      return await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true });
+      const me = await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true });
+      await rememberUser(me);
+      return me;
     } catch (error) {
       if (error instanceof ApiErrorClass && error.status === 401) return null;
+      const remembered = isNetworkError(error) ? await rememberedUser() : undefined;
+      if (remembered) return remembered;
       throw error;
     }
   },
@@ -39,25 +52,50 @@ export function startEmailSignIn(email: string): Promise<void> {
 /** Spend an emailed link; on success the session cookie is set and `Me` is cached. */
 export async function verifyEmailToken(token: string): Promise<Me> {
   const me = await api<Me>("/api/v1/auth/email/verify", { method: "POST", json: { token } });
+  await rememberUser(me);
   getQueryClient().setQueryData(ME_KEY, me);
   return me;
 }
 
 export async function startDemo(): Promise<Me> {
   const me = await api<Me>("/api/v1/demo", { method: "POST" });
+  await rememberUser(me);
   getQueryClient().setQueryData(ME_KEY, me);
   return me;
 }
 
+/** This device forgets the user: cached answers, and every workout and set kept offline. */
+async function forgetEverything(): Promise<void> {
+  syncer.reset();
+  await clearOfflineData();
+  const client = getQueryClient();
+  client.clear();
+  client.setQueryData(ME_KEY, null);
+}
+
+/** Sign out (also how a visitor leaves the demo). */
 export async function signOut(): Promise<void> {
   try {
+    // Last chance to send sets logged offline; what cannot be sent is cleared all the same, so
+    // the next person on this device sees none of it.
+    await syncer.syncNow();
     await api<void>("/api/v1/auth/logout", { method: "POST", allowUnauthenticated: true });
   } finally {
-    // Whatever the server said, this device is signed out: drop every cached answer.
-    const client = getQueryClient();
-    client.clear();
-    client.setQueryData(ME_KEY, null);
+    await forgetEverything();
   }
+}
+
+/** Withdraw health consent: the server deletes pain scores, and so does this device. */
+export async function withdrawHealthConsent(): Promise<void> {
+  await api<void>("/api/v1/me/consent/health", { method: "DELETE" });
+  await dropAllPain();
+  await getQueryClient().fetchQuery({ ...meQuery, staleTime: 0 });
+}
+
+/** Delete the account and everything in it, on the server and on this device. */
+export async function deleteAccount(confirmEmail: string): Promise<void> {
+  await api<void>("/api/v1/me", { method: "DELETE", json: { confirm_email: confirmEmail } });
+  await forgetEverything();
 }
 
 export interface OnboardingChoices {
@@ -87,9 +125,29 @@ export async function completeOnboarding(current: Settings, choices: OnboardingC
 
 // ---- Training
 
+/** The user's calendar date, in their time zone (spec: the user's zone decides "today"). */
+function userDate(): string {
+  const timeZone = getQueryClient().getQueryData<Me | null>(ME_KEY)?.settings.timezone ?? "UTC";
+  return new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
+}
+
+/** Today's workouts. Without signal: the answer kept earlier the same day, if any. */
 export const todayQuery = queryOptions({
   queryKey: ["today"],
-  queryFn: () => api<Today>("/api/v1/today"),
+  queryFn: async (): Promise<Today> => {
+    const date = userDate();
+    try {
+      const today = await api<Today>("/api/v1/today");
+      await setMeta("today", { date, today });
+      return today;
+    } catch (error) {
+      const kept = isNetworkError(error)
+        ? await getMeta<{ date: string; today: Today }>("today")
+        : undefined;
+      if (kept?.date === date) return kept.today;
+      throw error;
+    }
+  },
 });
 
 export const planQuery = (planId: string) =>

@@ -1,4 +1,5 @@
 import react from "@vitejs/plugin-react";
+import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
 
 // The API runs on :8000 in development (`make dev`) and on :8100 for the e2e tests.
@@ -7,11 +8,53 @@ const API_BY_MODE: Record<string, string> = {
   e2e: "http://localhost:8100",
 };
 
+// Installable, and opens without signal (spec §9.3): a service worker precaches the app shell
+// (HTML, JS, CSS, the self-hosted fonts and icons) and answers every page address with
+// index.html. It never caches the API or media: /api/ and /media/ always go to the network,
+// and the workout data a user needs offline lives in IndexedDB (src/offline/).
+const pwa = VitePWA({
+  registerType: "autoUpdate",
+  // Registered in main.tsx (production builds only), not by an injected inline script.
+  injectRegister: false,
+  manifest: {
+    name: "GymTracker",
+    short_name: "GymTracker",
+    description: "Plan and log strength training.",
+    start_url: "/",
+    scope: "/",
+    display: "standalone",
+    theme_color: "#1c2e46",
+    background_color: "#fbfcfd",
+    icons: [
+      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      {
+        src: "/icons/icon-maskable-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
+      },
+    ],
+  },
+  workbox: {
+    globPatterns: ["**/*.{html,js,css,woff2,png,svg,webmanifest}"],
+    navigateFallback: "/index.html",
+    navigateFallbackDenylist: [/^\/api\//, /^\/media\//],
+    // No runtime caching at all: nothing from the API is ever stored by the service worker.
+    runtimeCaching: [],
+    cleanupOutdatedCaches: true,
+  },
+});
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react()],
+  plugins: [react(), pwa],
   server: {
     port: 5173,
     // The browser only ever talks to Vite, which forwards /api.
+    proxy: { "/api": API_BY_MODE[mode] ?? API_BY_MODE.development! },
+  },
+  // `vite preview` (the built app, for the offline e2e test) forwards /api the same way.
+  preview: {
     proxy: { "/api": API_BY_MODE[mode] ?? API_BY_MODE.development! },
   },
   test: {

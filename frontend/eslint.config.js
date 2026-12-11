@@ -9,6 +9,7 @@ export default tseslint.config(
   {
     ignores: [
       "dist",
+      "dist-e2e",
       "coverage",
       "playwright-report",
       "test-results",
@@ -28,6 +29,11 @@ export default tseslint.config(
       // Every visible string goes through i18next catalogues (spec §13).
       "i18next/no-literal-string": ["error", { mode: "jsx-text-only" }],
     },
+  },
+  {
+    // Build scripts run in Node.
+    files: ["scripts/**/*.mjs"],
+    languageOptions: { globals: globals.node },
   },
   {
     // Tests and config are not user-facing.

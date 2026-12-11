@@ -34,7 +34,15 @@ export const NETWORK_ERROR = "network";
 
 const PUBLIC_PATHS = ["/sign-in", "/auth/verify", "/privacy"];
 
-let queryClient = new QueryClient();
+// "offlineFirst": every request is tried once even when the browser says it is offline, instead
+// of TanStack Query pausing it until the network returns. The app answers offline itself (the
+// remembered user, today's kept answer, prepared workouts in IndexedDB); only retries wait.
+let queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { networkMode: "offlineFirst" },
+    mutations: { networkMode: "offlineFirst" },
+  },
+});
 
 /** The app's query cache. Tests swap in a fresh one per test. */
 export function getQueryClient(): QueryClient {

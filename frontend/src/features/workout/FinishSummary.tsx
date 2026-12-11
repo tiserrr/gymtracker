@@ -14,11 +14,12 @@ import { Sheet } from "../../components/Sheet";
 import { describeChange } from "../../lib/sentences";
 import { roundedMinutes } from "../../lib/time";
 import type { Units } from "../../lib/units";
+import { forgetSession, hasUnsynced } from "../../offline/queue";
+import { syncNow } from "../../offline/sync";
 import { joinNames } from "./format";
 import { type ExpressedChange, planOps } from "./planOps";
-import type { Persister } from "./syncAdapter";
 import type { WorkoutState } from "./workoutMachine";
-import { clearLocal } from "./workoutStore";
+import { saveChange } from "./workoutStore";
 
 type SessionSummary = components["schemas"]["SessionSummary"];
 type ItemSummary = components["schemas"]["ItemSummary"];
@@ -26,7 +27,13 @@ type ItemSummary = components["schemas"]["ItemSummary"];
 interface FinishSummaryProps {
   state: WorkoutState;
   units: Units;
-  persister: Persister;
+}
+
+/** Send what waits; true when the server has all of this workout. */
+async function synced(state: WorkoutState): Promise<boolean> {
+  await saveChange(null, state); // waits for any save still running; repeats stay synced
+  await syncNow();
+  return !(await hasUnsynced(state.sessionId));
 }
 
 class NotSynced extends Error {}
@@ -139,14 +146,14 @@ function SaveChanges({ state }: { state: WorkoutState }) {
   );
 }
 
-export function FinishSummary({ state, units, persister }: FinishSummaryProps) {
+export function FinishSummary({ state, units }: FinishSummaryProps) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const summary = useQuery({
     queryKey: ["session-summary", state.sessionId],
     queryFn: async () => {
       // The summary is computed from what the server has: send everything first.
-      if (!(await persister.flush())) throw new NotSynced();
+      if (!(await synced(state))) throw new NotSynced();
       return api<SessionSummary>(`/api/v1/sessions/${state.sessionId}/summary`);
     },
     retry: false,
@@ -218,8 +225,8 @@ export function FinishSummary({ state, units, persister }: FinishSummaryProps) {
             variant="main"
             block
             onClick={async () => {
-              // Keep this device's copy until the server has everything: Today sends it later.
-              if (await persister.flush()) clearLocal(state.sessionId);
+              // Keep this device's copy until the server has everything; it syncs later.
+              if (await synced(state)) await forgetSession(state.sessionId);
               await navigate({ to: "/" });
             }}
           >

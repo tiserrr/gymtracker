@@ -23,7 +23,7 @@ type PlanItem = Schemas["ExerciseItem-Output"] | Schemas["GroupItem-Output"];
 type SetPrescription = Schemas["SetPrescription-Output"];
 export type PlanOp = Schemas["PlanChange"]["ops"][number];
 
-function blocksById(state: WorkoutState): Map<string, Block> {
+function blocksById(state: Pick<WorkoutState, "blocks">): Map<string, Block> {
   return new Map(state.blocks.map((b) => [b.id, b]));
 }
 
@@ -59,7 +59,7 @@ function performedItem(item: PlanItem, block: Block | undefined): PlanItem {
   };
 }
 
-export function performedSnapshot(state: WorkoutState): Workout {
+export function performedSnapshot(state: Pick<WorkoutState, "blocks" | "prepared">): Workout {
   const blocks = blocksById(state);
   const workout = state.prepared.session_template.workout;
   return {

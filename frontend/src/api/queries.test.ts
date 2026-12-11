@@ -1,0 +1,120 @@
+// What happens to this device's offline data around signing in and out, consent and deletion.
+import { QueryClient } from "@tanstack/react-query";
+
+import { createWorkout, reduce } from "../features/workout/workoutMachine";
+import { cachePrepared, rememberedUser } from "../offline/db";
+import { counts, loadSession, saveSession, saveSet } from "../offline/queue";
+import { fakeMe, json, stubFetch } from "../test/render";
+import { benchWorkout } from "../test/workoutFixtures";
+import { ME_KEY, setQueryClient } from "./client";
+import {
+  deleteAccount,
+  meQuery,
+  signOut,
+  todayQuery,
+  withdrawHealthConsent,
+} from "./queries";
+
+const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
+const offline = () => {
+  throw new TypeError("Failed to fetch");
+};
+
+let client: QueryClient;
+beforeEach(() => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  setQueryClient(client);
+});
+
+async function workoutWithPain() {
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
+  state = reduce(state, { type: "SET_PAIN", setId: "set-1", value: 4 }, T0 + 40_000);
+  await saveSession(state);
+  await saveSet("s-1", state.sets["set-1"]!);
+  await cachePrepared("plan-1", "w-a", benchWorkout());
+}
+
+test("without signal, the app still knows who is signed in, but keeps no token", async () => {
+  stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe) });
+  await client.fetchQuery(meQuery);
+  expect((await rememberedUser())?.csrf_token).toBe("");
+
+  const later = new QueryClient();
+  setQueryClient(later);
+  stubFetch({ "GET /api/v1/auth/me": offline });
+  const me = await later.fetchQuery(meQuery);
+  expect(me).toMatchObject({ id: fakeMe.id, email: fakeMe.email, csrf_token: "" });
+});
+
+test("another user signing in on this device clears the previous user's data", async () => {
+  stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe) });
+  await client.fetchQuery(meQuery);
+  await workoutWithPain();
+
+  stubFetch({ "GET /api/v1/auth/me": () => json({ ...fakeMe, id: "someone-else" }) });
+  await client.fetchQuery({ ...meQuery, staleTime: 0 });
+  expect(await loadSession("s-1")).toBeNull();
+});
+
+test("without signal, Today answers with what it said earlier the same day", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  const today = { plan_id: "plan-1", workouts: [], active_session_id: null };
+  stubFetch({ "GET /api/v1/today": () => json(today) });
+  await client.fetchQuery(todayQuery);
+
+  stubFetch({ "GET /api/v1/today": offline });
+  expect(await client.fetchQuery({ ...todayQuery, staleTime: 0 })).toEqual(today);
+});
+
+test("signing out clears everything this device holds", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  await workoutWithPain();
+  stubFetch({
+    "GET /api/v1/auth/me": offline, // the last try to sync fails: cleared all the same
+    "POST /api/v1/sync": offline,
+    "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }),
+  });
+
+  await signOut();
+  expect(await loadSession("s-1")).toBeNull();
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
+  expect(await rememberedUser()).toBeUndefined();
+});
+
+test("signing out sends what waits first, when it can", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  await workoutWithPain();
+  const fetchMock = stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "POST /api/v1/sync": () => json({ accepted_ids: ["s-1", "set-1"], rejected: [] }),
+    "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }),
+  });
+
+  await signOut();
+  const paths = fetchMock.mock.calls.map(([url]) => String(url));
+  expect(paths).toEqual(["/api/v1/auth/me", "/api/v1/sync", "/api/v1/auth/logout"]);
+});
+
+test("withdrawing health consent removes pain scores from this device", async () => {
+  client.setQueryData(ME_KEY, { ...fakeMe, health_consent: true });
+  await workoutWithPain();
+  stubFetch({
+    "DELETE /api/v1/me/consent/health": () => new Response(null, { status: 204 }),
+    "GET /api/v1/auth/me": () => json(fakeMe),
+  });
+
+  await withdrawHealthConsent();
+  expect((await loadSession("s-1"))!.sets["set-1"]!.pain).toBeNull();
+});
+
+test("deleting the account clears everything this device holds", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  await workoutWithPain();
+  stubFetch({ "DELETE /api/v1/me": () => new Response(null, { status: 204 }) });
+
+  await deleteAccount(fakeMe.email);
+  expect(await loadSession("s-1")).toBeNull();
+  expect(client.getQueryData(ME_KEY)).toBeNull();
+});

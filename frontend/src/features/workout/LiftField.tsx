@@ -7,6 +7,7 @@ import { Stepper } from "../../components/Stepper";
 import { describeChange } from "../../lib/sentences";
 import { roundedMinutes } from "../../lib/time";
 import { fromDisplay, stepFor, toDisplay, type Units } from "../../lib/units";
+import { SyncBadge } from "../../offline/SyncBadge";
 import { stepLabel } from "./format";
 import type { AdjustField, StepView } from "./workoutMachine";
 
@@ -25,7 +26,10 @@ export function FieldHeader({ step, timeLeftS }: { step: StepView; timeLeftS: nu
         <p className="field__brand">{step.name}</p>
         <p className="num">{t("workout.min_left", { count: roundedMinutes(timeLeftS) })}</p>
       </div>
-      <p className="workout__sub">{stepLabel(t, step)}</p>
+      <div className="workout__sub-row">
+        <p className="workout__sub">{stepLabel(t, step)}</p>
+        <SyncBadge />
+      </div>
     </>
   );
 }

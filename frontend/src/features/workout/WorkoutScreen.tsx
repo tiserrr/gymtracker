@@ -2,8 +2,8 @@
 // the next-up layer, one thing at a time (spec §9.3, mockup phone-core-screens.html).
 //
 // The reducer (workoutMachine.ts) decides everything; this screen only holds its state, feeds it
-// events with the current time and fresh ids, saves it on the device, and turns each change into
-// writes for the injected persister (ruling R6: POST /sync now, Task 16's queue later).
+// events with the current time and fresh ids, and saves each change to the offline queue, which
+// sends it to the server when it can (offline/sync.ts; right away after each "Set done").
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -14,24 +14,24 @@ import { buttonClass } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
 import { formatClock } from "../../lib/time";
 import type { Units } from "../../lib/units";
+import { SyncBadge } from "../../offline/SyncBadge";
+import { syncNow } from "../../offline/sync";
 import { FinishSummary } from "./FinishSummary";
 import { LiftField } from "./LiftField";
 import { NextUp } from "./NextUp";
 import { announceMark, RestField } from "./RestField";
 import { unlockSound } from "./restSound";
 import { SetsSheet, type UiEvent } from "./SetsSheet";
-import { createSyncPersister, type Persister, toSessionUpsert, toSetUpsert } from "./syncAdapter";
 import { useRestTimer } from "./useRestTimer";
 import { useWakeLock } from "./useWakeLock";
 import {
-  changedSets,
   currentStep,
   reduce,
   timeLeftS,
   type WorkoutEvent,
   type WorkoutState,
 } from "./workoutMachine";
-import { loadWorkout, saveLocal } from "./workoutStore";
+import { loadWorkout, saveChange } from "./workoutStore";
 
 const MUTE_KEY = "gt.rest-sound-off";
 
@@ -47,38 +47,23 @@ function withIds(event: UiEvent): WorkoutEvent {
   }
 }
 
-function persistAll(persister: Persister, state: WorkoutState): void {
-  persister.persist({ kind: "session", session: toSessionUpsert(state) });
-  for (const set of Object.values(state.sets)) {
-    persister.persist({ kind: "set", set: toSetUpsert(set, state.sessionId) });
-  }
-}
-
-export function useWorkout(initial: WorkoutState, persister: Persister) {
+export function useWorkout(initial: WorkoutState) {
   const [state, setState] = useState(initial);
   const latest = useRef(initial);
 
-  const dispatch = useCallback(
-    (event: UiEvent) => {
-      const before = latest.current;
-      const after = reduce(before, withIds(event), Date.now());
-      if (after === before) return;
-      // A tap that starts, extends or skips a rest also unlocks sound for its end (iOS).
-      if (event.type === "SET_DONE" || event.type === "REST_ADD_30" || event.type === "REST_SKIP") {
-        unlockSound();
-      }
-      latest.current = after;
-      setState(after);
-      saveLocal(after);
-      if (after.sessionUpdatedAt !== before.sessionUpdatedAt) {
-        persister.persist({ kind: "session", session: toSessionUpsert(after) });
-      }
-      for (const set of changedSets(before, after)) {
-        persister.persist({ kind: "set", set: toSetUpsert(set, after.sessionId) });
-      }
-    },
-    [persister],
-  );
+  const dispatch = useCallback((event: UiEvent) => {
+    const before = latest.current;
+    const after = reduce(before, withIds(event), Date.now());
+    if (after === before) return;
+    // A tap that starts, extends or skips a rest also unlocks sound for its end (iOS).
+    if (event.type === "SET_DONE" || event.type === "REST_ADD_30" || event.type === "REST_SKIP") {
+      unlockSound();
+    }
+    latest.current = after;
+    setState(after);
+    const saved = saveChange(before, after);
+    if (event.type === "SET_DONE") void saved.then(syncNow);
+  }, []);
   return [state, dispatch] as const;
 }
 
@@ -86,20 +71,16 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const { t } = useTranslation();
   const me = useQuery(meQuery).data;
   const units: Units = me?.settings.units === "lb" ? "lb" : "kg";
-  const [persister] = useState(() => createSyncPersister());
-  const [state, dispatch] = useWorkout(initial, persister);
+  const [state, dispatch] = useWorkout(initial);
   const [muted, setMuted] = useState(() => localStorage.getItem(MUTE_KEY) === "1");
   // "Rest over" is said after the Rest field has gone, so the live line lives here.
   const [restOver, setRestOver] = useState(false);
 
   useEffect(() => {
-    // Opening the workout: make sure the server has it and every set so far (repeats are
-    // harmless), and send whatever waits as soon as the signal is back.
-    persistAll(persister, initial);
-    const onOnline = () => void persister.flush();
-    window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
-  }, [persister, initial]);
+    // Opening the workout: make sure the queue holds it and every set so far (versions the
+    // server already has stay synced), then send whatever waits.
+    void saveChange(null, initial).then(syncNow);
+  }, [initial]);
 
   useWakeLock(state.status === "active");
   const remainingS = useRestTimer(
@@ -123,7 +104,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   );
 
   if (state.status === "finished") {
-    return <FinishSummary state={state} units={units} persister={persister} />;
+    return <FinishSummary state={state} units={units} />;
   }
 
   const step = currentStep(state);
@@ -163,6 +144,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
       )}
       {state.phase === "done" && (
         <section className="field on-dusk workout__field" aria-labelledby="workout-phase">
+          <SyncBadge />
           <div className="workout__grow" />
           <h1 id="workout-phase" className="field__title">
             {t("workout.all_done")}

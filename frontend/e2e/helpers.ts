@@ -40,7 +40,10 @@ export async function signUp(page: Page, prefix: string): Promise<string> {
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Email me a sign-in link" }).click();
-  await page.goto(await readSignInLink(page, email));
+  // The link names the dev server; open its path on this test's own server (the cookie is the
+  // same for every localhost port).
+  const link = new URL(await readSignInLink(page, email));
+  await page.goto(link.pathname + link.search + link.hash);
   await expect(page).toHaveURL(/\/onboarding$/);
   await page.getByRole("checkbox", { name: /I accept the terms/ }).check();
   await page.getByRole("button", { name: "Continue" }).click();

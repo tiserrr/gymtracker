@@ -2,6 +2,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ME_KEY } from "../../api/client";
+import { cachedPrepared } from "../../offline/db";
 import { fakeMe, json, renderScreen, stubFetch } from "../../test/render";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
 import { TodayScreen } from "./TodayScreen";
@@ -96,4 +97,17 @@ test("on a rest day, says so and still lets you start a workout", async () => {
 
   expect(await screen.findByRole("heading", { name: "Rest day" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Start another workout" })).toBeVisible();
+});
+
+test("prepares every workout of the plan ahead, for starting without signal", async () => {
+  renderToday({
+    plan_id: PLAN_ID,
+    workouts: [{ workout_id: "w-a", name: "Day A", predicted_s: 3720, reason: "weekday" }],
+    active_session_id: null,
+  });
+
+  await vi.waitFor(async () => {
+    expect(await cachedPrepared(PLAN_ID, "w-a")).toEqual(benchOnly);
+    expect(await cachedPrepared(PLAN_ID, "w-b")).toEqual(benchOnly);
+  });
 });

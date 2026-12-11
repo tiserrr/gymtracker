@@ -739,6 +739,50 @@ select {
   margin-top: 3px;
 }
 
+/* The step label, with the sync badge in the field's corner under the minutes left. A long
+   badge wraps onto its own line, still on the right, rather than squeezing the label. */
+.workout__sub-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-3);
+}
+
+.workout__sub-row .sync-badge {
+  margin-left: auto;
+}
+
+/* "Saved on this phone, will sync" / "Offline": quiet text with a small sand dot. */
+.sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: 3px;
+  font-size: var(--text-sm);
+  text-align: right;
+}
+
+.sync-badge::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sand);
+}
+
+.field--rest .sync-badge::before {
+  background: var(--select-edge);
+}
+
+.sync-badge--quiet::before {
+  display: none;
+}
+
+.workout__field > .sync-badge {
+  align-self: flex-end;
+}
+
 .workout__phase {
   margin-bottom: var(--space-2);
 }

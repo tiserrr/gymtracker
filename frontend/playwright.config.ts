@@ -2,10 +2,13 @@
 // the Vite dev server in front of it. `make e2e` starts the database and Mailpit first.
 // They run on their own ports (API 8100, web 5180) so a running `make dev` is not disturbed,
 // and each run starts fresh servers (the API's rate limits live in memory).
+// offline.spec.ts needs the service worker, which only a build has: it runs against
+// `vite preview` of an e2e build on port 5181 (same API).
 import { defineConfig, devices } from "@playwright/test";
 
 const API_PORT = 8100;
 const WEB_PORT = 5180;
+const PREVIEW_PORT = 5181;
 
 // Throwaway local-only values, as in the Makefile's DEV_ENV; mail goes to Mailpit.
 const apiEnv = [
@@ -31,7 +34,18 @@ export default defineConfig({
     baseURL: `http://localhost:${WEB_PORT}`,
     trace: "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"] },
+      testIgnore: /offline\.spec\.ts/,
+    },
+    {
+      name: "offline",
+      use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${PREVIEW_PORT}` },
+      testMatch: /offline\.spec\.ts/,
+    },
+  ],
   webServer: [
     {
       command:
@@ -46,6 +60,14 @@ export default defineConfig({
       url: `http://localhost:${WEB_PORT}`,
       reuseExistingServer: false,
       timeout: 60_000,
+    },
+    {
+      command:
+        `pnpm exec vite build --mode e2e --outDir dist-e2e --emptyOutDir && ` +
+        `pnpm exec vite preview --mode e2e --outDir dist-e2e --port ${PREVIEW_PORT} --strictPort`,
+      url: `http://localhost:${PREVIEW_PORT}`,
+      reuseExistingServer: false,
+      timeout: 120_000,
     },
   ],
 });

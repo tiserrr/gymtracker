@@ -238,5 +238,10 @@
     "change_move": "Moved {{name}}",
     "reason": "Changes made during a workout",
     "duration_vs_predicted": "{{duration}} · {{predicted}}"
+  },
+  "sync": {
+    "offline": "Offline",
+    "waiting": "Saved on this phone, will sync",
+    "failed": "Some changes could not be synced"
   }
 }

@@ -1,0 +1,91 @@
+import { benchWorkout } from "../test/workoutFixtures";
+import { createWorkout, reduce, type WorkoutState } from "../features/workout/workoutMachine";
+import { clearOfflineData, db, LEGACY_WORKOUT_PREFIX } from "./db";
+import {
+  counts,
+  dropAllPain,
+  forgetSession,
+  loadSession,
+  pending,
+  saveSession,
+  saveSet,
+} from "./queue";
+
+const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
+
+function oneSetLogged(): WorkoutState {
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  return reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
+}
+
+test("saveSet then pending returns it", async () => {
+  const state = oneSetLogged();
+  await saveSet(state.sessionId, state.sets["set-1"]!);
+
+  const waiting = await pending();
+  expect(waiting.sets.map((r) => [r.id, r.sessionId, r.set.reps])).toEqual([["set-1", "s-1", 8]]);
+  expect(waiting.sessions).toEqual([]);
+  expect(await counts()).toEqual({ pending: 1, failed: 0 });
+});
+
+test("a session is saved without its sets and read back with them", async () => {
+  const state = oneSetLogged();
+  await saveSession(state);
+  await saveSet(state.sessionId, state.sets["set-1"]!);
+
+  const stored = await (await db()).get("sessions", "s-1");
+  expect(stored?.state).not.toHaveProperty("sets");
+  expect(await loadSession("s-1")).toEqual(state);
+});
+
+test("the same version saved again stays synced; a newer one is pending", async () => {
+  const state = oneSetLogged();
+  const set = state.sets["set-1"]!;
+  await saveSet("s-1", set);
+  const store = await db();
+  await store.put("sets", { ...(await store.get("sets", "set-1"))!, synced: 1 });
+
+  await saveSet("s-1", set);
+  expect((await pending()).sets).toEqual([]);
+
+  const edited = reduce(state, { type: "SET_PAIN", setId: "set-1", value: 3 }, T0 + 40_000);
+  await saveSet("s-1", edited.sets["set-1"]!);
+  expect((await pending()).sets.map((r) => r.set.pain)).toEqual([3]);
+});
+
+test("withdrawn consent removes every pain score from this device", async () => {
+  const state = reduce(oneSetLogged(), { type: "SET_PAIN", setId: "set-1", value: 5 }, T0 + 40_000);
+  await saveSession(state);
+  await saveSet("s-1", state.sets["set-1"]!);
+
+  await dropAllPain();
+  expect((await loadSession("s-1"))?.sets["set-1"]?.pain).toBeNull();
+});
+
+test("forgetting a session drops its sets too", async () => {
+  const state = oneSetLogged();
+  await saveSession(state);
+  await saveSet("s-1", state.sets["set-1"]!);
+
+  await forgetSession("s-1");
+  expect(await loadSession("s-1")).toBeNull();
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("clearing offline data empties every store and the old localStorage copies", async () => {
+  const state = oneSetLogged();
+  await saveSession(state);
+  await saveSet("s-1", state.sets["set-1"]!);
+  localStorage.setItem(`${LEGACY_WORKOUT_PREFIX}s-1`, "{}");
+  localStorage.setItem("gt.rest-sound-off", "1");
+
+  await clearOfflineData();
+  const store = await db();
+  for (const name of ["prepared", "sessions", "sets", "meta"] as const) {
+    expect(await store.count(name)).toBe(0);
+  }
+  expect(localStorage.getItem(`${LEGACY_WORKOUT_PREFIX}s-1`)).toBeNull();
+  // Not workout data: a device preference stays.
+  expect(localStorage.getItem("gt.rest-sound-off")).toBe("1");
+});

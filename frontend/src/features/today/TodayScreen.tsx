@@ -1,6 +1,9 @@
 // Today (spec §9.2-9.3, mockup "Today"): the workout planned for today with its predicted time
 // and what is in it, one sand button to start (or resume), and any other workout of the plan.
 // Without a plan: start one, or try the invented reference plan.
+//
+// Offline (spec §9.3): Today prepares the plan's workouts ahead and keeps them on the device,
+// so a workout can start at the gym without signal.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -21,7 +24,12 @@ import { Sheet } from "../../components/Sheet";
 import { roundedMinutes } from "../../lib/time";
 import { Page } from "../placeholders/Page";
 import { formatItem, joinNames } from "../workout/format";
-import { listLocal, resendFinished, saveLocal, startWorkout } from "../workout/workoutStore";
+import {
+  findResumable,
+  prefetchPrepared,
+  preparedWorkout,
+  startWorkout,
+} from "../workout/workoutStore";
 
 type TodayWorkout = Today["workouts"][number];
 
@@ -34,15 +42,16 @@ function SettingsLink() {
   );
 }
 
-/** Starting means: prepare the workout, create the session on this device, open it. */
+/**
+ * Starting means: prepare the workout (or take the copy kept offline), create the session on
+ * this device, open it. The server hears of it through the offline queue.
+ */
 function useStart(planId: string) {
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   return useMutation({
     mutationFn: async (workoutId: string) => {
-      const prepared = await queryClient.fetchQuery(prepareQuery(planId, workoutId));
-      const state = startWorkout(crypto.randomUUID(), planId, prepared);
-      saveLocal(state);
+      const prepared = await preparedWorkout(planId, workoutId);
+      const state = await startWorkout(crypto.randomUUID(), planId, prepared);
       return state.sessionId;
     },
     onSuccess: (sessionId) => navigate({ to: "/workout/$sessionId", params: { sessionId } }),
@@ -253,23 +262,42 @@ function NoPlan() {
 }
 
 /**
- * A workout this device holds that the server may not know yet (started or finished offline):
- * finished ones are sent now; an unfinished one can be resumed (opening it sends it too).
+ * An unfinished workout this device holds that the server may not know yet (started offline),
+ * checked against the server so a workout finished or deleted elsewhere is not offered.
  */
-function useLocalWorkouts(): string | null {
-  const [activeLocal] = useState(
-    () => listLocal().find((state) => state.status === "active")?.sessionId ?? null,
-  );
+function useLocalWorkout(): string | null {
+  const local = useQuery({ queryKey: ["local-workout"], queryFn: findResumable, staleTime: 0 });
+  return local.data ?? null;
+}
+
+/**
+ * Prepare the plan's workouts ahead and keep them on the device, so any of them can start at
+ * the gym without signal: today's first, then the others (the next one in the rotation is
+ * among them; a plan has a handful).
+ */
+function usePrefetchWorkouts(today: Today | undefined) {
+  const queryClient = useQueryClient();
+  const planId = today?.plan_id;
+  const todays = today?.workouts.map((w) => w.workout_id).join(",") ?? "";
   useEffect(() => {
-    void resendFinished();
-  }, []);
-  return activeLocal;
+    if (!planId) return;
+    const first = todays ? todays.split(",") : [];
+    void (async () => {
+      await prefetchPrepared(planId, first);
+      const plan = await queryClient.fetchQuery(planQuery(planId)).catch(() => null);
+      const others = (plan?.document.workouts ?? [])
+        .map((w) => w.id)
+        .filter((id) => !first.includes(id));
+      await prefetchPrepared(planId, others);
+    })();
+  }, [queryClient, planId, todays]);
 }
 
 export function TodayScreen() {
   const { t } = useTranslation();
   const today = useQuery(todayQuery);
-  const activeLocal = useLocalWorkouts();
+  const activeLocal = useLocalWorkout();
+  usePrefetchWorkouts(today.data);
 
   if (today.isPending) {
     return (
