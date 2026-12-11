@@ -24,7 +24,7 @@ server's address and `<domain>` is GymTracker's host name (`gymtracker.` on the 
 | `backup.sh`, `systemd/` | Nightly encrypted `pg_dump` on the server. |
 | `pull-backups.sh`, `install-backup-pull.sh` | The Mac's daily pull of those backups. |
 | `restore-check.sh` | Restore drill on the Mac. |
-| `local.env`, `docker-compose.local.yml` | A local production-like run (throwaway values). |
+| `local.env.example`, `docker-compose.local.yml` | A local production-like run (throwaway values). |
 
 ## What the owner must do
 
@@ -135,11 +135,14 @@ job (environment `production`, one at a time):
    to `/opt/gymtracker/`, and `edge-site/gymtracker.caddy` (with the domain filled in from
    `GT_DOMAIN`) to `/opt/edge/sites/gymtracker.caddy.new`;
 2. runs `remote-deploy.sh <sha>` over SSH, with the GitHub token on stdin. It refuses anything but a
-   full commit SHA, logs in to ghcr.io, writes `IMAGE_TAG=<sha>` to `image.env`, writes the edge
+   full commit SHA, logs in to ghcr.io, writes `IMAGE_TAG=<sha>` to `image.env.new`, writes the edge
    Caddy's address on the `edge` network to `edge.env` (`EDGE_PROXY_IP`, the only address our Caddy
-   believes forwarded client addresses from), pulls, runs `up -d --wait`, then swaps in the new site
-   file, validates and reloads the edge, restoring the previous file on failure. Finally it removes
-   older GymTracker images, keeping the current and the previous release;
+   believes forwarded client addresses from), pulls and runs `up -d --wait`. Only when the new
+   release is healthy does `image.env.new` replace `image.env` (so after a failed deploy `image.env`
+   still names the last good release). Then it swaps in the new site file, validates and reloads
+   the edge, restoring the previous file on failure. Finally it removes our dangling images (a
+   prune filtered by our images' label) and older GymTracker releases, keeping the current and the
+   previous one; other apps' images are never touched;
 3. runs `smoke.sh --headers https://<domain>` for up to 2 minutes;
 4. tags the deployed images `latest-deployed` (the weekly security scan checks those).
 
@@ -259,15 +262,15 @@ Every value is described in `.env.example`. After a change, apply it with
 
 ```
 docker network create edge        # once
-docker compose --env-file deploy/local.env -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml up -d --build --wait
+docker compose --env-file deploy/local.env.example -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml up -d --build --wait
 bash deploy/smoke.sh --headers http://localhost:8080
-docker compose --env-file deploy/local.env -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml --profile tools run --rm seed   # optional: exercises and pictures
-docker compose --env-file deploy/local.env -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml down -v
+docker compose --env-file deploy/local.env.example -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml --profile tools run --rm seed   # optional: exercises and pictures
+docker compose --env-file deploy/local.env.example -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml down -v
 ```
 
 The project is `gymtracker`, separate from the development stack (`gymtracker-dev`). Set `HTTP_PORT`
 to publish another port. To try the backup and the restore drill locally: make a throwaway key
-with `age-keygen` in a scratch folder, put its public key, `local.env` (as `.env`), `image.env`
+with `age-keygen` in a scratch folder, put its public key, `local.env.example` (as `.env`), `image.env`
 (`IMAGE_TAG=local`), `edge.env` (`EDGE_PROXY_IP=127.0.0.1`) and `docker-compose.yml` in a scratch
 "app" folder, run `APP_DIR=<app folder> BACKUP_DIR=<folder> bash deploy/backup.sh`, then
 `AGE_IDENTITY=<throwaway key> bash deploy/restore-check.sh <folder>/gymtracker-*.dump.age`.

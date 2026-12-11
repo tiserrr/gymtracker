@@ -9,6 +9,9 @@
 		# written to /opt/gymtracker/edge.env by remote-deploy.sh). From anyone else, including
 		# other apps' containers on `edge`, {client_ip} is the direct peer.
 		trusted_proxies static {$EDGE_PROXY_IP}
+		# Read X-Forwarded-For from the right: the address the edge appended, never one a
+		# client put at the front of the header.
+		trusted_proxies_strict
 	}
 }
 

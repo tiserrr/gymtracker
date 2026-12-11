@@ -48,6 +48,7 @@ remove_fake_server() {
 # Defaults for the stub; a test changes them before calling setup_fake_server.
 EDGE_IP=172.18.0.2
 VALIDATE_FAIL=0
+UP_FAIL=0
 IMAGES=""
 
 load_script() {
@@ -68,6 +69,7 @@ load_script() {
       *" up "*)
         # What the stack sees when it starts: the edge address must already be written.
         echo "up saw edge.env: $(cat "$app_dir/edge.env" 2>/dev/null || echo missing)" >>"$calls"
+        [ "$UP_FAIL" = 0 ]
         ;;
     esac
   }
@@ -159,6 +161,34 @@ test_writes_edge_proxy_ip_before_up() {
   grep -q "^up saw edge.env: EDGE_PROXY_IP=172.18.0.7$" "$calls" || fail "up ran before edge.env was written"
   grep -q -- "--env-file edge.env" "$calls" || fail "compose does not read edge.env"
   [ "$(cat "$app_dir/image.env")" = "IMAGE_TAG=$sha" ] || fail "image.env not written"
+}
+
+test_failed_up_keeps_the_previous_release() {
+  UP_FAIL=1
+  setup_fake_server
+  load_script
+  previous="$(printf 'c%.0s' {1..40})"
+  printf 'IMAGE_TAG=%s\n' "$previous" >"$app_dir/image.env"
+  sha="$(printf 'd%.0s' {1..40})"
+
+  [ "$(exit_status main "$sha" <<<"token")" != 0 ] || fail "main succeeded although up failed"
+
+  [ "$(cat "$app_dir/image.env")" = "IMAGE_TAG=$previous" ] || fail "image.env: $(cat "$app_dir/image.env")"
+  [ ! -e "$app_dir/image.env.new" ] || fail "image.env.new left behind"
+  grep -q -- "--env-file image.env.new" "$calls" || fail "the new release was not started from image.env.new"
+  ! grep -q "image rm\|image prune\|caddy reload" "$calls" || fail "cleanup or edge reload after a failed up"
+}
+
+test_prunes_only_our_dangling_images() {
+  setup_fake_server
+  load_script
+  sha="$(printf 'e%.0s' {1..40})"
+
+  [ "$(exit_status main "$sha" <<<"token")" = 0 ] || fail "main failed: $(cat "$calls")"
+
+  prune="$(grep "image prune" "$calls")"
+  [ "$prune" = "docker image prune -f --filter label=org.opencontainers.image.source=https://github.com/tiserrr/gymtracker" ] ||
+    fail "unscoped prune: $prune"
 }
 
 test_refuses_to_deploy_when_edge_address_is_not_an_ip() {

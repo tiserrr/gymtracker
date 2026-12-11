@@ -47,15 +47,21 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       # The images that are live (tagged by the deploy job), with the same scan as CI's `docker`
-      # job. Before the first deploy there is nothing to scan yet, which is not a failure.
+      # job. Before the first deploy the tag does not exist yet: only that "not found" answer is
+      # skipped. Any other error (access, rate limit, network) fails the scan, so a broken package
+      # setting cannot silently stop it.
       - name: Deployed images (Trivy)
         run: |
           set -euo pipefail
           for app in api web; do
             image="ghcr.io/tiserrr/gymtracker-$app:latest-deployed"
-            if ! docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
-              echo "::notice::$image does not exist yet (nothing deployed); not scanned"
-              continue
+            if ! answer="$(docker buildx imagetools inspect "$image" 2>&1)"; then
+              if grep -qiE ': not found$|manifest unknown' <<<"$answer"; then
+                echo "::notice::$image does not exist yet (nothing deployed); not scanned"
+                continue
+              fi
+              echo "::error::cannot read $image: $answer"
+              exit 1
             fi
             docker pull --quiet "$image"
             bash deploy/scan-image.sh "$image"

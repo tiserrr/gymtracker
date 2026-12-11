@@ -5,7 +5,11 @@
 # arrives as /opt/edge/sites/gymtracker.caddy.new.
 #
 # This script writes only to /opt/gymtracker and /opt/edge/sites/gymtracker.caddy(.bak). It never
-# touches another app's directory or site file, nor the edge's own compose file or Caddyfile.
+# touches another app's directory, site file or images, nor the edge's own compose file or Caddyfile.
+#
+# /opt/gymtracker/image.env names the last release that started healthy. A new release runs from
+# image.env.new and replaces image.env only once `up --wait` succeeded, so a failed deploy leaves
+# the last good release recorded (for `up -d`, backups and the image cleanup).
 #
 # Tests (deploy/tests/test_remote_deploy.sh) source it with REMOTE_DEPLOY_SOURCE_ONLY=1, which
 # defines the functions and returns before doing anything.
@@ -15,8 +19,10 @@ app_dir=/opt/gymtracker
 edge_dir=/opt/edge
 site=gymtracker.caddy
 
-# Our images only: other apps' images and base images are never removed.
+# Our images only: other apps' images and base images are never removed. Both our images carry
+# this label (deploy/*.Dockerfile), which scopes the dangling-image prune.
 image_repos=(ghcr.io/tiserrr/gymtracker-api ghcr.io/tiserrr/gymtracker-web)
+image_label=org.opencontainers.image.source=https://github.com/tiserrr/gymtracker
 
 die() {
   echo "$*" >&2
@@ -111,18 +117,21 @@ main() {
   if [ -f image.env ]; then
     previous_sha="$(sed -n 's/^IMAGE_TAG=//p' image.env | head -n1)"
   fi
-  printf 'IMAGE_TAG=%s\n' "$sha" >image.env
+  printf 'IMAGE_TAG=%s\n' "$sha" >image.env.new
   write_edge_env
 
-  local compose=(docker compose --env-file .env --env-file image.env --env-file edge.env
+  local compose=(docker compose --env-file .env --env-file image.env.new --env-file edge.env
     -f docker-compose.yml)
-  "${compose[@]}" pull --quiet
-  "${compose[@]}" up -d --no-build --remove-orphans --wait
+  if ! "${compose[@]}" pull --quiet || ! "${compose[@]}" up -d --no-build --remove-orphans --wait; then
+    rm -f image.env.new
+    die "release $sha did not start healthy; image.env still names ${previous_sha:-no release}"
+  fi
+  mv image.env.new image.env
 
   update_edge_site
 
-  # Dangling images, then every older GymTracker release except the one just replaced.
-  docker image prune -f >/dev/null
+  # Our dangling images, then every older GymTracker release except the one just replaced.
+  docker image prune -f --filter "label=$image_label" >/dev/null
   cleanup_old_images "$sha" "${previous_sha:-$sha}"
 }
 

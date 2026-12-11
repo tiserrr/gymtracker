@@ -1,10 +1,10 @@
 # Local production-like run (and CI's `docker` job): the production stack, built from this
-# checkout, with the web container published on a host port and throwaway values from local.env.
+# checkout, with the web container published on a host port and throwaway values from local.env.example.
 #   docker network create edge        # once; the production stack joins it
-#   docker compose --env-file deploy/local.env -f deploy/docker-compose.yml \
+#   docker compose --env-file deploy/local.env.example -f deploy/docker-compose.yml \
 #     -f deploy/docker-compose.local.yml up -d --build --wait
 #   bash deploy/smoke.sh --headers http://localhost:8080
-#   docker compose --env-file deploy/local.env -f deploy/docker-compose.yml \
+#   docker compose --env-file deploy/local.env.example -f deploy/docker-compose.yml \
 #     -f deploy/docker-compose.local.yml down -v
 services:
   postgres:

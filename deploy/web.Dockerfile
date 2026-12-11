@@ -13,9 +13,11 @@ COPY frontend/ ./
 RUN pnpm exec vite build
 
 FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
-# Security fixes released since the base image was built, then: the image's caddy binary carries the file capability cap_net_bind_service. The container
-# drops every capability (docker-compose.yml), and a binary that asks for a dropped one cannot
-# start, so remove it: Docker lets unprivileged processes bind port 80 inside the container.
+# - `apk upgrade`: security fixes released since the base image was built.
+# - `setcap -r`: the image's caddy binary carries the file capability cap_net_bind_service. The
+#   container drops every capability (docker-compose.yml), and a binary that asks for a dropped
+#   one cannot start. Docker lets unprivileged processes bind port 80 inside the container anyway.
+# - user `web` (uid 10001) and /media, where the `media` volume is mounted.
 RUN apk upgrade --no-cache \
     && apk add --no-cache libcap \
     && setcap -r /usr/bin/caddy \

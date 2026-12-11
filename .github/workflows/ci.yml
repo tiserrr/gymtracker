@@ -155,7 +155,7 @@ jobs:
     env:
       IMAGE_TAG: ${{ github.sha }}
       COMPOSE: >-
-        docker compose --env-file deploy/local.env
+        docker compose --env-file deploy/local.env.example
         -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -172,7 +172,7 @@ jobs:
         run: bash deploy/scan-image.sh "ghcr.io/tiserrr/gymtracker-api:$IMAGE_TAG"
       - name: Web image (Trivy)
         run: bash deploy/scan-image.sh "ghcr.io/tiserrr/gymtracker-web:$IMAGE_TAG"
-      # IMAGE_TAG from the job environment wins over local.env, so compose runs the images just built.
+      # IMAGE_TAG from the job environment wins over local.env.example, so compose runs the images just built.
       - name: Start the production stack
         run: |
           docker network create edge
