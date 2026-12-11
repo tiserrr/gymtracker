@@ -26,6 +26,23 @@ function preparedCount(page: Page): Promise<number> {
   );
 }
 
+/** How many logged sets of a session the app keeps in IndexedDB. */
+function storedSetCount(page: Page, sessionId: string): Promise<number> {
+  return page.evaluate(
+    (id) =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open("gymtracker");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const sets = open.result.transaction("sets").objectStore("sets");
+          const count = sets.index("sessionId").count(id);
+          count.onsuccess = () => resolve(count.result);
+        };
+      }),
+    sessionId,
+  );
+}
+
 async function setDone(page: Page) {
   await page.getByRole("button", { name: "Set done" }).click();
   const skip = page.getByRole("button", { name: "Skip rest" });
@@ -67,6 +84,8 @@ test("sets logged offline survive a reload and sync when back online", async ({
   const logged = page.getByText("done", { exact: true });
   const loggedBefore = await logged.count();
   expect(loggedBefore).toBeGreaterThan(0);
+  // The badge shows after the first set is saved; wait for the second to be on the device too.
+  await expect.poll(() => storedSetCount(page, sessionId)).toBe(2);
 
   // Reload without network: the service worker serves the app, IndexedDB the workout.
   await page.reload();

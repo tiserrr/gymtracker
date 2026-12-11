@@ -20,7 +20,8 @@ async function openSquat(page: Page) {
 test("a demo's main lift: chart, table, keyboard and pounds", async ({ page }) => {
   await page.goto("/sign-in");
   await page.getByRole("button", { name: "Try the demo" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  // Seeding a demo takes a second or two, longer when the e2e tests run in parallel.
+  await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
 
   // Progress: the weeks and the trained exercises.
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Progress" }).click();
