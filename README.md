@@ -77,8 +77,9 @@ The app holds health data (pain scores), so it is built against OWASP ASVS 5.0 l
 - Pain scores need separate, explicit consent; withdrawing it deletes them. Logs never hold
   health details or tokens. Everyone can export or delete all their data.
 - Every change runs secret scanning, dependency audits, semgrep, Trivy image scans, the
-  cross-user suite and the end-to-end tests; the same scans run weekly. Backups are encrypted
-  on the server with a key only the owner's Mac holds.
+  cross-user suite and the end-to-end tests; the same scans run weekly. The nightly database
+  backups are encrypted on the server with a key only the owner's Mac holds; the hosting
+  provider's own backups of the whole server are protected by the provider, not by us.
 
 The full checklist with the test behind each line: [docs/security/asvs-stage-1.md](docs/security/asvs-stage-1.md).
 Privacy assessment: [docs/privacy/dpia.md](docs/privacy/dpia.md). Running it in production:
@@ -88,7 +89,7 @@ Privacy assessment: [docs/privacy/dpia.md](docs/privacy/dpia.md). Running it in 
 
 | Stage | What it adds | |
 |---|---|---|
-| 1. Usable at the gym | Accounts, exercise library, plan editor, workout logging with last-time recall, warm-ups, rest timer, time prediction, offline logging, per-exercise chart, demo, deployment, CI | done |
+| 1. Usable at the gym | Accounts, exercise library, plan editor, workout logging with last-time recall, warm-ups, rest timer, time prediction, offline logging, per-exercise chart, demo, deployment, CI | built; going live ([checklist](docs/going-live-stage-1.md)) |
 | 2. Agent connected | An MCP server with OAuth sign-in and per-connection permissions; agents edit plans with a required reason, shown in the app with one-tap undo | next |
 | 3. Rehab | Ten cited rehab guides and self-checks, hybrid search (pgvector + full text) in the app and over MCP, published search and safety evaluations | |
 | 4. Full progress and Apple Watch | Overall dashboard, desktop progress workspace, pain trends, Apple Health import split by plan section | |

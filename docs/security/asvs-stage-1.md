@@ -35,6 +35,7 @@ with an id each (F-…); the rows below name them.
 | Id | Rating | Finding |
 |---|---|---|
 | F-P1 | medium | API request logs (with client IPs) have no size or time cap (16.2.3, privacy) |
+| F-P2 | low | Rate-limit keys (IP and email addresses) stay in the API's memory until a later check of the same key, a sweep above 10,000 keys, or a restart, rather than for one window (privacy) |
 | F-S1 | low | An unhandled exception answers Starlette's plain-text 500 without `Cache-Control: no-store` or the error envelope (16.5.1, 14.2.2); the body holds no data |
 | F-S2 | low | `BodySizeLimit` runs innermost, after the CSRF check's database lookup (2.4.1) |
 | F-S3 | low | `GET /me/export` writes an audit entry, so a cross-site link can trigger an export download in the person's own browser (3.5.3); no data reaches the other site |
@@ -81,7 +82,7 @@ with an id each (F-…); the rows below name them.
 | 3.4.6 | CSP `frame-ancestors` | done | `frame-ancestors 'none'` (`test_expected_caddy_headers_are_the_agreed_set`) |
 | 3.5.1 | Cross-origin requests to sensitive functions are refused without relying on preflight | done | CSRF token on every signed-in write (`test_post_without_csrf_rejected`); sign-in posts refused from other sites (`test_sign_in_posts_from_another_site_are_refused`) |
 | 3.5.2 | No preflight bypass for sensitive functions | done | the CSRF checks above do not depend on preflight |
-| 3.5.3 | Sensitive functions use POST/PUT/PATCH/DELETE | done | route inventory: every change is a non-GET route (`test_route_inventory.py`); GETs only read |
+| 3.5.3 | Sensitive functions use POST/PUT/PATCH/DELETE | done, with F-S3 | route inventory: every change to user data is a non-GET route (`test_route_inventory.py`). Exception: `GET /me/export` only reads data but also writes an audit entry, and a cross-site link can start the download in the person's own browser (F-S3) |
 | 3.5.4 | Separate applications on separate hostnames | done | GymTracker has its own hostname on the shared server (spec §16); `same-site` posts are refused (`test_sign_in_posts_from_another_site_are_refused[same-site-…]`) |
 | 3.5.5 | postMessage origins checked | N/A | no postMessage |
 | 3.7.1 | Only supported client technologies | done | React PWA, no plugins; dependencies scanned (`pnpm audit` in CI) |
@@ -201,11 +202,11 @@ with an id each (F-…); the rows below name them.
 | 14.1.1 | Sensitive data identified and classified | done | spec §11 (health data: pain scores; personal: email, training data); privacy page (`frontend/src/features/privacy`) |
 | 14.1.2 | Protection requirements per level | done | spec §11: separate consent, withdrawal deletes, never in logs |
 | 14.2.1 | No sensitive data in URLs | done | the sign-in token travels in the URL fragment, never sent to a server (`test_start_sends_a_fragment_link_and_creates_no_user`); addresses and tokens are POSTed |
-| 14.2.2 | Sensitive data not cached by server components | done | `Cache-Control: no-store` on every API answer (`test_api_no_store_header`, `test_signed_in_answers_are_not_stored`) |
+| 14.2.2 | Sensitive data not cached by server components | done, with F-S1 | `Cache-Control: no-store` on every API answer the app produces, errors included (`test_api_no_store_header`, `test_signed_in_answers_are_not_stored`). Exception: an unhandled exception's plain-text 500 lacks the header (F-S1); it carries no data |
 | 14.2.3 | No sensitive data to untrusted parties | done | no analytics or trackers; CSP `connect-src 'self'` |
 | 14.2.4 | Controls on sensitive data (retention, logging, access) | done | consent required (`test_pain_without_consent_dropped`), withdrawal clears (`test_consent_withdraw_clears_pain`), export and deletion (`test_export_contains_only_own_data`, `test_delete_account_removes_everything`) |
 | 14.3.1 | Client storage cleared when the session ends | done | sign-out, consent withdrawal and deletion clear the offline queue and caches (`frontend/src/offline`, Task 16 tests) |
-| 14.3.2 | `Cache-Control: no-store` on sensitive answers | done | `test_api_no_store_header` |
+| 14.3.2 | `Cache-Control: no-store` on sensitive answers | done, with F-S1 | `test_api_no_store_header`; the unhandled-500 exception as in 14.2.2 |
 | 14.3.3 | No sensitive data in browser storage | done (accepted) | offline logging keeps unsynced sets (pain scores included) in IndexedDB until they sync; cleared on sign-out, consent withdrawal and deletion (`frontend/src/offline/queue.test.ts`). Accepted for offline use (spec §9.3) and recorded as risk R7 in `docs/privacy/dpia.md` |
 
 ## V16 Security Logging and Error Handling
@@ -225,7 +226,7 @@ with an id each (F-…); the rows below name them.
 | 16.4.1 | Log injection prevented | done | log calls use `%s` arguments and log no user-supplied text |
 | 16.4.2 | Logs protected from change | done | audit log append-only for the API role (`test_app_role_cannot_change_entries`, `test_app_role_cannot_delete_entries`) |
 | 16.4.3 | Logs sent to a separate system | owner decision O4 | encrypted nightly backups of the database (with `audit_log`) leave the server for the owner's Mac (`deploy/backup.sh`, `deploy/pull-backups.sh`); no separate log system in stage 1 |
-| 16.5.1 | Generic message on unexpected errors | done | one error shape with stable codes, no stack traces (`test_api_error_uses_envelope`, `errors.py`) |
+| 16.5.1 | Generic message on unexpected errors | done, with F-S1 | handled errors use one shape with stable codes, no stack traces (`test_api_error_uses_envelope`, `errors.py`); an unhandled exception gets Starlette's generic plain-text "Internal Server Error", also without a stack trace, but outside the envelope (F-S1) |
 | 16.5.2 | Secure operation when external resources fail | done | Google unreachable → sign-in page (`test_google_unreachable_at_start_is_a_failed_sign_in`, `test_google_malformed_token_response_is_a_failed_sign_in`); mail outage still 202 (`auth/routes.py`) |
 | 16.5.3 | Fail securely, no fail-open | done | CSRF and session checks refuse on any doubt; a sync batch with an invalid item is rejected whole (`test_invalid_set_rejected_whole_request`) |
 
@@ -247,4 +248,4 @@ The chapters not tabled above, walked for stage 1:
 
 All open items, with owners and target stages, are in
 [`docs/superpowers/followups/2026-12-stage-1.md`](../superpowers/followups/2026-12-stage-1.md):
-the owner decisions O1–O7 from the rows above, and the review findings F-P1 and F-S1–F-S11.
+the owner decisions O1–O7 from the rows above, and the review findings F-P1, F-P2 and F-S1–F-S11.

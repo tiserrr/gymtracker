@@ -32,11 +32,14 @@ How stage 1 ships it:
   link verification 20 per IP; Google start and callback together 30 per IP; demo creation 5
   per IP per hour. Tests: `test_email_start_rate_limited`, `test_verify_limited_per_ip`,
   `test_google_routes_are_rate_limited`, `test_demo_rate_limited`.
-- The client IP is the direct peer, unless the peer is our own web container: uvicorn believes
-  `X-Real-IP` only from the app network (`--forwarded-allow-ips`, `GT_TRUSTED_PROXY_CIDR` =
-  `172.30.77.0/24`), and our Caddy overwrites that header with the address it believes, which
-  comes from the edge Caddy only (`trusted_proxies` = `EDGE_PROXY_IP`, `deploy/Caddyfile`).
-  A client cannot pick its own key by sending the header (`test_forwarded_ip_ignored_from_untrusted_peer`).
+- The client IP is the direct peer, unless the peer is our own web container. Our Caddy
+  overwrites both `X-Real-IP` and `X-Forwarded-For` with the address it believes, which comes
+  from the edge Caddy only (`trusted_proxies` = `EDGE_PROXY_IP`, `deploy/Caddyfile`). In the API,
+  `clientip.client_ip` reads `X-Real-IP` only when the direct peer is inside
+  `GT_TRUSTED_PROXY_CIDR` (`172.30.77.0/24`, the app network); uvicorn's `--proxy-headers
+  --forwarded-allow-ips` applies the same rule to `X-Forwarded-For` when it sets the peer
+  address. A client cannot pick its own key by sending either header
+  (`test_forwarded_ip_ignored_from_untrusted_peer`).
 
 ## Consequences
 
@@ -45,8 +48,10 @@ How stage 1 ships it:
   who can also restart the server.
 - Running more than one worker (or replica) multiplies every limit by the worker count.
   `--workers 1` and a single `api` service are part of this decision, not a tuning choice.
-- Memory is bounded: a key with no hits inside the window is dropped, and a sweep runs when
-  more than 10,000 keys are tracked.
+- Memory is bounded: a key with no hits inside the window is dropped when it is next checked,
+  and a sweep of all keys runs when more than 10,000 are tracked. A key that never returns is
+  therefore held until a sweep or a restart: IP addresses stay in memory (never on disk) until
+  the next deploy in practice (DPIA, follow-up F-P2).
 - If the edge Caddy restarts with a new address, our Caddy stops believing its forwarded
   addresses until the next deploy writes the new one: every visitor then shares one key and
   limits bite sooner. Nothing can be spoofed. `deploy/README.md` says to re-run the last deploy.

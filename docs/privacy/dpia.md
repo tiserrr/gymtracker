@@ -31,7 +31,7 @@ invented data instead.
 | Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
 | Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
-| IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: API memory only, gone within an hour or on restart. Request logs: container logs on the server (see risk R6) |
+| IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten when it next calls a limited route after its window (15 minutes, or an hour for demos) has passed, when more than 10,000 addresses are held, or when the API restarts (every deploy); so in practice until the next deploy (follow-up F-P2). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
 | Unsynced workouts, pain scores included, on the person's own device | Logging with no signal (spec §9.3) | The browser's IndexedDB, until the server has them; cleared on sign-out, consent withdrawal and account deletion |
 
 **Health data categories.** Stage 1 stores one: **pain scores** per set. Stage 4 adds **heart
@@ -48,7 +48,10 @@ logged.
 | VPS provider (server in Frankfurt, EU) | Everything on the server's disk, including its own backups of the whole server | Hosting |
 | Transactional email provider (chosen at go-live, spec §16) | The email address and the sign-in link | Sending sign-in links |
 | Google | That a Google account signed in to GymTracker | Only for people who choose "Continue with Google" |
-| The owner's Mac | Encrypted nightly database copies, and the key to decrypt them | Off-server backup (spec §16) |
+
+The owner's own Mac is not a processor but a storage place of the controller: it receives the
+encrypted nightly database copies and holds the only key that decrypts them (the off-server
+backup, spec §16).
 
 GitHub (code, CI and image registry) never receives user data: the repository, tests, fixtures
 and demo use invented data only (spec §11), and secret scanning runs on every change.
@@ -95,8 +98,10 @@ The worst failure for a multi-user app holding health data (spec §4).
   `test_listings_show_only_the_callers_data`). A new route without a cross-user test fails
   `test_every_route_is_public_by_choice_or_needs_sign_in`
   (`backend/tests/security/test_route_inventory.py`).
-- Offline sync cannot overwrite another user's set or session by reusing its id
-  (`test_session_cannot_point_at_other_users_plan`, `backend/tests/test_sync.py`).
+- Offline sync cannot overwrite another user's set or session by reusing its id, nor point a
+  session at another user's plan (`test_set_id_of_other_user_rejected_not_overwritten`,
+  `test_session_id_of_other_user_rejected_not_overwritten`,
+  `test_session_cannot_point_at_other_users_plan`, `backend/tests/test_sync.py`).
 - Identity tables are reachable only from the sign-in, audit, deletion and demo modules
   (`backend/tests/security/test_identity_tables_access.py`).
 - Sessions: `HttpOnly`, `Secure`, `SameSite=Lax` cookie; CSRF token on every change
@@ -209,6 +214,7 @@ server (ASVS 14.3.3).
 | Account, plans, workouts, sets, settings | While the account exists; deleted at once when the person deletes the account (`test_delete_account_removes_everything`) |
 | Pain scores | Until consent is withdrawn or the account is deleted |
 | Pending sign-in links | 15 minutes, then pruned |
+| IP addresses in rate limits | API memory only; in practice until the next restart or deploy (see the data table, follow-up F-P2) |
 | Sessions | 30 days after last use, or until sign-out |
 | Demo accounts and their data | 24 hours (`test_demo_expires_and_is_deleted`) |
 | Security log | Kept; on account deletion its entries lose the link to the person (`actor` set to null, a random target id) |
