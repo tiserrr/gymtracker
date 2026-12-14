@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the GymTracker database backup nightly (03:30, after MealPlan's at 03:00)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

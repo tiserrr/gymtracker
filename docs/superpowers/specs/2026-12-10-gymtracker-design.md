@@ -100,7 +100,7 @@ Platform: an installable web app (PWA) for phone and desktop. A native app was c
 | Data access | SQLAlchemy 2 with Alembic migrations | |
 | Search | pgvector (meaning) + PostgreSQL full-text search (exact words), combined | Hand-written; no LangChain or similar. |
 | Embeddings | Small open-source embedding model run inside our own service | No per-search fee. Exact model chosen at stage 3 to fit the VPS memory (*builder's call*). |
-| MCP | Official MCP Python SDK, Streamable HTTP transport | Confirm the stable major version at plan time; the SDK is moving from v1 to v2. |
+| MCP | Official MCP Python SDK v2 (`mcp` 2.x), Streamable HTTP transport | Confirmed at planning (Dec 2026): v2 is stable and targets protocol revision 2026-07-28. |
 | Web app | React + TypeScript, built with Vite, installable PWA | Router, data-fetching and offline-storage libraries are the *builder's call*. |
 | Charts | Hand-built SVG components | Follow §12 chart rules. |
 | Tests | pytest; Vitest; Playwright end-to-end | |
@@ -201,7 +201,7 @@ Matches the approved mockup (`phone-core-screens.html`, Lift and Rest phones).
 **Who can connect:** any signed-in user can connect any MCP-capable agent (Claude or others) to their own account.
 
 **Sign-in and permissions:**
-- OAuth 2.1 with PKCE, following the MCP authorization specification, including dynamic client registration (MCP clients rely on it) and protected-resource metadata. *Builder's call:* implement the authorization server inside the API with a well-maintained library rather than adopting a hosted identity provider, unless the MCP spec version current at stage 2 makes that impractical; record the decision in an ADR.
+- OAuth 2.1 with PKCE, following the MCP authorization specification (revision 2026-07-28): Client ID Metadata Documents as the main way agents identify themselves, dynamic client registration kept as a fallback (deprecated in that revision), resource indicators, and protected-resource metadata. *Builder's call:* implement the authorization server inside the API with a well-maintained library rather than adopting a hosted identity provider, unless the MCP spec version current at stage 2 makes that impractical; record the decision in an ADR.
 - The user approves each connection and its permissions on a consent screen:
   - **Read history** (profile, exercises, sessions, progress)
   - **Edit plans**

@@ -1,0 +1,485 @@
+# Rehab and mobility exercises written for GymTracker (source "gymtracker").
+# Fields: slug, name, aliases, category, equipment, pattern, body_region, measure, is_unilateral,
+# primary_muscles, secondary_muscles (names as in free-exercise-db), body_areas (the body area the
+# exercise protects), instructions (steps) and cues (short reminders). English text only for now.
+# Wording is general exercise guidance: it never names a diagnosis.
+
+- slug: band-external-rotation
+  name: Band External Rotation
+  aliases: [Shoulder external rotation with band]
+  category: rehab
+  equipment: bands
+  pattern: pull
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [shoulders]
+  secondary_muscles: [middle back]
+  body_areas: [shoulder]
+  instructions:
+    - Anchor a band at elbow height and stand side-on to it, holding the end with the hand farther from the anchor.
+    - Keep the elbow bent to 90 degrees and tucked against your side, with a small towel between arm and ribs if you like.
+    - Rotate your forearm outward, away from your belly, then return slowly.
+  cues:
+    - Elbow stays glued to your side
+    - Slow on the way back
+
+- slug: band-internal-rotation
+  name: Band Internal Rotation
+  aliases: [Shoulder internal rotation with band]
+  category: rehab
+  equipment: bands
+  pattern: pull
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [shoulders]
+  secondary_muscles: [chest]
+  body_areas: [shoulder]
+  instructions:
+    - Anchor a band at elbow height and stand side-on to it, holding the end with the hand nearer the anchor.
+    - Keep the elbow bent to 90 degrees and tucked against your side.
+    - Rotate your forearm across your belly, then return slowly.
+  cues:
+    - Shoulder blade stays back and down
+    - Stop at your belly, do not lean away
+
+- slug: wall-slide
+  name: Wall Slide
+  aliases: [Wall angel]
+  category: mobility
+  equipment: body only
+  pattern: mobility
+  body_region: upper
+  measure: reps
+  is_unilateral: false
+  primary_muscles: [shoulders]
+  secondary_muscles: [middle back, traps]
+  body_areas: [shoulder, neck]
+  instructions:
+    - Stand with your back, hips and head near a wall and your forearms flat against it, elbows bent.
+    - Slide your arms up the wall as far as you can without arching your lower back or shrugging.
+    - Slide back down with control.
+  cues:
+    - Ribs down, no arching
+    - Keep your shoulders away from your ears
+
+- slug: chin-tuck
+  name: Chin Tuck
+  aliases: [Neck retraction]
+  category: rehab
+  equipment: none
+  pattern: static
+  body_region: upper
+  measure: reps
+  is_unilateral: false
+  primary_muscles: [neck]
+  secondary_muscles: []
+  body_areas: [neck]
+  instructions:
+    - Sit or stand tall and look straight ahead.
+    - Glide your head straight back, as if making a double chin, without tilting it up or down.
+    - Hold for a few seconds, then release.
+  cues:
+    - Move the head back, not down
+    - Keep it gentle, no strain
+
+- slug: pallof-press
+  name: Pallof Press
+  aliases: [Anti-rotation press]
+  category: strength
+  equipment: cable
+  pattern: static
+  body_region: core
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [abdominals]
+  secondary_muscles: [shoulders]
+  body_areas: [spine, hip]
+  instructions:
+    - Set a cable or band at chest height and stand side-on to it, holding the handle at your chest.
+    - Press the handle straight out in front of you while your trunk stays square.
+    - Hold briefly, bring it back to your chest, and finish all reps before turning around.
+  cues:
+    - Do not let the cable turn you
+    - Breathe out as you press
+
+- slug: dead-bug
+  name: Dead Bug
+  aliases: []
+  category: rehab
+  equipment: body only
+  pattern: static
+  body_region: core
+  measure: reps
+  is_unilateral: false
+  primary_muscles: [abdominals]
+  secondary_muscles: [lower back]
+  body_areas: [spine, hip]
+  instructions:
+    - Lie on your back with arms pointing to the ceiling and hips and knees bent to 90 degrees.
+    - Lower the opposite arm and leg toward the floor while your lower back stays still.
+    - Return and repeat on the other side.
+  cues:
+    - Lower back stays in light contact with the floor
+    - Move slowly, breathe out as you reach
+
+- slug: bird-dog
+  name: Bird Dog
+  aliases: [Quadruped opposite arm and leg raise]
+  category: rehab
+  equipment: body only
+  pattern: static
+  body_region: core
+  measure: reps
+  is_unilateral: true
+  primary_muscles: [lower back]
+  secondary_muscles: [glutes, shoulders]
+  body_areas: [spine, hip, shoulder]
+  instructions:
+    - Start on hands and knees, hands under shoulders and knees under hips.
+    - Reach one arm forward and the opposite leg back until they are in line with your trunk.
+    - Hold briefly, return with control and switch sides.
+  cues:
+    - Hips and shoulders stay level
+    - Reach long rather than high
+
+- slug: side-plank
+  name: Side Plank
+  aliases: [Lateral plank]
+  category: rehab
+  equipment: body only
+  pattern: static
+  body_region: core
+  measure: time
+  is_unilateral: true
+  primary_muscles: [abdominals]
+  secondary_muscles: [glutes, shoulders]
+  body_areas: [spine, hip, shoulder]
+  instructions:
+    - Lie on your side with your elbow under your shoulder and your legs stacked.
+    - Lift your hips so your body forms a straight line from head to feet.
+    - Hold, then lower with control and repeat on the other side. Bend the knees for an easier version.
+  cues:
+    - Push the floor away with your forearm
+    - Keep the line from head to heels
+
+- slug: copenhagen-plank
+  name: Copenhagen Plank
+  aliases: [Adductor plank]
+  category: rehab
+  equipment: other
+  pattern: static
+  body_region: core
+  measure: time
+  is_unilateral: true
+  primary_muscles: [adductors]
+  secondary_muscles: [abdominals]
+  body_areas: [hip, groin, knee]
+  instructions:
+    - Lie on your side and rest the top leg on a bench, with your forearm under your shoulder. The bottom leg hangs free or bends under the bench.
+    - Lift your hips so your body is in a straight line.
+    - Hold, then lower with control and switch sides. Rest only the knee on the bench for an easier version.
+  cues:
+    - Press the top leg into the bench
+    - Hips stay stacked, not rolling forward
+
+- slug: clamshell
+  name: Clamshell
+  aliases: [Side-lying hip opener]
+  category: rehab
+  equipment: bands
+  pattern: isolation
+  body_region: lower
+  measure: reps
+  is_unilateral: true
+  primary_muscles: [abductors]
+  secondary_muscles: [glutes]
+  body_areas: [hip, knee]
+  instructions:
+    - Lie on your side with hips and knees bent and feet together, a light band above your knees if you like.
+    - Keeping your feet touching, lift the top knee without rolling your pelvis back.
+    - Lower slowly and repeat before switching sides.
+  cues:
+    - Pelvis stays still
+    - Feel it at the side of the hip
+
+- slug: glute-bridge-single-leg
+  name: Single-Leg Glute Bridge
+  aliases: [One-leg hip bridge]
+  category: rehab
+  equipment: body only
+  pattern: push
+  body_region: lower
+  measure: reps
+  is_unilateral: true
+  primary_muscles: [glutes]
+  secondary_muscles: [hamstrings, lower back]
+  body_areas: [hip, spine, knee]
+  instructions:
+    - Lie on your back with one foot flat on the floor and the other leg extended or held up.
+    - Push through the planted heel and lift your hips until your body forms a straight line.
+    - Lower slowly and repeat before switching legs.
+  cues:
+    - Push through the heel
+    - Keep your hips level, no twisting
+
+- slug: 90-90-hip-switch
+  name: 90/90 Hip Switch
+  aliases: [90/90 hip transfer]
+  category: mobility
+  equipment: body only
+  pattern: mobility
+  body_region: lower
+  measure: reps
+  is_unilateral: false
+  primary_muscles: [glutes]
+  secondary_muscles: [adductors, abductors]
+  body_areas: [hip]
+  instructions:
+    - Sit with both knees bent to 90 degrees and falling to the same side, front shin in front of you and back shin to the side.
+    - Rotate both knees over to the other side without using your hands more than needed.
+    - Move through as far as is comfortable and repeat.
+  cues:
+    - Sit tall
+    - Move only as far as feels comfortable
+
+- slug: cat-cow
+  name: Cat-Cow
+  aliases: [Cat camel]
+  category: mobility
+  equipment: body only
+  pattern: mobility
+  body_region: core
+  measure: reps
+  is_unilateral: false
+  primary_muscles: [lower back]
+  secondary_muscles: [abdominals, middle back]
+  body_areas: [spine, neck]
+  instructions:
+    - Start on hands and knees, hands under shoulders and knees under hips.
+    - Round your back toward the ceiling and tuck your chin, then let your belly sink and look slightly forward.
+    - Move smoothly between the two positions with your breathing.
+  cues:
+    - Move one bone at a time
+    - Stay within a comfortable range
+
+- slug: terminal-knee-extension
+  name: Terminal Knee Extension
+  aliases: [TKE, Band knee extension]
+  category: rehab
+  equipment: bands
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes]
+  body_areas: [knee]
+  instructions:
+    - Anchor a band behind your knee at knee height and step back into it so it pulls the knee slightly bent.
+    - Straighten the knee fully by squeezing the front of your thigh.
+    - Return slowly to the slightly bent start.
+  cues:
+    - Finish by locking the knee gently
+    - Slow on the way back
+
+- slug: spanish-squat
+  name: Spanish Squat
+  aliases: [Band-supported squat hold]
+  category: rehab
+  equipment: bands
+  pattern: static
+  body_region: lower
+  measure: time
+  is_unilateral: false
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes]
+  body_areas: [knee]
+  instructions:
+    - Loop a strong band around a sturdy post and step inside it so it sits behind both knees.
+    - Walk your feet forward and sit back until the band takes your weight, shins staying upright.
+    - Hold at a comfortable depth, then stand up carefully.
+  cues:
+    - Keep your shins vertical
+    - Push evenly through both feet
+
+- slug: wall-sit
+  name: Wall Sit
+  aliases: [Isometric wall squat]
+  category: rehab
+  equipment: body only
+  pattern: static
+  body_region: lower
+  measure: time
+  is_unilateral: false
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes, calves]
+  body_areas: [knee, hip]
+  instructions:
+    - Stand with your back against a wall and walk your feet forward.
+    - Slide down until your knees are bent to a comfortable angle, up to 90 degrees.
+    - Hold, then slide back up.
+  cues:
+    - Weight through your heels
+    - Choose a depth you can hold without sharp discomfort
+
+- slug: eccentric-heel-drop
+  name: Eccentric Heel Drop
+  aliases: [Heel drop off a step]
+  category: rehab
+  equipment: body only
+  pattern: isolation
+  body_region: lower
+  measure: reps
+  is_unilateral: true
+  primary_muscles: [calves]
+  secondary_muscles: []
+  body_areas: [ankle, calf]
+  instructions:
+    - Stand on the edge of a step on the balls of your feet and rise up on both feet.
+    - Shift your weight onto one foot and lower the heel below the step over about three seconds.
+    - Use both feet to come back up and repeat.
+  cues:
+    - Three seconds down
+    - Hold a rail for balance
+
+- slug: single-leg-calf-raise
+  name: Single-Leg Calf Raise
+  aliases: [One-leg heel raise]
+  category: rehab
+  equipment: body only
+  pattern: isolation
+  body_region: lower
+  measure: reps
+  is_unilateral: true
+  primary_muscles: [calves]
+  secondary_muscles: []
+  body_areas: [ankle, calf]
+  instructions:
+    - Stand on one foot, near a wall or rail for balance, with the ball of the foot on a step if you want more range.
+    - Rise as high as you can onto your toes.
+    - Lower slowly until the heel is level with or just below the step.
+  cues:
+    - Straight up, not rolling outward
+    - Pause at the top
+
+- slug: wrist-flexor-curl
+  name: Wrist Flexor Curl
+  aliases: [Wrist curl, palm up]
+  category: rehab
+  equipment: dumbbell
+  pattern: isolation
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [forearms]
+  secondary_muscles: []
+  body_areas: [wrist, elbow]
+  instructions:
+    - Sit with your forearm resting on your thigh or a bench, palm up, wrist just past the edge.
+    - Hold a light dumbbell and let the wrist open down, then curl it up.
+    - Lower slowly and repeat.
+  cues:
+    - Forearm stays supported and still
+    - Use a weight you can control all the way down
+
+- slug: wrist-extensor-curl
+  name: Wrist Extensor Curl
+  aliases: [Reverse wrist curl, palm down]
+  category: rehab
+  equipment: dumbbell
+  pattern: isolation
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [forearms]
+  secondary_muscles: []
+  body_areas: [wrist, elbow]
+  instructions:
+    - Sit with your forearm resting on your thigh or a bench, palm down, wrist just past the edge.
+    - Hold a light dumbbell and let the wrist drop down, then lift it up.
+    - Lower slowly and repeat.
+  cues:
+    - Forearm stays supported and still
+    - Start lighter than you think
+
+- slug: prone-y-t-w
+  name: Prone Y-T-W
+  aliases: [Prone YTW raise]
+  category: rehab
+  equipment: body only
+  pattern: pull
+  body_region: upper
+  measure: reps
+  is_unilateral: false
+  primary_muscles: [middle back]
+  secondary_muscles: [shoulders, traps]
+  body_areas: [shoulder, neck, spine]
+  instructions:
+    - Lie face down with your forehead resting on the floor or a towel.
+    - Lift your arms into a Y shape, lower, then a T shape, lower, then a W shape with elbows bent, lowering each time.
+    - Keep your neck long and your shoulders away from your ears.
+  cues:
+    - Thumbs point to the ceiling
+    - Squeeze the shoulder blades back and down
+
+- slug: scapular-push-up
+  name: Scapular Push-Up
+  aliases: [Push-up plus]
+  category: rehab
+  equipment: body only
+  pattern: push
+  body_region: upper
+  measure: reps
+  is_unilateral: false
+  primary_muscles: [chest]
+  secondary_muscles: [shoulders]
+  body_areas: [shoulder]
+  instructions:
+    - Start in a push-up position with straight arms, on your knees if needed.
+    - Let your chest sink slightly between your shoulder blades without bending your elbows.
+    - Push the floor away so your upper back rounds slightly, then repeat.
+  cues:
+    - Arms stay straight
+    - Spread the shoulder blades apart
+
+- slug: mcgill-curl-up
+  name: McGill Curl-Up
+  aliases: [Stabilised curl-up]
+  category: rehab
+  equipment: body only
+  pattern: static
+  body_region: core
+  measure: reps
+  is_unilateral: false
+  primary_muscles: [abdominals]
+  secondary_muscles: [lower back]
+  body_areas: [spine]
+  instructions:
+    - Lie on your back with one knee bent and the other leg straight, hands under the curve of your lower back.
+    - Lift your head and shoulders a few centimetres off the floor as one piece, keeping your lower back still.
+    - Hold briefly, lower with control and switch the bent leg after a set.
+  cues:
+    - Small lift, no chin tucking
+    - Keep the curve of your lower back
+
+- slug: hip-airplane
+  name: Hip Airplane
+  aliases: [Standing hip rotation]
+  category: mobility
+  equipment: body only
+  pattern: mobility
+  body_region: lower
+  measure: reps
+  is_unilateral: true
+  primary_muscles: [glutes]
+  secondary_muscles: [hamstrings, abductors]
+  body_areas: [hip, knee, ankle]
+  instructions:
+    - Stand on one leg with a soft knee and hinge forward at the hip, holding a wall or rail for balance.
+    - Rotate your trunk and pelvis open toward the ceiling, then turn them back down toward the floor, over the standing leg.
+    - Move slowly and repeat before switching legs.
+  cues:
+    - The turn comes from the hip, not the knee
+    - Use the wall for balance

@@ -1,0 +1,366 @@
+// Query and mutation definitions shared by screens. Server state lives in TanStack Query;
+// `Me` (who is signed in, their settings and CSRF token) is cached under ME_KEY.
+import { queryOptions } from "@tanstack/react-query";
+
+import { clearOfflineData, getMeta, rememberedUser, rememberUser, setMeta } from "../offline/db";
+import { dropAllHealthData, unsynced } from "../offline/queue";
+import { syncer } from "../offline/sync";
+import { forgetPlanQueues } from "./planQueues";
+import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
+import type { components } from "./schema";
+
+export type Settings = components["schemas"]["SettingsOut"];
+export type SettingsIn = components["schemas"]["SettingsIn"];
+export type Providers = components["schemas"]["Providers"];
+export type Today = components["schemas"]["Today"];
+export type PlanOut = components["schemas"]["PlanOut"];
+export type PreparedWorkout = components["schemas"]["PreparedWorkout"];
+
+const isNetworkError = (error: unknown) =>
+  error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
+
+/**
+ * The signed-in user, or null when signed out. Without signal: the user remembered on this
+ * device (without a CSRF token), so the app still opens at the gym.
+ */
+export const meQuery = queryOptions({
+  queryKey: ME_KEY,
+  queryFn: async (): Promise<Me | null> => {
+    try {
+      const me = await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true });
+      await rememberUser(me);
+      return me;
+    } catch (error) {
+      if (error instanceof ApiErrorClass && error.status === 401) return null;
+      const remembered = isNetworkError(error) ? await rememberedUser() : undefined;
+      if (remembered) return remembered;
+      throw error;
+    }
+  },
+  staleTime: 5 * 60_000,
+});
+
+export const providersQuery = queryOptions({
+  queryKey: ["auth", "providers"],
+  queryFn: () => api<Providers>("/api/v1/auth/providers"),
+  staleTime: Infinity,
+});
+
+export function startEmailSignIn(email: string): Promise<void> {
+  return api<void>("/api/v1/auth/email/start", { method: "POST", json: { email } });
+}
+
+/** Spend an emailed link; on success the session cookie is set and `Me` is cached. */
+export async function verifyEmailToken(token: string): Promise<Me> {
+  const me = await api<Me>("/api/v1/auth/email/verify", { method: "POST", json: { token } });
+  await rememberUser(me);
+  getQueryClient().setQueryData(ME_KEY, me);
+  return me;
+}
+
+export async function startDemo(): Promise<Me> {
+  const me = await api<Me>("/api/v1/demo", { method: "POST" });
+  await rememberUser(me);
+  getQueryClient().setQueryData(ME_KEY, me);
+  return me;
+}
+
+/** This device forgets the user: cached answers, and every workout and set kept offline. */
+async function forgetEverything(): Promise<void> {
+  syncer.reset();
+  await clearOfflineData();
+  const client = getQueryClient();
+  client.clear();
+  forgetPlanQueues(client);
+  client.setQueryData(ME_KEY, null);
+}
+
+/** Signing out would delete logged sets, or workouts, that have not reached the server. */
+export class UnsyncedWork extends Error {
+  readonly sets: number;
+  readonly workouts: number;
+
+  constructor({ sets, workouts }: { sets: number; workouts: number }) {
+    super("unsynced_work");
+    this.name = "UnsyncedWork";
+    this.sets = sets;
+    this.workouts = workouts;
+  }
+}
+
+/**
+ * Sign out (also how a visitor leaves the demo). Signing out clears this device, so the next
+ * person on it sees nothing. Sets logged offline are sent first; if some still have not reached
+ * the server, this throws `UnsyncedWork` unless the user chose `discardUnsynced`.
+ */
+export async function signOut({ discardUnsynced = false } = {}): Promise<void> {
+  await syncer.syncNow();
+  const left = await unsynced();
+  if ((left.sets > 0 || left.workouts > 0) && !discardUnsynced) throw new UnsyncedWork(left);
+  try {
+    await api<void>("/api/v1/auth/logout", { method: "POST", allowUnauthenticated: true });
+  } catch (error) {
+    // Offline: this device is signed out all the same once it is cleared, and the server session
+    // it could not end expires on its own (30 days without use). A server error is reported.
+    if (!isNetworkError(error)) throw error;
+  } finally {
+    await forgetEverything();
+  }
+}
+
+/**
+ * Withdraw health consent: the server deletes pain scores, and so does this device, everywhere
+ * it keeps one (logged sets, last time inside prepared workouts, the prepare cache, and the
+ * progress cache, whose points and set history carry pain).
+ */
+export async function withdrawHealthConsent(): Promise<void> {
+  await api<void>("/api/v1/me/consent/health", { method: "DELETE" });
+  await dropAllHealthData();
+  getQueryClient().removeQueries({ queryKey: ["prepare"] });
+  getQueryClient().removeQueries({ queryKey: ["progress"] });
+  await getQueryClient().fetchQuery({ ...meQuery, staleTime: 0 });
+}
+
+/** Delete the account and everything in it, on the server and on this device. */
+export async function deleteAccount(confirmEmail: string): Promise<void> {
+  await api<void>("/api/v1/me", { method: "DELETE", json: { confirm_email: confirmEmail } });
+  await forgetEverything();
+}
+
+export interface OnboardingChoices {
+  units: "kg" | "lb";
+  timezone: string;
+  healthConsent: boolean;
+}
+
+/** Save the onboarding choices. Terms go last, so a half-saved onboarding is asked again. */
+export async function completeOnboarding(current: Settings, choices: OnboardingChoices) {
+  const settings: SettingsIn = {
+    units: choices.units,
+    timezone: choices.timezone,
+    locale: "en",
+    increments: current.increments as SettingsIn["increments"],
+    default_seconds_per_rep: current.default_seconds_per_rep,
+    default_setup_s: current.default_setup_s,
+  };
+  await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
+  if (choices.healthConsent) {
+    await api<void>("/api/v1/me/consent/health", { method: "POST" });
+  }
+  await api<void>("/api/v1/me/terms", { method: "POST" });
+  // Fresh `Me` (needs_terms is now false) before the route guard looks again.
+  return getQueryClient().fetchQuery({ ...meQuery, staleTime: 0 });
+}
+
+// ---- Training
+
+/** The user's calendar date, in their time zone (spec: the user's zone decides "today"). */
+function userDate(): string {
+  const timeZone = getQueryClient().getQueryData<Me | null>(ME_KEY)?.settings.timezone ?? "UTC";
+  return new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
+}
+
+/** Today's workouts. Without signal: the answer kept earlier the same day, if any. */
+export const todayQuery = queryOptions({
+  queryKey: ["today"],
+  queryFn: async (): Promise<Today> => {
+    const date = userDate();
+    try {
+      const today = await api<Today>("/api/v1/today");
+      await setMeta("today", { date, today });
+      return today;
+    } catch (error) {
+      const kept = isNetworkError(error)
+        ? await getMeta<{ date: string; today: Today }>("today")
+        : undefined;
+      if (kept?.date === date) return kept.today;
+      throw error;
+    }
+  },
+});
+
+export const planQuery = (planId: string) =>
+  queryOptions({
+    queryKey: ["plans", planId],
+    queryFn: () => api<PlanOut>(`/api/v1/plans/${planId}`),
+  });
+
+/** Everything the phone needs for one workout. A POST, but it changes nothing on the server. */
+export const prepareQuery = (planId: string, workoutId: string) =>
+  queryOptions({
+    queryKey: ["prepare", planId, workoutId],
+    queryFn: () =>
+      api<PreparedWorkout>("/api/v1/workouts/prepare", {
+        method: "POST",
+        json: { plan_id: planId, workout_id: workoutId },
+      }),
+    staleTime: 60_000,
+  });
+
+/** Import the invented reference plan shipped with the app and make it the active plan. */
+export async function tryReferencePlan(): Promise<PlanOut> {
+  // Loaded only when asked for, so the plan is not in the main bundle.
+  const { default: document } = await import("../features/today/reference-plan.json");
+  const plan = await api<PlanOut>("/api/v1/plans/import", { method: "POST", json: { document } });
+  const active = await api<PlanOut>(`/api/v1/plans/${plan.id}/activate`, { method: "POST" });
+  await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+  return active;
+}
+
+// ---- Plans and the exercise library (plan editor)
+
+export type ExerciseSummary = components["schemas"]["ExerciseSummary"];
+export type ExerciseDetail = components["schemas"]["ExerciseDetail"];
+export type RevisionSummary = components["schemas"]["RevisionSummary"];
+export type ExerciseProgress = components["schemas"]["ExerciseProgress"];
+export type PlanDocumentIn = components["schemas"]["PlanDocument-Input"];
+
+export const plansQuery = queryOptions({
+  queryKey: ["plans"],
+  queryFn: () => api<PlanOut[]>("/api/v1/plans"),
+});
+
+export const revisionsQuery = (planId: string) =>
+  queryOptions({
+    queryKey: ["plans", planId, "revisions"],
+    queryFn: () => api<RevisionSummary[]>(`/api/v1/plans/${planId}/revisions`),
+  });
+
+/** One exercise (its name, muscles, substitutes). Library text rarely changes. */
+export const exerciseQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["exercise", slug],
+    queryFn: () => api<ExerciseDetail>(`/api/v1/exercises/${encodeURIComponent(slug)}`),
+    staleTime: Infinity,
+  });
+
+export const exerciseSearchQuery = (q: string, muscle: string | null) =>
+  queryOptions({
+    queryKey: ["exercises", q, muscle],
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: "60" });
+      if (q.trim()) params.set("q", q.trim());
+      if (muscle) params.set("muscle", muscle);
+      return api<ExerciseSummary[]>(`/api/v1/exercises?${params}`);
+    },
+    staleTime: 5 * 60_000,
+  });
+
+export const musclesQuery = queryOptions({
+  queryKey: ["muscles"],
+  queryFn: () => api<string[]>("/api/v1/muscles"),
+  staleTime: Infinity,
+});
+
+export const exerciseProgressQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["progress", "exercise", slug],
+    queryFn: () => api<ExerciseProgress>(`/api/v1/progress/exercises/${encodeURIComponent(slug)}`),
+    staleTime: 60_000,
+  });
+
+/** A new, empty plan; it becomes the active one when the user has none yet. */
+export async function createPlan(document: PlanDocumentIn): Promise<PlanOut> {
+  const plans = await getQueryClient().fetchQuery(plansQuery);
+  let plan = await api<PlanOut>("/api/v1/plans", { method: "POST", json: { document } });
+  if (!plans.some((p) => p.is_active)) {
+    plan = await api<PlanOut>(`/api/v1/plans/${plan.id}/activate`, { method: "POST" });
+    await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+  }
+  getQueryClient().setQueryData(planQuery(plan.id).queryKey, plan);
+  await getQueryClient().invalidateQueries({ queryKey: plansQuery.queryKey, exact: true });
+  return plan;
+}
+
+export async function activatePlan(planId: string): Promise<PlanOut> {
+  const plan = await api<PlanOut>(`/api/v1/plans/${planId}/activate`, { method: "POST" });
+  await getQueryClient().invalidateQueries({ queryKey: plansQuery.queryKey, exact: true });
+  await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+  return plan;
+}
+
+/** Conflicts of undoing one revision: ids a later revision changed again (spec §9.2). */
+export function revisionConflicts(planId: string, revisionId: string): Promise<string[]> {
+  return api<string[]>(`/api/v1/plans/${planId}/revisions/${revisionId}/conflicts`);
+}
+
+/** Undo one revision (recorded as a new one). Refreshes the plan and its history. */
+export async function undoRevision(
+  planId: string,
+  revisionId: string,
+  mode: "only_this" | "restore_before",
+): Promise<PlanOut> {
+  const plan = await api<PlanOut>(`/api/v1/plans/${planId}/revisions/${revisionId}/undo`, {
+    method: "POST",
+    json: { mode },
+  });
+  const client = getQueryClient();
+  client.setQueryData(planQuery(planId).queryKey, plan);
+  await client.invalidateQueries({ queryKey: revisionsQuery(planId).queryKey });
+  await client.invalidateQueries({ queryKey: todayQuery.queryKey });
+  return plan;
+}
+
+// ---- Exercise library and progress screens
+
+export type ExerciseIn = components["schemas"]["ExerciseIn"];
+export type TrainedExercise = components["schemas"]["TrainedExercise"];
+export type Overview = components["schemas"]["Overview"];
+
+export const equipmentQuery = queryOptions({
+  queryKey: ["equipment"],
+  queryFn: () => api<string[]>("/api/v1/equipment"),
+  staleTime: Infinity,
+});
+
+/** Create a private custom exercise; the library searches see it at once. */
+export async function createExercise(body: ExerciseIn): Promise<ExerciseDetail> {
+  const exercise = await api<ExerciseDetail>("/api/v1/exercises", { method: "POST", json: body });
+  getQueryClient().setQueryData(exerciseQuery(exercise.slug).queryKey, exercise);
+  await getQueryClient().invalidateQueries({ queryKey: ["exercises"] });
+  return exercise;
+}
+
+/** Every exercise the user has trained, most recent first, with its newest point. */
+export const trainedExercisesQuery = queryOptions({
+  queryKey: ["progress", "trained"],
+  queryFn: () => api<TrainedExercise[]>("/api/v1/progress/exercises"),
+  staleTime: 60_000,
+});
+
+/** Workouts done against planned, per week (oldest first). */
+export const overviewQuery = (weeks = 8) =>
+  queryOptions({
+    queryKey: ["progress", "overview", weeks],
+    queryFn: () => api<Overview>(`/api/v1/progress/overview?weeks=${weeks}`),
+    staleTime: 60_000,
+  });
+
+// ---- Settings
+
+/** "Download my data": a plain link, so the browser saves the file the server names. */
+export const EXPORT_URL = "/api/v1/me/export";
+
+/**
+ * Save the settings and put them in the cached `Me`. Everything computed from them on the
+ * server (today's workout from the time zone, predictions from the timings) is asked again.
+ */
+export async function saveSettings(settings: SettingsIn): Promise<void> {
+  const saved = await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
+  const client = getQueryClient();
+  const me = client.getQueryData<Me | null>(ME_KEY);
+  if (me) {
+    const updated = { ...me, settings: saved };
+    client.setQueryData(ME_KEY, updated);
+    await rememberUser(updated);
+  }
+  for (const key of [["today"], ["prepare"], ["plans"], ["progress"]]) {
+    await client.invalidateQueries({ queryKey: key });
+  }
+}
+
+/** Give consent to pain scores (health data, spec §11). */
+export async function giveHealthConsent(): Promise<void> {
+  await api<void>("/api/v1/me/consent/health", { method: "POST" });
+  await getQueryClient().fetchQuery({ ...meQuery, staleTime: 0 });
+}

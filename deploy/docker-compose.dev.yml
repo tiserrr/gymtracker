@@ -1,0 +1,32 @@
+# Local development services. Throwaway credentials, bound to localhost only.
+name: gymtracker-dev
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: gymtracker
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: gymtracker
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # Run once on first start, in file-name order: the app role, then the test database.
+      # After changing either, reset with `docker compose -f deploy/docker-compose.dev.yml down -v`.
+      - ../backend/src/gymtracker/db/roles.sql:/docker-entrypoint-initdb.d/05-roles.sql:ro
+      - ./dev-init-databases.sql:/docker-entrypoint-initdb.d/10-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gymtracker -d gymtracker"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  db-data:

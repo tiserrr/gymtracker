@@ -1,0 +1,10 @@
+# Secret scanning (CI job `security`, and weekly on main): gitleaks' default rule set, in full.
+#
+# There is no allowlist. The throwaway dev and test values in the repo (the `dev` database
+# password, `dev-only-not-a-secret`, `test-secret-key`) do not match the default rules. If a
+# rule ever flags something that is truly not a secret, add an exact entry here with its reason:
+# an allowlist entry hides real leaks just as well.
+title = "GymTracker gitleaks config"
+
+[extend]
+useDefault = true

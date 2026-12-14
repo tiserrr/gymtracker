@@ -1,0 +1,439 @@
+"""Plans over the API: revisions with actor and reason, stale edits, undo, activation, isolation."""
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx2
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from conftest import SignedInClient
+from gymtracker.plans.document import PlanDocument
+from gymtracker.training.volume import ExerciseInfo, weekly_sets_by_muscle
+
+REFERENCE = json.loads(
+    (Path(__file__).parents[2] / "fixtures" / "reference-plan.json").read_text("utf-8")
+)
+PLANS = "/api/v1/plans"
+
+MONDAY, _, FRIDAY = REFERENCE["workouts"]
+MONDAY_SQUAT = MONDAY["sections"][1]["items"][0]  # three sets, 150 s rest
+FRIDAY_LEG_PRESS = FRIDAY["sections"][1]["items"][0]  # three sets, 120 s rest
+
+
+def set_in(document: dict[str, Any], set_id: str) -> dict[str, Any]:
+    for workout in document["workouts"]:
+        for section in workout["sections"]:
+            for item in section["items"]:
+                for prescription in item.get("sets", []):
+                    if prescription["id"] == set_id:
+                        return dict(prescription)
+    raise AssertionError(f"no set {set_id}")
+
+
+def rest_update(set_id: str, rest_s: int) -> dict[str, Any]:
+    return {"op": "update", "id": set_id, "fields": {"rest_s": rest_s}}
+
+
+async def create(http: httpx2.AsyncClient, document: dict[str, Any] = REFERENCE) -> dict[str, Any]:
+    response = await http.post(PLANS, json={"document": document})
+    assert response.status_code == 201, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+async def patch(
+    http: httpx2.AsyncClient, plan: dict[str, Any], ops: list[dict[str, Any]], **extra: Any
+) -> dict[str, Any]:
+    response = await http.patch(
+        f"{PLANS}/{plan['id']}",
+        json={"base_revision_id": plan["revision_id"], "ops": ops, **extra},
+    )
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+async def revisions(http: httpx2.AsyncClient, plan_id: str) -> list[dict[str, Any]]:
+    response = await http.get(f"{PLANS}/{plan_id}/revisions")
+    assert response.status_code == 200, response.text
+    body: list[dict[str, Any]] = response.json()
+    return body
+
+
+async def undo(
+    http: httpx2.AsyncClient, plan_id: str, revision_id: str, mode: str
+) -> dict[str, Any]:
+    response = await http.post(
+        f"{PLANS}/{plan_id}/revisions/{revision_id}/undo", json={"mode": mode}
+    )
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+async def test_create_and_get_plan(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    assert plan["document"] == REFERENCE
+    prediction = plan["prediction"]
+    assert set(prediction["workouts"]) == {w["id"] for w in REFERENCE["workouts"]}
+    assert all(w["total_s"] > 0 for w in prediction["workouts"].values())
+    assert prediction["week_total_s"] == sum(w["total_s"] for w in prediction["workouts"].values())
+    assert plan["is_active"] is False
+    fetched = (await http.get(f"{PLANS}/{plan['id']}")).json()
+    assert fetched == plan
+    assert [p["id"] for p in (await http.get(PLANS)).json()] == [plan["id"]]
+    [first] = await revisions(http, plan["id"])
+    assert (first["number"], first["actor_kind"], first["actor_label"]) == (1, "user", "You")
+
+
+async def test_sets_by_muscle_comes_from_the_library(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine, seeded_library: None
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    async with owner_engine.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT slug, primary_muscles, secondary_muscles FROM exercises")
+        )
+        library = {slug: ExerciseInfo(primary, secondary) for slug, primary, secondary in rows}
+    expected = weekly_sets_by_muscle(PlanDocument.model_validate(REFERENCE), library)
+    assert expected  # the seeded library knows the reference plan's exercises
+    assert plan["prediction"]["sets_by_muscle"] == expected
+
+
+async def test_settings_change_the_prediction(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    items = sum(len(section["items"]) for w in REFERENCE["workouts"] for section in w["sections"])
+    settings = (await http.get("/api/v1/me/settings")).json()
+    assert settings["default_setup_s"] == 60  # the default the prediction used so far
+    changed = {**settings, "default_setup_s": 0}
+    assert (await http.put("/api/v1/me/settings", json=changed)).status_code == 200
+    no_setup = (await http.get(f"{PLANS}/{plan['id']}")).json()["prediction"]
+    assert no_setup["week_total_s"] == plan["prediction"]["week_total_s"] - 60 * items
+    slower = {**changed, "default_seconds_per_rep": 6}
+    assert (await http.put("/api/v1/me/settings", json=slower)).status_code == 200
+    slow = (await http.get(f"{PLANS}/{plan['id']}")).json()["prediction"]
+    assert slow["week_total_s"] > no_setup["week_total_s"]
+
+
+async def test_patch_updates_the_prediction(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    before = plan["prediction"]["workouts"][MONDAY["id"]]["total_s"]
+    changed = await patch(http, plan, [rest_update(MONDAY_SQUAT["sets"][0]["id"], 300)])
+    after = changed["prediction"]["workouts"][MONDAY["id"]]["total_s"]
+    assert after == before + (300 - MONDAY_SQUAT["sets"][0]["rest_s"])
+
+
+async def test_import_validates_the_document(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    imported = await http.post(f"{PLANS}/import", json={"document": REFERENCE})
+    assert imported.status_code == 201
+    assert imported.json()["document"] == REFERENCE
+    broken = {**REFERENCE, "schedule": "sometimes"}
+    refused = await http.post(f"{PLANS}/import", json={"document": broken})
+    assert refused.status_code == 422
+    assert refused.json()["error"]["code"] == "invalid_input"
+
+
+async def test_patch_creates_revision_with_actor_and_reason(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    set_id = MONDAY_SQUAT["sets"][0]["id"]
+    changed = await patch(http, plan, [rest_update(set_id, 90)], reason="Shorter rests")
+    assert changed["revision_id"] != plan["revision_id"]
+    assert set_in(changed["document"], set_id)["rest_s"] == 90
+
+    history = await revisions(http, plan["id"])
+    assert [r["number"] for r in history] == [1, 2]
+    latest = history[-1]
+    assert latest["id"] == changed["revision_id"]
+    assert (latest["actor_kind"], latest["actor_label"]) == ("user", "You")
+    assert latest["reason"] == "Shorter rests"
+    assert latest["undoes_revision_id"] is None
+
+
+async def test_revisions_list_what_each_change_touched(
+    signed_in_client: SignedInClient,
+) -> None:
+    """The history can name what changed ("You changed Barbell Squat in Day A")."""
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    set_id = MONDAY_SQUAT["sets"][0]["id"]
+    await patch(http, plan, [rest_update(set_id, 90)])
+
+    first, latest = await revisions(http, plan["id"])
+    assert first["touched_ids"] == []
+    assert latest["touched_ids"] == [set_id]
+
+
+async def test_invalid_op_is_rejected_with_its_code(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    response = await http.patch(
+        f"{PLANS}/{plan['id']}",
+        json={
+            "base_revision_id": plan["revision_id"],
+            "ops": [rest_update(MONDAY_SQUAT["sets"][0]["id"], 90), {"op": "delete", "id": "x"}],
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()["error"] == {"code": "unknown_id", "detail": {"op_index": 1}}
+    assert len(await revisions(http, plan["id"])) == 1
+
+
+async def test_stale_base_revision_409(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    set_id = MONDAY_SQUAT["sets"][0]["id"]
+    await patch(http, plan, [rest_update(set_id, 90)])
+    stale = await http.patch(
+        f"{PLANS}/{plan['id']}",
+        json={"base_revision_id": plan["revision_id"], "ops": [rest_update(set_id, 60)]},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "plan_changed"
+
+
+async def test_undo_only_this_keeps_later_change(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    friday_set = FRIDAY_LEG_PRESS["sets"][0]["id"]
+    monday_last_set = MONDAY_SQUAT["sets"][2]["id"]
+    rev2 = await patch(http, plan, [rest_update(friday_set, 60)])
+    rev3 = await patch(http, rev2, [{"op": "delete", "id": monday_last_set}])
+
+    undone = await undo(http, plan["id"], rev2["revision_id"], "only_this")
+
+    assert set_in(undone["document"], friday_set)["rest_s"] == 120  # back as before rev 2
+    monday_sets = undone["document"]["workouts"][0]["sections"][1]["items"][0]["sets"]
+    assert monday_last_set not in [s["id"] for s in monday_sets]  # rev 3 kept
+    history = await revisions(http, plan["id"])
+    assert [r["number"] for r in history] == [1, 2, 3, 4]
+    assert history[-1]["undoes_revision_id"] == rev2["revision_id"]
+    assert history[-1]["id"] == undone["revision_id"] != rev3["revision_id"]
+
+
+async def test_undo_conflict_keeps_newer_field(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    set_id = MONDAY_SQUAT["sets"][0]["id"]
+    rev2 = await patch(
+        http, plan, [{"op": "update", "id": set_id, "fields": {"rest_s": 90, "weight_kg": "70"}}]
+    )
+    rev3 = await patch(http, rev2, [rest_update(set_id, 120)])
+
+    conflicts = await http.get(f"{PLANS}/{plan['id']}/revisions/{rev2['revision_id']}/conflicts")
+    assert conflicts.status_code == 200
+    assert conflicts.json() == [set_id]
+
+    undone = await undo(http, plan["id"], rev2["revision_id"], "only_this")
+    assert set_in(undone["document"], set_id)["rest_s"] == 120  # the newer value stays
+    assert set_in(undone["document"], set_id)["weight_kg"] == MONDAY_SQUAT["sets"][0]["weight_kg"]
+    assert undone["revision_id"] != rev3["revision_id"]
+
+    async with owner_engine.connect() as conn:
+        audit = (
+            await conn.execute(text("SELECT action, target, meta FROM audit_log ORDER BY at"))
+        ).all()
+    reverted = [row for row in audit if row.action == "plan_reverted"]
+    assert [row.meta for row in reverted] == [{"plan_id": plan["id"], "revision": "2"}]
+
+
+async def test_undo_with_nothing_left_to_undo_is_refused(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    set_id = MONDAY_SQUAT["sets"][0]["id"]
+    rev2 = await patch(http, plan, [rest_update(set_id, 90)])
+    rev3 = await patch(http, rev2, [rest_update(set_id, 120)])
+    response = await http.post(
+        f"{PLANS}/{plan['id']}/revisions/{rev2['revision_id']}/undo", json={"mode": "only_this"}
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "nothing_to_undo"
+    current = (await http.get(f"{PLANS}/{plan['id']}")).json()
+    assert current["revision_id"] == rev3["revision_id"]
+    assert set_in(current["document"], set_id)["rest_s"] == 120
+    conflicts = await http.get(f"{PLANS}/{plan['id']}/revisions/{rev2['revision_id']}/conflicts")
+    assert conflicts.json() == [set_id]  # why there was nothing to undo
+
+
+async def test_undo_insert_keeps_later_work_and_reports_conflict(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    section = {"id": "new-section", "name": "Extra", "items": []}
+    rev2 = await patch(
+        http,
+        plan,
+        [{"op": "insert", "parent_id": MONDAY["id"], "index": 0, "entity": section}],
+    )
+    rev3 = await patch(
+        http,
+        rev2,
+        [{"op": "move", "id": MONDAY_SQUAT["id"], "parent_id": "new-section", "index": 0}],
+    )
+    conflicts = await http.get(f"{PLANS}/{plan['id']}/revisions/{rev2['revision_id']}/conflicts")
+    assert conflicts.json() == ["new-section"]
+    refused = await http.post(
+        f"{PLANS}/{plan['id']}/revisions/{rev2['revision_id']}/undo", json={"mode": "only_this"}
+    )
+    assert refused.json()["error"]["code"] == "nothing_to_undo"  # the section holds later work
+    current = (await http.get(f"{PLANS}/{plan['id']}")).json()
+    assert current["revision_id"] == rev3["revision_id"]
+    assert current["document"]["workouts"][0]["sections"][0]["items"][0]["id"] == MONDAY_SQUAT["id"]
+
+
+async def test_restore_before_returns_snapshot(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    set_id = MONDAY_SQUAT["sets"][0]["id"]
+    rev2 = await patch(http, plan, [rest_update(set_id, 90)])
+    rev3 = await patch(http, rev2, [{"op": "update", "id": "plan", "fields": {"name": "New"}}])
+    await patch(http, rev3, [{"op": "delete", "id": FRIDAY["id"]}])
+
+    restored = await undo(http, plan["id"], rev3["revision_id"], "restore_before")
+    assert restored["document"] == rev2["document"]  # the snapshot of revision 2
+
+    # The restore is a revision like any other, so it can be undone too.
+    again = await undo(http, plan["id"], restored["revision_id"], "only_this")
+    assert again["document"]["name"] == "New"
+    assert [w["id"] for w in again["document"]["workouts"]] == [
+        w["id"] for w in REFERENCE["workouts"][:2]
+    ]
+
+
+async def test_undo_of_the_first_revision_is_refused(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    for mode in ("only_this", "restore_before"):
+        response = await http.post(
+            f"{PLANS}/{plan['id']}/revisions/{plan['revision_id']}/undo", json={"mode": mode}
+        )
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "cannot_undo_creation"
+
+
+async def test_one_active_plan(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    first, second = await create(http), await create(http)
+    assert (await http.post(f"{PLANS}/{first['id']}/activate")).json()["is_active"] is True
+    assert (await http.post(f"{PLANS}/{second['id']}/activate")).json()["is_active"] is True
+    listed = {p["id"]: p["is_active"] for p in (await http.get(PLANS)).json()}
+    assert listed == {first["id"]: False, second["id"]: True}
+
+    # Another user's active plan is unaffected.
+    other = await signed_in_client("b@example.org")
+    theirs = await create(other)
+    await other.post(f"{PLANS}/{theirs['id']}/activate")
+    assert (await http.get(f"{PLANS}/{second['id']}")).json()["is_active"] is True
+
+
+async def test_concurrent_activations_leave_one_active_plan(
+    signed_in_client: SignedInClient,
+) -> None:
+    first_tab = await signed_in_client("a@example.org")
+    second_tab = await signed_in_client("a@example.org")
+    plans = [await create(first_tab) for _ in range(4)]
+    for _ in range(5):
+        responses = await asyncio.gather(
+            *(
+                tab.post(f"{PLANS}/{plan['id']}/activate")
+                for tab, plan in zip([first_tab, second_tab] * 2, plans, strict=True)
+            )
+        )
+        assert [r.status_code for r in responses] == [200] * len(plans)
+        listed = (await first_tab.get(PLANS)).json()
+        assert sum(p["is_active"] for p in listed) == 1
+
+
+async def test_archive_hides_plan_from_list(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    await http.post(f"{PLANS}/{plan['id']}/activate")
+    assert (await http.delete(f"{PLANS}/{plan['id']}")).status_code == 204
+    assert (await http.get(PLANS)).json() == []
+    archived = await http.get(f"{PLANS}/{plan['id']}")
+    assert archived.json()["is_active"] is False  # history stays readable
+    refused = await http.patch(
+        f"{PLANS}/{plan['id']}",
+        json={"base_revision_id": plan["revision_id"], "ops": [rest_update("x", 1)]},
+    )
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "plan_archived"
+
+
+async def test_plan_invisible_to_other_user(signed_in_client: SignedInClient) -> None:
+    owner = await signed_in_client("a@example.org")
+    plan = await create(owner)
+    rev2 = await patch(owner, plan, [rest_update(MONDAY_SQUAT["sets"][0]["id"], 90)])
+    stranger = await signed_in_client("b@example.org")
+    base = f"{PLANS}/{plan['id']}"
+    revision = f"{base}/revisions/{rev2['revision_id']}"
+
+    attempts = [
+        await stranger.get(base),
+        await stranger.patch(
+            base, json={"base_revision_id": rev2["revision_id"], "ops": [rest_update("x", 1)]}
+        ),
+        await stranger.post(f"{base}/activate"),
+        await stranger.delete(base),
+        await stranger.get(f"{base}/revisions"),
+        await stranger.get(f"{revision}/conflicts"),
+        await stranger.post(f"{revision}/undo", json={"mode": "only_this"}),
+    ]
+    assert [r.status_code for r in attempts] == [404] * len(attempts)
+    assert (await stranger.get(PLANS)).json() == []
+
+    # The owner's plan is untouched.
+    mine = (await owner.get(base)).json()
+    assert mine["revision_id"] == rev2["revision_id"]
+    assert mine["is_active"] is False
+
+
+async def test_revision_of_another_plan_is_not_found(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    first, second = await create(http), await create(http)
+    rev2 = await patch(http, second, [rest_update(MONDAY_SQUAT["sets"][0]["id"], 90)])
+    response = await http.post(
+        f"{PLANS}/{first['id']}/revisions/{rev2['revision_id']}/undo", json={"mode": "only_this"}
+    )
+    assert response.status_code == 404
+
+
+async def test_export_includes_plans_with_revisions(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    await patch(http, plan, [rest_update(MONDAY_SQUAT["sets"][0]["id"], 90)])
+    await create(await signed_in_client("b@example.org"))  # someone else's plan stays out
+    exported = (await http.get("/api/v1/me/export")).json()["plans"]
+    assert [p["id"] for p in exported] == [plan["id"]]
+    assert [r["number"] for r in exported[0]["revisions"]] == [1, 2]
+    assert exported[0]["revisions"][0]["snapshot"] == REFERENCE
+
+
+async def test_account_deletion_removes_plans(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    await http.post(f"{PLANS}/{plan['id']}/activate")
+    deleted = await http.request("DELETE", "/api/v1/me", json={"confirm_email": "a@example.org"})
+    assert deleted.status_code == 204
+    async with owner_engine.connect() as conn:
+        left = await conn.scalar(
+            text("SELECT (SELECT count(*) FROM plans) + (SELECT count(*) FROM plan_revisions)")
+        )
+    assert left == 0

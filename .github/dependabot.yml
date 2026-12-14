@@ -1,0 +1,36 @@
+# Weekly dependency updates. Security fixes still arrive at once (Dependabot alerts); this keeps
+# the rest from drifting so far that a fix becomes a big upgrade. The cooldown skips releases
+# younger than a week, so a hijacked release is usually pulled before we would take it (the
+# same idea as pnpm's minimum release age).
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /backend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: npm # reads frontend/pnpm-lock.yaml
+    directory: /frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: docker # base images of deploy/*.Dockerfile
+    directory: /deploy
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: docker-compose # images of deploy/docker-compose*.yml (postgres)
+    directory: /deploy
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

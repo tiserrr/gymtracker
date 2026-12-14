@@ -1,0 +1,260 @@
+// Where a workout in progress lives between page loads, and how it is rebuilt.
+//
+// 1. This device: every change is saved to the offline queue in IndexedDB (offline/queue.ts), so
+//    a reload, a closed tab or a day without signal resumes exactly where it was, with skips,
+//    moves, added sets and the rest timer. The queue also sends it to the server.
+// 2. Another device, or cleared storage: the session is read back from the server
+//    (GET /sessions/{id}), its workout prepared again, and the logged sets matched onto it.
+import { api, ApiErrorClass, getQueryClient, NETWORK_ERROR } from "../../api/client";
+import { prepareQuery } from "../../api/queries";
+import type { components } from "../../api/schema";
+import { cachedPrepared, cachePrepared, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
+import { syncer } from "../../offline/sync";
+import {
+  forgetSession,
+  listWorkouts,
+  loadSession,
+  saveSession,
+  saveSet,
+} from "../../offline/queue";
+import {
+  blockSteps,
+  changedSets,
+  createWorkout,
+  type LoggedSet,
+  type Member,
+  type PreparedWorkout,
+  reduce,
+  settle,
+  stepKey,
+  type WorkoutState,
+} from "./workoutMachine";
+
+type SessionDetail = components["schemas"]["SessionDetail"];
+type SetOut = components["schemas"]["SetOut"];
+
+// ---- Saving
+
+let writing: Promise<void> = Promise.resolve();
+
+/**
+ * Save a change: the workout's state, and each set that changed (all of them when `before` is
+ * null). Saves run one after another, so a quick second tap never lands before the first.
+ */
+export function saveChange(before: WorkoutState | null, after: WorkoutState): Promise<void> {
+  const sets = before ? changedSets(before, after) : Object.values(after.sets);
+  const next = writing.then(async () => {
+    await saveSession(after);
+    for (const set of sets) await saveSet(after.sessionId, set);
+  });
+  // The badge says when saving on the phone failed; one failed save must not block the next.
+  writing = next.then(
+    () => syncer.saved(true),
+    () => syncer.saved(false),
+  );
+  return next;
+}
+
+/** A new workout, started now and saved on this device. */
+export async function startWorkout(
+  sessionId: string,
+  planId: string,
+  prepared: PreparedWorkout,
+): Promise<WorkoutState> {
+  const created = createWorkout({ sessionId, planId, prepared });
+  const state = reduce(created, { type: "START" }, Date.now());
+  await saveChange(null, state);
+  return state;
+}
+
+// ---- Prepared workouts, also without signal
+
+const isNetworkError = (error: unknown) =>
+  error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
+
+/** The prepared workout: from the server (and kept for later), else the copy kept offline. */
+export async function preparedWorkout(
+  planId: string,
+  workoutId: string,
+): Promise<PreparedWorkout> {
+  try {
+    const prepared = await getQueryClient().fetchQuery(prepareQuery(planId, workoutId));
+    await cachePrepared(planId, workoutId, prepared);
+    return prepared;
+  } catch (error) {
+    const kept = isNetworkError(error) ? await cachedPrepared(planId, workoutId) : null;
+    if (kept) return kept;
+    throw error;
+  }
+}
+
+/** Today prepares its workouts ahead, so they can start at the gym without signal. */
+export async function prefetchPrepared(planId: string, workoutIds: string[]): Promise<void> {
+  await Promise.all(workoutIds.map((id) => preparedWorkout(planId, id).catch(() => undefined)));
+}
+
+// ---- Workouts this device holds
+
+/** Task 15 kept workouts in localStorage; move them into the queue once, then remove them. */
+export async function migrateLegacyWorkouts(): Promise<void> {
+  const keys: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key?.startsWith(LEGACY_WORKOUT_PREFIX)) keys.push(key);
+  }
+  for (const key of keys) {
+    type Legacy = { version: number; state: WorkoutState } | null;
+    let saved: Legacy = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(key) ?? "null") as Legacy;
+    } catch {
+      // Unreadable: nothing to rescue.
+    }
+    try {
+      if (saved?.version === 1) await saveChange(null, saved.state);
+      localStorage.removeItem(key); // only once IndexedDB has it
+    } catch {
+      // Not saved: keep the old copy and try again on the next start.
+    }
+  }
+}
+
+type ServerStatus = "active" | "ended" | "unknown" | "unreachable";
+
+async function serverStatus(sessionId: string): Promise<ServerStatus> {
+  try {
+    const detail = await api<{ status: string }>(`/api/v1/sessions/${sessionId}`);
+    return detail.status === "active" ? "active" : "ended";
+  } catch (error) {
+    if (error instanceof ApiErrorClass && error.status === 404) return "unknown";
+    return "unreachable";
+  }
+}
+
+/**
+ * The unfinished workout Today offers to resume, if any. Tidies up on the way: a finished
+ * workout the server has is forgotten here, and so is an unfinished one the server says was
+ * finished or deleted, once nothing of it is left to send.
+ */
+export async function findResumable(): Promise<string | null> {
+  const local = await listWorkouts();
+  for (const { state, unsynced } of local) {
+    if (state.status === "finished" && !unsynced) await forgetSession(state.sessionId);
+  }
+  const active = local
+    .filter(({ state }) => state.status === "active")
+    .sort((a, b) => (b.state.startedAt ?? 0) - (a.state.startedAt ?? 0));
+  for (const { state, unsynced } of active) {
+    const status = await serverStatus(state.sessionId);
+    if (status === "active" || status === "unreachable") return state.sessionId;
+    if (!unsynced) await forgetSession(state.sessionId);
+    // Never reached the server yet (started offline): still this device's to resume.
+    else if (status === "unknown") return state.sessionId;
+  }
+  return null;
+}
+
+function fromServer(set: SetOut, stepKeyFound: string | null): LoggedSet {
+  const ms = (value: string) => new Date(value).getTime();
+  return {
+    id: set.id,
+    stepKey: stepKeyFound,
+    itemId: set.item_id,
+    sectionId: set.section_id ?? "",
+    slug: set.exercise_slug,
+    setIndex: set.set_index,
+    kind: set.kind === "warmup" ? "warmup" : "working",
+    side: set.side === "left" || set.side === "right" ? set.side : null,
+    kg: set.weight_kg,
+    reps: set.reps,
+    duration_s: set.duration_s,
+    distance_m: set.distance_m,
+    pain: set.pain,
+    note: set.note,
+    restTakenS: set.rest_taken_s,
+    startedAt: ms(set.started_at),
+    completedAt: ms(set.completed_at),
+    updatedAt: ms(set.client_updated_at),
+  };
+}
+
+function swappedTo(prepared: PreparedWorkout, exercise: Member, slug: string): Member {
+  const substitute = prepared.items[exercise.preparedIndex]?.substitutes.find(
+    (s) => s.slug === slug,
+  );
+  return {
+    ...exercise,
+    slug,
+    name: substitute?.name ?? slug,
+    measure: substitute?.measure ?? exercise.measure,
+  };
+}
+
+/** A freshly prepared workout with the session's logged sets put back onto its steps. */
+export function restoreSession(detail: SessionDetail, prepared: PreparedWorkout): WorkoutState {
+  const base = createWorkout({ sessionId: detail.id, planId: detail.plan_id, prepared });
+  // Where each (item, kind, position, side) is in the workout, and which exercise is there.
+  const steps = new Map<string, { key: string; blockIndex: number; memberIndex: number }>();
+  base.blocks.forEach((block, itemIndex) => {
+    for (const cursor of blockSteps(block, itemIndex)) {
+      const exercise = block.members[cursor.memberIndex]!;
+      const set = exercise.sets[cursor.setIndex]!;
+      steps.set(`${exercise.itemId}/${set.kind}/${set.index}/${cursor.side ?? ""}`, {
+        key: stepKey(set, cursor.side),
+        blockIndex: itemIndex,
+        memberIndex: cursor.memberIndex,
+      });
+    }
+  });
+
+  let blocks = base.blocks;
+  const sets: Record<string, LoggedSet> = {};
+  for (const set of detail.sets) {
+    const step = steps.get(`${set.item_id}/${set.kind}/${set.set_index}/${set.side ?? ""}`);
+    sets[set.id] = fromServer(set, step?.key ?? null);
+    const exercise = step ? blocks[step.blockIndex]!.members[step.memberIndex]! : undefined;
+    if (step && exercise && exercise.slug !== set.exercise_slug) {
+      // Swapped during the session: the rest of the exercise continues with the swap.
+      blocks = blocks.map((block, i) =>
+        i !== step.blockIndex
+          ? block
+          : {
+              ...block,
+              members: block.members.map((m, mi) =>
+                mi === step.memberIndex ? swappedTo(prepared, m, set.exercise_slug) : m,
+              ),
+            },
+      );
+    }
+  }
+
+  const last = Object.values(sets).sort((a, b) => b.completedAt - a.completedAt)[0];
+  const startedAt = new Date(detail.started_at).getTime();
+  const restored: WorkoutState = {
+    ...base,
+    blocks,
+    sets,
+    startedAt,
+    liftStartedAt: Date.now(),
+    lastSetId: last?.id ?? null,
+    sessionUpdatedAt: new Date(detail.client_updated_at).getTime(),
+  };
+  // Plan edits made during the session (skips, added sets, moves) are only on the device that
+  // made them; a workout resumed on another device starts from the plan again for those.
+  // Recompute the cursor (and the "done" phase) the same way every event does.
+  const settled = settle(restored, Date.now());
+  if (detail.status !== "active") {
+    const ended = detail.ended_at ? new Date(detail.ended_at).getTime() : Date.now();
+    return { ...settled, status: "finished", phase: "done", cursor: null, endedAt: ended };
+  }
+  return settled;
+}
+
+/** This device's copy, else the server's. */
+export async function loadWorkout(sessionId: string): Promise<WorkoutState> {
+  const local = await loadSession(sessionId);
+  if (local) return local;
+  const detail = await api<SessionDetail>(`/api/v1/sessions/${sessionId}`);
+  if (!detail.plan_id) throw new Error("session without a plan cannot be resumed");
+  return restoreSession(detail, await preparedWorkout(detail.plan_id, detail.workout_id));
+}

@@ -1,0 +1,239 @@
+"""One user tries to read or change another user's data through the API (spec §11).
+
+User A owns a plan (with a revision), a finished session and a custom exercise. User B then
+calls every authenticated route that takes an id with A's ids. The answer must be 404 (never
+403, which would confirm the id exists, and never 200), and A's data must be unchanged.
+
+The cases come from the route inventory, so a new route is covered as soon as it is mounted:
+a route with a new kind of path id fails until `owner_ids` names A's value for it, and a route
+that takes a body fails until `BODIES` has a well-formed one (otherwise B would be stopped by
+validation, which proves nothing about ownership).
+"""
+
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
+
+import httpx2
+import pytest
+from test_route_inventory import AUTHENTICATED, ApiRoute
+
+from conftest import SignedInClient
+from workouts_support import (
+    MONDAY,
+    create_plan,
+    log_session,
+    plan_document,
+    session_payload,
+    set_payload,
+    sync,
+)
+
+pytestmark = pytest.mark.usefixtures("seeded_library")
+
+CUSTOM_NAME = "Owner Only Sled Pull"
+CUSTOM_EXERCISE: dict[str, Any] = {
+    "name": CUSTOM_NAME,
+    "equipment": "other",
+    "body_region": "lower",
+    "measure": "weight_reps",
+    "primary_muscles": ["quadriceps"],
+}
+
+WITH_PATH_ID = [route for route in AUTHENTICATED if route.path_params]
+# Listing routes: B is answered with B's own rows; nothing of A's may appear.
+LISTINGS = [route for route in AUTHENTICATED if route.method == "GET" and not route.path_params]
+# Writes that name no other resource: they act on the caller's own account, so there is no
+# other user's id to try. Reviewed by hand; a new route must be added here deliberately.
+CALLER_SCOPED_WRITES = {
+    ("POST", "/api/v1/auth/logout"),
+    ("PUT", "/api/v1/me/settings"),
+    ("POST", "/api/v1/me/terms"),
+    ("POST", "/api/v1/me/consent/health"),
+    ("DELETE", "/api/v1/me/consent/health"),
+    ("DELETE", "/api/v1/me"),
+    ("POST", "/api/v1/plans"),
+    ("POST", "/api/v1/plans/import"),
+    ("POST", "/api/v1/exercises"),
+}
+# Writes that carry ids in the body: covered by the dedicated tests at the end of this file.
+WRITES_WITH_IDS_IN_BODY = {
+    ("POST", "/api/v1/workouts/prepare"),
+    ("POST", "/api/v1/sync"),
+}
+
+
+@dataclass
+class Owner:
+    """User A and what they own."""
+
+    http: httpx2.AsyncClient
+    ids: dict[str, str]  # path parameter name -> A's value
+    plan: dict[str, Any]
+
+    async def snapshot(self) -> list[Any]:
+        """Everything A can see of their own data, to compare before and after B's calls."""
+        ids = self.ids
+        paths = [
+            f"/api/v1/plans/{ids['plan_id']}",
+            f"/api/v1/plans/{ids['plan_id']}/revisions",
+            f"/api/v1/sessions/{ids['session_id']}",
+            f"/api/v1/exercises/{ids['slug']}",
+            f"/api/v1/progress/exercises/{ids['slug']}",
+            "/api/v1/plans",
+            "/api/v1/sessions",
+        ]
+        answers = []
+        for path in paths:
+            response = await self.http.get(path)
+            assert response.status_code == 200, (path, response.text)
+            answers.append(response.json())
+        return answers
+
+    def markers(self) -> list[str]:
+        """Strings that only A's data contains."""
+        return [*self.ids.values(), CUSTOM_NAME, "owner@example.org"]
+
+
+@pytest.fixture
+async def owner(signed_in_client: SignedInClient) -> Owner:
+    http = await signed_in_client("owner@example.org")
+    exercise = await http.post("/api/v1/exercises", json=CUSTOM_EXERCISE)
+    assert exercise.status_code == 201, exercise.text
+    slug = exercise.json()["slug"]
+
+    plan = await create_plan(http, plan_document(name="Owner plan"))
+    session_id = await log_session(http, plan, MONDAY, [("60", 8), ("60", 8)])
+    # One set of the custom exercise, so A has progress history for it too.
+    await sync(
+        http,
+        sets=[
+            set_payload(
+                session_id,
+                slug=slug,
+                item_id="a-row",
+                index=5,
+                started_at=MONDAY + timedelta(minutes=40),
+            )
+        ],
+    )
+    ids = {
+        "plan_id": plan["id"],
+        "revision_id": plan["revision_id"],
+        "session_id": session_id,
+        "slug": slug,
+    }
+    return Owner(http=http, ids=ids, plan=plan)
+
+
+@pytest.fixture
+async def intruder(signed_in_client: SignedInClient) -> httpx2.AsyncClient:
+    return await signed_in_client("intruder@example.org")
+
+
+def bodies(owner: Owner) -> dict[tuple[str, str], dict[str, Any]]:
+    """Well-formed bodies, so that only ownership can be the reason for refusing B."""
+    return {
+        ("PATCH", "/api/v1/plans/{plan_id}"): {
+            "base_revision_id": owner.ids["revision_id"],
+            "ops": [{"op": "update", "id": "day-a", "fields": {"name": "Taken over"}}],
+        },
+        ("POST", "/api/v1/plans/{plan_id}/revisions/{revision_id}/undo"): {"mode": "only_this"},
+        ("PUT", "/api/v1/exercises/{slug}"): {**CUSTOM_EXERCISE, "name": "Taken over"},
+    }
+
+
+def url_for(route: ApiRoute, ids: dict[str, str]) -> str:
+    path = route.path
+    for name in route.path_params:
+        assert name in ids, f"{route}: add A's value for {{{name}}} to the owner fixture"
+        path = path.replace(f"{{{name}}}", ids[name])
+    return path
+
+
+@pytest.mark.parametrize("route", WITH_PATH_ID, ids=str)
+async def test_other_users_ids_are_not_found(
+    owner: Owner, intruder: httpx2.AsyncClient, route: ApiRoute
+) -> None:
+    body = None
+    if route.has_body:
+        known = bodies(owner)
+        assert (route.method, route.path) in known, f"{route}: add a well-formed body to bodies()"
+        body = known[(route.method, route.path)]
+    before = await owner.snapshot()
+
+    response = await intruder.request(route.method, url_for(route, owner.ids), json=body)
+
+    assert response.status_code == 404, response.text
+    assert await owner.snapshot() == before
+
+
+@pytest.mark.parametrize("route", LISTINGS, ids=str)
+async def test_listings_show_only_the_callers_data(
+    owner: Owner, intruder: httpx2.AsyncClient, route: ApiRoute
+) -> None:
+    response = await intruder.get(route.path)
+
+    assert response.status_code == 200, response.text
+    leaked = [marker for marker in owner.markers() if marker in response.text]
+    assert leaked == []
+
+
+async def test_the_owner_sees_the_markers_in_their_own_listings(owner: Owner) -> None:
+    """Guards the listing check: the markers must show up where A looks, or their absence
+    from B's answers would prove nothing."""
+    for path, marker in [
+        ("/api/v1/plans", owner.ids["plan_id"]),
+        ("/api/v1/sessions", owner.ids["session_id"]),
+        ("/api/v1/progress/exercises", owner.ids["slug"]),
+        ("/api/v1/auth/me", "owner@example.org"),
+    ]:
+        assert marker in (await owner.http.get(path)).text, path
+
+
+def test_every_authenticated_write_is_covered() -> None:
+    """A write route without a path id must be reviewed and placed in one of the two lists."""
+    writes = {
+        (route.method, route.path)
+        for route in AUTHENTICATED
+        if route.method != "GET" and not route.path_params
+    }
+
+    assert writes == CALLER_SCOPED_WRITES | WRITES_WITH_IDS_IN_BODY
+
+
+async def test_prepare_with_another_users_plan_is_not_found(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    response = await intruder.post(
+        "/api/v1/workouts/prepare", json={"plan_id": owner.ids["plan_id"], "workout_id": "day-a"}
+    )
+
+    assert response.status_code == 404
+
+
+async def test_sync_cannot_touch_another_users_session_or_plan(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    before = await owner.snapshot()
+    # B reuses A's session id (with a newer edit time), names A's plan, and logs a set into
+    # A's session.
+    hijack = session_payload(
+        owner.plan,
+        started_at=MONDAY,
+        session_id=owner.ids["session_id"],
+        updated_at=MONDAY + timedelta(days=1),
+    ) | {"plan_id": None, "plan_revision_id": None}
+    foreign_plan = session_payload(owner.plan, started_at=MONDAY + timedelta(days=2))
+    stray_set = set_payload(owner.ids["session_id"], started_at=MONDAY + timedelta(minutes=10))
+
+    result = await sync(intruder, [hijack, foreign_plan], [stray_set])
+
+    assert result["accepted_ids"] == []
+    codes = {item["id"]: item["code"] for item in result["rejected"]}
+    assert codes == {
+        hijack["id"]: "id_conflict",
+        foreign_plan["id"]: "unknown_plan",
+        stray_set["id"]: "unknown_session",
+    }
+    assert await owner.snapshot() == before

@@ -1,0 +1,145 @@
+# Architecture
+
+GymTracker is one Python service (FastAPI) with one PostgreSQL database, and a React web app
+that installs as a PWA and keeps working offline. In production all of it runs in three
+containers on the owner's VPS, behind a shared edge web server. Why this shape:
+[ADR 0001](adr/0001-python-backend-react-pwa.md).
+
+## Stage 1 in one picture
+
+```mermaid
+flowchart LR
+  subgraph device["Phone or desktop browser"]
+    ui["React PWA<br/>screens, i18n catalogues"]
+    sw["Service worker<br/>app shell only"]
+    idb[("IndexedDB<br/>sets not yet synced")]
+    ui --- idb
+    ui --- sw
+  end
+
+  subgraph vps["VPS in Frankfurt (shared with another app)"]
+    edge["Edge Caddy<br/>/opt/edge: TLS, ports 80/443"]
+    subgraph gt["compose project gymtracker"]
+      web["web: Caddy<br/>built PWA, /media, security headers"]
+      api["api: FastAPI, one uvicorn worker<br/>auth, plans, training rules, sync, progress, demo"]
+      db[("postgres + pgvector<br/>row-level security")]
+      media[("media volume<br/>exercise pictures")]
+    end
+    backup["nightly backup.sh<br/>pg_dump | age (public key)"]
+  end
+
+  google["Google sign-in<br/>(OpenID Connect)"]
+  mail["Email provider<br/>(SMTP, sign-in links)"]
+  mac["Owner's Mac<br/>pulls encrypted dumps,<br/>holds the private key"]
+  ci["GitHub Actions<br/>check, security, e2e, docker, deploy"]
+  ghcr["ghcr.io images"]
+
+  ui -- "HTTPS /api/v1, cookie + X-CSRF-Token" --> edge
+  edge -- "edge network, alias gymtracker-web" --> web
+  web -- "/api/*" --> api
+  web --- media
+  api -- "as gymtracker_app (no BYPASSRLS)" --> db
+  api --> google
+  api --> mail
+  db --> backup --> mac
+  ci --> ghcr
+  ci -- "SSH deploy key: remote-deploy.sh" --> gt
+  ghcr --> gt
+```
+
+Only `web` joins the shared `edge` network; `api` and `postgres` sit on the app's own network
+and publish no ports (spec §16). TLS ends at the edge Caddy. Details and commands:
+[`deploy/README.md`](../deploy/README.md).
+
+## Inside the API
+
+`backend/src/gymtracker/` is split by what the code is about, not by layer:
+
+| Module | What it owns |
+|---|---|
+| `auth/` | Emailed sign-in links, Google sign-in, sessions and their cookie, CSRF |
+| `users/` | Settings, terms, health-data consent, export, account deletion |
+| `exercises/` | The library (seeded from free-exercise-db plus our own rehab exercises), search, custom exercises |
+| `plans/` | The plan document, id-addressed operations, revisions and undo ([ADR 0003](adr/0003-plans-as-documents.md)), time prediction for a plan |
+| `training/` | Pure rules with no database: rounding to increments, warm-ups, estimated one-rep max, double progression, time prediction, weekly sets |
+| `workouts/` | Preparing today's workout, offline sync (idempotent, newest edit wins), finishing and the summary |
+| `progress/` | Per-exercise series, records and the weekly overview |
+| `demo/` | Private demo copies with invented history, expiring after 24 hours |
+| `audit/` | The append-only security log |
+| `db/` | Engine, the per-request transaction that sets the user for row-level security, database roles |
+| `ratelimit.py`, `clientip.py`, `body_limit.py`, `errors.py` | Cross-cutting: rate limits ([ADR 0002](adr/0002-single-process-rate-limits.md)), the trusted client address, body size cap, one error shape |
+
+Every request that acts for a user opens one transaction and sets `app.user_id` for it alone
+(`set_config(..., true)`), so PostgreSQL's row-level security applies on top of the
+application's own checks. The shared exercise library (rows with no owner) is readable by
+everyone but writable only by the owner role that seeds it (migration
+`0006_shared_rows_read_only.py`). The training rules in `training/` are plain functions, tested on
+their own, and shared by plans, sync, progress and the demo generator.
+
+## Inside the web app
+
+`frontend/src/` follows the screens: `features/today`, `workout` (Lift and Rest), `plan`
+(editor, desktop workspace, history and undo), `exercises`, `progress`, `settings`, `privacy`,
+`auth`. `api/` holds the typed client generated from the API's OpenAPI schema (`make gen-api`).
+`offline/` is the IndexedDB queue and the sync loop: a set is saved on the device first, then
+sent in batches with a client-generated id, so a retry never stores it twice. `components/charts`
+holds the hand-built SVG chart with its table view. Design tokens live in one file,
+`styles/tokens.css` (spec §10).
+
+## How a set is logged offline
+
+```mermaid
+sequenceDiagram
+  participant U as Person
+  participant W as Web app
+  participant Q as IndexedDB queue
+  participant A as API /sync
+  participant P as PostgreSQL
+  U->>W: Set done
+  W->>Q: save set (client id, updated_at)
+  W-->>U: rest timer starts at once
+  loop while something is pending and online
+    W->>A: POST /api/v1/sync (up to 500 sets)
+    A->>P: upsert per set id, newest updated_at wins, other users' ids refused
+    A-->>W: accepted / conflicts
+    W->>Q: mark synced or re-queue
+  end
+```
+
+## Connections
+
+Every network connection the production system makes or accepts (ASVS 13.1.1). Nothing else is
+allowed to reach the API or the database.
+
+| From → to | Protocol | Authenticated by | Why |
+|---|---|---|---|
+| Browser → edge Caddy | HTTPS (TLS 1.2+), HSTS | session cookie + CSRF header for API writes | Everything the person does |
+| edge Caddy → `web` | HTTP on the shared `edge` Docker network | nothing (network only; the edge's address is the only one whose forwarded addresses are believed) | Routing by host name |
+| `web` → `api` | HTTP on the app network | nothing (network only) | `/api/*` |
+| `api` → `postgres` | PostgreSQL on the app network | role `gymtracker_app` and its password | Data; row-level security applies |
+| `api` → Google | HTTPS | OAuth client id and secret | "Continue with Google" only |
+| `api` → email provider | SMTP with STARTTLS (port 587) | SMTP user and password | Sign-in links |
+| GitHub Actions → server | SSH as `deploy` | GymTracker's own deploy key, pinned host key | Deploys |
+| server → ghcr.io | HTTPS | the deploy job's short-lived GitHub token | Pulling images |
+| owner's Mac → server | SSH as `ubuntu` | the owner's key | Pulling encrypted backups |
+
+## Logs
+
+Where logs go and what they hold (ASVS 16.1.1, 16.2.3). Neither ever contains health details,
+sign-in links or tokens (`.semgrep.yml` rule `gymtracker-no-secrets-or-health-in-logs`,
+`test_token_not_in_logs`).
+
+| Log | Where | What | Kept |
+|---|---|---|---|
+| Security log (`audit_log` table) | PostgreSQL, so also in the encrypted backups | sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored: when, which account id, a target id | Kept; on account deletion the entries lose the link to the person. The API's role can add entries but never change or delete them |
+| Plan history (`plan_revisions`) | PostgreSQL | every plan change: operations, snapshot, who and when | As long as the plan |
+| API process log | the `api` container's standard output, kept by Docker on the server | uvicorn's request lines (client IP, method, path, status), startup, unexpected errors by type | Until the container is recreated (every deploy); no size cap yet: follow-up F-P1 |
+| Web server log | the `web` container's standard output | Caddy start-up and errors (no request log) | As above |
+| Backup job | `journalctl -u gymtracker-backup.service` on the server | start, finish, failures | systemd journal rotation |
+
+## Decisions
+
+- [0001](adr/0001-python-backend-react-pwa.md) Python backend with a React PWA
+- [0002](adr/0002-single-process-rate-limits.md) In-memory rate limits in a single process
+- [0003](adr/0003-plans-as-documents.md) Plans as validated documents, changed only through id-addressed ops
+- [0004](adr/0004-record-markers-contrast.md) Personal-record markers: sand fill with a dusk-blue ring

@@ -1,0 +1,18 @@
+# Trivy findings accepted after review (deploy/scan-image.sh; CI `docker` job and the weekly scan).
+# Each entry names why it cannot be reached in GymTracker and expires, so it is reviewed again.
+# Only add a finding here when no fixed release exists yet; otherwise update the image.
+vulnerabilities:
+  - id: CVE-2026-116591
+    paths: ["usr/bin/caddy"]
+    statement: >-
+      klauspost/compress zstd: denial of service on crafted zstd *input*. Our Caddy only
+      compresses responses (encode zstd); it never decompresses request bodies. No Caddy release
+      with the fixed module yet (2.11.9 is the newest on 2026-12-11).
+    expired_at: 2027-01-15
+  - id: CVE-2026-78661
+    paths: ["usr/bin/caddy"]
+    statement: >-
+      golang.org/x/net/html: denial of service on crafted HTML input. Our Caddyfile parses no
+      HTML (no templates, no markdown); it serves files and proxies the API. No Caddy release
+      with the fixed module yet (2.11.9 is the newest on 2026-12-11).
+    expired_at: 2027-01-15

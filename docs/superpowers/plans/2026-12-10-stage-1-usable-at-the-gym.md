@@ -772,7 +772,7 @@ All functions are pure, using `Decimal` for kg, and have no database access.
   - `trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1` on both built images (in the `docker` job).
 - `weekly-security.yml` (cron Mon 06:00 UTC + manual): the same audits on `main` plus Trivy on `ghcr.io/tiserrr/gymtracker-{api,web}:latest-deployed`. On failure it opens an issue labelled `security`.
 - Dependabot: weekly for `uv`, `npm` (pnpm), `github-actions` and `docker`.
-- `docs/security/asvs-stage-1.md`: the ASVS 4.0 level 2 checklist for chapters V2 (auth), V3 (sessions), V4 (access control), V5 (validation), V7 (logging), V8 (data protection), V9 (communications), V13 (API) and V14 (config). Each row is marked done, N/A or follow-up, with evidence (test name or file).
+- `docs/security/asvs-stage-1.md`: the OWASP ASVS 5.0 level 2 checklist for the chapters Authentication, Session Management, Authorization, Validation and Business Logic, Web Frontend Security, API and Web Service, Security Logging and Error Handling, Data Protection, Secure Communication and Configuration. Each row is marked done, N/A or follow-up, with evidence (test name or file).
 
 - [ ] **Step 1: Write failing tests:** the inventory and cross-user suites as above; `test_docs_disabled_in_prod`; `test_api_no_store_header`.
 - [ ] **Step 2:** Run. Expected: FAIL (at least the prod docs and header checks).

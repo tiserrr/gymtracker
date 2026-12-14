@@ -6,4 +6,20 @@ __pycache__/
 .venv/
 node_modules/
 dist/
+dist-e2e/
 .DS_Store
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+playwright-report/
+test-results/
+coverage/
+
+# Downloaded exercise images (seeded into the media directory)
+/media/
+
+# Hypothesis example database (local replay cache, never committed)
+.hypothesis/
+
+# Intermediate file of `make gen-api`
+/frontend/openapi.json
