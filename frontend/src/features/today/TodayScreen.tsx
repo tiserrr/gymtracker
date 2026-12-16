@@ -237,8 +237,10 @@ function RestDay({ planId, active }: { planId: string; active: string | null }) 
   );
 }
 
-function NoPlan() {
+/** No plan yet, or the active one was deleted: a workout still going on can be resumed. */
+function NoPlan({ active }: { active: string | null }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const tryIt = useMutation({ mutationFn: tryReferencePlan });
   return (
     <Page title={t("nav.today")} aside={<SettingsLink />}>
@@ -247,7 +249,17 @@ function NoPlan() {
         body={t("today.no_plan_body")}
         action={
           <div className="today__start">
-            <Link to="/plan" className={buttonClass("main")}>
+            {active && (
+              <Button
+                variant="main"
+                onClick={() =>
+                  navigate({ to: "/workout/$sessionId", params: { sessionId: active } })
+                }
+              >
+                {t("today.resume")}
+              </Button>
+            )}
+            <Link to="/plan" className={buttonClass(active ? "secondary" : "main")}>
               {t("today.create_plan")}
             </Link>
             <Button busy={tryIt.isPending} onClick={() => tryIt.mutate()}>
@@ -314,8 +326,8 @@ export function TodayScreen() {
     );
   }
   const planId = today.data.plan_id;
-  if (!planId) return <NoPlan />;
   const active = today.data.active_session_id ?? activeLocal;
+  if (!planId) return <NoPlan active={active} />;
   if (today.data.workouts.length === 0) return <RestDay planId={planId} active={active} />;
   return <PlannedToday today={today.data} planId={planId} active={active} />;
 }

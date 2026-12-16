@@ -1,15 +1,26 @@
 // /progress, the stage 1 version (spec §9.7; the full dashboard is stage 4): workouts done
-// against planned for the last 8 weeks, and every exercise trained with its latest value,
+// against planned for up to 8 weeks, the latest workouts (each can be deleted), and every exercise trained with its latest value,
 // each opening its own chart.
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { meQuery, overviewQuery, type TrainedExercise, trainedExercisesQuery } from "../../api/queries";
+import {
+  deleteSession,
+  meQuery,
+  type Overview,
+  overviewQuery,
+  type TrainedExercise,
+  trainedExercisesQuery,
+} from "../../api/queries";
+import { Button } from "../../components/Button";
 import { calendarDay, formatAxisDate } from "../../components/charts/dates";
+import { ConfirmDelete, DeletedNote } from "../../components/ConfirmDelete";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
+import { roundedMinutes } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { Page } from "../placeholders/Page";
 import { slugWords } from "../plan/format";
@@ -22,7 +33,10 @@ export function ProgressScreen() {
   return (
     <Page title={t("nav.progress")}>
       <div className="progress-overview">
-        <WeeklyWorkouts />
+        <div className="progress-overview__workouts">
+          <WeeklyWorkouts />
+          <RecentWorkouts />
+        </div>
         <TrainedList />
       </div>
     </Page>
@@ -33,7 +47,10 @@ export function ProgressScreen() {
 function WeeklyWorkouts() {
   const { t, i18n } = useTranslation();
   const overview = useQuery(overviewQuery(WEEKS));
-  const weeks = overview.data?.weeks ?? [];
+  // The server leaves out the weeks before the first workout; with none yet, there is nothing
+  // to compare, so one line says what will be here.
+  const none = overview.data?.recent_sessions.length === 0;
+  const weeks = none ? [] : (overview.data?.weeks ?? []);
   // The longest bar is the biggest number in the table; at least 1, so no division by zero.
   const most = Math.max(1, ...weeks.flatMap((w) => [w.done, w.planned]));
 
@@ -43,6 +60,7 @@ function WeeklyWorkouts() {
         {t("progress.workouts_heading")}
       </h2>
       {overview.isError && <ErrorState body={t("errors.network")} onRetry={() => void overview.refetch()} />}
+      {none && <p className="mute">{t("progress.no_weeks_body")}</p>}
       {weeks.length > 0 && (
         <table className="weeks__table">
           <caption className="visually-hidden">{t("progress.workouts_caption")}</caption>
@@ -77,6 +95,71 @@ function WeeklyWorkouts() {
             ))}
           </tbody>
         </table>
+      )}
+    </section>
+  );
+}
+
+type RecentWorkout = Overview["recent_sessions"][number];
+
+/** The latest finished workouts, each with a way to delete it (a test one, say). */
+function RecentWorkouts() {
+  const { t, i18n } = useTranslation();
+  const overview = useQuery(overviewQuery(WEEKS));
+  const [asking, setAsking] = useState<RecentWorkout | null>(null);
+  const [deleted, setDeleted] = useState<RecentWorkout | null>(null);
+  const recent = overview.data?.recent_sessions ?? [];
+  const label = (workout: RecentWorkout) => ({
+    name: workout.workout_name,
+    date: formatAxisDate(calendarDay(workout.date), i18n.language),
+  });
+
+  if (recent.length === 0 && !deleted && !asking) return null;
+  return (
+    <section className="trained" aria-labelledby="recent-heading">
+      <h2 id="recent-heading" className="section-title">
+        {t("progress.recent_heading")}
+      </h2>
+      {deleted && <DeletedNote key={deleted.id} name={deleted.workout_name} />}
+      <ul className="trained__list">
+        {recent.map((workout) => (
+          <li key={workout.id} className="recent__row">
+            <span>
+              <b>{workout.workout_name}</b>
+              <small className="mute num">
+                {workout.duration_s === null
+                  ? label(workout).date
+                  : t("progress.date_and_time", {
+                      date: label(workout).date,
+                      minutes: roundedMinutes(workout.duration_s),
+                    })}
+              </small>
+            </span>
+            <Button
+              variant="quiet"
+              aria-label={t("progress.delete_named", label(workout))}
+              onClick={() => {
+                setDeleted(null);
+                setAsking(workout);
+              }}
+            >
+              {t("delete.button")}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {asking && (
+        <ConfirmDelete
+          question={t("progress.delete_question", label(asking))}
+          body={t("progress.delete_body")}
+          confirmLabel={t("progress.delete_confirm")}
+          remove={() => deleteSession(asking.id)}
+          onClose={() => setAsking(null)}
+          onDeleted={() => {
+            setDeleted(asking);
+            setAsking(null);
+          }}
+        />
       )}
     </section>
   );

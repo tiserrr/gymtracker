@@ -297,6 +297,12 @@
     "failed": "Some changes could not be synced",
     "unsaved": "Could not save on this phone"
   },
+  "delete": {
+    "button": "Delete",
+    "keep": "Keep",
+    "done": "Deleted {{name}}.",
+    "failed": "Could not delete it. Check your connection and try again."
+  },
   "sign_out": {
     "unsynced_one": "{{count}} set has not reached the server yet. Signing out deletes it from this phone.",
     "unsynced_other": "{{count}} sets have not reached the server yet. Signing out deletes them from this phone.",
@@ -313,6 +319,11 @@
     "first_body": "Start with an empty plan: add workouts, then exercises from the library.",
     "active": "Active",
     "make_active": "Make active",
+    "delete_named": "Delete {{name}}",
+    "delete_question": "Delete {{name}}?",
+    "delete_body": "Workouts you logged with it stay in your progress.",
+    "delete_active_body": "This is your active plan, so Today will have no workout until you pick another one. Workouts you logged with it stay in your progress.",
+    "delete_confirm": "Delete plan",
     "load_failed": "This plan could not be loaded. Check your connection and try again.",
     "week_summary_one": "{{count}} workout, {{minutes}} min",
     "week_summary_other": "{{count}} workouts, {{minutes}} min",
@@ -511,7 +522,14 @@
   },
   "progress": {
     "workouts_heading": "Workouts done",
-    "workouts_caption": "Workouts done against planned, last 8 weeks",
+    "workouts_caption": "Workouts done against planned, by week",
+    "no_weeks_body": "Your weeks appear here after your first finished workout.",
+    "recent_heading": "Latest workouts",
+    "date_and_time": "{{date}}, {{minutes}} min",
+    "delete_named": "Delete {{name}}, {{date}}",
+    "delete_question": "Delete {{name}} from {{date}}?",
+    "delete_body": "Its sets and records go too. This cannot be undone.",
+    "delete_confirm": "Delete workout",
     "week": "Week",
     "week_of": "Week of {{date}}",
     "done": "Done",
