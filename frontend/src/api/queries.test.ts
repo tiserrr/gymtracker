@@ -9,6 +9,8 @@ import { benchWorkout } from "../test/workoutFixtures";
 import { ApiErrorClass, ME_KEY, setQueryClient } from "./client";
 import {
   deleteAccount,
+  deletePlan,
+  deleteSession,
   type ExerciseProgress,
   exerciseProgressQuery,
   meQuery,
@@ -244,4 +246,49 @@ test("a server error on sign-out is reported, and this device is still cleared",
   const failed = await signOut().catch((error: unknown) => error);
   expect(failed).toBeInstanceOf(ApiErrorClass);
   expect(await everythingStored()).toBe("[[],[],[],[]]");
+});
+
+test("a deleted workout leaves this device too, so a later sync cannot bring it back", async () => {
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
+  await saveSession(state);
+  await saveSet("s-1", state.sets["set-1"]!);
+  const order: string[] = [];
+  stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "POST /api/v1/sync": () => {
+      order.push("sync");
+      return json({ accepted_ids: ["s-1", "set-1"], rejected: [] });
+    },
+    "DELETE /api/v1/sessions/s-1": () => {
+      order.push("delete");
+      return new Response(null, { status: 204 });
+    },
+  });
+
+  await deleteSession("s-1");
+
+  expect(order).toEqual(["sync", "delete"]); // nothing left waiting that could recreate it
+  expect(await loadSession("s-1")).toBeNull();
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("a workout already deleted elsewhere counts as deleted", async () => {
+  stubFetch({
+    "DELETE /api/v1/sessions/s-9": () => json({ error: { code: "session_not_found" } }, 404),
+  });
+
+  await expect(deleteSession("s-9")).resolves.toBeUndefined();
+});
+
+test("deleting a plan drops it from the cache and asks for today again", async () => {
+  stubFetch({ "DELETE /api/v1/plans/p-1": () => new Response(null, { status: 204 }) });
+  client.setQueryData(["plans", "p-1"], { id: "p-1" });
+  client.setQueryData(todayQuery.queryKey, { plan_id: "p-1", workouts: [], active_session_id: null });
+
+  await deletePlan("p-1");
+
+  expect(client.getQueryData(["plans", "p-1"])).toBeUndefined();
+  expect(client.getQueryState(todayQuery.queryKey)?.isInvalidated).toBe(true);
 });

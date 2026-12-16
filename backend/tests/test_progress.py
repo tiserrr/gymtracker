@@ -430,7 +430,7 @@ async def test_overview_done_vs_planned(signed_in_client: SignedInClient, clock:
     body = await overview(http, weeks=3)
 
     assert body["weeks"] == [
-        {"week_start": "2026-11-23", "done": 0, "planned": 3},
+        # Nothing for 2026-11-23: the weeks start with the first finished workout's week.
         {"week_start": "2026-11-30", "done": 1, "planned": 3},
         {"week_start": "2026-12-07", "done": 2, "planned": 3},
     ]
@@ -447,7 +447,48 @@ async def test_overview_without_active_plan_plans_nothing(
     http = await signed_in_client("ada@example.org")
     body = await overview(http, weeks=2)
 
-    assert [w["planned"] for w in body["weeks"]] == [0, 0]
+    assert [w["planned"] for w in body["weeks"]] == [0]
+    assert body["recent_sessions"] == []
+
+
+async def test_overview_shows_no_weeks_before_the_first_workout(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    clock.current = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+    async def week_starts() -> list[str]:
+        return [w["week_start"] for w in (await overview(http, weeks=3))["weeks"]]
+
+    assert await week_starts() == ["2026-12-07"]  # a new account: only this week
+    # A week without a workout after the first one still counts.
+    test_workout = await log_session(http, plan, MONDAY - timedelta(weeks=2), [("60", 8)])
+    assert await week_starts() == ["2026-11-23", "2026-11-30", "2026-12-07"]
+    # An older first workout does not widen the window that was asked for.
+    await log_session(http, plan, MONDAY - timedelta(weeks=6), [("60", 8)])
+    assert await week_starts() == ["2026-11-23", "2026-11-30", "2026-12-07"]
+
+    assert (await http.delete(f"/api/v1/sessions/{test_workout}")).status_code == 204
+    body = await overview(http, weeks=3)
+    assert [w["done"] for w in body["weeks"]] == [0, 0, 0]
+
+
+async def test_deleted_workout_leaves_progress(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    clock.current = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    session = await log_session(http, plan, MONDAY, [("60", 8)])
+    assert len((await progress(http, SQUAT))["points"]) == 1
+
+    assert (await http.delete(f"/api/v1/sessions/{session}")).status_code == 204
+
+    assert (await progress(http, SQUAT))["points"] == []
+    assert (await http.get(TRAINED_URL)).json() == []
+    body = await overview(http, weeks=2)
+    assert [w["done"] for w in body["weeks"]] == [0]
     assert body["recent_sessions"] == []
 
 
@@ -481,7 +522,7 @@ async def test_overview_weeks_follow_the_user_timezone(
     helsinki = await overview(http, weeks=2)
 
     assert [w["done"] for w in utc_weeks] == [1, 0]
-    assert [w["done"] for w in helsinki["weeks"]] == [0, 1]
+    assert [(w["week_start"], w["done"]) for w in helsinki["weeks"]] == [("2026-12-07", 1)]
     assert helsinki["recent_sessions"][0]["date"] == "2026-12-07"
 
 
@@ -506,6 +547,5 @@ async def test_other_users_sessions_never_counted(
 
     assert ada_exercise["points"] == []
     assert ada_exercise["records"]["heaviest"] is None
-    assert [w["done"] for w in ada_overview["weeks"]] == [0, 0]
-    assert [w["planned"] for w in ada_overview["weeks"]] == [0, 0]
+    assert [(w["done"], w["planned"]) for w in ada_overview["weeks"]] == [(0, 0)]
     assert ada_overview["recent_sessions"] == []

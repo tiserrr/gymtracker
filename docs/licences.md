@@ -49,7 +49,7 @@ distribute.
 | Python (`python:3.13-slim`) | digest in `deploy/api.Dockerfile` | PSF-2.0 (Debian base: mixed free licences) | Runs in production: the API image |
 | uv (`ghcr.io/astral-sh/uv`) | `0.12.21`, digest in `deploy/api.Dockerfile` | MIT or Apache-2.0 | Build only: installs the API's packages; not in the final image |
 | Node.js (`node:22-slim`) | digest in `deploy/web.Dockerfile` | MIT | Build only: builds the web app; not in the final image |
-| Caddy (`caddy:2-alpine`) | digest in `deploy/web.Dockerfile` (2.11.9) | Apache-2.0 | Runs in production: the web image |
+| Caddy (`caddy:2-alpine`, with the binary built from source: `deploy/caddy`) | digest in `deploy/web.Dockerfile`, versions in `deploy/caddy/go.mod` (2.11.9) | Apache-2.0 | Runs in production: the web image |
 | PostgreSQL with pgvector (`pgvector/pgvector:pg17`) | digest in `deploy/docker-compose.yml` | PostgreSQL Licence (both PostgreSQL and the pgvector extension) | Runs in production: the database; also dev, CI and the restore drill |
 | Mailpit (`axllent/mailpit`) | not pinned (follow-up) | MIT | Dev and CI only: catches sign-in emails |
 | Trivy (`aquasec/trivy`) | `0.77.0`, digest in `deploy/scan-image.sh` | Apache-2.0 | CI and the weekly scan: scans our images |
