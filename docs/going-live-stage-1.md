@@ -31,7 +31,7 @@ Placeholders: `<server>` is the server's address, `<domain>` GymTracker's host n
    shown. Runbook step 2.
 3. Backups, runbook step 3:
    - [ ] **You:** generate the age key pair on the Mac
-     (`age-keygen -o ~/.config/gymtracker/backup.key`) and keep an offline copy of the key.
+     (`age-keygen -pq=false -o ~/.config/gymtracker/backup.key`) and keep an offline copy of the key.
    - [ ] **Claude — run with the owner present:** the backup recipient (the public key),
      `/var/backups/gymtracker` (setgid 2750) and the systemd timer.
    - [ ] **You:** turn on the VPS provider's backups if they are not on yet, and note how long
@@ -65,10 +65,9 @@ Placeholders: `<server>` is the server's address, `<domain>` GymTracker's host n
 
 ## Dates to know
 
-- **2027-01-15:** the two accepted Trivy findings for Caddy 2.11.9 in `.trivyignore.yaml`
-  expire. From that day the `docker` job and the weekly scan fail **by design** until the web
-  image moves to a Caddy release with the fixes, or the exceptions are reviewed again with a
-  reason and a new date (follow-up F-S9).
+- None fixed. The Caddy scan exceptions that expired on 2027-01-15 are gone: the web image builds
+  Caddy with patched libraries (`deploy/caddy`). When Dependabot proposes a newer Caddy, check
+  whether the official binary passes the scan and the build stage can go (follow-up F-S9).
 
 ## Stage 1 coverage check (spec §6)
 
