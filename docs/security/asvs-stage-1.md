@@ -44,7 +44,7 @@ with an id each (F-…); the rows below name them.
 | F-S6 | low | Mailpit and pgvector are not pinned by digest in CI, dev and `restore-check.sh` (15.2) |
 | F-S7 | low | The backup timer has no failure alert on the server; the Mac's 2-day staleness check is the only alarm |
 | F-S8 | low | After a failed `up --wait` the unhealthy new containers keep running until a re-run or rollback |
-| F-S9 | low | Trivy and gitleaks run by `docker run`, so Dependabot does not bump them; the two Caddy exceptions in `.trivyignore.yaml` expire 2027-01-15 |
+| F-S9 | low | Trivy and gitleaks run by `docker run`, so Dependabot does not bump them; the web image builds its own patched Caddy (`deploy/caddy`) until an official release has the fixes |
 | F-S10 | low | The cross-user suite checks the 404 status but not the error code |
 | F-S11 | low | Two bare `# nosemgrep` comments do not name the rule they silence |
 
