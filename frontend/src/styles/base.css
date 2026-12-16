@@ -1820,6 +1820,17 @@ select {
   font-weight: var(--weight-bold);
 }
 
+.plan-list__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.deleted-note {
+  margin: 0 0 var(--space-3);
+}
+
 .plan-list__active {
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
@@ -2604,6 +2615,12 @@ select {
   gap: var(--space-8);
 }
 
+.progress-overview__workouts {
+  display: grid;
+  gap: var(--space-8);
+  align-content: start;
+}
+
 .weeks,
 .trained {
   display: grid;
@@ -2668,6 +2685,7 @@ select {
 }
 
 .trained__link,
+.recent__row,
 .exercises__link {
   display: flex;
   justify-content: space-between;
@@ -2680,6 +2698,7 @@ select {
 }
 
 .trained__link > span:first-child,
+.recent__row > span:first-child,
 .exercises__link {
   display: grid;
 }
@@ -2690,11 +2709,13 @@ select {
 }
 
 .trained__link b,
+.recent__row b,
 .exercises__link b {
   font-weight: var(--weight-medium);
 }
 
 .trained__link small,
+.recent__row small,
 .exercises__link .mute {
   font-size: var(--text-sm);
 }

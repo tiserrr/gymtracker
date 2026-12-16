@@ -3,7 +3,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { clearOfflineData, getMeta, rememberedUser, rememberUser, setMeta } from "../offline/db";
-import { dropAllHealthData, unsynced } from "../offline/queue";
+import { dropAllHealthData, forgetSession, hasUnsynced, unsynced } from "../offline/queue";
 import { syncer } from "../offline/sync";
 import { forgetPlanQueues } from "./planQueues";
 import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
@@ -279,6 +279,19 @@ export async function activatePlan(planId: string): Promise<PlanOut> {
   return plan;
 }
 
+/** Delete a plan. The server keeps the workouts logged with it, so progress is unchanged. */
+export async function deletePlan(planId: string): Promise<void> {
+  await deleteOnServer(`/api/v1/plans/${planId}`);
+  const client = getQueryClient();
+  client.removeQueries({ queryKey: planQuery(planId).queryKey });
+  client.removeQueries({ queryKey: ["prepare", planId] });
+  await Promise.all([
+    client.invalidateQueries({ queryKey: plansQuery.queryKey, exact: true }),
+    client.invalidateQueries({ queryKey: todayQuery.queryKey }),
+    client.invalidateQueries({ queryKey: ["progress", "overview"] }), // "planned" per week
+  ]);
+}
+
 /** Conflicts of undoing one revision: ids a later revision changed again (spec §9.2). */
 export function revisionConflicts(planId: string, revisionId: string): Promise<string[]> {
   return api<string[]>(`/api/v1/plans/${planId}/revisions/${revisionId}/conflicts`);
@@ -335,6 +348,32 @@ export const overviewQuery = (weeks = 8) =>
     queryFn: () => api<Overview>(`/api/v1/progress/overview?weeks=${weeks}`),
     staleTime: 60_000,
   });
+
+/** A DELETE where "not found" is fine: it was already deleted, say on another device. */
+async function deleteOnServer(path: string): Promise<void> {
+  try {
+    await api<void>(path, { method: "DELETE" });
+  } catch (error) {
+    if (!(error instanceof ApiErrorClass && error.status === 404)) throw error;
+  }
+}
+
+/**
+ * Delete a workout and its sets, on the server and on this device. Anything of it still waiting
+ * is sent first: a late sync would otherwise create the workout again.
+ */
+export async function deleteSession(sessionId: string): Promise<void> {
+  if (await hasUnsynced(sessionId)) await syncer.syncNow();
+  await deleteOnServer(`/api/v1/sessions/${sessionId}`);
+  await forgetSession(sessionId);
+  const client = getQueryClient();
+  // Today's next workout, "last time" and suggestions, and progress are all computed from it.
+  await Promise.all(
+    [["today"], ["local-workout"], ["prepare"], ["progress"]].map((queryKey) =>
+      client.invalidateQueries({ queryKey }),
+    ),
+  );
+}
 
 // ---- Settings
 

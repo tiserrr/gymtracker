@@ -64,6 +64,17 @@ test("without a plan, offers to create one or try the reference plan", async () 
   expect(screen.getByRole("button", { name: "Try the reference plan" })).toBeVisible();
 });
 
+test("without a plan, a workout still going on can be resumed", async () => {
+  renderToday({
+    plan_id: null,
+    workouts: [],
+    active_session_id: "00000000-0000-4000-8000-0000000000c1",
+  });
+
+  expect(await screen.findByRole("button", { name: "Resume" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Create your first plan" })).toBeVisible();
+});
+
 test("shows today's workout with its predicted time and what is in it", async () => {
   renderToday({
     plan_id: PLAN_ID,
