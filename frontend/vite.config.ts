@@ -74,6 +74,8 @@ export default defineConfig(({ mode }) => ({
         branches: 48,
         // Rule modules that must stay at 100% are listed here, one entry per file, e.g.
         // "src/training/week.ts": { lines: 100, branches: 100 },
+        "src/features/today/weekLine.ts": { lines: 100, branches: 100 },
+        "src/offline/upgrade.ts": { lines: 100, branches: 100 },
       },
     },
   },

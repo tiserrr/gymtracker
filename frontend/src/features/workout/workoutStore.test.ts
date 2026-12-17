@@ -12,6 +12,7 @@ import {
   migrateLegacyWorkouts,
   preparedWorkout,
   saveChange,
+  sessionWorkout,
   startWorkout,
 } from "./workoutStore";
 
@@ -53,6 +54,20 @@ test("a workout can start offline from the copy Today prepared", async () => {
   stubFetch({ "POST /api/v1/workouts/prepare": offline });
   expect(await preparedWorkout("plan-1", "w-a")).toEqual(benchWorkout());
   await expect(preparedWorkout("plan-1", "w-b")).rejects.toThrow();
+});
+
+test("a session's workout comes from this device's copy, else from the server", async () => {
+  await startWorkout(SESSION, "plan-1", benchWorkout());
+  stubFetch({}); // nothing may be fetched
+  const { id, name } = benchWorkout().session_template.workout;
+  expect(await sessionWorkout(SESSION)).toEqual({ id, name });
+
+  const other = "00000000-0000-4000-8000-0000000000c2";
+  stubFetch({
+    [`GET /api/v1/sessions/${other}`]: () =>
+      json({ id: other, workout_id: "w-c", workout_name: "Day C" }),
+  });
+  expect(await sessionWorkout(other)).toEqual({ id: "w-c", name: "Day C" });
 });
 
 test("workouts kept in localStorage by the previous version move to IndexedDB once", async () => {

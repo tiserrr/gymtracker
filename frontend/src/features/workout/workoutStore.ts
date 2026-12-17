@@ -258,3 +258,14 @@ export async function loadWorkout(sessionId: string): Promise<WorkoutState> {
   if (!detail.plan_id) throw new Error("session without a plan cannot be resumed");
   return restoreSession(detail, await preparedWorkout(detail.plan_id, detail.workout_id));
 }
+
+/** Which workout of the plan a session is: from this device's copy, else from the server. */
+export async function sessionWorkout(sessionId: string): Promise<{ id: string; name: string }> {
+  const local = await loadSession(sessionId);
+  if (local) {
+    const { id, name } = local.prepared.session_template.workout;
+    return { id, name };
+  }
+  const detail = await api<SessionDetail>(`/api/v1/sessions/${sessionId}`);
+  return { id: detail.workout_id, name: detail.workout_name };
+}

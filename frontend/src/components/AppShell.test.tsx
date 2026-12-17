@@ -20,7 +20,15 @@ function renderAppAt(path: string) {
   return router;
 }
 
-const noPlan = () => json({ plan_id: null, workouts: [], active_session_id: null });
+const noPlan = () =>
+  json({
+    plan_id: null,
+    workouts: [],
+    week: [],
+    next: null,
+    done_this_week: 0,
+    active_session_id: null,
+  });
 
 /** A signed-in user until they sign out; then the sign-in page can load. */
 function signedIn(extra: Partial<typeof fakeMe> = {}) {

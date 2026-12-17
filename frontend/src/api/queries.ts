@@ -5,6 +5,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { clearOfflineData, getMeta, rememberedUser, rememberUser, setMeta } from "../offline/db";
 import { dropAllHealthData, forgetSession, hasUnsynced, unsynced } from "../offline/queue";
 import { syncer } from "../offline/sync";
+import { readToday } from "../offline/upgrade";
 import { forgetPlanQueues } from "./planQueues";
 import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
 import type { components } from "./schema";
@@ -171,9 +172,10 @@ export const todayQuery = queryOptions({
       return today;
     } catch (error) {
       const kept = isNetworkError(error)
-        ? await getMeta<{ date: string; today: Today }>("today")
+        ? await getMeta<{ date: string; today: unknown }>("today")
         : undefined;
-      if (kept?.date === date) return kept.today;
+      // Kept perhaps by an older version of the app, without the fields added since.
+      if (kept?.date === date) return readToday(kept.today);
       throw error;
     }
   },

@@ -2,7 +2,7 @@
 import { QueryClient } from "@tanstack/react-query";
 
 import { createWorkout, reduce } from "../features/workout/workoutMachine";
-import { cachePrepared, db, rememberedUser } from "../offline/db";
+import { cachePrepared, db, rememberedUser, setMeta } from "../offline/db";
 import { counts, loadSession, saveSession, saveSet } from "../offline/queue";
 import { fakeMe, json, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
@@ -127,12 +127,34 @@ test("another user signing in on this device clears the previous user's data", a
 
 test("without signal, Today answers with what it said earlier the same day", async () => {
   client.setQueryData(ME_KEY, fakeMe);
-  const today = { plan_id: "plan-1", workouts: [], active_session_id: null };
+  const today = {
+    plan_id: "plan-1",
+    workouts: [],
+    week: [],
+    next: null,
+    done_this_week: 2,
+    active_session_id: null,
+  };
   stubFetch({ "GET /api/v1/today": () => json(today) });
   await client.fetchQuery(todayQuery);
 
   stubFetch({ "GET /api/v1/today": offline });
   expect(await client.fetchQuery({ ...todayQuery, staleTime: 0 })).toEqual(today);
+});
+
+test("without signal, a Today answer kept by an older version still opens", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC" }).format(new Date());
+  const old = { plan_id: "plan-1", workouts: [], active_session_id: null };
+  await setMeta("today", { date, today: old });
+
+  stubFetch({ "GET /api/v1/today": offline });
+  expect(await client.fetchQuery({ ...todayQuery, staleTime: 0 })).toEqual({
+    ...old,
+    week: [],
+    next: null,
+    done_this_week: 0,
+  });
 });
 
 test("signing out refuses while sets have not reached the server", async () => {

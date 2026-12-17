@@ -5,6 +5,8 @@ interface PageProps {
   title: string;
   /** One line under the title. */
   subtitle?: ReactNode;
+  /** A lighter line: under the subtitle on the phone, at the title's right on the desktop. */
+  aside?: ReactNode;
   /** Toolbar controls: top right, above the title on the phone, 20 from the top on desktop. */
   tools?: ReactNode;
   /** The way back (a link or button): top left on the phone, with the tools on desktop. */
@@ -31,7 +33,15 @@ function Loading() {
  * A signed-in screen in flat content (spec §2.3): a top row for the way back and the tools, the
  * large title, then the content. Styles in `styles/shell.css`.
  */
-export function Page({ title, subtitle, tools, back, loading = false, children }: PageProps) {
+export function Page({
+  title,
+  subtitle,
+  aside,
+  tools,
+  back,
+  loading = false,
+  children,
+}: PageProps) {
   return (
     <div className="frame">
       <div className="frame__top">
@@ -41,6 +51,7 @@ export function Page({ title, subtitle, tools, back, loading = false, children }
       <header className="frame__head">
         <h1 className="frame__title t-large">{title}</h1>
         {subtitle && <p className="frame__subtitle">{subtitle}</p>}
+        {aside && <p className="frame__aside">{aside}</p>}
       </header>
       <div className="frame__body">{loading ? <Loading /> : children}</div>
     </div>

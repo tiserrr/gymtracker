@@ -30,3 +30,14 @@ test("with to the whole row is one link", async () => {
   expect(await screen.findByText("Home marker")).toBeInTheDocument();
   expect(router.state.location.pathname).toBe("/");
 });
+
+test("the chosen row of a list is current", () => {
+  render(
+    <>
+      <Row title="Day B" onClick={() => {}} current />
+      <Row title="Day C" onClick={() => {}} />
+    </>,
+  );
+  expect(screen.getByRole("button", { name: "Day B" })).toHaveAttribute("aria-current", "true");
+  expect(screen.getByRole("button", { name: "Day C" })).not.toHaveAttribute("aria-current");
+});

@@ -11,9 +11,11 @@ interface RowProps {
   trailing?: ReactNode;
   to?: LinkProps;
   onClick?: () => void;
+  /** The chosen one of a list (it shows a tick): said to screen readers as "current". */
+  current?: boolean;
 }
 
-export function Row({ leading, title, detail, trailing, to, onClick }: RowProps) {
+export function Row({ leading, title, detail, trailing, to, onClick, current }: RowProps) {
   const parts = (
     <>
       {leading && <span className="row__leading">{leading}</span>}
@@ -26,14 +28,19 @@ export function Row({ leading, title, detail, trailing, to, onClick }: RowProps)
   );
   if (to) {
     return (
-      <Link {...to} className="row row--action">
+      <Link {...to} className="row row--action" aria-current={current || undefined}>
         {parts}
       </Link>
     );
   }
   if (onClick) {
     return (
-      <button type="button" className="row row--action" onClick={onClick}>
+      <button
+        type="button"
+        className="row row--action"
+        aria-current={current || undefined}
+        onClick={onClick}
+      >
         {parts}
       </button>
     );

@@ -197,7 +197,15 @@ test("undo waits for changes still being sent, then becomes the confirmed plan",
       return json(plan("rev-4", ["p1"]));
     },
     [`GET /api/v1/plans/${PLAN_ID}/revisions`]: () => json([]),
-    "GET /api/v1/today": () => json({ plan_id: null, workouts: [], active_session_id: null }),
+    "GET /api/v1/today": () =>
+      json({
+        plan_id: null,
+        workouts: [],
+        week: [],
+        next: null,
+        done_this_week: 0,
+        active_session_id: null,
+      }),
   });
   let changeDone: Promise<unknown>, undoDone: Promise<unknown>;
   act(() => {

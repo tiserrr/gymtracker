@@ -179,11 +179,10 @@
   "today": {
     "about_min": "About {{count}} min",
     "start": "Start workout",
-    "starting": "Starting",
+    "start_now": "Start it now",
+    "next_is": "Next is {{name}}",
+    "next_when": "{{day}}. About {{count}} min",
     "resume": "Resume",
-    "resume_body": "A workout is still going on.",
-    "start_another": "Start another workout",
-    "start_named": "Start {{name}}",
     "no_plan": "No plan yet",
     "no_plan_body": "Make a plan of your own, or try the reference plan to see how logging a workout works.",
     "create_plan": "Create your first plan",
@@ -195,8 +194,26 @@
     "superset": "Superset",
     "circuit": "Circuit",
     "contents": "In this workout",
-    "other_workouts": "Other workouts",
-    "start_failed": "The workout could not be started. Check your connection and try again."
+    "start_failed": "The workout could not be started. Check your connection and try again.",
+    "week": {
+      "ready": "Ready when you are.",
+      "done": "{{names}} done.",
+      "next": "{{name}} is {{day}}.",
+      "count_one": "{{count}} workout this week",
+      "count_other": "{{count}} workouts this week",
+      "comma": "{{a}}, {{b}}",
+      "and": "{{a}} and {{b}}"
+    },
+    "other_day": {
+      "open": "Other day",
+      "title": "Other day",
+      "today": "Today",
+      "waiting": "Waiting",
+      "done": "Done on {{day}}. Do it again",
+      "detail": "{{state}}, {{minutes}}",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes"
+    }
   },
   "workout": {
     "lift": "Lift",

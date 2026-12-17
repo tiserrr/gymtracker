@@ -569,66 +569,6 @@ select {
   color: var(--error);
 }
 
-/* ---- Today (mockup "Today"): the day's workout in the field, what is in it on the sheet. */
-
-.today__field {
-  padding-bottom: var(--space-field-bottom);
-}
-
-.today__title {
-  margin-top: 26px;
-}
-
-.today__sheet {
-  display: flex;
-  flex-direction: column;
-}
-
-.today__items {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.today__item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-4);
-  min-height: 46px;
-}
-
-.today__name {
-  font-weight: var(--weight-bold);
-}
-
-.today__note {
-  margin: var(--space-2) 0;
-  color: var(--mute);
-}
-
-.today__others {
-  display: grid;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-  justify-items: start;
-}
-
-.today__list {
-  display: grid;
-  gap: var(--space-2);
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.today__start {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
 /* Desktop: the field on the left, sets and what comes next on the right. */
 @media (min-width: 900px) {
   .workout {
@@ -653,25 +593,14 @@ select {
     margin-top: 0;
     border-radius: 0;
   }
-
-  .today__field {
-    padding: var(--space-6);
-  }
 }
 
 .next__body[hidden] {
   display: none;
 }
 
-.next .num,
-.today__item .num {
+.next .num {
   white-space: nowrap;
-}
-
-.today__top-end {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
 }
 
 .summary__save .button--secondary {

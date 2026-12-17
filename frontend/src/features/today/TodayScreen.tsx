@@ -1,6 +1,9 @@
-// Today (spec §9.2-9.3, mockup "Today"): the workout planned for today with its predicted time
-// and what is in it, one sand button to start (or resume), and any other workout of the plan.
-// Without a plan: start one, or try the invented reference plan.
+// Today (spec redesign §3, pictures today-*): the workout to do now, with its predicted time, the
+// week line and what is in it; Start floats above the tab bar on the phone and sits in the
+// toolbar on the desktop. Today's own workout comes first, else the oldest one still waiting
+// ("Ready when you are."), else "Next is Day C" with a secondary "Start it now". A workout in
+// progress is the title, with Resume. Other day lists the whole week. Plates, nearly yours,
+// last two weeks and plates won come in plan 3. Without a plan: start one, or try the sample.
 //
 // Offline (spec §9.3): Today prepares the plan's workouts ahead and keeps them on the device,
 // so a workout can start at the gym without signal.
@@ -10,7 +13,6 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  meQuery,
   planQuery,
   prepareQuery,
   type Today,
@@ -20,18 +22,23 @@ import {
 import { Button, buttonClass } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
+import { WIDE } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { roundedMinutes } from "../../lib/time";
+import { useMediaQuery } from "../../lib/useMediaQuery";
 import { Page } from "../placeholders/Page";
 import { formatItem, joinNames } from "../workout/format";
 import {
   findResumable,
   prefetchPrepared,
   preparedWorkout,
+  sessionWorkout,
   startWorkout,
 } from "../workout/workoutStore";
+import { OtherDaySheet } from "./OtherDaySheet";
+import { dayName, weekLine } from "./weekLine";
 
-type TodayWorkout = Today["workouts"][number];
+type WeekWorkout = Today["week"][number];
 
 /** The phone's way to Settings, top right of Today's title area; the sidebar has it on desktop. */
 function SettingsLink() {
@@ -57,50 +64,6 @@ function useStart(planId: string) {
     },
     onSuccess: (sessionId) => navigate({ to: "/workout/$sessionId", params: { sessionId } }),
   });
-}
-
-function OtherWorkouts({
-  planId,
-  exclude,
-  onStart,
-  busy,
-}: {
-  planId: string;
-  exclude: string[];
-  onStart: (workoutId: string) => void;
-  busy: boolean;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const plan = useQuery({ ...planQuery(planId), enabled: open });
-  const others = (plan.data?.document.workouts ?? []).filter((w) => !exclude.includes(w.id));
-
-  return (
-    <div className="today__others">
-      <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {t("today.start_another")}
-      </Button>
-      {open && plan.isError && (
-        <ErrorState body={t("errors.network")} onRetry={() => void plan.refetch()} />
-      )}
-      {open && others.length > 0 && (
-        <ul className="today__list" aria-label={t("today.other_workouts")}>
-          {others.map((workout) => (
-            <li key={workout.id}>
-              <Button
-                block
-                busy={busy}
-                aria-label={t("today.start_named", { name: workout.name })}
-                onClick={() => onStart(workout.id)}
-              >
-                {workout.name}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
 }
 
 function WorkoutContents({ planId, workoutId }: { planId: string; workoutId: string }) {
@@ -139,6 +102,55 @@ function WorkoutContents({ planId, workoutId }: { planId: string; workoutId: str
   );
 }
 
+/** The workout after today's, when nothing is offered today ("Next is Day C"). */
+function nextWorkout(today: Today): WeekWorkout | undefined {
+  return today.week.find((w) => w.workout_id === today.next?.workout_id);
+}
+
+/** Which workout a session still going on is, for the title while it is resumed. */
+function useSessionWorkout(sessionId: string | null) {
+  const workout = useQuery({
+    queryKey: ["session-workout", sessionId],
+    queryFn: () => sessionWorkout(sessionId!),
+    enabled: sessionId !== null,
+  });
+  return sessionId ? (workout.data ?? null) : null;
+}
+
+/** Other day: a toolbar button and its sheet. */
+function OtherDay({
+  today,
+  current,
+  busy,
+  onStart,
+}: {
+  today: Today;
+  current: string | null;
+  busy: boolean;
+  onStart: (workoutId: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(false);
+  if (today.week.length === 0) return null;
+  return (
+    <>
+      <Button size="small" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        {t("today.other_day.open")}
+      </Button>
+      {open && (
+        <OtherDaySheet
+          week={today.week}
+          current={current}
+          locale={i18n.language}
+          busy={busy}
+          onStart={onStart}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
 function PlannedToday({
   today,
   planId,
@@ -150,90 +162,108 @@ function PlannedToday({
 }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const me = useQuery(meQuery).data;
+  const wide = useMediaQuery(WIDE);
   const start = useStart(planId);
-  const workout: TodayWorkout = today.workouts[0]!;
-  const weekday = new Intl.DateTimeFormat(i18n.language, {
-    weekday: "long",
-    timeZone: me?.settings.timezone ?? "UTC",
-  }).format(new Date());
+  const inProgress = useSessionWorkout(active);
+  const offered = today.workouts[0];
+  const next = offered ? undefined : nextWorkout(today);
+
+  // What the screen is about: the workout going on, else today's (or the waiting) one, else the
+  // next one. TodayScreen sends a day with none of these to RestDay.
+  const shownId = active
+    ? (inProgress?.id ?? offered?.workout_id ?? null)
+    : (offered?.workout_id ?? next!.workout_id);
+  const predicted =
+    today.week.find((w) => w.workout_id === shownId)?.predicted_s ?? offered?.predicted_s;
+  const about =
+    predicted === undefined ? undefined : t("today.about_min", { count: roundedMinutes(predicted) });
+
+  let title: string;
+  let subtitle = about;
+  if (active) {
+    title = inProgress?.name ?? offered?.name ?? t("nav.today");
+  } else if (offered) {
+    title = offered.name;
+  } else {
+    title = t("today.next_is", { name: next!.name });
+    if (today.next?.date) {
+      subtitle = t("today.next_when", {
+        day: dayName(today.next.date, i18n.language),
+        count: roundedMinutes(next!.predicted_s),
+      });
+    }
+  }
+
+  const size = wide ? "small" : "regular";
+  const action = active ? (
+    <Button
+      variant="primary"
+      size={size}
+      block={!wide}
+      onClick={() => navigate({ to: "/workout/$sessionId", params: { sessionId: active } })}
+    >
+      {t("today.resume")}
+    </Button>
+  ) : (
+    <Button
+      variant={offered ? "primary" : "secondary"}
+      size={size}
+      block={!wide}
+      busy={start.isPending}
+      onClick={() => start.mutate(shownId!)}
+    >
+      {offered ? t("today.start") : t("today.start_now")}
+    </Button>
+  );
 
   return (
-    <div className="page today">
-      <header className="field on-dusk today__field">
-        <div className="field__top">
-          <p className="field__brand">{weekday}</p>
-          <div className="today__top-end">
-            <p className="num">
-              {t("today.about_min", { count: roundedMinutes(workout.predicted_s) })}
-            </p>
-            <SettingsLink />
-          </div>
-        </div>
-        <h1 className="field__title today__title">{workout.name}</h1>
-      </header>
-      <div className="sheet page__body today__sheet">
-        <WorkoutContents planId={planId} workoutId={workout.workout_id} />
-        {active && <p className="today__note">{t("today.resume_body")}</p>}
+    <Page
+      title={title}
+      subtitle={subtitle}
+      aside={weekLine(t, today, i18n.language)}
+      tools={
+        <>
+          <OtherDay
+            today={today}
+            current={shownId}
+            busy={start.isPending}
+            onStart={(id) => start.mutate(id)}
+          />
+          {wide && action}
+          <SettingsLink />
+        </>
+      }
+    >
+      <div className="today">
+        {shownId && <WorkoutContents planId={planId} workoutId={shownId} />}
         {start.isError && <ErrorState body={t("today.start_failed")} />}
-        <div className="workout__actions">
-          {active ? (
-            <Button
-              variant="primary"
-              block
-              onClick={() => navigate({ to: "/workout/$sessionId", params: { sessionId: active } })}
-            >
-              {t("today.resume")}
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              block
-              busy={start.isPending}
-              onClick={() => start.mutate(workout.workout_id)}
-            >
-              {t("today.start")}
-            </Button>
-          )}
-        </div>
-        <OtherWorkouts
-          planId={planId}
-          exclude={active ? [] : [workout.workout_id]}
-          busy={start.isPending}
-          onStart={(id) => start.mutate(id)}
-        />
+        {!wide && <div className="today__dock">{action}</div>}
       </div>
-    </div>
+    </Page>
   );
 }
 
-function RestDay({ planId, active }: { planId: string; active: string | null }) {
+/** A plan without a workout to offer (it has none yet): say so; Other day lists any there are. */
+function RestDay({ today, planId }: { today: Today; planId: string }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const start = useStart(planId);
   return (
-    <Page title={t("nav.today")} tools={<SettingsLink />}>
-      <EmptyState
-        title={t("today.rest_day")}
-        body={t("today.rest_day_body")}
-        action={
-          active && (
-            <Button
-              variant="primary"
-              onClick={() => navigate({ to: "/workout/$sessionId", params: { sessionId: active } })}
-            >
-              {t("today.resume")}
-            </Button>
-          )
-        }
-      />
+    <Page
+      title={t("nav.today")}
+      tools={
+        <>
+          <OtherDay
+            today={today}
+            current={null}
+            busy={start.isPending}
+            onStart={(id) => start.mutate(id)}
+          />
+          <SettingsLink />
+        </>
+      }
+    >
+      <EmptyState title={t("today.rest_day")} body={t("today.rest_day_body")} />
       {start.isError && <ErrorState body={t("today.start_failed")} />}
-      <OtherWorkouts
-        planId={planId}
-        exclude={[]}
-        busy={start.isPending}
-        onStart={(id) => start.mutate(id)}
-      />
     </Page>
   );
 }
@@ -313,9 +343,7 @@ export function TodayScreen() {
   usePrefetchWorkouts(today.data);
 
   if (today.isPending) {
-    return (
-      <Page title={t("nav.today")} tools={<SettingsLink />} loading />
-    );
+    return <Page title={t("nav.today")} tools={<SettingsLink />} loading />;
   }
   if (today.isError) {
     return (
@@ -327,6 +355,8 @@ export function TodayScreen() {
   const planId = today.data.plan_id;
   const active = today.data.active_session_id ?? activeLocal;
   if (!planId) return <NoPlan active={active} />;
-  if (today.data.workouts.length === 0) return <RestDay planId={planId} active={active} />;
+  if (!active && today.data.workouts.length === 0 && !nextWorkout(today.data)) {
+    return <RestDay today={today.data} planId={planId} />;
+  }
   return <PlannedToday today={today.data} planId={planId} active={active} />;
 }
