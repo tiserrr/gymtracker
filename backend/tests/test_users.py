@@ -327,7 +327,8 @@ async def test_delete_account_removes_everything(
     assert entry.meta is None
     assert entry.target is not None
     assert UUID(entry.target) not in (UUID(ada_id), UUID(ben_id))
-    assert "ada" not in entry.target
+    # No email in the log. ("ada" alone could turn up in a random id: a, d and a are hex.)
+    assert "@" not in entry.target
     async with system_db() as db:
         assert await db.scalar(select(func.count()).select_from(User)) == 1
 

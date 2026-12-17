@@ -155,6 +155,8 @@ test("today kept by the previous version opens offline", async ({ page, context 
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await expect.poll(() => preparedCount(page)).toBe(3);
+  // Today is kept on the phone a moment after it is shown: wait for it rather than race it.
+  await expect.poll(() => keptTodayExists(page)).toBe(true);
 
   // Take the new fields out of the kept answer, as the previous version stored it.
   await page.evaluate(
@@ -166,7 +168,10 @@ test("today kept by the previous version opens offline", async ({ page, context 
           const meta = open.result.transaction("meta", "readwrite").objectStore("meta");
           const read = meta.get("today");
           read.onsuccess = () => {
-            const kept = read.result as { date: string; today: Record<string, unknown> };
+            const kept = read.result as
+              | { date: string; today: Record<string, unknown> }
+              | undefined;
+            if (!kept) return reject(new Error("no kept Today"));
             delete kept.today.week;
             delete kept.today.next;
             delete kept.today.done_this_week;
@@ -185,3 +190,19 @@ test("today kept by the previous version opens offline", async ({ page, context 
   await expect(title).toHaveText(/^(Today|Day [ABC]: .+)$/);
   await expect(page.getByText(/could not|went wrong|no connection/i)).toHaveCount(0);
 });
+
+/** Whether the phone holds a kept Today answer yet. */
+function keptTodayExists(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () =>
+      new Promise<boolean>((resolve, reject) => {
+        const open = indexedDB.open("gymtracker");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const read = open.result.transaction("meta").objectStore("meta").get("today");
+          read.onsuccess = () => resolve(read.result !== undefined);
+          read.onerror = () => reject(read.error);
+        };
+      }),
+  );
+}
