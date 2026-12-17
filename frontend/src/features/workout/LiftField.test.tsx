@@ -222,13 +222,16 @@ test("a weight held because of pain says why, only with health consent, on a pla
   const { container, unmount } = renderLift(begin(held), { healthConsent: true });
 
   expect(await screen.findByText("Same weight as last time: you noted pain then.")).toBeVisible();
-  // A held lift has no goal (spec §5.3): a plain plate, no lettering.
+  // A held lift has no goal (spec §5.3): a plain plate, no lettering, a neutral text equivalent.
   expect(container.querySelectorAll("textPath")).toHaveLength(0);
+  expect(screen.getByRole("img", { name: "No new plate this time" })).toBeVisible();
   unmount();
 
   renderLift(begin(held), { healthConsent: false });
   await screen.findByText("Set 1 of 3");
   expect(screen.queryByText(/pain/i)).not.toBeInTheDocument();
+  // Every plate has a text equivalent (spec §2.5), one that does not tell of pain.
+  expect(screen.getByRole("img", { name: "No new plate this time" })).toBeVisible();
 });
 
 test("a deload week's weight says why", async () => {
@@ -329,16 +332,51 @@ describe("keys on the desktop", () => {
     expect(onAdjust).toHaveBeenLastCalledWith("kg", "77.247");
   });
 
-  test("keys do nothing while a field or button has focus", async () => {
+  test("keys do nothing while a field has focus", async () => {
     const { onSetDone, onAdjust } = renderLift(begin(rdl()));
     const weight = await screen.findByLabelText("weight");
 
     fireEvent.keyDown(weight, { key: "Enter" });
     fireEvent.keyDown(weight, { key: "ArrowUp" });
-    fireEvent.keyDown(screen.getByRole("button", { name: "All sets" }), { key: "Enter" });
 
     expect(onSetDone).not.toHaveBeenCalled();
     expect(onAdjust).not.toHaveBeenCalled();
+  });
+
+  test("after a click on + the arrows still change the weight, and Enter is Set done", async () => {
+    const user = userEvent.setup();
+    const { onSetDone, onAdjust } = renderLift(begin(rdl()));
+
+    await user.click(await screen.findByRole("button", { name: "More weight" }));
+    await user.keyboard("{ArrowUp}");
+    expect(onAdjust).toHaveBeenCalledTimes(2);
+    expect(onAdjust).toHaveBeenLastCalledWith("kg", "77.500");
+
+    await user.keyboard("{Enter}");
+    expect(onSetDone).toHaveBeenCalledTimes(1);
+    // Enter did not press the focused + again.
+    expect(onAdjust).toHaveBeenCalledTimes(2);
+  });
+
+  test("a button reached with Tab keeps Enter for itself", async () => {
+    const user = userEvent.setup();
+    const { onSetDone, onAllSets } = renderLift(begin(rdl()));
+    const allSets = await screen.findByRole("button", { name: "All sets" });
+
+    while (document.activeElement !== allSets) await user.tab();
+    await user.keyboard("{Enter}");
+
+    expect(onAllSets).toHaveBeenCalledTimes(1);
+    expect(onSetDone).not.toHaveBeenCalled();
+  });
+
+  test("Set done names its key", async () => {
+    renderLift(begin(rdl()));
+
+    expect(await screen.findByRole("button", { name: "Set done" })).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Enter",
+    );
   });
 
   test("keys do nothing while something covers the screen", async () => {

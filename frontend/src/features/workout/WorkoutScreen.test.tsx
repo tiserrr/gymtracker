@@ -126,3 +126,31 @@ test("a failed save shows its message and keeps the figures", async () => {
   expect(await screen.findByText("Could not save on this phone")).toBeVisible();
   expect(screen.getByLabelText("weight")).toHaveValue("55");
 });
+
+describe("the workout route needs a signed-in user who accepted the terms", () => {
+  function openAt(path: string) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setQueryClient(queryClient);
+    const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries: [path] }));
+    render(<App router={router} queryClient={queryClient} />);
+    return router;
+  }
+
+  test("signed out goes to sign-in", async () => {
+    stubFetch({
+      "GET /api/v1/auth/me": () =>
+        json({ error: { code: "unauthenticated", detail: null } }, 401),
+      "GET /api/v1/auth/providers": () => json({ google: false, demo: true }),
+    });
+    const router = openAt(`/workout/${SESSION}`);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
+  });
+
+  test("terms not accepted goes to onboarding", async () => {
+    stubFetch({ "GET /api/v1/auth/me": () => json({ ...fakeMe, needs_terms: true }) });
+    const router = openAt(`/workout/${SESSION}`);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/onboarding"));
+  });
+});

@@ -86,7 +86,8 @@ function LiftPlate({ view, step, units }: { view: PlateView; step: StepView; uni
   const { t, i18n } = useTranslation();
   if (view.kind === "plain") {
     // A held lift has no goal (spec §5.3); the line under the figures says why.
-    return <Plate size={PHONE_PLATE} state="plain" label="" />;
+    // Its text equivalent stays neutral: it never tells of pain (spec §2.5, §5.3).
+    return <Plate size={PHONE_PLATE} state="plain" label={t("plate.held_label")} />;
   }
   if (view.kind === "work") {
     const counts = { done: view.done, total: view.total };
@@ -126,12 +127,28 @@ function heldReason(step: StepView, healthConsent: boolean): "held_pain" | "held
   return null;
 }
 
-/** Keys belong to the page only when no field, button or link has the focus. */
-function focusOwnsKeys(target: EventTarget | null): boolean {
+/** Typing goes to the field: no key of the page acts while one has the focus. */
+function isTextEntry(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
-    target.closest("input, textarea, select, button, a, summary, [contenteditable]") !== null
+    target.closest("input, textarea, select, [contenteditable]") !== null
   );
+}
+
+/** A control that Enter presses: a button, a link, a disclosure. */
+function isPressable(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("button, a, summary") !== null;
+}
+
+/**
+ * Whether the focus came by keyboard (Tab) rather than a click: the heuristic browsers use for
+ * `:focus-visible`, kept here because a click on + focuses the button (Chrome, Safari) and
+ * Enter after it must still be Set done. Shared by the page: there is one pointer.
+ */
+const modality = { pointer: false };
+
+function rememberModality(event: Event) {
+  modality.pointer = event.type === "pointerdown";
 }
 
 export function LiftField({
@@ -163,10 +180,13 @@ export function LiftField({
 
   // The desktop keys (spec §4.1), read with the figures of the latest render.
   const onKey = useEffectEvent((event: KeyboardEvent) => {
-    if (!keys || event.defaultPrevented || focusOwnsKeys(event.target)) return;
+    if (!keys || event.defaultPrevented || isTextEntry(event.target)) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "Enter") {
-      // A held Enter logs one set, not one per repeat.
+      // A control reached with Tab keeps Enter for itself; after a click Enter is Set done.
+      if (isPressable(event.target) && !modality.pointer) return;
+      // A held Enter logs one set, not one per repeat. Default prevented: the focused + is
+      // not pressed as well.
       if (!event.repeat) onSetDone();
       event.preventDefault();
       return;
@@ -183,9 +203,18 @@ export function LiftField({
     event.preventDefault();
   });
   useEffect(() => {
+    // A new screen starts with no focus from a click.
+    modality.pointer = false;
     const listener = (event: KeyboardEvent) => onKey(event);
+    const tabbed = (event: KeyboardEvent) => event.key === "Tab" && rememberModality(event);
+    document.addEventListener("pointerdown", rememberModality, true);
+    document.addEventListener("keydown", tabbed, true);
     document.addEventListener("keydown", listener);
-    return () => document.removeEventListener("keydown", listener);
+    return () => {
+      document.removeEventListener("pointerdown", rememberModality, true);
+      document.removeEventListener("keydown", tabbed, true);
+      document.removeEventListener("keydown", listener);
+    };
   }, []);
 
   return (
@@ -273,7 +302,13 @@ export function LiftField({
         <Button size="workout" className="lift__all" onClick={onAllSets}>
           {t("workout.all_sets")}
         </Button>
-        <Button variant="primary" size="workout" className="lift__done" onClick={onSetDone}>
+        <Button
+          variant="primary"
+          size="workout"
+          className="lift__done"
+          aria-keyshortcuts="Enter"
+          onClick={onSetDone}
+        >
           {t("workout.set_done")}
         </Button>
       </div>

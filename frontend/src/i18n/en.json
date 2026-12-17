@@ -690,7 +690,8 @@
     "sets_done_value": "{{done}} / {{total}}",
     "to_go_label": "{{name}}, {{weight}} plate, {{left}} to go",
     "won_label": "{{name}}, {{weight}} plate, won",
-    "sets_done_label": "{{done}} of {{total}} sets done"
+    "sets_done_label": "{{done}} of {{total}} sets done",
+    "held_label": "No new plate this time"
   },
   "wall": {
     "stack": "{{name}}, {{date}}, {{sets}}",

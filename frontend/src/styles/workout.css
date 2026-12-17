@@ -10,7 +10,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Overscroll and the sides of a wide window stay dark too. */
+/* Overscroll and the sides of a wide window stay dark too. The body sits outside `.dark`, where
+   `--bg` is still the light one, so this is the dark `--bg` (tokens.css) written out. */
 body:has(.workout) {
   background: #111315;
   color-scheme: dark;
@@ -207,10 +208,6 @@ body:has(.workout) {
 
   .lift__figures {
     grid-area: figures;
-  }
-
-  .lift .stepper {
-    min-height: 72px;
   }
 
   .lift__last {
