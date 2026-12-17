@@ -107,14 +107,24 @@ export interface FinishedWorkout {
   sent: boolean;
 }
 
+/** The stacks a prepared answer carries at most (the server's last five workouts). */
+const STACKS = 5;
+
 /**
- * Whether an answer received at `savedAt` can count this workout: it lists it among its stacks,
- * or the workout had reached the server as finished before the answer came.
+ * Whether a kept answer already counts this workout. The answer's stacks list every workout it
+ * counts, up to its newest five: listed, it counts it; not listed, it does not, even if it
+ * arrived after the workout was sent (it may have been worked out before). Only a workout older
+ * than all five of a full list may be counted without being listed: then it counts if it had
+ * reached the server as finished before the answer arrived (`savedAt`). A workout without a
+ * working set adds nothing either way.
  */
 function answerCounts(record: PreparedRecord, workout: FinishedWorkout): boolean {
+  const { stack, sessionId } = workout.fold;
+  if (stack === null) return true;
   const { stacks } = readPrepared(record.prepared);
-  if (stacks.some((stack) => stack.session_id === workout.fold.sessionId)) return true;
-  return workout.sent && workout.endedAt <= record.savedAt;
+  if (stacks.some((s) => s.session_id === sessionId)) return true;
+  const offTheList = stacks.length >= STACKS && stacks.every((s) => s.date >= stack.date);
+  return offTheList && workout.sent && workout.endedAt <= record.savedAt;
 }
 
 function folded(record: PreparedRecord): PreparedWorkout {

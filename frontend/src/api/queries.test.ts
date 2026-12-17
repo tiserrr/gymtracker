@@ -2,7 +2,8 @@
 import { QueryClient } from "@tanstack/react-query";
 
 import { createWorkout, reduce } from "../features/workout/workoutMachine";
-import { cachePrepared, db, rememberedUser, setMeta } from "../offline/db";
+import { saveChange } from "../features/workout/workoutStore";
+import { cachedPrepared, cachePrepared, db, rememberedUser, setMeta } from "../offline/db";
 import { counts, loadSession, saveSession, saveSet } from "../offline/queue";
 import { fakeMe, json, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
@@ -296,6 +297,27 @@ test("a deleted workout leaves this device too, so a later sync cannot bring it 
   expect(order).toEqual(["sync", "delete"]); // nothing left waiting that could recreate it
   expect(await loadSession("s-1")).toBeNull();
   expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("a deleted workout no longer counts in the kept prepared workouts", async () => {
+  await cachePrepared("plan-1", "w-a", benchWorkout());
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
+  state = reduce(state, { type: "FINISH" }, T0 + 60_000);
+  await saveChange(null, state);
+  expect((await cachedPrepared("plan-1", "w-a"))!.totals!.workouts).toBe(1);
+  stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "POST /api/v1/sync": () => json({ accepted_ids: ["s-1", "set-1"], rejected: [] }),
+    "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
+  });
+
+  await deleteSession("s-1");
+
+  const kept = (await cachedPrepared("plan-1", "w-a"))!;
+  expect(kept.totals!.workouts).toBe(0);
+  expect(kept.stacks).toEqual([]);
 });
 
 test("a workout already deleted elsewhere counts as deleted", async () => {

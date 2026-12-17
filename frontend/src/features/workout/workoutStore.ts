@@ -113,6 +113,7 @@ export async function preparedWorkout(
     const query = prepareQuery(planId, workoutId);
     const answer = await client.fetchQuery(query);
     const receivedAt = client.getQueryState(query.queryKey)?.dataUpdatedAt ?? Date.now();
+    await writing; // a workout finished a moment ago is saved (and folded) before it is read
     const finished = (await listWorkouts())
       .filter(({ state }) => state.status === "finished")
       .map(({ state, sent }) => finishedWorkout(state, sent));

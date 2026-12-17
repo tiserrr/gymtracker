@@ -699,21 +699,56 @@ describe("kept prepared workouts", () => {
     expect(await preparedWorkout(PLAN, "w-a")).toEqual(counted);
   });
 
-  test("an answer that already counts a workout sent before it is not folded again", async () => {
+  test("an answer asked before the sync but received after it still gets the workout", async () => {
+    await keepAnswer();
+    const done = await workOut("s-1", ["80.000", "80.000", "80.000"], T0);
+    // The sync is accepted while a prepare request is on its way; its answer, worked out
+    // before the server had the workout, arrives after: it neither lists nor counts it.
+    await settleSession("s-1", done.sessionUpdatedAt, null);
+    freshClient();
+    stubFetch({ "POST /api/v1/workouts/prepare": () => json(answer) });
+
+    const fresh = await preparedWorkout(PLAN, "w-a");
+    expect(fresh.totals!.workouts).toBe(41);
+    expect(fresh.items[0]!.marks!.left_kg).toBe("80.000");
+  });
+
+  test("an answer with five newer stacks counts an older workout it does not list", async () => {
     await keepAnswer();
     const done = await workOut("s-1", ["80.000", "80.000", "80.000"], T0);
     await settleSession("s-1", done.sessionUpdatedAt, null);
-    // A server answer received after the workout was sent; its stacks are older ones only.
-    const counted = { ...withFolds(answer, [foldOf(done)]), stacks: [] };
-    await cachePrepared(PLAN, "w-a", counted, done.endedAt! + 1, []);
+    // The server counts s-1, but five newer workouts fill its stacks.
+    const newer: Stack[] = [8, 9, 10, 11, 12].map((day) => ({
+      session_id: `new-${day}`,
+      date: `2026-12-${String(day).padStart(2, "0")}`,
+      workout_name: "Day B",
+      blocks: [false],
+    }));
+    const counted = { ...withFolds(answer, [foldOf(done)]), stacks: newer };
+    await cachePrepared(PLAN, "w-a", counted, done.endedAt! + DAY, []);
 
     const fixed = reduce(done, { type: "SET_EDIT", setId: "s-1-0", values: { reps: 5 } }, T0 + DAY);
     await saveChange(done, fixed);
     expect((await cachedPrepared(PLAN, "w-a"))!.totals).toEqual(counted.totals);
 
-    // An answer received before the workout ended cannot count it: the fix folds it in.
-    await cachePrepared(PLAN, "w-a", answer, T0 - 1, []);
+    // An answer that lists fewer than five workouts and not this one does not count it.
+    await cachePrepared(PLAN, "w-a", answer, done.endedAt! + DAY, []);
     await foldIntoCache(fixed);
+    expect((await cachedPrepared(PLAN, "w-a"))!.totals!.workouts).toBe(41);
+  });
+
+  test("a prepare asked while a finished workout is still being saved counts it", async () => {
+    await keepAnswer();
+    const begun = await workOut("s-1", ["80.000", "80.000"], T0);
+    const done = lift(begun, "s-1-2", "80.000", 6, T0 + 5 * MIN);
+    expect(done.status).toBe("finished");
+    freshClient();
+    stubFetch({ "POST /api/v1/workouts/prepare": () => json(answer) });
+
+    const saving = saveChange(begun, done); // not awaited: Finish and Today race
+    const fresh = await preparedWorkout(PLAN, "w-a");
+    await saving;
+    expect(fresh.totals!.workouts).toBe(41);
     expect((await cachedPrepared(PLAN, "w-a"))!.totals!.workouts).toBe(41);
   });
 

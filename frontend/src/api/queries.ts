@@ -2,7 +2,14 @@
 // `Me` (who is signed in, their settings and CSRF token) is cached under ME_KEY.
 import { queryOptions } from "@tanstack/react-query";
 
-import { clearOfflineData, getMeta, rememberedUser, rememberUser, setMeta } from "../offline/db";
+import {
+  clearOfflineData,
+  foldPrepared,
+  getMeta,
+  rememberedUser,
+  rememberUser,
+  setMeta,
+} from "../offline/db";
 import { dropAllHealthData, forgetSession, hasUnsynced, unsynced } from "../offline/queue";
 import { syncer, TRAINING_KEYS } from "../offline/sync";
 import { readToday } from "../offline/upgrade";
@@ -368,6 +375,7 @@ export async function deleteSession(sessionId: string): Promise<void> {
   if (await hasUnsynced(sessionId)) await syncer.syncNow();
   await deleteOnServer(`/api/v1/sessions/${sessionId}`);
   await forgetSession(sessionId);
+  await foldPrepared(sessionId, null); // the kept prepared workouts stop counting it
   const client = getQueryClient();
   // Today's next workout, "last time" and suggestions, and progress are all computed from it.
   await Promise.all(
