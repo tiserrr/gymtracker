@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,7 @@ import httpx2
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from conftest import SignedInClient
+from conftest import FakeClock, SignedInClient
 from gymtracker.plans.document import PlanDocument
 from gymtracker.training.volume import ExerciseInfo, weekly_sets_by_muscle
 
@@ -437,3 +438,44 @@ async def test_account_deletion_removes_plans(
             text("SELECT (SELECT count(*) FROM plans) + (SELECT count(*) FROM plan_revisions)")
         )
     assert left == 0
+
+
+async def followed_since(http: httpx2.AsyncClient, plan_id: str) -> datetime | None:
+    exported = (await http.get("/api/v1/me/export")).json()["plans"]
+    stamp: str | None = next(p["followed_since"] for p in exported if p["id"] == plan_id)
+    return None if stamp is None else datetime.fromisoformat(stamp)
+
+
+async def test_activate_stamps_the_day_once(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    assert await followed_since(http, plan["id"]) is None  # never followed yet
+    started = clock.current
+    await http.post(f"{PLANS}/{plan['id']}/activate")
+    clock.advance(days=3)
+    await http.post(f"{PLANS}/{plan['id']}/activate")  # already active: the day stays
+    assert await followed_since(http, plan["id"]) == started
+
+
+async def test_coming_back_to_a_plan_starts_again(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("a@example.org")
+    first, second = await create(http), await create(http)
+    await http.post(f"{PLANS}/{first['id']}/activate")
+    clock.advance(days=7)
+    await http.post(f"{PLANS}/{second['id']}/activate")
+    clock.advance(days=7)
+    await http.post(f"{PLANS}/{first['id']}/activate")
+    back = clock.current
+    assert await followed_since(http, first["id"]) == back
+    assert await followed_since(http, second["id"]) is not None
+
+
+async def test_export_has_followed_since(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    exported = (await http.get("/api/v1/me/export")).json()["plans"]
+    assert exported[0]["id"] == plan["id"] and exported[0]["followed_since"] is None

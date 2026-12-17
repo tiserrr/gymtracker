@@ -38,6 +38,8 @@ class Plan(Base):
     )
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     archived_at: Mapped[datetime | None]
+    # When the plan last became the active one; NULL while it has never been followed.
+    followed_since: Mapped[datetime | None]
 
 
 class PlanRevision(Base):

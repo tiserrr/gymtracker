@@ -89,7 +89,8 @@ async def discard_demo_user(user: User) -> None:
 async def _seed_history(db: AsyncSession, user_id: UUID, now: datetime) -> None:
     data = build_demo_history(today=now.date(), owner=user_id)
     plan = await create_plan(db, user_id, data.plan, actor=SETUP)
-    await activate(db, plan.id)
+    # The plan was followed from its first workout on.
+    await activate(db, plan.id, min(session.started_at for session in data.sessions))
 
     sets_of: dict[UUID, list[SetUpsert]] = defaultdict(list)
     for performed in data.sets:
