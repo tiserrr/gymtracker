@@ -114,6 +114,8 @@ async def today(db: AsyncSession, now: datetime) -> Today:
     chosen: list[tuple[Workout, Literal["weekday", "waiting", "next_in_rotation"]]] = []
     states: dict[str, tuple[State, date | None]] = {}
     following: NextWorkout | None = None
+    # The plan's `schedule` decides rotation; a weekdays plan without any day falls back to
+    # rotation too (spec §3 rule 6).
     if doc.schedule == "weekdays" and any(w.weekday is not None for w in doc.workouts):
         done: dict[str, date] = {}  # sessions are in time order, so the latest day wins
         for plan_id, workout_id, started_at in sessions:

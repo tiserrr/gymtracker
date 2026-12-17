@@ -265,6 +265,25 @@ async def test_rotation_as_before(signed_in_client: SignedInClient, clock: FakeC
     assert body["done_this_week"] == 1
 
 
+async def test_weekdays_plan_without_any_day_falls_back_to_rotation(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    """Spec §3 rule 6: a weekdays plan where no workout has a day is offered in rotation."""
+    http = await signed_in_client("ada@example.org")
+    document = plan_document(schedule="weekdays")
+    for workout in document["workouts"]:
+        workout["weekday"] = None
+    plan = await create_plan(http, document)
+    clock.current = at(6)
+    await activate(http, plan["id"])
+
+    body = (await http.get(TODAY)).json()
+
+    assert offered(body) == [("day-a", "next_in_rotation")]
+    assert body["next"] is None
+    assert states(body) == {"day-a": "open", "day-b": "open", "day-c": "open"}
+
+
 async def test_no_plan_has_an_empty_week(signed_in_client: SignedInClient) -> None:
     http = await signed_in_client("ada@example.org")
     body = (await http.get(TODAY)).json()
