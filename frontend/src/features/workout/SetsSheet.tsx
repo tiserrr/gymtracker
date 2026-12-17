@@ -1,6 +1,6 @@
-// The sheet under the Rest field and in All sets: every set of the current exercise with last
-// time and today, Rest's two buttons, and the optional per-set details (pain only with health
-// consent, spec §11).
+// The sets sheet in All sets (until plan 2 Task 10 rewrites it): every set of the current
+// exercise with last time and today, the optional per-set details (pain only with health
+// consent, spec §11), changing the exercise and finishing early.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -214,6 +214,28 @@ function ChangeExercise({
   );
 }
 
+/** Finish workout now (spec §4.3), asked first: what is not logged yet is marked skipped. */
+function FinishEarly({ onFinish }: { onFinish: () => void }) {
+  const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <Button block className="workout__finish" onClick={() => setConfirming(true)}>
+        {t("workout.finish")}
+      </Button>
+    );
+  }
+  return (
+    <div className="workout__finish" role="group" aria-labelledby="finish-confirm">
+      <p id="finish-confirm">{t("workout.finish_confirm")}</p>
+      <div className="workout__actions">
+        <Button onClick={() => setConfirming(false)}>{t("workout.keep_going")}</Button>
+        <Button onClick={onFinish}>{t("workout.finish_now")}</Button>
+      </div>
+    </div>
+  );
+}
+
 export function SetsSheet({ state, units, healthConsent, onEvent }: SetsSheetProps) {
   const { t } = useTranslation();
   const [swapping, setSwapping] = useState(false);
@@ -255,6 +277,8 @@ export function SetsSheet({ state, units, healthConsent, onEvent }: SetsSheetPro
         <LastSetDetails state={state} healthConsent={healthConsent} onEvent={onEvent} />
       )}
       <ChangeExercise state={state} onEvent={onEvent} onSwap={() => setSwapping(true)} />
+      {/* With nothing logged a workout does not finish (spec §4.4). */}
+      {state.phase !== "empty" && <FinishEarly onFinish={() => onEvent({ type: "FINISH" })} />}
     </section>
   );
 }

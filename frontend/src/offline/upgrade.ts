@@ -35,12 +35,16 @@ export function readPrepared(kept: unknown): PreparedWorkout {
   };
 }
 
-/** A kept workout (without its sets); versions before plan 2 kept no `restSetId`. */
+/**
+ * A kept workout (without its sets); versions before plan 2 kept no `restSetId` and no
+ * `rewardedSetId` (they played no reward, so none has been shown).
+ */
 export function readWorkout(kept: unknown): StoredWorkout {
-  const state = kept as Kept<StoredWorkout, "restSetId">;
+  const state = kept as Kept<StoredWorkout, "restSetId" | "rewardedSetId">;
   return {
     // Those versions gave a running rest to the last set logged; it keeps going there.
     restSetId: state.phase === "rest" ? state.lastSetId : null,
+    rewardedSetId: null,
     ...state,
     prepared: readPrepared(state.prepared),
   };

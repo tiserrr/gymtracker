@@ -396,3 +396,20 @@ test("a superset or circuit cannot grow past the plan's 20 rounds", () => {
   expect(capped).toBe(state);
   expect(MAX_GROUP_ROUNDS).toBe(20);
 });
+
+// ---- The reward on Rest plays once per rest (spec §4.2; plan 2 Task 9)
+
+test("REWARD_SHOWN remembers the rest's set, once, without touching the session's stamp", () => {
+  const resting = done(start(), T0 + 40_000);
+  expect(resting.rewardedSetId).toBeNull();
+
+  const shown = reduce(resting, { type: "REWARD_SHOWN", setId: resting.restSetId! }, T0 + 41_000);
+
+  expect(shown.rewardedSetId).toBe(resting.restSetId);
+  // Only this phone's memory: nothing new for the server.
+  expect(shown.sessionUpdatedAt).toBe(resting.sessionUpdatedAt);
+  expect(changedSets(resting, shown)).toEqual([]);
+  expect(reduce(shown, { type: "REWARD_SHOWN", setId: resting.restSetId! }, T0 + 42_000)).toBe(
+    shown,
+  );
+});

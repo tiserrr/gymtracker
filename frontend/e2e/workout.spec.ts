@@ -40,9 +40,9 @@ test("log a workout from the reference plan and see the summary", async ({ page 
 
   // Rest: +30 sec, then skip.
   await expect(page.getByRole("heading", { name: "Rest" })).toBeVisible();
-  await expect(page.getByText(/^Then .+ for \d+ reps$/)).toBeVisible();
+  await expect(page.getByText(/^Then .+ × \d+$/)).toBeVisible();
   await page.getByRole("button", { name: "+30 sec" }).click();
-  await expect(page.locator(".workout__clock")).toHaveText(/^1:[23]\d$/);
+  await expect(page.locator(".rest__clock")).toHaveText(/^1:[23]\d$/);
   await expectNoAxeViolations(page);
   await page.getByRole("button", { name: "Skip rest" }).click();
 
@@ -54,8 +54,9 @@ test("log a workout from the reference plan and see the summary", async ({ page 
   await page.getByRole("button", { name: "Set done" }).click();
   await expect(page.getByRole("heading", { name: "Rest" })).toBeVisible();
 
-  // Finish early from the next-up layer.
-  await page.getByRole("button", { name: /^Next: / }).click();
+  // Finish early from All sets.
+  await page.getByRole("button", { name: "Skip rest" }).click();
+  await page.getByRole("button", { name: "All sets" }).click();
   await page.getByRole("button", { name: "Finish workout" }).click();
   await page.getByRole("button", { name: "Finish", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Workout done" })).toBeVisible();

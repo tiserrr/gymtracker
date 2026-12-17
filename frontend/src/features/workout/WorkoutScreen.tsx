@@ -1,6 +1,5 @@
 // The workout at the gym (route /workout/$sessionId): full screen and dark, with no menu
-// (spec §2.1, §4). One thing at a time: Lift, with All sets in a sheet; Rest with the sets
-// sheet and the next-up layer under it until plan 2 Tasks 9 and 10 rewrite them; then Finish.
+// (spec §2.1, §4). One thing at a time: Lift, with All sets in a sheet; Rest; then Finish.
 //
 // The reducer (workoutMachine.ts) decides everything; this screen only holds its state, feeds it
 // events with the current time and fresh ids, and saves each change to the offline queue, which
@@ -16,23 +15,19 @@ import { ErrorState } from "../../components/ErrorState";
 import { Notices } from "../../components/Notices";
 import { Sheet } from "../../components/Sheet";
 import { play, unlock } from "../../lib/sound/player";
-import { readSounds, saveSounds } from "../../lib/sound/settings";
 import { setThemeColor } from "../../lib/themeColor";
 import { formatClock } from "../../lib/time";
 import type { Units } from "../../lib/units";
-import { SyncBadge } from "../../offline/SyncBadge";
 import { syncNow } from "../../offline/sync";
 import { FinishSummary } from "./FinishSummary";
-import { LiftField } from "./LiftField";
-import { NextUp } from "./NextUp";
-import { announceMark, RestField } from "./RestField";
+import { LiftField, WorkoutTop } from "./LiftField";
+import { RestField, restClock, useSpokenRest } from "./RestField";
 import { SetsSheet, type UiEvent } from "./SetsSheet";
 import { useRestTimer } from "./useRestTimer";
 import { useWakeLock } from "./useWakeLock";
 import {
   currentStep,
   reduce,
-  timeLeftS,
   type WorkoutEvent,
   type WorkoutState,
 } from "./workoutMachine";
@@ -80,8 +75,6 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const units: Units = me?.settings.units === "lb" ? "lb" : "kg";
   const [state, dispatch, latest] = useWorkout(initial);
   const [allSets, setAllSets] = useState(false);
-  // The switch on Rest mutes every sound (spec §4.5); it is one of the device's sound choices.
-  const [muted, setMuted] = useState(() => readSounds().muted);
   // "Rest over" is said after the Rest field has gone, so the live line lives here.
   const [restOver, setRestOver] = useState(false);
 
@@ -92,16 +85,16 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   }, [initial]);
 
   useWakeLock(state.status === "active");
-  const remainingS = useRestTimer(
-    state.phase === "rest" ? (state.restEndsAt ?? null) : null,
-    () => {
-      setRestOver(true);
-      dispatch({ type: "REST_ELAPSED" });
-    },
-  );
+  const restEndsAt = state.phase === "rest" ? (state.restEndsAt ?? null) : null;
+  const remainingS = useRestTimer(restEndsAt, () => {
+    setRestOver(true);
+    dispatch({ type: "REST_ELAPSED" });
+  });
+  const { shownS } = restClock(state, remainingS);
+  const spokenS = useSpokenRest(restEndsAt, shownS);
   const announcement =
-    remainingS > 0
-      ? t("workout.rest_left", { time: formatClock(announceMark(remainingS)) })
+    restEndsAt !== null && shownS > 0
+      ? t("workout.rest_left", { time: formatClock(spokenS) })
       : restOver && state.phase === "lift"
         ? t("workout.rest_over")
         : "";
@@ -120,9 +113,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   }
 
   const step = currentStep(state);
-  const left = timeLeftS(state);
   const skipped = state.blocks.find((b) => b.skipped !== null);
-  const restTotalS = ((state.restEndsAt ?? 0) - (state.restStartedAt ?? 0)) / 1000;
   const healthConsent = me?.health_consent ?? false;
   const lifting = state.phase === "lift" && step !== null;
   // All sets belongs to the Lift it was opened from: when the workout moves on without it
@@ -150,14 +141,13 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const sets = (
     <SetsSheet state={state} units={units} healthConsent={healthConsent} onEvent={onEvent} />
   );
-  const nextUp = <NextUp state={state} onFinish={() => dispatch({ type: "FINISH" })} />;
 
   return (
     // Any tap or key in the workout unlocks sound (browsers allow it only in a gesture: a click or
     // a key, not a finger going down), so the rest's ticks and end, which come from a timer, can
     // play. Capture: before the tap's own work, so its own sound can play too.
     <main
-      className={lifting ? "workout dark" : "workout workout--fields dark"}
+      className={state.phase === "empty" ? "workout workout--fields dark" : "workout dark"}
       onClickCapture={unlock}
       onKeyDownCapture={unlock}
     >
@@ -181,30 +171,28 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
         />
       )}
       {sheetOpen && (
-        // Until plan 2 Task 10 brings the new All sets: the old sets sheet and next-up layer.
+        // Until plan 2 Task 10 brings the new All sets: the old sets sheet.
         <Sheet title={t("workout.all_sets")} side onClose={() => setAllSets(false)}>
           {sets}
-          {nextUp}
         </Sheet>
       )}
       {state.phase === "rest" && step && (
         <RestField
+          // A new rest is a new screen: its reward plays when it opens.
+          key={state.restSetId}
+          state={state}
           next={step}
-          remainingS={remainingS}
-          totalS={restTotalS}
           units={units}
-          timeLeftS={left}
-          muted={muted}
-          onToggleMute={() => {
-            saveSounds({ ...readSounds(), muted: !muted });
-            setMuted(!muted);
-          }}
+          healthConsent={healthConsent}
+          remainingS={remainingS}
+          onEvent={onEvent}
         />
       )}
       {state.phase === "empty" && (
         // A stand-in until Finish gets its own "Nothing logged yet" screen (plan 2 Task 11).
         <section className="field on-dusk workout__field" aria-labelledby="workout-phase">
-          <SyncBadge />
+          {/* An installed app has no Back button: the way out is always on screen. */}
+          <WorkoutTop state={state} />
           <div className="workout__grow" />
           <h1 id="workout-phase" className="field__title">
             {t("workout.nothing_logged")}
@@ -230,8 +218,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           )}
         </section>
       )}
-      {!lifting && sets}
-      {!lifting && nextUp}
+      {state.phase === "empty" && sets}
       <Notices />
     </main>
   );

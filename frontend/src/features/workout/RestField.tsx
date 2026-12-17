@@ -1,68 +1,295 @@
-// The Rest field (mist): a big countdown and what comes next (mockup "Rest").
+// Rest (spec §4.2, pictures rest-*): the leave button and minutes left as on Lift, the sound
+// switch, the clock, a time bar, what comes next, the reward, the set just logged with
+// "Set 8 of 24" and Edit, pain (only with health consent), +30 sec and Skip rest. No primary
+// button (spec §2.4): Set done lives on Lift. Styles in `styles/workout.css`.
 //
-// Screen readers: the clock itself is not live (it would talk every second). The workout screen
-// keeps one polite live line (it outlives this field, so "Rest over" is heard after it is gone)
-// that changes only at the marks `announceMark` picks.
+// The reward plays once per rest, about one second, when this screen opens: the ring grows or
+// the plate is won, a block drops, and "win" sounds for a plate. It never holds up a tap: Skip
+// rest works at once. It is remembered in the workout (REWARD_SHOWN), so a reload or an edit
+// does not play it again; what was won still shows.
+//
+// Screen readers: the clock itself is silent (it would talk every second). The workout screen
+// keeps one polite live line, which outlives this screen so "Rest over" is heard after it; it
+// says the time left as the rest starts (or after +30 sec), then once more at 10 s
+// (`useSpokenRest`).
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Button } from "../../components/Button";
+import { Icon } from "../../components/Icon";
+import { Sheet } from "../../components/Sheet";
+import { Stepper } from "../../components/Stepper";
+import { Wall } from "../../components/Wall";
+import { play } from "../../lib/sound/player";
+import { readSounds, saveSounds } from "../../lib/sound/settings";
 import { formatClock } from "../../lib/time";
-import type { Units } from "../../lib/units";
-import { thenLine } from "./format";
-import { FieldHeader } from "./LiftField";
-import type { StepView } from "./workoutMachine";
+import { fromDisplay, stepFor, toDisplay, type Units } from "../../lib/units";
+import { formatSet, thenLine } from "./format";
+import { WorkoutTop } from "./LiftField";
+import { PainSheet } from "./PainSheet";
+import { RewardStage } from "./RewardStage";
+import { setsDone, sinceLastRest, stackOf } from "./rewards";
+import type { UiEvent } from "./SetsSheet";
+import type { LoggedSet, SetValues, StepView, WorkoutState } from "./workoutMachine";
+
+/** A little longer than the landing (800 ms, spec §2.8), so it ends before it is taken away. */
+const LANDING_MS = 1000;
+/** The time left is said once more at this many seconds. */
+const LAST_SAID_S = 10;
+/** The workout's blocks beside the set just logged: 9 px (picture rest-phone), two rows. */
+const BLOCK = 9;
 
 interface RestFieldProps {
+  state: WorkoutState;
+  /** The step after the rest. */
   next: StepView;
-  remainingS: number;
-  totalS: number;
   units: Units;
-  timeLeftS: number;
-  muted: boolean;
-  onToggleMute: () => void;
+  /** Without it no pain is asked or stored (spec §5.3). */
+  healthConsent: boolean;
+  /** From `useRestTimer`. */
+  remainingS: number;
+  onEvent: (event: UiEvent) => void;
 }
 
-/** The moment worth announcing: every 30 s, then 10 s, then 0 (rest over). */
-export function announceMark(remainingS: number): number {
-  if (remainingS > 10) return Math.ceil(remainingS / 30) * 30;
-  return remainingS > 0 ? 10 : 0;
+/**
+ * The clock and the length of the running rest, in seconds. The clock never shows more than
+ * the rest's length (the timer's last reading can be older than the rest).
+ */
+export function restClock(state: WorkoutState, remainingS: number) {
+  const totalS = Math.max(0, ((state.restEndsAt ?? 0) - (state.restStartedAt ?? 0)) / 1000);
+  return { shownS: Math.min(remainingS, totalS), totalS };
 }
 
-export function RestField({
-  next,
-  remainingS,
-  totalS,
-  units,
-  timeLeftS,
-  muted,
-  onToggleMute,
-}: RestFieldProps) {
+/**
+ * The time left as the live line says it: as the rest starts (or after +30 sec), then 10 s.
+ * Not each second: a screen reader would talk all through the rest.
+ */
+export function useSpokenRest(restEndsAt: number | null, shownS: number): number {
+  const [start, setStart] = useState({ restEndsAt, seconds: shownS });
+  if (start.restEndsAt !== restEndsAt) setStart({ restEndsAt, seconds: shownS });
+  const startS = start.restEndsAt === restEndsAt ? start.seconds : shownS;
+  return shownS > LAST_SAID_S ? startS : Math.min(LAST_SAID_S, startS);
+}
+
+export function RestField({ state, next, units, healthConsent, remainingS, onEvent }: RestFieldProps) {
   const { t, i18n } = useTranslation();
-  const share = totalS > 0 ? Math.min(1, remainingS / totalS) : 0;
+  const { shownS, totalS } = restClock(state, remainingS);
+  const share = totalS > 0 ? shownS / totalS : 0;
+  const rested = state.restSetId ? state.sets[state.restSetId] : undefined;
+  // A set removed during its rest is not "the set just logged" any more.
+  const logged = rested && !rested.removed ? rested : undefined;
+  const reward = sinceLastRest(state, units);
+  const work = setsDone(state);
+  const stack = stackOf(state);
+
+  const [muted, setMuted] = useState(() => readSounds().muted);
+  const [editing, setEditing] = useState(false);
+  const [askingPain, setAskingPain] = useState(false);
+
+  // Fresh: this rest's reward has not played yet. Read once, when the screen opens.
+  const [fresh] = useState(() => state.restSetId !== null && state.rewardedSetId !== state.restSetId);
+  const [landing, setLanding] = useState(fresh);
+  const played = useRef(false);
+  const playReward = useEffectEvent(() => {
+    if (reward.plates.length > 0) play("win");
+    onEvent({ type: "REWARD_SHOWN", setId: state.restSetId! });
+  });
+  useEffect(() => {
+    // Once, also when React runs effects twice in development.
+    if (!fresh || played.current) return;
+    played.current = true;
+    playReward();
+  }, [fresh]);
+  useEffect(() => {
+    if (!landing) return;
+    const timer = window.setTimeout(() => setLanding(false), LANDING_MS);
+    return () => window.clearTimeout(timer);
+  }, [landing]);
+
+  const toggleSound = () => {
+    saveSounds({ ...readSounds(), muted: !muted });
+    setMuted(!muted);
+  };
 
   return (
-    <section className="field field--rest workout__field dark" aria-labelledby="workout-phase">
-      <FieldHeader step={next} timeLeftS={timeLeftS} />
-      <div className="workout__grow" />
-      <div className="workout__phase-row">
-        <h1 id="workout-phase" className="field__title workout__phase">
-          {t("workout.rest")}
-        </h1>
+    <section className="rest" aria-labelledby="workout-phase">
+      <WorkoutTop state={state}>
         <button
           type="button"
-          className="workout__sound"
-          aria-pressed={!muted}
-          onClick={onToggleMute}
+          role="switch"
+          aria-checked={!muted}
+          aria-label={t("workout.sound")}
+          className="icon-button rest__sound"
+          onClick={toggleSound}
         >
-          {t("workout.sound")}
+          <Icon name={muted ? "sound-off" : "sound"} />
         </button>
-      </div>
-      <p className="workout__clock num" aria-hidden="true">
-        {formatClock(remainingS)}
+      </WorkoutTop>
+
+      <h1 id="workout-phase" className="rest__title">
+        {t("workout.rest")}
+      </h1>
+      <p className="rest__clock num" aria-hidden="true">
+        {formatClock(shownS)}
       </p>
-      <div className="workout__line" aria-hidden="true">
+      <div className="rest__bar" aria-hidden="true">
         <i style={{ transform: `scaleX(${share})` }} />
       </div>
-      <p className="workout__say">{thenLine(t, next, units, i18n.language)}</p>
+      <p className="rest__then">
+        {thenLine(t, next, units, rested !== undefined && rested.itemId !== next.itemId, i18n.language)}
+      </p>
+
+      <RewardStage reward={reward} work={work} units={units} landing={landing} />
+
+      {logged && (
+        <div className="rest__row rest__set">
+          <p className="rest__figures">{formatSet(t, logged, units, i18n.language)}</p>
+          {stack && (
+            <Wall
+              stacks={[stack]}
+              block={BLOCK}
+              perRow={Math.min(8, Math.max(4, Math.ceil(stack.blocks.length / 2)))}
+              tone="dark"
+              labels={false}
+              landing={landing ? reward.blocks.length : 0}
+            />
+          )}
+          <p className="rest__count">
+            {logged.kind === "warmup"
+              ? t("workout.warmup")
+              : t("workout.set_of", { n: work.done, count: work.total })}
+          </p>
+          <button type="button" className="rest__edit" onClick={() => setEditing(true)}>
+            {t("workout.edit")}
+          </button>
+        </div>
+      )}
+      {logged && healthConsent && (
+        <button type="button" className="rest__row rest__pain" onClick={() => setAskingPain(true)}>
+          <span>
+            {t("workout.pain_row")}{" "}
+            <span className="rest__pain-value">{logged.pain ?? t("workout.pain_optional")}</span>
+          </span>
+          <Icon name="chevron-right" />
+        </button>
+      )}
+
+      <div className="rest__actions">
+        <Button size="workout" onClick={() => onEvent({ type: "REST_ADD_30" })}>
+          {t("workout.add_30")}
+        </Button>
+        <Button size="workout" onClick={() => onEvent({ type: "REST_SKIP" })}>
+          {t("workout.skip_rest")}
+        </Button>
+      </div>
+
+      {editing && logged && (
+        <EditSetSheet
+          set={logged}
+          stepKg={stepKgOf(state, logged)}
+          units={units}
+          onSave={(values) => {
+            onEvent({ type: "SET_EDIT", setId: logged.id, values });
+            setEditing(false);
+          }}
+          onClose={() => setEditing(false)}
+        />
+      )}
+      {askingPain && logged && healthConsent && (
+        <PainSheet
+          value={logged.pain}
+          onPick={(value) => {
+            onEvent({ type: "SET_PAIN", setId: logged.id, value });
+            setAskingPain(false);
+          }}
+          onClose={() => setAskingPain(false)}
+        />
+      )}
     </section>
+  );
+}
+
+/** The weight step of the set's exercise, as the plan prepared it. */
+function stepKgOf(state: WorkoutState, set: LoggedSet): number {
+  const item = state.prepared.items.find((i) => i.item_id === set.itemId);
+  return Number(item?.step_kg ?? "2.5");
+}
+
+/**
+ * Changing the set just logged: its figures and Save. A small stand-in until All sets opens a
+ * logged set in place (plan 2 Task 10).
+ */
+function EditSetSheet({
+  set,
+  stepKg,
+  units,
+  onSave,
+  onClose,
+}: {
+  set: LoggedSet;
+  stepKg: number;
+  units: Units;
+  onSave: (values: SetValues) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [values, setValues] = useState<SetValues>({
+    kg: set.kg,
+    reps: set.reps,
+    duration_s: set.duration_s,
+    distance_m: set.distance_m,
+  });
+  const change = (field: keyof SetValues, value: SetValues[keyof SetValues]) =>
+    setValues((now) => ({ ...now, [field]: value }));
+
+  return (
+    <Sheet title={t("workout.edit_set")} onClose={onClose}>
+      <div className="rest__edit-figures">
+        {values.kg !== null && (
+          <Stepper
+            label={t("workout.weight")}
+            unit={units}
+            value={toDisplay(values.kg, units)}
+            step={stepFor(units, stepKg)}
+            onChange={(value) => value !== null && change("kg", fromDisplay(value, units))}
+          />
+        )}
+        {values.reps !== null && (
+          <Stepper
+            label={t("workout.reps")}
+            unit={t("workout.reps")}
+            value={values.reps}
+            step={1}
+            max={1000}
+            lessLabel={t("workout.fewer_reps")}
+            moreLabel={t("workout.more_reps")}
+            onChange={(value) => value !== null && change("reps", Math.round(value))}
+          />
+        )}
+        {values.distance_m !== null && (
+          <Stepper
+            label={t("workout.metres")}
+            unit={t("workout.metres")}
+            value={values.distance_m}
+            step={10}
+            max={1_000_000}
+            onChange={(value) => value !== null && change("distance_m", Math.round(value))}
+          />
+        )}
+        {values.reps === null && values.distance_m === null && values.duration_s !== null && (
+          <Stepper
+            label={t("workout.seconds")}
+            unit={t("workout.seconds")}
+            value={values.duration_s}
+            step={5}
+            max={36_000}
+            onChange={(value) => value !== null && change("duration_s", Math.round(value))}
+          />
+        )}
+      </div>
+      <Button variant="primary" block onClick={() => onSave(values)}>
+        {t("workout.save")}
+      </Button>
+    </Sheet>
   );
 }

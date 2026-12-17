@@ -122,3 +122,15 @@ test("a renamed id's pointer goes when its workout is forgotten", async () => {
   const keys = await (await db()).getAllKeys("meta");
   expect(keys.filter((k) => String(k).startsWith("renamed:"))).toEqual([]);
 });
+
+test("the rewarded set id is kept with the workout and follows a renamed set", async () => {
+  let state = oneSetLogged();
+  state = reduce(state, { type: "REWARD_SHOWN", setId: "set-1" }, T0 + 31_000);
+  await saveSession(state);
+  await saveSet("s-1", state.sets["set-1"]!);
+  expect((await loadSession("s-1"))?.rewardedSetId).toBe("set-1");
+
+  await renameSet("set-1", "set-1b");
+
+  expect((await loadSession("s-1"))?.rewardedSetId).toBe("set-1b");
+});

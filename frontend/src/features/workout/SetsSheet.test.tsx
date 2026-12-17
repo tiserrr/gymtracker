@@ -69,3 +69,17 @@ test("rest has no primary button, and its two buttons are the workout height (sp
     expect(screen.getByRole("button", { name })).toHaveClass("button--workout");
   }
 });
+
+test("Finish workout asks first; Keep going goes back, Finish ends the workout", async () => {
+  const user = userEvent.setup();
+  const onEvent = renderSheet(restingAfterWarmup(), false);
+
+  await user.click(screen.getByRole("button", { name: "Finish workout" }));
+  expect(screen.getByText("Finish now? Sets not logged yet are marked skipped.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Keep going" }));
+  expect(onEvent).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole("button", { name: "Finish workout" }));
+  await user.click(screen.getByRole("button", { name: "Finish" }));
+  expect(onEvent).toHaveBeenCalledWith({ type: "FINISH" });
+});

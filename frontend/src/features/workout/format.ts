@@ -1,4 +1,4 @@
-// Figures as words for the workout screens: "52.5 kg × 8", "3 × 8–10", "Then 52.5 kg for 8 reps".
+// Figures as words for the workout screens: "52.5 kg × 8", "3 × 8–10", "Then 52.5 kg × 8".
 // Every function takes `t`, so all text stays in the i18n catalogue.
 import type { TFunction } from "i18next";
 
@@ -71,19 +71,6 @@ export function formatItem(t: TFunction, item: PlanItem): string {
   return t("figures.sets_of", { count: item.sets.length, target: formatTarget(t, first.target) });
 }
 
-/** Where the user is in the exercise: "Set 2 of 3", "Warm-up 1 of 2", "Round 1 of 3, right side". */
-export function stepLabel(t: TFunction, step: StepView): string {
-  const where =
-    step.kind === "warmup"
-      ? t("workout.warmup_of", { n: step.number, count: step.count })
-      : step.group
-        ? t("workout.round_of", { n: step.number, count: step.count })
-        : t("workout.set_of", { n: step.number, count: step.count });
-  if (step.side === null) return where;
-  const side = t(step.side === "right" ? "workout.side_right" : "workout.side_left");
-  return t("workout.with_side", { set: where, side });
-}
-
 /** A name inside a sentence: "Lateral raise" becomes "lateral raise"; "EZ-bar curl" stays. */
 export function inSentence(name: string, locale = "en"): string {
   const [first = "", second = ""] = name;
@@ -134,15 +121,21 @@ export function lastFigures(
   return formatSet(t, last, units, locale);
 }
 
-/** What comes after the rest: "Then 52.5 kg for 8 reps", "Then 12 reps", "Then 40 s". */
-export function thenLine(t: TFunction, step: StepView, units: Units, locale = "en"): string {
-  const { kg, reps } = step.values;
-  if (reps !== null) {
-    return kg !== null && Number(kg) > 0
-      ? t("workout.then_weight", { kg: formatWeight(kg, units, locale), count: reps })
-      : t("workout.then_reps", { count: reps });
-  }
-  return t("workout.then_figure", { figure: formatSet(t, step.values, units, locale) });
+/**
+ * What comes after the rest (pictures rest-*): "Then 75 kg × 8"; when it is another exercise,
+ * its name first: "Then shoulder press, 16 kg × 14".
+ */
+export function thenLine(
+  t: TFunction,
+  step: StepView,
+  units: Units,
+  otherExercise: boolean,
+  locale = "en",
+): string {
+  const figures = formatSet(t, step.values, units, locale);
+  return otherExercise
+    ? t("workout.then_named", { name: inSentence(step.name, locale), figures })
+    : t("workout.then", { figures });
 }
 
 /** Exercises done together: "Bench press + Barbell row" (the joiner is in the catalogue). */

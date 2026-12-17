@@ -127,6 +127,63 @@ test("a failed save shows its message and keeps the figures", async () => {
   expect(screen.getByLabelText("weight")).toHaveValue("55");
 });
 
+/** The phone shows the page again `ms` after now (it slept, or the page was in the back). */
+function wakeAfter(ms: number) {
+  const at = Date.now() + ms;
+  vi.spyOn(Date, "now").mockReturnValue(at);
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+describe("Rest", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test("the clock is announced at the start and at 10 s, not each second", async () => {
+    await openWorkout();
+    fireEvent.click(screen.getByRole("button", { name: "Set done" }));
+    await screen.findByRole("heading", { name: "Rest" });
+    expect(screen.getByText("1:30 of rest left")).toBeInTheDocument();
+
+    wakeAfter(35_000);
+    expect(screen.getByText("0:55")).toBeInTheDocument();
+    expect(screen.getByText("1:30 of rest left")).toBeInTheDocument();
+
+    wakeAfter(46_000);
+    expect(screen.getByText("0:09")).toBeInTheDocument();
+    expect(screen.getByText("0:10 of rest left")).toBeInTheDocument();
+    await waitFor(async () => expect((await loadWorkout(SESSION)).phase).toBe("rest"));
+  });
+
+  test("after a wake past the end of the rest, the next lift shows", async () => {
+    await openWorkout();
+    fireEvent.click(screen.getByRole("button", { name: "Set done" }));
+    await screen.findByRole("heading", { name: "Rest" });
+
+    wakeAfter(200_000);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Bench press" })).toBeVisible();
+    expect(screen.getByText("Set 2 of 3")).toBeVisible();
+    expect(screen.getByText("Rest over")).toBeInTheDocument();
+    // The rest's end is saved before the next test empties the device.
+    await waitFor(async () => expect((await loadWorkout(SESSION)).phase).toBe("lift"));
+  });
+});
+
+test("with nothing logged and nothing left, the leave button is still there", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+
+  await user.click(screen.getByRole("button", { name: "All sets" }));
+  await user.click(screen.getByText("Change this exercise"));
+  await user.click(screen.getByRole("button", { name: "Skip exercise" }));
+
+  expect(await screen.findByRole("heading", { name: "Nothing logged yet" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Leave workout" })).toBeVisible();
+});
+
 describe("the workout route needs a signed-in user who accepted the terms", () => {
   function openAt(path: string) {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

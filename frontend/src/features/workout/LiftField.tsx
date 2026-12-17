@@ -4,7 +4,7 @@
 // held, "Not synced yet", "This beats it"). On the desktop Enter is Set done, up and down change
 // the weight and Shift with them the reps. Styles in `styles/workout.css`.
 import { Link } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useId } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
@@ -13,9 +13,9 @@ import { Plate } from "../../components/Plate";
 import { Stepper } from "../../components/Stepper";
 import { roundedMinutes } from "../../lib/time";
 import { fromDisplay, stepFor, toDisplay, type Units } from "../../lib/units";
-import { SyncBadge, useSyncStatus } from "../../offline/SyncBadge";
+import { useSyncStatus } from "../../offline/SyncBadge";
 import { useOnline } from "../../offline/useOnline";
-import { lastFigures, liftLine, stepLabel } from "./format";
+import { lastFigures, liftLine } from "./format";
 import { beatsLast, liftPlate, type PlateView } from "./rewards";
 import { type AdjustField, type StepView, timeLeftS, type WorkoutState } from "./workoutMachine";
 
@@ -35,23 +35,6 @@ interface LiftFieldProps {
   onAdjust: (field: AdjustField, value: string | number) => void;
   onSetDone: () => void;
   onAllSets: () => void;
-}
-
-/** The old field header, still used by Rest until plan 2 Task 9 rewrites it. */
-export function FieldHeader({ step, timeLeftS }: { step: StepView; timeLeftS: number }) {
-  const { t } = useTranslation();
-  return (
-    <>
-      <div className="field__top">
-        <p className="field__brand">{step.name}</p>
-        <p className="num">{t("workout.min_left", { count: roundedMinutes(timeLeftS) })}</p>
-      </div>
-      <div className="workout__sub-row">
-        <p className="workout__sub">{stepLabel(t, step)}</p>
-        <SyncBadge />
-      </div>
-    </>
-  );
 }
 
 /**
@@ -74,6 +57,27 @@ function SyncLine() {
     <p className="lift__sync" role="status">
       {text}
     </p>
+  );
+}
+
+/**
+ * The top of Lift and Rest (spec §4.1, §4.2): the button that leaves the workout open and goes
+ * to Today (an installed app has no Back button), the sync line and the minutes left, then
+ * whatever the screen adds (Rest's sound switch).
+ */
+export function WorkoutTop({ state, children }: { state: WorkoutState; children?: ReactNode }) {
+  const { t } = useTranslation();
+  return (
+    <div className="lift__top">
+      <Link to="/" className="icon-button lift__leave" aria-label={t("workout.leave")}>
+        <Icon name="chevron-down" />
+      </Link>
+      <SyncLine />
+      <p className="lift__left num">
+        {t("workout.min_left", { count: roundedMinutes(timeLeftS(state)) })}
+      </p>
+      {children}
+    </div>
   );
 }
 
@@ -219,15 +223,7 @@ export function LiftField({
 
   return (
     <section className="lift" aria-labelledby={headingId}>
-      <div className="lift__top">
-        <Link to="/" className="icon-button lift__leave" aria-label={t("workout.leave")}>
-          <Icon name="chevron-down" />
-        </Link>
-        <SyncLine />
-        <p className="lift__left num">
-          {t("workout.min_left", { count: roundedMinutes(timeLeftS(state)) })}
-        </p>
-      </div>
+      <WorkoutTop state={state} />
 
       <h1 id={headingId} className="lift__name">
         {step.name}

@@ -174,6 +174,11 @@ export interface WorkoutState {
   lastSetId: string | null;
   /** The set the running rest belongs to; its rest time is written there when the rest ends. */
   restSetId: string | null;
+  /**
+   * The set whose rest has played its reward (spec §4.2), so it plays once per rest: not again
+   * after a reload or an edit. Only this phone's memory; the server is not told.
+   */
+  rewardedSetId: string | null;
   sets: Record<string, LoggedSet>;
   plannedChanges: PlannedChange[];
   /** Last-write-wins stamp of the session record (status, times, snapshot). */
@@ -198,6 +203,7 @@ export type WorkoutEvent =
   | { type: "FINISH" }
   | { type: "SET_EDIT"; setId: string; values: Partial<SetValues> }
   | { type: "SET_REMOVE"; setId: string }
+  | { type: "REWARD_SHOWN"; setId: string }
   | { type: "SET_RESTORE"; setId: string }
   | { type: "UNSKIP_ITEM"; itemId: string }
   | { type: "RESUME_EMPTY" };
@@ -343,6 +349,7 @@ export function createWorkout(args: {
     liftStartedAt: null,
     lastSetId: null,
     restSetId: null,
+    rewardedSetId: null,
     sets: {},
     plannedChanges: [],
     sessionUpdatedAt: 0,
@@ -893,6 +900,9 @@ export function reduce(state: WorkoutState, event: WorkoutEvent, now: number): W
       return unskipItem(state, event.itemId, now);
     case "RESUME_EMPTY":
       return resumeEmpty(state, now);
+    case "REWARD_SHOWN":
+      // Not a change to the workout: the session's stamp stays, so nothing is sent again.
+      return state.rewardedSetId === event.setId ? state : { ...state, rewardedSetId: event.setId };
   }
 }
 

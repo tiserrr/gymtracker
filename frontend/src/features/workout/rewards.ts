@@ -286,7 +286,7 @@ export function sessionReward(state: WorkoutState, units: Units): Reward {
 }
 
 /** Working sets done (both sides logged) of the whole workout, of those still to do or begun. */
-function setsDone(state: WorkoutState): PlateView {
+export function setsDone(state: WorkoutState): { kind: "work"; done: number; total: number } {
   const logged = new Set(liveSets(state).map((set) => set.stepKey));
   let done = 0;
   let total = 0;
@@ -365,7 +365,7 @@ export function beatsLast(step: StepView): boolean {
 // --- Stacks and folding ---------------------------------------------------------------------
 
 /** This workout as a stack of blocks; null without a working set (it adds no stack). */
-function stackOf(state: WorkoutState): Stack | null {
+export function stackOf(state: WorkoutState): Stack | null {
   const sets = workingSets(state);
   if (sets.length === 0) return null;
   return {

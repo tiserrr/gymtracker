@@ -60,7 +60,14 @@ export async function saveSession(state: WorkoutState): Promise<void> {
   const id = await currentId(meta, state.sessionId);
   const lastSetId = state.lastSetId && (await currentId(meta, state.lastSetId));
   const restSetId = state.restSetId && (await currentId(meta, state.restSetId));
-  const stored: StoredWorkout = { ...withoutSets(state), sessionId: id, lastSetId, restSetId };
+  const rewardedSetId = state.rewardedSetId && (await currentId(meta, state.rewardedSetId));
+  const stored: StoredWorkout = {
+    ...withoutSets(state),
+    sessionId: id,
+    lastSetId,
+    restSetId,
+    rewardedSetId,
+  };
   const old = await tx.objectStore("sessions").get(id);
   const same = old?.state.sessionUpdatedAt === state.sessionUpdatedAt;
   await tx.objectStore("sessions").put({ id, state: stored, ...keepStatus(old, same) });
@@ -324,12 +331,14 @@ export async function renameSet(oldId: string, newId: string): Promise<boolean> 
   });
   await tx.objectStore("meta").put(newId, aliasKey(oldId));
   const session = await tx.objectStore("sessions").get(record.sessionId);
-  if (session && (session.state.lastSetId === oldId || session.state.restSetId === oldId)) {
+  const pointers = ["lastSetId", "restSetId", "rewardedSetId"] as const;
+  if (session && pointers.some((pointer) => session.state[pointer] === oldId)) {
     const rename = (id: string | null | undefined) => (id === oldId ? newId : (id ?? null));
     const state = {
       ...session.state,
       lastSetId: rename(session.state.lastSetId),
       restSetId: rename(session.state.restSetId),
+      rewardedSetId: rename(session.state.rewardedSetId),
     };
     await tx.objectStore("sessions").put({ ...session, state });
   }

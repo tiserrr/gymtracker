@@ -128,3 +128,8 @@ test("a prepared workout kept by an older version starts offline and finishes", 
   }
   expect(state).toMatchObject({ status: "finished", endedAt: T0 + 3 * 60_000 });
 });
+
+test("a workout kept before the reward was remembered has shown no reward yet", () => {
+  expect(readWorkout(keptWorkout.state).rewardedSetId).toBeNull();
+  expect(readWorkout({ ...keptWorkout.state, rewardedSetId: "set-9" }).rewardedSetId).toBe("set-9");
+});
