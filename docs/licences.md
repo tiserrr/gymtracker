@@ -76,7 +76,7 @@ needs at run time (`uv export --no-dev`) and the development tools.
 | PSF-2.0 | typing-extensions |
 | MIT and PSF-2.0 | greenlet |
 
-**Development and CI tools (39 packages):** MIT, Apache-2.0, BSD-2/3-Clause and PSF, plus
+**Development and CI tools (41 packages):** MIT, Apache-2.0, BSD-2/3-Clause and PSF, plus
 MPL-2.0 for `certifi`, `hypothesis` and `pathspec`. MPL-2.0 is copyleft per file: it would apply
 only if we changed and shipped those files, which we do not.
 
@@ -97,7 +97,7 @@ without `--prod` for everything); it reads the same package metadata as `license
 The service worker is generated at build time by `vite-plugin-pwa` and Workbox (both MIT), and
 includes Workbox code.
 
-**Development and test tools (539 packages in all):** mostly MIT (456), then Apache-2.0,
+**Development and test tools (546 packages in all):** mostly MIT (463), then Apache-2.0,
 ISC, BSD-2/3-Clause and BlueOak-1.0.0 (all permissive). Worth naming:
 
 - MPL-2.0: `axe-core` and `@axe-core/playwright` (accessibility checks in the e2e tests),
