@@ -29,6 +29,7 @@ import { kgString } from "../lib/units";
 import { rememberUser, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
 import {
   counts,
+  isFinished,
   onQueueChange,
   pending,
   queueChanged,
@@ -110,6 +111,8 @@ export interface SyncDeps {
   /** 0 <= x < 1, for the jitter. */
   random(): number;
   newId(): string;
+  /** After a run in which the server accepted a finished or fixed workout (`onSynced`). */
+  synced?(): void;
 }
 
 /** What the badge shows: counts, whether the last attempt failed to reach the server, and
@@ -177,6 +180,8 @@ export function createSyncer(deps: SyncDeps) {
   let timer: unknown = null;
   let running: Promise<SyncOutcome> | null = null;
   let again = false;
+  /** The server accepted part of a finished workout during this run. */
+  let finishedAccepted = false;
   let current: SyncStatus = { pending: 0, failed: 0, stalled: false, unsaved: false };
   const listeners = new Set<() => void>();
 
@@ -213,6 +218,7 @@ export function createSyncer(deps: SyncDeps) {
 
     for (const { id, state } of batch.sessions) {
       const code = codes.get(id)?.[0] ?? null;
+      if (accepted.has(id) && state.status === "finished") finishedAccepted = true;
       if (accepted.has(id)) await settleSession(id, state.sessionUpdatedAt, null);
       else if (code === "id_conflict") await renameSession(id, deps.newId());
       else if (code) await settleSession(id, state.sessionUpdatedAt, code);
@@ -221,6 +227,8 @@ export function createSyncer(deps: SyncDeps) {
       const got = codes.get(id) ?? [];
       const sent = { stamp: set.updatedAt, sessionId };
       if (accepted.has(id)) {
+        // A set of a finished workout: the workout was fixed.
+        if (!finishedAccepted && (await isFinished(sessionId))) finishedAccepted = true;
         const dropPain = got.includes("health_consent_required");
         await settleSet(id, sent, { failed: null, dropPain });
       } else if (got.includes("id_conflict")) {
@@ -294,6 +302,10 @@ export function createSyncer(deps: SyncDeps) {
           reached = false;
         }
       } while (again && reached);
+      if (finishedAccepted) {
+        finishedAccepted = false;
+        deps.synced?.();
+      }
       const left = await counts();
       publish({ ...left, stalled: !reached, unsaved: current.unsaved });
       if (!reached) wakeIn(backoffMs(failures, deps.random()));
@@ -350,6 +362,18 @@ async function confirmUser(): Promise<void> {
   getQueryClient().setQueryData(ME_KEY, me);
 }
 
+/**
+ * The queries worked out from finished workouts on the server. Plans 3 and 4 add theirs here, so
+ * one list says what a new, fixed or deleted workout makes stale.
+ */
+export const TRAINING_KEYS: readonly (readonly string[])[] = [["today"], ["prepare"], ["progress"]];
+
+/** The server has a new, fixed or deleted workout: what it worked out from them is asked again. */
+export async function onSynced(): Promise<void> {
+  const client = getQueryClient();
+  await Promise.all(TRAINING_KEYS.map((queryKey) => client.invalidateQueries({ queryKey })));
+}
+
 export const syncer = createSyncer({
   // No redirect to sign-in from a background request: a 401 just waits like a network failure.
   send: (body) =>
@@ -359,6 +383,7 @@ export const syncer = createSyncer({
   clearTimer: (handle) => window.clearTimeout(handle as number),
   random: Math.random,
   newId: () => crypto.randomUUID(),
+  synced: () => void onSynced(),
 });
 
 export const syncNow = () => syncer.syncNow();

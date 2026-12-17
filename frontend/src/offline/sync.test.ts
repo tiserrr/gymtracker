@@ -1,4 +1,6 @@
-import { ApiErrorClass } from "../api/client";
+import { QueryClient } from "@tanstack/react-query";
+
+import { ApiErrorClass, setQueryClient } from "../api/client";
 import type { components } from "../api/schema";
 import {
   createWorkout,
@@ -12,10 +14,12 @@ import { counts, loadSession, pending, saveSession, saveSet } from "./queue";
 import {
   BACKOFF_MAX_MS,
   createSyncer,
+  onSynced,
   POLL_MS,
   type SyncDeps,
   toSessionUpsert,
   toSetUpsert,
+  TRAINING_KEYS,
 } from "./sync";
 
 type SyncIn = components["schemas"]["SyncIn"];
@@ -416,4 +420,55 @@ test("a set fixed while a send is on its way is sent again", async () => {
 
   expect(server.bodies.at(-1)!.sets.map((s) => s.weight_kg)).toEqual(["80.000"]);
   expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+// ---- After a sync (plan 2 Task 5)
+
+test("a sync that sent a finished or fixed workout calls synced; an active one not", async () => {
+  const server = fakeServer();
+  let synced = 0;
+  const timers = fakeTimers();
+  const syncer = createSyncer({
+    send: (body) => server.send(body),
+    setTimer: timers.set,
+    clearTimer: timers.clear,
+    random: () => 0.5,
+    newId: () => "new",
+    synced: () => synced++,
+  });
+
+  await queueWorkout(workout(1)); // still going on
+  await syncer.syncNow();
+  expect(synced).toBe(0);
+
+  const finished = workout(3);
+  expect(finished.status).toBe("finished");
+  await queueWorkout(finished);
+  await syncer.syncNow();
+  expect(synced).toBe(1);
+
+  // A set fixed afterwards: only the set goes, and the workout it belongs to is finished.
+  const edit = { type: "SET_EDIT", setId: "set-1", values: { reps: 5 } } as const;
+  const fixed = reduce(finished, edit, T0 + 1e6);
+  await saveSet("s-1", fixed.sets["set-1"]!);
+  await syncer.syncNow();
+  expect(synced).toBe(2);
+
+  await syncer.syncNow(); // nothing to send
+  expect(synced).toBe(2);
+});
+
+test("onSynced makes today, prepare and progress stale, and nothing else", async () => {
+  const client = new QueryClient();
+  setQueryClient(client);
+  for (const key of TRAINING_KEYS) client.setQueryData(key, 1);
+  client.setQueryData(["progress", "overview", 8], 1);
+  client.setQueryData(["plans"], 1);
+
+  await onSynced();
+
+  const stale = (key: readonly unknown[]) => client.getQueryState(key)?.isInvalidated;
+  expect(TRAINING_KEYS.map(stale)).toEqual([true, true, true]);
+  expect(stale(["progress", "overview", 8])).toBe(true);
+  expect(stale(["plans"])).toBe(false);
 });

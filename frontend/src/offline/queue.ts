@@ -131,8 +131,13 @@ export async function loadSession(sessionId: string): Promise<WorkoutState | nul
   return joined(record, await database.getAllFromIndex("sets", "sessionId", id));
 }
 
-/** Every workout on this device, and whether any of it has not reached the server. */
-export async function listWorkouts(): Promise<{ state: WorkoutState; unsynced: boolean }[]> {
+/**
+ * Every workout on this device; whether any of it has not reached the server (`unsynced`), and
+ * whether its session record has (`sent`: the server knows its status and times).
+ */
+export async function listWorkouts(): Promise<
+  { state: WorkoutState; unsynced: boolean; sent: boolean }[]
+> {
   const database = await db();
   const sessions = await database.getAll("sessions");
   return Promise.all(
@@ -141,8 +146,8 @@ export async function listWorkouts(): Promise<{ state: WorkoutState; unsynced: b
       const state = joined(record, sets);
       // Read as finished although kept active (an older version's "all done"): not sent yet.
       const upgraded = state.sessionUpdatedAt !== record.state.sessionUpdatedAt;
-      const unsynced = upgraded || record.synced === 0 || sets.some((s) => s.synced === 0);
-      return { state, unsynced };
+      const sent = !upgraded && record.synced === 1;
+      return { state, unsynced: !sent || sets.some((s) => s.synced === 0), sent };
     }),
   );
 }
@@ -154,6 +159,18 @@ export async function hasUnsynced(sessionId: string): Promise<boolean> {
   const record = await database.get("sessions", id);
   const sets = await database.getAllFromIndex("sets", "sessionId", id);
   return record?.synced === 0 || sets.some((s) => s.synced === 0);
+}
+
+/** Whether the server has this session record as it is now (its status and times). */
+export async function sessionSent(sessionId: string): Promise<boolean> {
+  const database = await db();
+  const id = await currentId(database.transaction("meta").store, sessionId);
+  return (await database.get("sessions", id))?.synced === 1;
+}
+
+/** Whether this device holds the session as finished. */
+export async function isFinished(sessionId: string): Promise<boolean> {
+  return (await (await db()).get("sessions", sessionId))?.state.status === "finished";
 }
 
 /** The id a session has now (after an `id_conflict` rename), or the id itself. */

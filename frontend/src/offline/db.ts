@@ -1,6 +1,7 @@
 // This device's storage for training without signal (spec §9.3), in IndexedDB via `idb`.
 //
-//   prepared  key `${planId}:${workoutId}`: a prepared workout, so one can start offline
+//   prepared  key `${planId}:${workoutId}`: a prepared workout, so one can start offline, and
+//             the finished workouts its answer cannot count yet (see "Folding" below)
 //   sessions  by id: a workout's state (reducer state without its sets) plus its sync status
 //   sets      by id: each logged set plus its sync status; indexes `synced` and `sessionId`
 //   meta      key-value: the signed-in user (no tokens), today's answer, renamed ids
@@ -13,6 +14,7 @@
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
 
 import type { components } from "../api/schema";
+import { type Fold, withFolds } from "../features/workout/rewards";
 import type {
   LoggedSet,
   PreparedWorkout,
@@ -48,8 +50,12 @@ export interface SetRecord extends SyncFields {
 
 export interface PreparedRecord {
   key: string;
+  /** The server's answer as it came. */
   prepared: PreparedWorkout;
+  /** When the answer arrived (versions before plan 2: when it was kept). */
   savedAt: number;
+  /** Finished workouts on this device the answer cannot count, by session id. */
+  folds?: Record<string, Fold>;
 }
 
 interface OfflineSchema extends DBSchema {
@@ -84,16 +90,59 @@ export function db(): Promise<OfflineDB> {
 
 export const preparedKey = (planId: string, workoutId: string) => `${planId}:${workoutId}`;
 
+// ---- Folding (spec §4.4: worked out on the phone first, also offline)
+//
+// A prepared workout carries the marks, totals and stacks as the server knew them. A workout
+// finished on this phone is folded in, so the next workout without signal starts from it. Each
+// record keeps the server's answer and, by session id, what each finished workout adds (`Fold`);
+// reading applies them, so a workout is counted once however often it is folded, and a fixed
+// one replaces its own fold. A fresh answer replaces everything, and each finished workout it
+// cannot count yet is folded in again.
+
+/** A finished workout on this device, as folding needs it. */
+export interface FinishedWorkout {
+  fold: Fold;
+  endedAt: number;
+  /** The server has its session record (status and times) as it is now. */
+  sent: boolean;
+}
+
+/**
+ * Whether an answer received at `savedAt` can count this workout: it lists it among its stacks,
+ * or the workout had reached the server as finished before the answer came.
+ */
+function answerCounts(record: PreparedRecord, workout: FinishedWorkout): boolean {
+  const { stacks } = readPrepared(record.prepared);
+  if (stacks.some((stack) => stack.session_id === workout.fold.sessionId)) return true;
+  return workout.sent && workout.endedAt <= record.savedAt;
+}
+
+function folded(record: PreparedRecord): PreparedWorkout {
+  return withFolds(readPrepared(record.prepared), Object.values(record.folds ?? {}));
+}
+
+/**
+ * Keep a fresh answer (received at `receivedAt`) with the finished workouts it cannot count yet
+ * folded in; returns the prepared workout as the phone uses it.
+ */
 export async function cachePrepared(
   planId: string,
   workoutId: string,
   prepared: PreparedWorkout,
-): Promise<void> {
-  await (await db()).put("prepared", {
+  receivedAt = Date.now(),
+  finished: FinishedWorkout[] = [],
+): Promise<PreparedWorkout> {
+  const record: PreparedRecord = {
     key: preparedKey(planId, workoutId),
     prepared,
-    savedAt: Date.now(),
-  });
+    savedAt: receivedAt,
+    folds: {},
+  };
+  for (const workout of finished) {
+    if (!answerCounts(record, workout)) record.folds![workout.fold.sessionId] = workout.fold;
+  }
+  await (await db()).put("prepared", record);
+  return folded(record);
 }
 
 export async function cachedPrepared(
@@ -101,7 +150,27 @@ export async function cachedPrepared(
   workoutId: string,
 ): Promise<PreparedWorkout | null> {
   const record = await (await db()).get("prepared", preparedKey(planId, workoutId));
-  return record ? readPrepared(record.prepared) : null;
+  return record ? folded(record) : null;
+}
+
+/**
+ * Fold one workout into every kept prepared workout that cannot count it yet, in place of its
+ * earlier fold; `null` takes its fold out (a finished workout reopened).
+ */
+export async function foldPrepared(
+  sessionId: string,
+  workout: FinishedWorkout | null,
+): Promise<void> {
+  const tx = (await db()).transaction("prepared", "readwrite");
+  for await (const cursor of tx.store) {
+    const record = cursor.value;
+    const folds = { ...record.folds };
+    const had = sessionId in folds;
+    if (workout === null) delete folds[sessionId];
+    else if (had || !answerCounts(record, workout)) folds[sessionId] = workout.fold;
+    if (had || sessionId in folds) await cursor.update({ ...record, folds });
+  }
+  await tx.done;
 }
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {

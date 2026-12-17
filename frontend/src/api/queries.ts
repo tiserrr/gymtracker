@@ -4,7 +4,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { clearOfflineData, getMeta, rememberedUser, rememberUser, setMeta } from "../offline/db";
 import { dropAllHealthData, forgetSession, hasUnsynced, unsynced } from "../offline/queue";
-import { syncer } from "../offline/sync";
+import { syncer, TRAINING_KEYS } from "../offline/sync";
 import { readToday } from "../offline/upgrade";
 import { forgetPlanQueues } from "./planQueues";
 import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
@@ -371,9 +371,7 @@ export async function deleteSession(sessionId: string): Promise<void> {
   const client = getQueryClient();
   // Today's next workout, "last time" and suggestions, and progress are all computed from it.
   await Promise.all(
-    [["today"], ["local-workout"], ["prepare"], ["progress"]].map((queryKey) =>
-      client.invalidateQueries({ queryKey }),
-    ),
+    [...TRAINING_KEYS, ["local-workout"]].map((queryKey) => client.invalidateQueries({ queryKey })),
   );
 }
 

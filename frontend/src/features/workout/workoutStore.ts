@@ -8,15 +8,23 @@
 import { api, ApiErrorClass, getQueryClient, NETWORK_ERROR } from "../../api/client";
 import { prepareQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { cachedPrepared, cachePrepared, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
-import { syncer } from "../../offline/sync";
+import {
+  cachedPrepared,
+  cachePrepared,
+  type FinishedWorkout,
+  foldPrepared,
+  LEGACY_WORKOUT_PREFIX,
+} from "../../offline/db";
 import {
   forgetSession,
   listWorkouts,
   loadSession,
   saveSession,
   saveSet,
+  sessionSent,
 } from "../../offline/queue";
+import { syncer } from "../../offline/sync";
+import { foldOf } from "./rewards";
 import {
   blockSteps,
   changedSets,
@@ -40,12 +48,17 @@ let writing: Promise<void> = Promise.resolve();
 /**
  * Save a change: the workout's state, and each set that changed (all of them when `before` is
  * null). Saves run one after another, so a quick second tap never lands before the first.
+ * A finished workout (or one reopened) is then folded into the kept prepared workouts.
  */
 export function saveChange(before: WorkoutState | null, after: WorkoutState): Promise<void> {
   const sets = before ? changedSets(before, after) : Object.values(after.sets);
   const next = writing.then(async () => {
     await saveSession(after);
     for (const set of sets) await saveSet(after.sessionId, set);
+    if (after.status === "finished" || before?.status === "finished") {
+      // The workout is saved; a cache that could not be updated is not a failed save.
+      await foldIntoCache(after).catch(() => undefined);
+    }
   });
   // The badge says when saving on the phone failed; one failed save must not block the next.
   writing = next.then(
@@ -72,15 +85,38 @@ export async function startWorkout(
 const isNetworkError = (error: unknown) =>
   error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
 
-/** The prepared workout: from the server (and kept for later), else the copy kept offline. */
+function finishedWorkout(state: WorkoutState, sent: boolean): FinishedWorkout {
+  return { fold: foldOf(state), endedAt: state.endedAt ?? state.sessionUpdatedAt, sent };
+}
+
+/**
+ * Count this workout once in every kept prepared workout that cannot count it yet, so the next
+ * workout without signal starts from its marks (Review Focus 1). Runs when a workout finishes
+ * and again when it is fixed; a reopened workout is taken out until it finishes again.
+ */
+export async function foldIntoCache(state: WorkoutState): Promise<void> {
+  if (state.status !== "finished") return foldPrepared(state.sessionId, null);
+  return foldPrepared(state.sessionId, finishedWorkout(state, await sessionSent(state.sessionId)));
+}
+
+/**
+ * The prepared workout: from the server (and kept for later), else the copy kept offline. Both
+ * have the finished workouts on this phone that the answer cannot count folded in, also when the
+ * answer is one still fresh in memory from before a workout ended.
+ */
 export async function preparedWorkout(
   planId: string,
   workoutId: string,
 ): Promise<PreparedWorkout> {
   try {
-    const prepared = await getQueryClient().fetchQuery(prepareQuery(planId, workoutId));
-    await cachePrepared(planId, workoutId, prepared);
-    return prepared;
+    const client = getQueryClient();
+    const query = prepareQuery(planId, workoutId);
+    const answer = await client.fetchQuery(query);
+    const receivedAt = client.getQueryState(query.queryKey)?.dataUpdatedAt ?? Date.now();
+    const finished = (await listWorkouts())
+      .filter(({ state }) => state.status === "finished")
+      .map(({ state, sent }) => finishedWorkout(state, sent));
+    return await cachePrepared(planId, workoutId, answer, receivedAt, finished);
   } catch (error) {
     const kept = isNetworkError(error) ? await cachedPrepared(planId, workoutId) : null;
     if (kept) return kept;
