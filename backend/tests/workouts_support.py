@@ -3,11 +3,16 @@
 Everything here is invented test data. Times are fixed so every test is deterministic.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
 import httpx2
+from sqlalchemy import event
+
+from gymtracker.db import engine as db_engine
 
 PLANS = "/api/v1/plans"
 SYNC = "/api/v1/sync"
@@ -251,3 +256,20 @@ async def log_session(
 
 
 MONDAY = datetime(2026, 12, 7, 18, 0, tzinfo=UTC)
+
+
+@contextmanager
+def counted_queries() -> Iterator[list[str]]:
+    """The SQL statements the app's engine runs inside the block, in order."""
+    assert db_engine._engine is not None
+    sync_engine = db_engine._engine.sync_engine
+    statements: list[str] = []
+
+    def record(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        statements.append(statement)
+
+    event.listen(sync_engine, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", record)

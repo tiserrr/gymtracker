@@ -10,6 +10,7 @@ from workouts_support import (
     PREPARE,
     ROW,
     SQUAT,
+    counted_queries,
     create_plan,
     log_session,
     plan_document,
@@ -340,3 +341,116 @@ async def test_prepare_kg_user_increase_still_rounds_to_the_kg_step(
     # 60 + 2 = 62, rounded to the 2.5 kg barbell step: 62.5.
     assert squat["suggestion"]["reason"] == "increase"
     assert kgs(squat["suggestion"]["sets"]) == [Decimal("62.5")] * 3
+
+
+async def test_marks_after_three_sessions(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    for day, kg in enumerate(["60", "70", "65"]):
+        await log_session(http, plan, MONDAY + timedelta(days=2 * day), [(kg, 8)])
+
+    prepared = await prepare(http, plan["id"], "day-a")
+
+    squat = item(prepared, "a-squat")
+    assert Decimal(squat["marks"]["start_kg"]) == 60
+    assert Decimal(squat["marks"]["left_kg"]) == Decimal(squat["marks"]["right_kg"]) == 70
+    assert squat["marks"]["sessions"] == 3
+    assert squat["marks"]["reps"] == 8
+    assert (squat["marks"]["seconds"], squat["marks"]["meters"]) == (None, None)
+
+
+async def test_marks_none_for_a_new_lift(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    await log_session(http, plan, MONDAY, [("60", 8)])
+
+    prepared = await prepare(http, plan["id"], "day-a")
+
+    assert item(prepared, "a-row")["marks"] is None  # never done
+    assert item(prepared, "a-row")["substitute_marks"] == {}  # nothing of its swaps either
+
+
+async def test_marks_for_a_substitute(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    """A swap the user may choose arrives with its own marks, so the phone can reward it."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    session = session_payload(plan, started_at=MONDAY)
+    sets = [
+        set_payload(
+            session["id"],
+            slug="leg_press",
+            kg=kg,
+            index=n,
+            started_at=MONDAY + timedelta(minutes=3 * n),
+        )
+        for n, kg in enumerate(["100", "120"])
+    ]
+    await sync(http, [session], sets)
+
+    squat = item(await prepare(http, plan["id"], "day-a"), "a-squat")
+
+    assert squat["marks"] is None  # the squat itself was never done
+    assert set(squat["substitute_marks"]) == {"leg_press"}  # goblet squat and the rest: no history
+    leg_press = squat["substitute_marks"]["leg_press"]
+    assert Decimal(leg_press["start_kg"]) == 120  # the best after the first session
+    assert leg_press["sessions"] == 1
+
+
+async def test_prepare_totals_and_stacks(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    for day in range(7):
+        await log_session(http, plan, MONDAY + timedelta(days=day), [("60", 5), ("60", 5)])
+    await log_session(http, plan, MONDAY + timedelta(days=9), [("99", 5)], status="active")
+
+    prepared = await prepare(http, plan["id"], "day-a")
+
+    totals = prepared["totals"]
+    assert (totals["workouts"], totals["sets"]) == (7, 14)
+    assert Decimal(totals["volume_kg"]) == 7 * 2 * 60 * 5
+    assert len(prepared["stacks"]) == 5  # the last 5, oldest first
+    assert [s["date"] for s in prepared["stacks"]] == [
+        (MONDAY + timedelta(days=d)).date().isoformat() for d in range(2, 7)
+    ]
+    assert prepared["stacks"][0]["blocks"] == [False, False]
+
+
+async def test_prepare_query_count_does_not_grow_with_exercises(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    slugs = [SQUAT, ROW, "plank", "pushups", "goblet_squat", "leg_press", "hack_squat"]
+
+    def workout(workout_id: str, weekday: int, count: int) -> dict[str, Any]:
+        items = [
+            {
+                "type": "exercise",
+                "id": f"{workout_id}-{n}",
+                "exercise": slug,
+                "sets": [reps_set(f"{workout_id}-{n}-0", 6, 8, "20")],
+            }
+            for n, slug in enumerate(slugs[:count])
+        ]
+        sections = [{"id": f"{workout_id}-main", "items": items}]
+        return {"id": workout_id, "name": workout_id, "weekday": weekday, "sections": sections}
+
+    plan = await create_plan(
+        http, plan_document(workouts=[workout("one", 0, 1), workout("many", 2, len(slugs))])
+    )
+    await log_session(http, plan, MONDAY, [("60", 8)])
+    await prepare(http, plan["id"], "one")  # the first call also warms caches (the library)
+
+    with counted_queries() as one:
+        await prepare(http, plan["id"], "one")
+    with counted_queries() as many:
+        await prepare(http, plan["id"], "many")
+
+    assert len(many) == len(one)

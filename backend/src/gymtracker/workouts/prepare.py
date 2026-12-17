@@ -6,6 +6,10 @@ of the +/- buttons. Plus the predicted time and whether this is a deload week.
 
 "Last time" is the most recent *finished* session with working sets of that exercise, from any
 plan: an abandoned or still-open session is not a fair base for progress.
+
+The phone rewards a set without signal, so each exercise (and each of its substitutes) also
+carries its marks, and the workout carries the user's totals and last stacks (spec §5). All of
+it is worked out from one read of the user's working sets (`progress/facts.py`).
 """
 
 from collections.abc import Iterable
@@ -16,7 +20,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.errors import ApiError
@@ -32,6 +36,19 @@ from gymtracker.plans.document import (
     ProgressionRule,
     SetPrescription,
     Workout,
+)
+from gymtracker.progress.bests import LoggedFact, marks
+from gymtracker.progress.facts import (
+    LastSetOut,
+    MarksOut,
+    Stack,
+    Totals,
+    last_set_out,
+    last_sets_of,
+    load_facts,
+    logged_by_lift,
+    recent_stacks,
+    totals_of,
 )
 from gymtracker.training.prediction import WorkoutPrediction, predict_workout
 from gymtracker.training.progression import (
@@ -50,6 +67,7 @@ from gymtracker.users.settings_routes import Increments
 from gymtracker.workouts.finish import load_corrections, prediction_settings
 
 FALLBACK_LANG = "en"
+STACKS = 5  # the stacks of the Wall that Today and Lift show
 
 
 class PrepareIn(BaseModel):
@@ -57,16 +75,6 @@ class PrepareIn(BaseModel):
 
     plan_id: UUID
     workout_id: Id
-
-
-class LastSetOut(BaseModel):
-    set_index: int  # position in the item; both halves of a one-sided set share it
-    kg: Decimal | None
-    reps: int | None
-    side: str | None
-    duration_s: int | None
-    distance_m: int | None
-    pain: int | None
 
 
 class LastSession(BaseModel):
@@ -90,6 +98,8 @@ class PreparedItem(BaseModel):
     suggestion: Suggestion
     warmups: list[WarmupSet]
     step_kg: Decimal  # the user's weight step for this equipment
+    marks: MarksOut | None  # None: the lift was never done (a new lift has no plates)
+    substitute_marks: dict[str, MarksOut]  # by slug, for the substitutes that were done
 
 
 class PreparedWorkout(BaseModel):
@@ -97,6 +107,8 @@ class PreparedWorkout(BaseModel):
     items: list[PreparedItem]
     prediction: WorkoutPrediction
     deload_week: bool
+    totals: Totals  # everything finished so far
+    stacks: list[Stack]  # the last 5 workouts, oldest first
 
 
 # --- Dates --------------------------------------------------------------------------------
@@ -226,49 +238,17 @@ async def _substitutes(
     return result
 
 
-# The latest finished session per exercise, then that session's working sets of it.
-_LAST_SESSIONS_SQL = text(
-    """
-    WITH latest AS (
-        SELECT DISTINCT ON (ps.exercise_slug) ps.exercise_slug, ps.session_id, s.started_at
-        FROM performed_sets ps
-        JOIN workout_sessions s ON s.id = ps.session_id
-        WHERE s.status = 'finished' AND ps.kind = 'working' AND NOT ps.deleted
-          AND ps.exercise_slug = ANY(:slugs)
-        ORDER BY ps.exercise_slug, s.started_at DESC, s.id
-    )
-    SELECT ps.exercise_slug, latest.started_at, ps.set_index, ps.weight_kg, ps.reps, ps.side,
-           ps.duration_s, ps.distance_m, ps.pain
-    FROM performed_sets ps
-    JOIN latest ON latest.session_id = ps.session_id AND latest.exercise_slug = ps.exercise_slug
-    WHERE ps.kind = 'working' AND NOT ps.deleted
-    ORDER BY ps.exercise_slug, ps.set_index, ps.started_at
-    """
-)
+def _last_session(lift: list[LoggedFact]) -> LastSession | None:
+    """The lift's latest finished session, with its working sets (None: never done)."""
+    sets = last_sets_of(lift)
+    if not sets:
+        return None
+    return LastSession(date=sets[0].day, sets=[last_set_out(logged) for logged in sets])
 
 
-async def _last_sessions(
-    db: AsyncSession, slugs: Iterable[str], timezone: str
-) -> dict[str, LastSession]:
-    rows = await db.execute(_LAST_SESSIONS_SQL, {"slugs": sorted(set(slugs))})
-    found: dict[str, LastSession] = {}
-    for row in rows:
-        last = found.setdefault(
-            row.exercise_slug,
-            LastSession(date=local_today(row.started_at, timezone), sets=[]),
-        )
-        last.sets.append(
-            LastSetOut(
-                set_index=row.set_index,
-                kg=row.weight_kg,
-                reps=row.reps,
-                side=row.side,
-                duration_s=row.duration_s,
-                distance_m=row.distance_m,
-                pain=row.pain,
-            )
-        )
-    return found
+def _marks(history: dict[str, list[LoggedFact]], slug: str) -> MarksOut | None:
+    lift = history.get(slug)
+    return MarksOut.of(marks([logged.fact for logged in lift])) if lift else None
 
 
 # --- Suggestions --------------------------------------------------------------------------
@@ -340,7 +320,9 @@ async def prepare_workout(
     slugs = [p.slug for p in planned]
     exercises = await _summaries(db, slugs, settings.locale)
     substitutes = await _substitutes(db, doc, exercises, settings.locale)
-    history = await _last_sessions(db, slugs, settings.timezone)
+    zone = ZoneInfo(settings.timezone)
+    facts = await load_facts(db, zone)
+    history = logged_by_lift(facts)
 
     items = []
     for p in planned:
@@ -348,7 +330,7 @@ async def prepare_workout(
         equipment = exercise[0].equipment if exercise else ""
         body_region = exercise[0].body_region if exercise else ""
         step = increment_for(equipment, increments)
-        last = history.get(p.slug)
+        last = _last_session(history.get(p.slug, []))
         pains = [s.pain for s in last.sets if s.pain is not None] if last else []
         suggestion = _rounded(
             suggest(
@@ -384,6 +366,12 @@ async def prepare_workout(
                 suggestion=suggestion,
                 warmups=warmups,
                 step_kg=step,
+                marks=_marks(history, p.slug),
+                substitute_marks={
+                    sub.slug: found
+                    for sub in substitutes.get(p.slug, [])
+                    if (found := _marks(history, sub.slug)) is not None
+                },
             )
         )
 
@@ -403,4 +391,6 @@ async def prepare_workout(
         items=items,
         prediction=prediction,
         deload_week=deload_week,
+        totals=totals_of(facts),
+        stacks=await recent_stacks(db, zone, STACKS, facts),
     )
