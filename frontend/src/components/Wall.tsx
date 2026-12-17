@@ -78,14 +78,20 @@ export function Wall({
   const firstLanding = total - landing;
 
   return (
-    <ul className="wall" style={{ "--wall-block": `${side}px` } as CSSProperties}>
+    // Safari drops the list role from a list without list styles, so it is restated.
+    // eslint-disable-next-line jsx-a11y/no-redundant-roles
+    <ul className="wall" role="list" style={{ "--wall-block": `${side}px` } as CSSProperties}>
       {stacks.map((stack, index) => {
-        const sentence = t("wall.stack", {
+        const bests = stack.blocks.filter(Boolean).length;
+        const said = {
           name: stack.workout_name,
           date: formatDayMonth(calendarDay(stack.date), i18n.language),
           sets: t("wall.sets", { count: stack.blocks.length }),
-          bests: t("wall.bests", { count: stack.blocks.filter(Boolean).length }),
-        });
+        };
+        // A workout without a personal best leaves that clause out.
+        const sentence = bests
+          ? t("wall.stack_with_bests", { ...said, bests: t("wall.bests", { count: bests }) })
+          : t("wall.stack", said);
         const picture = (
           <>
             <span className="wall__blocks" style={{ width: perRow * (side + gap) - gap, gap }} aria-hidden="true">

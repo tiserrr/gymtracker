@@ -662,7 +662,8 @@
     "won_label": "{{name}}, {{weight}} plate, won"
   },
   "wall": {
-    "stack": "{{name}}, {{date}}, {{sets}}, {{bests}}",
+    "stack": "{{name}}, {{date}}, {{sets}}",
+    "stack_with_bests": "{{name}}, {{date}}, {{sets}}, {{bests}}",
     "sets_one": "{{count}} set",
     "sets_other": "{{count}} sets",
     "bests_one": "{{count}} personal best",

@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
+
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -25,7 +28,20 @@ test("each stack is a list item read as one sentence", () => {
   const items = within(screen.getByRole("list")).getAllByRole("listitem");
   expect(items).toHaveLength(3);
   expect(within(items[1]!).getByRole("img", { name: "Day B, 9 December, 24 sets, 3 personal bests" })).toBeInTheDocument();
-  expect(within(items[2]!).getByRole("img", { name: "Day C, 11 December, 17 sets, 0 personal bests" })).toBeInTheDocument();
+  expect(within(items[2]!).getByRole("img", { name: "Day C, 11 December, 17 sets" })).toBeInTheDocument();
+});
+
+test("the stacks stay a list where list styles are removed (Safari)", () => {
+  render(<Wall stacks={STACKS} block={14} perRow={5} />);
+  expect(screen.getByRole("list")).toHaveAttribute("role", "list");
+});
+
+test("a stack opened by tapping is at least 44 px each way, however few its blocks", () => {
+  const css = readFileSync(`${import.meta.dirname}/../styles/materials.css`, "utf8");
+  // Every rule for the button itself, wherever it is declared.
+  const rule = [...css.matchAll(/\.wall__open\s*\{([^}]*)\}/g)].map((match) => match[1]).join("");
+  expect(rule).toMatch(/min-width:\s*44px/);
+  expect(rule).toMatch(/min-height:\s*44px/);
 });
 
 test("one set and one personal best are singular", () => {

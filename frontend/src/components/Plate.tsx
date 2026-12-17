@@ -15,7 +15,10 @@ interface PlateProps {
   /** Width and height in px. */
   size: number;
   state: PlateState;
-  /** Under the bottom: "80 kg", or "16 / 24" on the work plate. */
+  /**
+   * Under the bottom, written by the caller: "80 kg" from 110 px, only the number ("80") under
+   * 110 px (spec §2.5), "16 / 24" on the work plate. The plate adds no unit.
+   */
   value?: string;
   /** The lift; over the top unless `top` is given. */
   name?: string;

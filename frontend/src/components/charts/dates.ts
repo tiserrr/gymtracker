@@ -25,7 +25,7 @@ export function formatAxisDate(date: Date, locale: string): string {
 
 /** A day in a sentence: "9 December". English is written the British way, day first. */
 export function formatDayMonth(date: Date, locale: string): string {
-  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
+  return new Intl.DateTimeFormat(locale.startsWith("en") ? "en-GB" : locale, {
     day: "numeric",
     month: "long",
     timeZone: "UTC",

@@ -167,11 +167,19 @@ test("two plates on one page keep their arcs apart", () => {
 // The sizes the screens draw plates at (pictures lift-, rest-won-, finish-, today-, progress-).
 test.each([72, 84, 96, 112, 132, 158, 200, 220, 236, 400])("at %i px a plate is one image, lettered", (size) => {
   const { container } = render(
-    <Plate size={size} state="next" top={i18n.t("plate.next_plate")} value="80 kg" fraction={0.5} label="x" />,
+    <Plate
+      size={size}
+      state="next"
+      top={i18n.t("plate.next_plate")}
+      // The caller writes the unit only from 110 px (spec §2.5: under that only the number).
+      value={size < 110 ? "80" : "80 kg"}
+      fraction={0.5}
+      label="x"
+    />,
   );
   expect(screen.getAllByRole("img")).toHaveLength(1);
   expect(container.querySelector("svg")).toHaveAttribute("width", String(size));
-  expect(letters(container)).toEqual(size < 110 ? ["80 KG"] : ["NEXT PLATE", "80 KG"]);
+  expect(letters(container)).toEqual(size < 110 ? ["80"] : ["NEXT PLATE", "80 KG"]);
 });
 
 test("the text equivalents read as the spec writes them", () => {
