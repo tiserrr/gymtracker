@@ -202,3 +202,33 @@ async def test_stacks_oldest_first_with_records(signed_in_client: SignedInClient
         ("Day B", [False]),
     ]
     assert len(records_of(facts)) == 1
+
+
+async def test_a_block_is_brass_if_either_half_is_the_record(
+    signed_in_client: SignedInClient,
+) -> None:
+    """The record is the first set to take both sides to a new best. It can be the half done
+    first (the other side was already there) or the half done last; the block is brass both ways."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    each = {"item_id": "a-row", "slug": ROW}
+
+    def half(index: int, side: str, kg: str) -> dict[str, Any]:
+        return {**each, "index": index, "side": side, "kg": kg}
+
+    await log(http, plan, 0, [half(0, "left", "20"), half(0, "right", "20")])
+    await log(
+        http,
+        plan,
+        1,
+        [half(0, "right", "25"), half(1, "left", "25"), half(1, "right", "25")],
+    )
+    await log(http, plan, 2, [half(0, "left", "30"), half(0, "right", "30")])
+
+    facts = await facts_of(http)
+    async with user_db(await user_of(http)) as db:
+        stacks = await recent_stacks(db, UTC, 5, facts)
+
+    # Day 2: the left half of the second set reached 25 first; its right half came after it.
+    # Day 3: the right half, done last, took the lift to 30.
+    assert [s.blocks for s in stacks] == [[False], [False, True], [True]]

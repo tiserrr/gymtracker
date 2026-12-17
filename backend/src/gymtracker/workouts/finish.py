@@ -25,7 +25,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import select, text
+from sqlalchemy import and_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.errors import ApiError
@@ -201,15 +201,21 @@ def _group_by_item(sets: Sequence[PerformedSet]) -> dict[tuple[str, str], list[P
 @dataclass(frozen=True)
 class _Lift:
     equipment: str
-    name: str
+    name: str | None
 
 
 async def _lifts(db: AsyncSession, slugs: Collection[str], lang: str) -> dict[str, _Lift]:
-    """Equipment and name (in `lang`, else English) of the library's exercises, by slug."""
+    """Equipment and name (in `lang`, else English, else None) of the library's exercises.
+
+    An exercise with no text in either language is still found, so its equipment still counts.
+    """
     rows = await db.execute(
         select(Exercise.slug, Exercise.equipment, ExerciseText.lang, ExerciseText.name)
-        .join(ExerciseText, ExerciseText.exercise_id == Exercise.id)
-        .where(Exercise.slug.in_(set(slugs)), ExerciseText.lang.in_([lang, "en"]))
+        .outerjoin(
+            ExerciseText,
+            and_(ExerciseText.exercise_id == Exercise.id, ExerciseText.lang.in_([lang, "en"])),
+        )
+        .where(Exercise.slug.in_(set(slugs)))
     )
     found: dict[str, _Lift] = {}
     for slug, equipment, row_lang, name in rows:
@@ -228,14 +234,16 @@ def _won_plates(
     """The plates `after` has that `before` did not, highest first (ADR 0005).
 
     Highest: weight plates by how far they are above the lift's start, then workouts done, then
-    weight lifted. A lift missing from the library has no ladder, so it wins nothing.
+    weight lifted. A lift missing from the library uses the default ladder, as on the phone.
     """
     weight: list[tuple[Decimal, PlateOut]] = []
     sets_before, sets_after = by_lift(before), by_lift(after)
     for slug in sorted(today):
-        lift = lifts.get(slug)
+        # A lift gone from the library has no equipment: the phone then uses the default ladder
+        # too (`ladder("")`), so both award the same plates.
+        lift = lifts.get(slug, _Lift("", None))
         now = marks(sets_after[slug])
-        if lift is None or now.start_kg is None or now.best_kg is None:
+        if now.start_kg is None or now.best_kg is None:
             continue
         start = in_units(now.start_kg, units)
         earlier = marks(sets_before.get(slug, []))

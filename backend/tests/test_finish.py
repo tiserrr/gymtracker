@@ -245,6 +245,36 @@ async def test_summary_plates_won(signed_in_client: SignedInClient, seeded_libra
     assert summary["plates"][0]["name"]  # the lift's name, in the user's language
 
 
+async def test_summary_plates_for_a_lift_missing_from_the_library(
+    signed_in_client: SignedInClient,
+) -> None:
+    """No library row means no equipment: like the phone, the default ladder applies."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+
+    _, second = await two_squat_sessions(http, plan, "75", "80")
+
+    summary = await summary_of(http, second)
+    assert won_plates(summary) == [("weight", Decimal(80), SQUAT)]
+    assert summary["plates"][0]["name"] is None
+
+
+async def test_summary_plates_for_a_lift_without_a_name(
+    signed_in_client: SignedInClient, seeded_library: None, owner_engine: AsyncEngine
+) -> None:
+    """An exercise with no text in the user's language or in English still has its equipment."""
+    async with owner_engine.begin() as conn:
+        await conn.execute(text("DELETE FROM exercise_texts"))
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+
+    _, second = await two_squat_sessions(http, plan, "75", "80")
+
+    summary = await summary_of(http, second)
+    assert won_plates(summary) == [("weight", Decimal(80), SQUAT)]
+    assert summary["plates"][0]["name"] is None
+
+
 async def test_summary_first_workout_wins_the_first_plate(
     signed_in_client: SignedInClient, seeded_library: None
 ) -> None:
