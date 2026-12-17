@@ -1,5 +1,16 @@
 import type { Today } from "../api/queries";
-import { readToday } from "./upgrade";
+import { createWorkout, reduce } from "../features/workout/workoutMachine";
+import { saveChange } from "../features/workout/workoutStore";
+import { benchWorkout } from "../test/workoutFixtures";
+import { cachedPrepared, db, type PreparedRecord, type SessionRecord, type SetRecord } from "./db";
+import keptPrepared from "./kept/prepared.json";
+import keptSets from "./kept/sets.json";
+import keptWorkout from "./kept/workout.json";
+import { listWorkouts, loadSession, pending } from "./queue";
+import { toSessionUpsert, toSetUpsert } from "./sync";
+import { readPrepared, readSet, readToday, readWorkout } from "./upgrade";
+
+const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
 
 const PLAN_ID = "00000000-0000-4000-8000-0000000000b1";
 
@@ -33,4 +44,87 @@ test("a Today answer kept by this version is read as it is", () => {
   };
 
   expect(readToday(current)).toEqual(current);
+});
+
+// ---- The workout stores (plan 2 Task 4)
+//
+// The JSON files in `kept/` are what the version before plan 2 wrote to IndexedDB, record for
+// record: a prepared workout Today kept for later, a workout half done (two sets logged, the
+// rest after the second running) and its two sets. Invented data.
+
+const SESSION = "00000000-0000-4000-8000-0000000000c1";
+
+test("a prepared workout kept by an older version knows no marks, totals or stacks", () => {
+  const prepared = readPrepared(keptPrepared.prepared);
+
+  expect(prepared.totals).toBeNull(); // not known: never a zero that would win the first plates
+  expect(prepared.stacks).toEqual([]);
+  expect(prepared.items.map((i) => [i.marks, i.substitute_marks])).toEqual([[null, {}]]);
+  expect(prepared.session_template).toEqual(keptPrepared.prepared.session_template);
+});
+
+test("a prepared workout kept by this version is read as it is", () => {
+  const current = benchWorkout();
+  expect(readPrepared(current)).toEqual(current);
+});
+
+test("a workout and sets kept by an older version get restSetId and removed", () => {
+  const state = readWorkout(keptWorkout.state);
+  // It was resting after its last set: that rest is the last set's, as the old version had it.
+  expect(state.restSetId).toBe(keptWorkout.state.lastSetId);
+  expect(state.prepared.totals).toBeNull();
+  expect(readWorkout({ ...keptWorkout.state, phase: "lift" }).restSetId).toBeNull();
+
+  expect(keptSets.map((r) => readSet(r.set).removed)).toEqual([false, false]);
+  const removed = { ...keptSets[0]!.set, removed: true };
+  expect(readSet(removed)).toEqual(removed);
+});
+
+/** Put the kept records into this device's database as the older version left them. */
+async function keepOldRecords() {
+  const store = await db();
+  await store.put("prepared", keptPrepared as unknown as PreparedRecord);
+  await store.put("sessions", keptWorkout as unknown as SessionRecord);
+  for (const record of keptSets) await store.put("sets", record as unknown as SetRecord);
+}
+
+test("an unfinished workout kept by an older version loads, goes on and finishes", async () => {
+  await keepOldRecords();
+
+  let state = (await loadSession(SESSION))!;
+  expect(state.phase).toBe("rest");
+  expect(Object.keys(state.sets)).toHaveLength(2);
+  const restEnd = keptWorkout.state.restEndsAt;
+
+  state = reduce(state, { type: "REST_ELAPSED" }, restEnd);
+  expect(state.sets[keptWorkout.state.lastSetId]!.restTakenS).toBe(90);
+  const before = state;
+  const third = "00000000-0000-4000-8000-0000000000d3";
+  state = reduce(state, { type: "SET_DONE", setId: third }, restEnd + 40_000);
+  expect(state).toMatchObject({ status: "finished", endedAt: restEnd + 40_000 });
+  await saveChange(before, state);
+
+  const waiting = await pending();
+  expect(waiting.sessions.map((r) => toSessionUpsert(r.state).status)).toEqual(["finished"]);
+  expect(waiting.sets.map((r) => toSetUpsert(r.set, r.sessionId).deleted)).toEqual([
+    false,
+    false,
+    false,
+  ]);
+  // Nothing kept was dropped on the way.
+  expect((await listWorkouts()).map((w) => Object.keys(w.state.sets).length)).toEqual([3]);
+});
+
+test("a prepared workout kept by an older version starts offline and finishes", async () => {
+  await keepOldRecords();
+  const prepared = (await cachedPrepared("00000000-0000-4000-8000-0000000000b1", "w-a"))!;
+  expect(prepared.totals).toBeNull();
+
+  let state = createWorkout({ sessionId: "s-new", planId: "plan-1", prepared });
+  state = reduce(state, { type: "START" }, T0);
+  for (const [i, id] of ["x1", "x2", "x3"].entries()) {
+    state = reduce(state, { type: "SET_DONE", setId: id }, T0 + (i + 1) * 60_000);
+    state = reduce(state, { type: "REST_SKIP" }, T0 + (i + 1) * 60_000 + 30_000);
+  }
+  expect(state).toMatchObject({ status: "finished", endedAt: T0 + 3 * 60_000 });
 });

@@ -237,7 +237,7 @@ test("finish with unlogged items marks them skipped", () => {
   expect(state.plannedChanges).toEqual([]);
 });
 
-test("no rest after last set of workout → done", () => {
+test("the last set logged finishes the workout, without a rest", () => {
   const workout = prepared(
     [exerciseItem("i-bench", "bench_press", [repsSet("p1", 90)])],
     [preparedItem("i-bench", "bench_press", "Bench press")],
@@ -246,7 +246,8 @@ test("no rest after last set of workout → done", () => {
 
   expect(state.phase).toBe("done");
   expect(state.restEndsAt).toBeUndefined();
-  expect(state.status).toBe("active"); // finishing is the user's call
+  expect(state.status).toBe("finished"); // one tap fewer: no Finish to press
+  expect(state.endedAt).toBe(T0 + 30_000);
 });
 
 test("a superset walks member A, member B, then rests after the round", () => {

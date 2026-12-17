@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { meQuery } from "../../api/queries";
-import { buttonClass } from "../../components/Button";
+import { Button, buttonClass } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
 import { formatClock } from "../../lib/time";
 import type { Units } from "../../lib/units";
@@ -117,6 +117,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
 
   const step = currentStep(state);
   const left = timeLeftS(state);
+  const skipped = state.blocks.find((b) => b.skipped !== null);
   const restTotalS = ((state.restEndsAt ?? 0) - (state.restStartedAt ?? 0)) / 1000;
 
   return (
@@ -151,14 +152,33 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           }}
         />
       )}
-      {state.phase === "done" && (
+      {state.phase === "empty" && (
+        // A stand-in until Finish gets its own "Nothing logged yet" screen (plan 2 Task 11).
         <section className="field on-dusk workout__field" aria-labelledby="workout-phase">
           <SyncBadge />
           <div className="workout__grow" />
           <h1 id="workout-phase" className="field__title">
-            {t("workout.all_done")}
+            {t("workout.nothing_logged")}
           </h1>
-          <p className="field__lead">{t("workout.all_done_body")}</p>
+          {skipped ? (
+            <Button
+              variant="primary"
+              size="workout"
+              block
+              onClick={() => dispatch({ type: "UNSKIP_ITEM", itemId: skipped.id })}
+            >
+              {t("workout.bring_back")}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="workout"
+              block
+              onClick={() => dispatch({ type: "RESUME_EMPTY" })}
+            >
+              {t("workout.go_on")}
+            </Button>
+          )}
         </section>
       )}
       <SetsSheet

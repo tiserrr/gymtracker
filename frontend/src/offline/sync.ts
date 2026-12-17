@@ -94,7 +94,7 @@ export function toSetUpsert(set: LoggedSet, sessionId: string): SetUpsert {
     rest_taken_s: set.restTakenS,
     started_at: iso(set.startedAt),
     completed_at: iso(set.completedAt),
-    deleted: false,
+    deleted: set.removed,
     client_updated_at: iso(set.updatedAt),
   };
 }

@@ -134,12 +134,15 @@ async function serverStatus(sessionId: string): Promise<ServerStatus> {
 /**
  * The unfinished workout Today offers to resume, if any. Tidies up on the way: a finished
  * workout the server has is forgotten here, and so is an unfinished one the server says was
- * finished or deleted, once nothing of it is left to send.
+ * finished or deleted, once nothing of it is left to send. A finished one still to send is
+ * saved again, so one that only reads as finished (an older version's "all done") is sent.
  */
 export async function findResumable(): Promise<string | null> {
   const local = await listWorkouts();
   for (const { state, unsynced } of local) {
-    if (state.status === "finished" && !unsynced) await forgetSession(state.sessionId);
+    if (state.status !== "finished") continue;
+    if (unsynced) await saveSession(state);
+    else await forgetSession(state.sessionId);
   }
   const active = local
     .filter(({ state }) => state.status === "active")
@@ -175,6 +178,7 @@ function fromServer(set: SetOut, stepKeyFound: string | null): LoggedSet {
     startedAt: ms(set.started_at),
     completedAt: ms(set.completed_at),
     updatedAt: ms(set.client_updated_at),
+    removed: false, // the server sends only the sets that were not removed
   };
 }
 
@@ -239,15 +243,15 @@ export function restoreSession(detail: SessionDetail, prepared: PreparedWorkout)
     lastSetId: last?.id ?? null,
     sessionUpdatedAt: new Date(detail.client_updated_at).getTime(),
   };
-  // Plan edits made during the session (skips, added sets, moves) are only on the device that
-  // made them; a workout resumed on another device starts from the plan again for those.
-  // Recompute the cursor (and the "done" phase) the same way every event does.
-  const settled = settle(restored, Date.now());
   if (detail.status !== "active") {
     const ended = detail.ended_at ? new Date(detail.ended_at).getTime() : Date.now();
-    return { ...settled, status: "finished", phase: "done", cursor: null, endedAt: ended };
+    return { ...restored, status: "finished", phase: "done", cursor: null, endedAt: ended };
   }
-  return settled;
+  // Plan edits made during the session (skips, added sets, moves) are only on the device that
+  // made them; a workout resumed on another device starts from the plan again for those.
+  // Recompute the cursor the same way every event does. With every set logged it is finished
+  // (an older version left such a workout active), at its last set rather than now.
+  return settle(restored, last?.completedAt ?? Date.now());
 }
 
 /** This device's copy, else the server's. */

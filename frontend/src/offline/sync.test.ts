@@ -6,6 +6,7 @@ import {
   reduce,
   type WorkoutState,
 } from "../features/workout/workoutMachine";
+import { saveChange } from "../features/workout/workoutStore";
 import { benchWorkout } from "../test/workoutFixtures";
 import { counts, loadSession, pending, saveSession, saveSet } from "./queue";
 import {
@@ -149,7 +150,10 @@ test("sets go to the API with kg as decimal strings and ISO times", () => {
     reps: 8,
     started_at: "2026-12-07T18:00:00.000Z",
     completed_at: "2026-12-07T18:00:30.000Z",
+    deleted: false,
   });
+  const removed = reduce(state, { type: "SET_REMOVE", setId: "set-1" }, T0 + 60_000);
+  expect(toSetUpsert(removed.sets["set-1"]!, "s-1").deleted).toBe(true);
   expect(toSessionUpsert(state)).toMatchObject({ id: "s-1", status: "active", workout_id: "w-a" });
 });
 
@@ -359,4 +363,57 @@ test("a set for a session deleted on the server sends the session again, once", 
   expect(await syncer.syncNow()).toEqual({ reached: true, pending: 0, failed: 0 });
   expect([...server.sessions.keys()]).toEqual(["s-1"]);
   expect([...server.sets.keys()]).toEqual(["set-1"]);
+});
+
+// ---- Fixing and removing logged sets (plan 2 Task 4)
+
+test("a removed set is sent once, with deleted: true", async () => {
+  const server = fakeServer();
+  const state = workout(2);
+  await queueWorkout(state);
+  const syncer = syncerFor(server);
+  await syncer.syncNow();
+
+  const removed = reduce(state, { type: "SET_REMOVE", setId: "set-1" }, T0 + 120_000);
+  await saveChange(state, removed);
+  await syncer.syncNow();
+  await syncer.syncNow();
+
+  const sent = server.bodies.flatMap((b) => b.sets).filter((s) => s.deleted);
+  expect(sent.map((s) => s.id)).toEqual(["set-1"]);
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("a set removed and restored before sending is sent alive", async () => {
+  const server = fakeServer();
+  const state = workout(1);
+  await queueWorkout(state);
+  const removed = reduce(state, { type: "SET_REMOVE", setId: "set-1" }, T0 + 120_000);
+  await saveChange(state, removed);
+  const restored = reduce(removed, { type: "SET_RESTORE", setId: "set-1" }, T0 + 121_000);
+  await saveChange(removed, restored);
+
+  await syncerFor(server).syncNow();
+
+  const sent = server.bodies.flatMap((b) => b.sets);
+  expect(sent.map((s) => [s.id, s.deleted])).toEqual([["set-1", false]]);
+});
+
+test("a set fixed while a send is on its way is sent again", async () => {
+  const server = fakeServer();
+  const state = workout(1);
+  await queueWorkout(state);
+  const fix = { type: "SET_EDIT", setId: "set-1", values: { kg: "80.000" } } as const;
+  const fixed = reduce(state, fix, T0 + 90_000);
+  const send = server.send;
+  server.send = async (body) => {
+    await saveChange(state, fixed); // the user corrects 800 to 80 meanwhile
+    server.send = send;
+    return send(body);
+  };
+
+  await syncerFor(server).syncNow();
+
+  expect(server.bodies.at(-1)!.sets.map((s) => s.weight_kg)).toEqual(["80.000"]);
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
 });

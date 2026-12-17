@@ -10,8 +10,13 @@
 // Renamed ids: after an `id_conflict` the sync gives a record a new id once. The open workout
 // screen still holds the old id, so `renamed:<old>` in `meta` points to the new one and every
 // save and load goes through it.
-import type { LoggedSet, WorkoutState } from "../features/workout/workoutMachine";
+import {
+  type LoggedSet,
+  settleLoaded,
+  type WorkoutState,
+} from "../features/workout/workoutMachine";
 import { db, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
+import { readSet, readWorkout } from "./upgrade";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -54,7 +59,8 @@ export async function saveSession(state: WorkoutState): Promise<void> {
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, state.sessionId);
   const lastSetId = state.lastSetId && (await currentId(meta, state.lastSetId));
-  const stored: StoredWorkout = { ...withoutSets(state), sessionId: id, lastSetId };
+  const restSetId = state.restSetId && (await currentId(meta, state.restSetId));
+  const stored: StoredWorkout = { ...withoutSets(state), sessionId: id, lastSetId, restSetId };
   const old = await tx.objectStore("sessions").get(id);
   const same = old?.state.sessionUpdatedAt === state.sessionUpdatedAt;
   await tx.objectStore("sessions").put({ id, state: stored, ...keepStatus(old, same) });
@@ -87,9 +93,11 @@ export async function pending(): Promise<{ sessions: SessionRecord[]; sets: SetR
   return {
     sessions: sessions
       .filter((r) => r.failed === null)
+      .map((r) => ({ ...r, state: readWorkout(r.state) }))
       .sort((a, b) => (a.state.startedAt ?? 0) - (b.state.startedAt ?? 0)),
     sets: sets
       .filter((r) => r.failed === null)
+      .map((r) => ({ ...r, set: readSet(r.set) }))
       .sort((a, b) => a.set.completedAt - b.set.completedAt || a.id.localeCompare(b.id)),
   };
 }
@@ -105,8 +113,13 @@ export async function counts(): Promise<{ pending: number; failed: number }> {
   return { pending: unsent.length - failed, failed };
 }
 
+/** A kept workout with its sets, read as this version reads them (offline/upgrade.ts). */
 function joined(record: SessionRecord, sets: SetRecord[]): WorkoutState {
-  return { ...record.state, sets: Object.fromEntries(sets.map((r) => [r.id, r.set])) };
+  const state = readWorkout(record.state);
+  return settleLoaded({
+    ...state,
+    sets: Object.fromEntries(sets.map((r) => [r.id, readSet(r.set)])),
+  });
 }
 
 /** The workout as this device last saved it, sets included; null if it has none. */
@@ -125,8 +138,11 @@ export async function listWorkouts(): Promise<{ state: WorkoutState; unsynced: b
   return Promise.all(
     sessions.map(async (record) => {
       const sets = await database.getAllFromIndex("sets", "sessionId", record.id);
-      const unsynced = record.synced === 0 || sets.some((s) => s.synced === 0);
-      return { state: joined(record, sets), unsynced };
+      const state = joined(record, sets);
+      // Read as finished although kept active (an older version's "all done"): not sent yet.
+      const upgraded = state.sessionUpdatedAt !== record.state.sessionUpdatedAt;
+      const unsynced = upgraded || record.synced === 0 || sets.some((s) => s.synced === 0);
+      return { state, unsynced };
     }),
   );
 }
@@ -291,10 +307,14 @@ export async function renameSet(oldId: string, newId: string): Promise<boolean> 
   });
   await tx.objectStore("meta").put(newId, aliasKey(oldId));
   const session = await tx.objectStore("sessions").get(record.sessionId);
-  if (session?.state.lastSetId === oldId) {
-    await tx
-      .objectStore("sessions")
-      .put({ ...session, state: { ...session.state, lastSetId: newId } });
+  if (session && (session.state.lastSetId === oldId || session.state.restSetId === oldId)) {
+    const rename = (id: string | null | undefined) => (id === oldId ? newId : (id ?? null));
+    const state = {
+      ...session.state,
+      lastSetId: rename(session.state.lastSetId),
+      restSetId: rename(session.state.restSetId),
+    };
+    await tx.objectStore("sessions").put({ ...session, state });
   }
   await tx.done;
   return true;

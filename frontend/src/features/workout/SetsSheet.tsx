@@ -11,6 +11,7 @@ import {
   blockSteps,
   currentBlockIndex,
   lastTimeFor,
+  liveSets,
   stepKey,
   type WorkoutEvent,
   type WorkoutState,
@@ -36,7 +37,7 @@ function SetRows({ state, units }: { state: WorkoutState; units: Units }) {
   const itemIndex = currentBlockIndex(state);
   const block = state.blocks[itemIndex];
   if (!block) return null;
-  const logged = new Map(Object.values(state.sets).map((s) => [s.stepKey, s]));
+  const logged = new Map(liveSets(state).map((s) => [s.stepKey, s]));
   const current = state.cursor;
   const isGroup = block.group !== null;
 
@@ -176,7 +177,7 @@ function ChangeExercise({
   if (!block || state.cursor === null) return null;
   const exercise = block.members[state.cursor.memberIndex]!;
   const canSwap = (state.prepared.items[exercise.preparedIndex]?.substitutes.length ?? 0) > 0;
-  const started = Object.values(state.sets).some((s) =>
+  const started = liveSets(state).some((s) =>
     block.members.some((m) => m.itemId === s.itemId),
   );
   const later = state.blocks.findIndex((b, i) => i > itemIndex && !b.skipped);
@@ -254,11 +255,6 @@ export function SetsSheet({ state, units, healthConsent, onEvent }: SetsSheetPro
               {t("workout.skip_rest")}
             </Button>
           </>
-        )}
-        {state.phase === "done" && (
-          <Button variant="primary" size="workout" block onClick={() => onEvent({ type: "FINISH" })}>
-            {t("workout.finish")}
-          </Button>
         )}
       </div>
       {state.phase !== "lift" && (

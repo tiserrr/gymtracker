@@ -13,9 +13,13 @@
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
 
 import type { components } from "../api/schema";
-import type { LoggedSet, WorkoutState } from "../features/workout/workoutMachine";
+import type {
+  LoggedSet,
+  PreparedWorkout,
+  WorkoutState,
+} from "../features/workout/workoutMachine";
+import { readPrepared } from "./upgrade";
 
-type PreparedWorkout = components["schemas"]["PreparedWorkout"];
 type Me = components["schemas"]["Me"];
 
 /** A workout's state as stored: its sets live in their own store. */
@@ -96,7 +100,8 @@ export async function cachedPrepared(
   planId: string,
   workoutId: string,
 ): Promise<PreparedWorkout | null> {
-  return (await (await db()).get("prepared", preparedKey(planId, workoutId)))?.prepared ?? null;
+  const record = await (await db()).get("prepared", preparedKey(planId, workoutId));
+  return record ? readPrepared(record.prepared) : null;
 }
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {
