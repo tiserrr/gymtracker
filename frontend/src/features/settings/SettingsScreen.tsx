@@ -1,10 +1,14 @@
 // Settings (settings-*): grouped white rows. On the left Training, Weight steps and Time
 // predictions; on the right Health data, Your data and Account; one column on the phone. Each
-// training choice is saved as it changes, as on the phone's own settings: no Save button.
-import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
+// training choice is saved as it changes, as on the phone's own settings: no Save button. The
+// outcome shows as a note (lib/notices) that outlasts the screen, and a failed save offers to
+// send the settings again.
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+
+import i18n from "../../i18n";
 
 import type { Me } from "../../api/client";
 import { meQuery, saveSettings, type SettingsIn } from "../../api/queries";
@@ -14,6 +18,7 @@ import { Row } from "../../components/Row";
 import { Segmented } from "../../components/Segmented";
 import { SignOutButton } from "../../components/SignOut";
 import { Stepper } from "../../components/Stepper";
+import { showNotice } from "../../lib/notices";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import type { Units } from "../../lib/units";
 import { Page } from "../placeholders/Page";
@@ -26,8 +31,24 @@ import { TimeZoneRow } from "./TimeZoneRow";
 type Increments = SettingsIn["increments"];
 const EQUIPMENT: (keyof Increments)[] = ["barbell", "dumbbell", "machine", "cable", "kettlebell", "other"];
 
-/** A burst of taps on a stepper is saved once, this long after the last one. */
-export const SAVE_AFTER_MS = 400;
+/**
+ * A burst of taps on a stepper is saved once, this long after the last one. Longer than the
+ * stepper's first repeat (400 ms), so holding a stepper is one save, not two.
+ */
+export const SAVE_AFTER_MS = 600;
+
+/** Send the settings; say whether they were saved, and offer to send them again if not. */
+function send(settings: SettingsIn): void {
+  saveSettings(settings).then(
+    () => showNotice({ message: i18n.t("settings.saved") }),
+    () =>
+      showNotice({
+        message: i18n.t("settings.save_failed"),
+        actionLabel: i18n.t("errors.retry"),
+        onAction: () => send(settings),
+      }),
+  );
+}
 
 /** The settings as the form edits them, from what the server sent. */
 function formFrom(me: Me): SettingsIn {
@@ -91,29 +112,29 @@ export function SettingsScreen() {
 function TrainingSettings({ me }: { me: Me }) {
   const { t } = useTranslation();
   const [form, setForm] = useState<SettingsIn>(() => formFrom(me));
-  const save = useMutation({ mutationFn: saveSettings });
+  // The latest form, so taps that come faster than renders build on each other.
+  const latest = useRef(form);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const unsaved = useRef<SettingsIn | null>(null);
 
-  // Leaving the screen right after a change still saves it.
+  // Leaving the screen right after a change still saves it (and reports a failure).
   useEffect(
     () => () => {
-      if (timer.current) clearTimeout(timer.current);
-      if (unsaved.current) void saveSettings(unsaved.current).catch(() => {});
+      if (!timer.current) return;
+      clearTimeout(timer.current);
+      timer.current = null;
+      send(latest.current);
     },
     [],
   );
 
-  const change = (patch: Partial<SettingsIn>) => {
-    const next = { ...form, ...patch };
+  const change = (patch: (current: SettingsIn) => Partial<SettingsIn>) => {
+    const next = { ...latest.current, ...patch(latest.current) };
+    latest.current = next;
     setForm(next);
-    save.reset();
-    unsaved.current = next;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       timer.current = null;
-      unsaved.current = null;
-      save.mutate(next);
+      send(latest.current);
     }, SAVE_AFTER_MS);
   };
 
@@ -130,7 +151,7 @@ function TrainingSettings({ me }: { me: Me }) {
             <Segmented
               label={t("settings.units_heading")}
               value={form.units as Units}
-              onChange={(units) => change({ units })}
+              onChange={(units) => change(() => ({ units }))}
               options={[
                 { value: "kg", label: t("onboarding.units_kg") },
                 { value: "lb", label: t("onboarding.units_lb") },
@@ -138,7 +159,7 @@ function TrainingSettings({ me }: { me: Me }) {
             />
           </span>
         </div>
-        <TimeZoneRow value={form.timezone} onChange={(timezone) => change({ timezone })} />
+        <TimeZoneRow value={form.timezone} onChange={(timezone) => change(() => ({ timezone }))} />
       </SettingsGroup>
 
       <SettingsGroup heading={t("settings.increments_heading")}>
@@ -152,7 +173,8 @@ function TrainingSettings({ me }: { me: Me }) {
             min={0.25}
             max={20}
             onChange={(value) =>
-              value !== null && change({ increments: { ...form.increments, [name]: value } })
+              value !== null &&
+              change((current) => ({ increments: { ...current.increments, [name]: value } }))
             }
           />
         ))}
@@ -166,7 +188,7 @@ function TrainingSettings({ me }: { me: Me }) {
           step={0.5}
           min={1}
           max={10}
-          onChange={(value) => value !== null && change({ default_seconds_per_rep: value })}
+          onChange={(value) => value !== null && change(() => ({ default_seconds_per_rep: value }))}
         />
         <StepperRow
           label={t("settings.setup_s")}
@@ -175,13 +197,9 @@ function TrainingSettings({ me }: { me: Me }) {
           step={15}
           min={0}
           max={600}
-          onChange={(value) => value !== null && change({ default_setup_s: Math.round(value) })}
+          onChange={(value) => value !== null && change(() => ({ default_setup_s: Math.round(value) }))}
         />
       </SettingsGroup>
-
-      <p role="status" className={save.isError ? "settings__status form-field__error" : "settings__status"}>
-        {save.isSuccess ? t("settings.saved") : save.isError ? t("settings.save_failed") : ""}
-      </p>
     </>
   );
 }

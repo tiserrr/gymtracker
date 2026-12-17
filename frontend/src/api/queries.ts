@@ -384,7 +384,17 @@ export const EXPORT_URL = "/api/v1/me/export";
  * Save the settings and put them in the cached `Me`. Everything computed from them on the
  * server (today's workout from the time zone, predictions from the timings) is asked again.
  */
-export async function saveSettings(settings: SettingsIn): Promise<void> {
+export function saveSettings(settings: SettingsIn): Promise<void> {
+  // One save at a time, in the order asked: a slow answer to an older save cannot land after
+  // a newer one and put old settings back in the cache.
+  const run = settingsSaves.then(() => putSettings(settings));
+  settingsSaves = run.catch(() => {});
+  return run;
+}
+
+let settingsSaves: Promise<void> = Promise.resolve();
+
+async function putSettings(settings: SettingsIn): Promise<void> {
   const saved = await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
   const client = getQueryClient();
   const me = client.getQueryData<Me | null>(ME_KEY);

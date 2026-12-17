@@ -1,11 +1,12 @@
 // /exercises: the library (exercises-*, spec §9.1). Search by name, filter by muscle, open an
 // exercise for its cues, pictures and progress; or create a private one. Rows have the photo,
 // the name and the main muscle; two columns on a computer.
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useDeferredValue, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ApiErrorClass, NETWORK_ERROR } from "../../api/client";
 import { exerciseSearchQuery, type ExerciseSummary, musclesQuery } from "../../api/queries";
 import { Button, IconButton } from "../../components/Button";
 import { WIDE } from "../../components/Dialog";
@@ -30,17 +31,23 @@ export function ExerciseList() {
   const [creating, setCreating] = useState(false);
   const deferredQuery = useDeferredValue(query);
   const muscles = useQuery(musclesQuery);
-  const results = useQuery(exerciseSearchQuery(deferredQuery, muscle));
+  // A new search keeps the rows it had until its answer comes.
+  const results = useQuery({
+    ...exerciseSearchQuery(deferredQuery, muscle),
+    placeholderData: keepPreviousData,
+  });
 
-  // Nothing to show at all: the whole screen says so (no-connection-phone).
+  // Nothing to show at all: the whole screen says so (no-connection-phone when it is the
+  // connection, a plain "something went wrong" otherwise).
   if (results.isError && !results.data) {
+    const offline = results.error instanceof ApiErrorClass && results.error.code === NETWORK_ERROR;
     return (
       <div className="frame frame--whole">
         <ErrorState
           whole
           headingLevel={1}
-          title={t("errors.offline_title")}
-          body={t("errors.offline_body")}
+          title={t(offline ? "errors.offline_title" : "errors.heading")}
+          body={t(offline ? "errors.offline_body" : "errors.unknown")}
           onRetry={() => void results.refetch()}
         />
       </div>

@@ -15,6 +15,8 @@ import {
   exerciseProgressQuery,
   meQuery,
   prepareQuery,
+  saveSettings,
+  type SettingsIn,
   signOut,
   todayQuery,
   UnsyncedWork,
@@ -295,4 +297,50 @@ test("deleting a plan drops it from the cache and asks for today again", async (
 
   expect(client.getQueryData(["plans", "p-1"])).toBeUndefined();
   expect(client.getQueryState(todayQuery.queryKey)?.isInvalidated).toBe(true);
+});
+
+test("settings saves go one at a time, so the last change is the one kept", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  const answers: ((r: Response) => void)[] = [];
+  const fetchMock = vi.fn(
+    (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((resolve) => {
+        const sent = JSON.parse(String(init?.body));
+        answers.push(() => resolve(json({ ...fakeMe.settings, units: sent.units })));
+      }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const settings: SettingsIn = { ...fakeMe.settings, locale: "en", units: "kg" };
+
+  const first = saveSettings({ ...settings, units: "lb" });
+  const second = saveSettings({ ...settings, units: "kg" });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  // The second waits for the first, so a slow first answer cannot land last.
+  await new Promise((r) => setTimeout(r, 10));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  answers[0]!(new Response());
+  await first;
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  answers[1]!(new Response());
+  await second;
+
+  expect(client.getQueryData<typeof fakeMe>(ME_KEY)?.settings.units).toBe("kg");
+});
+
+test("a failed settings save does not stop the next one", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError("Failed to fetch");
+      return json({ ...fakeMe.settings, units: "lb" });
+    }),
+  );
+
+  const settings: SettingsIn = { ...fakeMe.settings, locale: "en", units: "kg" };
+  await expect(saveSettings(settings)).rejects.toBeInstanceOf(ApiErrorClass);
+  await saveSettings({ ...settings, units: "lb" });
+  expect(client.getQueryData<typeof fakeMe>(ME_KEY)?.settings.units).toBe("lb");
 });

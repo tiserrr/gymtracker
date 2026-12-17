@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { meQuery } from "../api/queries";
 import { BottomNav } from "./BottomNav";
 import { DemoBanner } from "./DemoBanner";
+import { Notices } from "./Notices";
 import { Sidebar } from "./Sidebar";
 
 /**
@@ -29,6 +30,7 @@ export function AppShell() {
         </main>
         <BottomNav />
       </div>
+      <Notices />
     </div>
   );
 }

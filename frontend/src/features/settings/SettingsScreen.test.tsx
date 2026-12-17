@@ -1,15 +1,37 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ME_KEY } from "../../api/client";
 import { expectInOrder, fakeMe, json, renderScreen, stubFetch } from "../../test/render";
-import { SettingsScreen } from "./SettingsScreen";
+import { Notices } from "../../components/Notices";
+import { clearNotices } from "../../lib/notices";
+import { SAVE_AFTER_MS, SettingsScreen } from "./SettingsScreen";
 
 function renderSettings(me = fakeMe) {
   const result = renderScreen(<SettingsScreen />, "/settings");
   result.queryClient.setQueryData(ME_KEY, me);
+  // Notes live outside the screen (in the app shell), so they outlast it.
+  render(<Notices />);
   return result;
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+  act(() => clearNotices());
+});
+
+const puts = (fetchMock: ReturnType<typeof stubFetch>) =>
+  fetchMock.mock.calls
+    .filter(([, init]) => init?.method === "PUT")
+    .map(([, init]) => JSON.parse(String(init?.body)));
+
+/** Waits for the screen with real timers, then holds the clock still. */
+async function settledWithFakeTimers() {
+  await screen.findByRole("heading", { level: 1, name: "Settings" });
+  vi.useFakeTimers();
+}
+
+const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 test("reads as its picture: the six groups in order, Delete my account last", async () => {
   stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe) });
@@ -75,4 +97,112 @@ test("Delete my account opens a sheet that asks for the email address", async ()
   );
   await user.click(within(sheet).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("a burst of taps is saved once, after the last tap has settled", async () => {
+  const fetchMock = stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "PUT /api/v1/me/settings": () => json(fakeMe.settings),
+  });
+  renderSettings();
+  await settledWithFakeTimers();
+  const more = screen.getByRole("button", { name: "More Barbell" });
+
+  fireEvent.click(more);
+  await tick(100);
+  fireEvent.click(more);
+  await tick(100);
+  fireEvent.click(more);
+  await tick(SAVE_AFTER_MS - 1);
+  expect(puts(fetchMock)).toHaveLength(0);
+  await tick(1);
+  expect(puts(fetchMock)).toHaveLength(1);
+  expect(puts(fetchMock)[0].increments.barbell).toBe(3.25);
+});
+
+test("holding a stepper is saved once, after it is let go", async () => {
+  const fetchMock = stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "PUT /api/v1/me/settings": () => json(fakeMe.settings),
+  });
+  renderSettings();
+  await settledWithFakeTimers();
+  const more = screen.getByRole("button", { name: "More Barbell" });
+
+  fireEvent.pointerDown(more);
+  await tick(400 + 90 * 2); // the first step, then three repeats
+  fireEvent.pointerUp(more);
+  fireEvent.click(more);
+  await tick(SAVE_AFTER_MS + 1000);
+
+  expect(puts(fetchMock)).toHaveLength(1);
+  expect(puts(fetchMock)[0].increments.barbell).toBe(3.5);
+});
+
+test("a failed save says so and offers to send the settings again", async () => {
+  let fail = true;
+  const fetchMock = stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "PUT /api/v1/me/settings": () => {
+      if (fail) throw new TypeError("offline");
+      return json({ ...fakeMe.settings, units: "lb" });
+    },
+  });
+  const user = userEvent.setup();
+  renderSettings();
+
+  await user.click(await screen.findByRole("radio", { name: "lb" }));
+  expect(
+    await screen.findByText("Could not save your settings. Check your connection and try again."),
+  ).toBeInTheDocument();
+  // The form keeps what the user chose, and Try again sends it.
+  expect(screen.getByRole("radio", { name: "lb" })).toBeChecked();
+  fail = false;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+
+  expect(await screen.findByText("Settings saved.")).toBeInTheDocument();
+  expect(puts(fetchMock)).toHaveLength(2);
+  expect(puts(fetchMock)[1]).toEqual(puts(fetchMock)[0]);
+  expect(puts(fetchMock)[1]).toMatchObject({ units: "lb" });
+});
+
+test("leaving right after a change still saves it", async () => {
+  const fetchMock = stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "PUT /api/v1/me/settings": () => json({ ...fakeMe.settings, units: "lb" }),
+  });
+  const user = userEvent.setup();
+  const { router } = renderSettings();
+
+  await user.click(await screen.findByRole("radio", { name: "lb" }));
+  await act(() => router.navigate({ to: "/" }));
+  expect(await screen.findByText("Home marker")).toBeInTheDocument();
+
+  await waitFor(() => expect(puts(fetchMock)).toHaveLength(1));
+  expect(puts(fetchMock)[0]).toMatchObject({ units: "lb" });
+});
+
+test("a save that fails after leaving the screen is still reported, with Try again", async () => {
+  let fail = true;
+  const fetchMock = stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "PUT /api/v1/me/settings": () => {
+      if (fail) throw new TypeError("offline");
+      return json({ ...fakeMe.settings, units: "lb" });
+    },
+  });
+  const user = userEvent.setup();
+  const { router } = renderSettings();
+
+  await user.click(await screen.findByRole("radio", { name: "lb" }));
+  await act(() => router.navigate({ to: "/" }));
+
+  expect(
+    await screen.findByText("Could not save your settings. Check your connection and try again."),
+  ).toBeInTheDocument();
+  fail = false;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Settings saved.")).toBeInTheDocument();
+  expect(puts(fetchMock)).toHaveLength(2);
+  expect(puts(fetchMock)[1]).toMatchObject({ units: "lb" });
 });

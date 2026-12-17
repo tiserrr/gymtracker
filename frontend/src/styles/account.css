@@ -343,18 +343,6 @@
   color: var(--danger);
 }
 
-.settings__status {
-  min-height: 1.125rem;
-  margin: -12px var(--space-4) var(--space-6);
-  color: var(--ink-2);
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
-}
-
-.settings__status.form-field__error {
-  color: var(--danger);
-}
-
 .settings__error {
   padding-bottom: 14px;
 }

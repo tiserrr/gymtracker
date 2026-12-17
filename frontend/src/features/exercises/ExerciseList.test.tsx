@@ -82,3 +82,15 @@ test("without a connection the whole screen says so and offers to try again", as
   );
   expect(retry).toHaveClass("button--primary");
 });
+
+test("a server error says something went wrong, not that the connection is gone", async () => {
+  stubFetch({
+    "GET /api/v1/muscles": () => json([]),
+    "GET /api/v1/exercises": () => json({ detail: "boom" }, 500),
+  });
+  renderScreen(<ExerciseList />, "/exercises");
+
+  expect(await screen.findByRole("heading", { name: "Something went wrong" })).toBeInTheDocument();
+  expect(screen.queryByText("Could not reach GymTracker")).toBeNull();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+});
