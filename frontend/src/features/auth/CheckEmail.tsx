@@ -17,7 +17,7 @@ export function CheckEmail({ email, onUseAnother }: CheckEmailProps) {
       </h2>
       <p>{t("check_email.body", { email })}</p>
       <p className="mute">{t("check_email.spam")}</p>
-      <Button variant="quiet" onClick={onUseAnother}>
+      <Button variant="secondary" onClick={onUseAnother}>
         {t("check_email.again")}
       </Button>
     </section>

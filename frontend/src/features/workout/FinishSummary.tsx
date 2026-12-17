@@ -10,7 +10,6 @@ import { useTranslation } from "react-i18next";
 import { api, ApiErrorClass } from "../../api/client";
 import type { components } from "../../api/schema";
 import { Button } from "../../components/Button";
-import { Sheet } from "../../components/Sheet";
 import { describeChange } from "../../lib/sentences";
 import { roundedMinutes } from "../../lib/time";
 import type { Units } from "../../lib/units";
@@ -136,7 +135,7 @@ function SaveChanges({ state }: { state: WorkoutState }) {
               <Button busy={save.isPending} onClick={() => save.mutate()}>
                 {t("summary.save")}
               </Button>
-              <Button variant="quiet" onClick={() => setDismissed(true)}>
+              <Button variant="secondary" onClick={() => setDismissed(true)}>
                 {t("summary.not_now")}
               </Button>
             </div>
@@ -192,7 +191,7 @@ export function FinishSummary({ state, units }: FinishSummaryProps) {
           </p>
         )}
       </section>
-      <Sheet className="workout__sheet">
+      <section className="sheet workout__sheet">
         {summary.isPending && <p role="status">{t("app.loading")}</p>}
         {summary.isError && (
           <div className="summary__offline" role="status">
@@ -225,7 +224,7 @@ export function FinishSummary({ state, units }: FinishSummaryProps) {
         <SaveChanges state={state} />
         <div className="workout__actions">
           <Button
-            variant="main"
+            variant="primary"
             block
             onClick={async () => {
               // Keep this device's copy until the server has everything; it syncs later.
@@ -236,7 +235,7 @@ export function FinishSummary({ state, units }: FinishSummaryProps) {
             {t("summary.done")}
           </Button>
         </div>
-      </Sheet>
+      </section>
     </div>
   );
 }

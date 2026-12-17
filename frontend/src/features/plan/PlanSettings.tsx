@@ -98,7 +98,7 @@ function Notes({ value, onCommit, label }: { value: string; onCommit: (v: string
         hint={t("plan.notes_hint")}
         onCommit={onCommit}
       />
-      <Button variant="quiet" onClick={() => setEditing(false)}>
+      <Button variant="secondary" onClick={() => setEditing(false)}>
         {t("plan.notes_done")}
       </Button>
     </>
@@ -109,7 +109,7 @@ function Notes({ value, onCommit, label }: { value: string; onCommit: (v: string
       ) : (
         <p className="mute">{t("plan.no_notes")}</p>
       )}
-      <Button variant="quiet" onClick={() => setEditing(true)}>
+      <Button variant="secondary" onClick={() => setEditing(true)}>
         {t("plan.edit_notes")}
       </Button>
     </>
@@ -387,7 +387,7 @@ export function WorkoutSettings({
                 onCommit={(name) => void change(() => [update(section.id, { name: name || null })])}
               />
               <Button
-                variant="quiet"
+                variant="danger"
                 disabled={sections.length <= 1 || (section.items ?? []).length > 0}
                 onClick={() => void change(() => [removeEntity(section.id)])}
               >

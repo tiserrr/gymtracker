@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
-import { Sheet } from "../../components/Sheet";
 import type { Units } from "../../lib/units";
 import { formatSet, joinNames } from "./format";
 import { SwapSheet } from "./SwapSheet";
@@ -187,25 +186,25 @@ function ChangeExercise({
       <summary>{t("workout.change")}</summary>
       <div className="workout__change-list">
         {canSwap && (
-          <Button variant="quiet" onClick={onSwap}>
+          <Button variant="secondary" onClick={onSwap}>
             {t("workout.swap")}
           </Button>
         )}
-        <Button variant="quiet" onClick={() => onEvent({ type: "ADD_SET" })}>
+        <Button variant="secondary" onClick={() => onEvent({ type: "ADD_SET" })}>
           {t("workout.add_set")}
         </Button>
-        <Button variant="quiet" onClick={() => onEvent({ type: "REMOVE_SET" })}>
+        <Button variant="danger" onClick={() => onEvent({ type: "REMOVE_SET" })}>
           {t("workout.remove_set")}
         </Button>
         {!started && later !== -1 && (
           <Button
-            variant="quiet"
+            variant="secondary"
             onClick={() => onEvent({ type: "MOVE_ITEM", itemId: block.id, toIndex: later })}
           >
             {t("workout.do_later")}
           </Button>
         )}
-        <Button variant="quiet" onClick={() => onEvent({ type: "SKIP_ITEM" })}>
+        <Button variant="secondary" onClick={() => onEvent({ type: "SKIP_ITEM" })}>
           {t("workout.skip_exercise")}
         </Button>
       </div>
@@ -222,7 +221,7 @@ export function SetsSheet({ state, units, healthConsent, onEvent }: SetsSheetPro
 
   if (swapping && exercise) {
     return (
-      <Sheet className="workout__sheet">
+      <section className="sheet workout__sheet">
         <SwapSheet
           name={exercise.name}
           substitutes={state.prepared.items[exercise.preparedIndex]?.substitutes ?? []}
@@ -232,29 +231,29 @@ export function SetsSheet({ state, units, healthConsent, onEvent }: SetsSheetPro
           }}
           onCancel={() => setSwapping(false)}
         />
-      </Sheet>
+      </section>
     );
   }
 
   return (
-    <Sheet className="workout__sheet">
+    <section className="sheet workout__sheet">
       <SetRows state={state} units={units} />
       <div className="workout__actions">
         {state.phase === "lift" && (
-          <Button variant="main" block onClick={() => onEvent({ type: "SET_DONE" })}>
+          <Button variant="primary" size="workout" block onClick={() => onEvent({ type: "SET_DONE" })}>
             {t("workout.set_done")}
           </Button>
         )}
         {state.phase === "rest" && (
           <>
             <Button onClick={() => onEvent({ type: "REST_ADD_30" })}>{t("workout.add_30")}</Button>
-            <Button variant="main" onClick={() => onEvent({ type: "REST_SKIP" })}>
+            <Button variant="primary" size="workout" onClick={() => onEvent({ type: "REST_SKIP" })}>
               {t("workout.skip_rest")}
             </Button>
           </>
         )}
         {state.phase === "done" && (
-          <Button variant="main" block onClick={() => onEvent({ type: "FINISH" })}>
+          <Button variant="primary" size="workout" block onClick={() => onEvent({ type: "FINISH" })}>
             {t("workout.finish")}
           </Button>
         )}
@@ -263,6 +262,6 @@ export function SetsSheet({ state, units, healthConsent, onEvent }: SetsSheetPro
         <LastSetDetails state={state} healthConsent={healthConsent} onEvent={onEvent} />
       )}
       <ChangeExercise state={state} onEvent={onEvent} onSwap={() => setSwapping(true)} />
-    </Sheet>
+    </section>
   );
 }

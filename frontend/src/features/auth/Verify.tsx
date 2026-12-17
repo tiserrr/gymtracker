@@ -60,7 +60,7 @@ export function Verify() {
           title={t("verify.failed_heading")}
           body={t("verify.failed_body")}
           action={
-            <Link to="/sign-in" className={buttonClass("main")}>
+            <Link to="/sign-in" className={buttonClass("primary")}>
               {t("verify.new_link")}
             </Link>
           }

@@ -122,7 +122,7 @@ export function Onboarding() {
         </div>
 
         {save.isError && <ErrorState body={t("errors.unknown")} />}
-        <Button type="submit" variant="main" block busy={save.isPending}>
+        <Button type="submit" variant="primary" block busy={save.isPending}>
           {t("onboarding.submit")}
         </Button>
       </form>

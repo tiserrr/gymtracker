@@ -1,6 +1,6 @@
-// "Delete this?" in a sheet over the screen. "Keep" comes first, so it has the focus (the safe
-// choice) and Escape means Keep. Render it beside the list, not inside the row being deleted:
-// the row disappears while this is still finishing.
+// "Delete this?" in a dialog over the screen. "Keep" comes first, so it has the focus (the safe
+// choice) and Escape means Keep; only here is a button filled red (spec §8). Render it beside the
+// list, not inside the row being deleted: the row disappears while this is still finishing.
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -41,10 +41,14 @@ export function ConfirmDelete({
       <p>{body}</p>
       {removal.isError && <ErrorState body={t("delete.failed")} />}
       <div className="workout__actions">
-        <Button variant="main" onClick={keep}>
+        <Button onClick={keep}>
           {t("delete.keep")}
         </Button>
-        <Button busy={removal.isPending} onClick={() => removal.mutate()}>
+        <Button
+          variant="danger-filled"
+          busy={removal.isPending}
+          onClick={() => removal.mutate()}
+        >
           {confirmLabel}
         </Button>
       </div>

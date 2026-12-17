@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-import { Sheet } from "../../components/Sheet";
 
 interface PageProps {
   title: string;
@@ -20,9 +19,9 @@ export function Page({ title, aside, children }: PageProps) {
         <h1 className="page__title">{title}</h1>
         {aside}
       </header>
-      <Sheet as="div" className="page__body">
+      <div className="sheet page__body">
         {children}
-      </Sheet>
+      </div>
     </div>
   );
 }

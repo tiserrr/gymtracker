@@ -71,7 +71,7 @@ export function SignIn() {
             </p>
           )}
           {providers.data?.google && (
-            <a href={GOOGLE_START} className={buttonClass("secondary", true)}>
+            <a href={GOOGLE_START} className={buttonClass("secondary", "regular", true)}>
               {t("sign_in.google")}
             </a>
           )}
@@ -89,7 +89,7 @@ export function SignIn() {
               onChange={(event) => setEmail(event.target.value)}
               error={emailLink.isError ? t(signInErrorKey(emailLink.error)) : undefined}
             />
-            <Button type="submit" variant="main" block busy={emailLink.isPending}>
+            <Button type="submit" variant="primary" block busy={emailLink.isPending}>
               {t("sign_in.email_submit")}
             </Button>
           </form>
@@ -97,7 +97,7 @@ export function SignIn() {
       )}
       {providers.data?.demo && (
         <section className="auth__demo" aria-label={t("sign_in.demo")}>
-          <Button variant="quiet" busy={demo.isPending} onClick={() => demo.mutate()}>
+          <Button variant="secondary" busy={demo.isPending} onClick={() => demo.mutate()}>
             {t("sign_in.demo")}
           </Button>
           <p className="mute auth__small">{t("sign_in.demo_note")}</p>

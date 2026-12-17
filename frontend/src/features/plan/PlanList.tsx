@@ -28,7 +28,7 @@ export function PlanList() {
   const [deleted, setDeleted] = useState<PlanOut | null>(null);
 
   const createButton = (main: boolean) => (
-    <Button variant={main ? "main" : "secondary"} busy={create.isPending} onClick={() => create.mutate()}>
+    <Button variant={main ? "primary" : "secondary"} busy={create.isPending} onClick={() => create.mutate()}>
       {t("plan.create")}
     </Button>
   );
@@ -67,7 +67,7 @@ export function PlanList() {
                     </Button>
                   )}
                   <Button
-                    variant="quiet"
+                    variant="danger"
                     aria-label={t("plan.delete_named", { name: plan.document.name })}
                     onClick={() => {
                       setDeleted(null);

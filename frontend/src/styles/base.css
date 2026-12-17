@@ -139,84 +139,6 @@ select {
   padding: var(--space-6) var(--space-6) var(--space-8);
 }
 
-/* ---- Buttons. Pills on the phone (56 px); the main button is the one sand thing on screen. */
-
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-height: var(--button-height);
-  padding: 0 var(--space-6);
-  border: 0;
-  border-radius: var(--radius-pill);
-  font-size: var(--text-lg);
-  font-weight: var(--weight-medium);
-  text-decoration: none;
-  cursor: pointer;
-  background: var(--soft);
-  color: var(--ink);
-}
-
-.button--main {
-  background: var(--sand);
-  font-weight: var(--weight-bold);
-}
-
-.button--quiet {
-  background: transparent;
-  min-height: var(--target);
-  padding: 0;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.button--block {
-  width: 100%;
-}
-
-.button:disabled,
-.button[aria-disabled="true"] {
-  cursor: progress;
-  opacity: 0.7;
-}
-
-/* ---- Form fields. */
-
-.form-field {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.form-field__label {
-  font-size: var(--text-md);
-  font-weight: var(--weight-medium);
-}
-
-.form-field__input {
-  min-height: var(--button-height);
-  width: 100%;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--control-edge); /* 3:1 against paper (WCAG 1.4.11) */
-  border-radius: var(--radius-lg);
-  background: var(--input);
-  font-size: var(--text-lg);
-}
-
-.form-field__input[aria-invalid="true"] {
-  border-color: var(--error);
-}
-
-.form-field__hint {
-  font-size: var(--text-sm);
-  color: var(--mute);
-}
-
-.form-field__error {
-  font-size: var(--text-sm);
-  color: var(--error);
-}
-
 /* ---- Choice rows: a checkbox or radio with a 44 px target and an explanation. */
 
 .check {
@@ -277,89 +199,6 @@ select {
   outline-offset: 2px;
 }
 
-/* ---- Stepper: a figure with large - and + buttons (Lift field). */
-
-.stepper {
-  display: grid;
-  grid-template-columns: 1fr var(--round-button) var(--round-button);
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.stepper__value {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-1);
-  font-size: var(--text-xl);
-  white-space: nowrap;
-}
-
-.stepper__input {
-  width: 4.2ch;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  font-size: var(--text-figure);
-  font-weight: var(--weight-medium);
-  letter-spacing: -0.055em;
-  line-height: 1.05;
-  font-variant-numeric: tabular-nums;
-  padding: 0;
-}
-
-.stepper--small .stepper__input {
-  font-size: 2.625rem;
-  letter-spacing: -0.04em;
-}
-
-.stepper__button {
-  height: var(--round-button);
-  width: var(--round-button);
-  border: 0;
-  border-radius: 50%;
-  background: var(--on-field-button);
-  font-size: 1.4375rem;
-  cursor: pointer;
-}
-
-.field--rest .stepper__button {
-  background: var(--on-rest-button);
-}
-
-/* ---- Empty and error states. */
-
-.state {
-  display: grid;
-  gap: var(--space-2);
-  justify-items: start;
-  padding: var(--space-6) 0;
-  max-width: 52ch;
-}
-
-.state__title {
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-bold);
-  letter-spacing: -0.01em;
-}
-
-.state__body {
-  color: var(--mute);
-}
-
-.state__action {
-  margin-top: var(--space-3);
-}
-
-.state--error {
-  background: var(--warn-bg);
-  border-radius: var(--radius-md);
-  padding: var(--space-4);
-}
-
-.state--error .state__body {
-  color: var(--ink);
-}
-
 /* ---- Demo banner. */
 
 .demo-banner {
@@ -378,26 +217,9 @@ select {
   padding: var(--space-2) 0;
 }
 
-/* ---- Confirm sheet: a sheet over a dimmed screen ("Sign out anyway?"). */
+/* ---- A question in a dialog: its buttons a little below the text. */
 
-.confirm-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  background: var(--scrim);
-  color: var(--ink);
-}
-
-.confirm-layer__sheet {
-  width: min(100%, 520px);
-  margin-top: 0;
-  font-size: var(--text-base);
-}
-
-.confirm-layer__sheet .workout__actions {
+.modal__panel .workout__actions {
   margin-top: var(--space-5);
 }
 
@@ -1170,23 +992,13 @@ select {
   white-space: nowrap;
 }
 
-/* The figure input is as wide as its figure, so the unit sits right after it (mockup "60kg"). */
-@supports (field-sizing: content) {
-  .stepper__input {
-    field-sizing: content;
-    width: auto;
-    min-width: 1ch;
-    padding-right: 0.08em;
-  }
-}
-
 .today__top-end {
   display: flex;
   align-items: center;
   gap: var(--space-4);
 }
 
-.summary__save .button:not(.button--quiet) {
+.summary__save .button--secondary {
   background: var(--paper);
 }
 
@@ -1464,20 +1276,6 @@ select {
 
 .switch[aria-checked="true"] i::after {
   transform: translateX(18px);
-}
-
-/* Full-screen layers on the phone (item editor, library, settings). */
-.confirm-layer--full {
-  align-items: stretch;
-}
-
-.confirm-layer--full .confirm-layer__sheet {
-  width: min(100%, 640px);
-  margin-top: var(--space-6);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
 }
 
 .item-editor__head {
@@ -2839,33 +2637,6 @@ select {
   gap: var(--space-3);
   align-items: center;
   min-height: var(--target);
-}
-
-/* The stepper on paper: a small figure in an input box, soft round buttons. */
-.settings__row .stepper {
-  grid-template-columns: auto var(--target) var(--target);
-}
-
-.settings__row .stepper__value {
-  font-size: var(--text-md);
-}
-
-.settings__row .stepper__input {
-  width: 5ch;
-  min-height: var(--target);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--control-edge);
-  background: var(--input);
-  font-size: var(--text-lg);
-  letter-spacing: 0;
-  text-align: right;
-}
-
-.settings__row .stepper__button {
-  width: var(--target);
-  height: var(--target);
-  background: var(--soft);
-  font-size: 1.25rem;
 }
 
 .settings__actions {

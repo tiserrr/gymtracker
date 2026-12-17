@@ -50,7 +50,7 @@ export function ConsentSection({ me }: { me: Me }) {
           </h2>
           <p className="warning-box">{t("settings.withdraw_warning")}</p>
           <div className="settings__actions">
-            <Button variant="main" onClick={() => setAsking(false)}>
+            <Button variant="primary" onClick={() => setAsking(false)}>
               {t("settings.withdraw_keep")}
             </Button>
             <Button busy={withdraw.isPending} onClick={() => withdraw.mutate()}>

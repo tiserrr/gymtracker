@@ -2,7 +2,6 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Sheet } from "../../components/Sheet";
 
 interface AuthLayoutProps {
   title: string;
@@ -31,9 +30,9 @@ export function AuthLayout({ title, lead, children }: AuthLayoutProps) {
           {lead && <p className="field__lead">{lead}</p>}
         </div>
       </header>
-      <Sheet as="main" className="auth__sheet">
+      <main className="sheet auth__sheet">
         <div className="auth__panel">{children}</div>
-      </Sheet>
+      </main>
     </div>
   );
 }

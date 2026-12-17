@@ -8,7 +8,7 @@ export function DemoBanner() {
   return (
     <aside className="demo-banner" aria-label={t("demo_banner.label")}>
       <p>{t("demo_banner.text")}</p>
-      <SignOutButton variant="quiet">{t("demo_banner.leave")}</SignOutButton>
+      <SignOutButton variant="secondary">{t("demo_banner.leave")}</SignOutButton>
     </aside>
   );
 }

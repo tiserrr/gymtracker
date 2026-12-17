@@ -130,14 +130,16 @@ function TrainingSettings({ me }: { me: Me }) {
           <div key={name} className="settings__row">
             <span aria-hidden="true">{t(`settings.equipment.${name}`)}</span>
             <Stepper
-              size="small"
+              size="list"
               label={t(`settings.equipment.${name}`)}
               unit="kg"
               value={form.increments[name]}
               step={0.25}
               min={0.25}
               max={20}
-              onChange={(value) => change({ increments: { ...form.increments, [name]: value } })}
+              onChange={(value) =>
+                value !== null && change({ increments: { ...form.increments, [name]: value } })
+              }
             />
           </div>
         ))}
@@ -148,32 +150,32 @@ function TrainingSettings({ me }: { me: Me }) {
         <div className="settings__row">
           <span aria-hidden="true">{t("settings.seconds_per_rep")}</span>
           <Stepper
-            size="small"
+            size="list"
             label={t("settings.seconds_per_rep")}
             unit={t("settings.seconds_unit")}
             value={form.default_seconds_per_rep}
             step={0.5}
             min={1}
             max={10}
-            onChange={(value) => change({ default_seconds_per_rep: value })}
+            onChange={(value) => value !== null && change({ default_seconds_per_rep: value })}
           />
         </div>
         <div className="settings__row">
           <span aria-hidden="true">{t("settings.setup_s")}</span>
           <Stepper
-            size="small"
+            size="list"
             label={t("settings.setup_s")}
             unit={t("settings.seconds_unit")}
             value={form.default_setup_s}
             step={15}
             min={0}
             max={600}
-            onChange={(value) => change({ default_setup_s: Math.round(value) })}
+            onChange={(value) => value !== null && change({ default_setup_s: Math.round(value) })}
           />
         </div>
       </fieldset>
 
-      <Button type="submit" variant="main" busy={save.isPending}>
+      <Button type="submit" variant="primary" busy={save.isPending}>
         {t("settings.save")}
       </Button>
       <p role="status" className={save.isError ? "form-field__error" : "mute"}>

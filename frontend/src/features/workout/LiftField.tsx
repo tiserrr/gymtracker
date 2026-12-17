@@ -91,7 +91,7 @@ export function LiftField({
             unit={units}
             value={toDisplay(values.kg ?? "0", units)}
             step={stepFor(units, Number(step.stepKg))}
-            onChange={(value) => onAdjust("kg", fromDisplay(value, units))}
+            onChange={(value) => value !== null && onAdjust("kg", fromDisplay(value, units))}
           />
         )}
         {values.reps !== null && (
@@ -102,10 +102,9 @@ export function LiftField({
             step={1}
             min={0}
             max={1000}
-            size={weighted ? "small" : "large"}
             lessLabel={t("workout.fewer_reps")}
             moreLabel={t("workout.more_reps")}
-            onChange={(value) => onAdjust("reps", Math.round(value))}
+            onChange={(value) => value !== null && onAdjust("reps", Math.round(value))}
           />
         )}
         {values.distance_m !== null && (
@@ -115,7 +114,7 @@ export function LiftField({
             value={values.distance_m}
             step={10}
             max={1_000_000}
-            onChange={(value) => onAdjust("distance_m", Math.round(value))}
+            onChange={(value) => value !== null && onAdjust("distance_m", Math.round(value))}
           />
         )}
         {values.reps === null && values.distance_m === null && values.duration_s !== null && (
@@ -125,7 +124,7 @@ export function LiftField({
             value={values.duration_s}
             step={target.kind === "intervals" ? 30 : 5}
             max={36_000}
-            onChange={(value) => onAdjust("duration_s", Math.round(value))}
+            onChange={(value) => value !== null && onAdjust("duration_s", Math.round(value))}
           />
         )}
       </div>

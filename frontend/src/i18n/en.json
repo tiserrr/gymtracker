@@ -139,6 +139,9 @@
     "less": "Less {{label}}",
     "more": "More {{label}}"
   },
+  "controls": {
+    "close": "Close"
+  },
   "change": {
     "first_time": "First time: pick a comfortable weight",
     "same": "Same as last time",

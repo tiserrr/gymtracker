@@ -20,7 +20,6 @@ import {
 import { Button, buttonClass } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
-import { Sheet } from "../../components/Sheet";
 import { roundedMinutes } from "../../lib/time";
 import { Page } from "../placeholders/Page";
 import { formatItem, joinNames } from "../workout/format";
@@ -76,7 +75,7 @@ function OtherWorkouts({
 
   return (
     <div className="today__others">
-      <Button variant="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
         {t("today.start_another")}
       </Button>
       {open && plan.isError && (
@@ -171,14 +170,14 @@ function PlannedToday({
         </div>
         <h1 className="field__title today__title">{workout.name}</h1>
       </header>
-      <Sheet as="div" className="page__body today__sheet">
+      <div className="sheet page__body today__sheet">
         <WorkoutContents planId={planId} workoutId={workout.workout_id} />
         {active && <p className="today__note">{t("today.resume_body")}</p>}
         {start.isError && <ErrorState body={t("today.start_failed")} />}
         <div className="workout__actions">
           {active ? (
             <Button
-              variant="main"
+              variant="primary"
               block
               onClick={() => navigate({ to: "/workout/$sessionId", params: { sessionId: active } })}
             >
@@ -186,7 +185,7 @@ function PlannedToday({
             </Button>
           ) : (
             <Button
-              variant="main"
+              variant="primary"
               block
               busy={start.isPending}
               onClick={() => start.mutate(workout.workout_id)}
@@ -201,7 +200,7 @@ function PlannedToday({
           busy={start.isPending}
           onStart={(id) => start.mutate(id)}
         />
-      </Sheet>
+      </div>
     </div>
   );
 }
@@ -218,7 +217,7 @@ function RestDay({ planId, active }: { planId: string; active: string | null }) 
         action={
           active && (
             <Button
-              variant="main"
+              variant="primary"
               onClick={() => navigate({ to: "/workout/$sessionId", params: { sessionId: active } })}
             >
               {t("today.resume")}
@@ -251,7 +250,7 @@ function NoPlan({ active }: { active: string | null }) {
           <div className="today__start">
             {active && (
               <Button
-                variant="main"
+                variant="primary"
                 onClick={() =>
                   navigate({ to: "/workout/$sessionId", params: { sessionId: active } })
                 }
@@ -259,7 +258,7 @@ function NoPlan({ active }: { active: string | null }) {
                 {t("today.resume")}
               </Button>
             )}
-            <Link to="/plan" className={buttonClass(active ? "secondary" : "main")}>
+            <Link to="/plan" className={buttonClass(active ? "secondary" : "primary")}>
               {t("today.create_plan")}
             </Link>
             <Button busy={tryIt.isPending} onClick={() => tryIt.mutate()}>

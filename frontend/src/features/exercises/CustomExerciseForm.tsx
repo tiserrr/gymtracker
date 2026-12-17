@@ -147,7 +147,7 @@ export function CustomExerciseForm({ initialName = "", onClose, onCreated }: Cus
           </p>
         )}
         <div className="settings__actions">
-          <Button type="submit" variant="main" busy={create.isPending}>
+          <Button type="submit" variant="primary" busy={create.isPending}>
             {t("exercises.form.save")}
           </Button>
           <Button onClick={onClose}>{t("exercises.form.cancel")}</Button>
