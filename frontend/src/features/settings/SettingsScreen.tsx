@@ -1,8 +1,8 @@
-// Settings (settings-*): grouped white rows. On the left Training, Weight steps and Time
-// predictions; on the right Health data, Your data and Account; one column on the phone. Each
-// training choice is saved as it changes, as on the phone's own settings: no Save button. The
-// outcome shows as a note (lib/notices) that outlasts the screen, and a failed save offers to
-// send the settings again.
+// Settings (settings-*): grouped white rows. On the left Training (with the way to Sounds, whose
+// choices stay on this device), Weight steps and Time predictions; on the right Health data, Your
+// data and Account; one column on the phone. Each training choice is saved as it changes, as on
+// the phone's own settings: no Save button. The outcome shows as a note (lib/notices) that
+// outlasts the screen, and a failed save offers to send the settings again.
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
@@ -19,6 +19,7 @@ import { Segmented } from "../../components/Segmented";
 import { SignOutButton } from "../../components/SignOut";
 import { Stepper } from "../../components/Stepper";
 import { showNotice } from "../../lib/notices";
+import { readSounds } from "../../lib/sound/settings";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import type { Units } from "../../lib/units";
 import { Page } from "../placeholders/Page";
@@ -187,6 +188,16 @@ function TrainingSettings({ me }: { me: Me }) {
           </span>
         </div>
         <TimeZoneRow value={form.timezone} onChange={(timezone) => change(() => ({ timezone }))} />
+        <Row
+          to={{ to: "/settings/sounds" }}
+          title={t("settings.sounds")}
+          trailing={
+            <>
+              {t(`sounds.style.${readSounds().style}`)}
+              <Icon name="chevron-right" />
+            </>
+          }
+        />
       </SettingsGroup>
 
       <SettingsGroup heading={t("settings.increments_heading")}>

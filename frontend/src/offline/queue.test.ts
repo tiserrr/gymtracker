@@ -80,7 +80,7 @@ test("clearing offline data empties every store and the old localStorage copies"
   await saveSession(state);
   await saveSet("s-1", state.sets["set-1"]!);
   localStorage.setItem(`${LEGACY_WORKOUT_PREFIX}s-1`, "{}");
-  localStorage.setItem("gt.rest-sound-off", "1");
+  localStorage.setItem("gt.sounds", "{}");
 
   await clearOfflineData();
   const store = await db();
@@ -89,7 +89,7 @@ test("clearing offline data empties every store and the old localStorage copies"
   }
   expect(localStorage.getItem(`${LEGACY_WORKOUT_PREFIX}s-1`)).toBeNull();
   // Not workout data: a device preference stays.
-  expect(localStorage.getItem("gt.rest-sound-off")).toBe("1");
+  expect(localStorage.getItem("gt.sounds")).toBe("{}");
 });
 
 test("an edit saved while the server's answer is being recorded stays pending", async () => {

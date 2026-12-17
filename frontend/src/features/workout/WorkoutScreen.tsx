@@ -12,6 +12,8 @@ import { useTranslation } from "react-i18next";
 import { meQuery } from "../../api/queries";
 import { Button, buttonClass } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
+import { unlock } from "../../lib/sound/player";
+import { readSounds, saveSounds } from "../../lib/sound/settings";
 import { formatClock } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { SyncBadge } from "../../offline/SyncBadge";
@@ -20,7 +22,6 @@ import { FinishSummary } from "./FinishSummary";
 import { LiftField } from "./LiftField";
 import { NextUp } from "./NextUp";
 import { announceMark, RestField } from "./RestField";
-import { unlockSound } from "./restSound";
 import { SetsSheet, type UiEvent } from "./SetsSheet";
 import { useRestTimer } from "./useRestTimer";
 import { useWakeLock } from "./useWakeLock";
@@ -32,8 +33,6 @@ import {
   type WorkoutState,
 } from "./workoutMachine";
 import { loadWorkout, saveChange } from "./workoutStore";
-
-const MUTE_KEY = "gt.rest-sound-off";
 
 /** Events that create something get their new id here, so the reducer stays pure. */
 function withIds(event: UiEvent): WorkoutEvent {
@@ -55,10 +54,6 @@ export function useWorkout(initial: WorkoutState) {
     const before = latest.current;
     const after = reduce(before, withIds(event), Date.now());
     if (after === before) return;
-    // A tap that starts, extends or skips a rest also unlocks sound for its end (iOS).
-    if (event.type === "SET_DONE" || event.type === "REST_ADD_30" || event.type === "REST_SKIP") {
-      unlockSound();
-    }
     latest.current = after;
     setState(after);
     // A failed save shows in the badge ("Could not save on this phone"); nothing to do here.
@@ -80,7 +75,8 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const me = useQuery(meQuery).data;
   const units: Units = me?.settings.units === "lb" ? "lb" : "kg";
   const [state, dispatch] = useWorkout(initial);
-  const [muted, setMuted] = useState(() => localStorage.getItem(MUTE_KEY) === "1");
+  // The switch on Rest mutes every sound (spec §4.5); it is one of the device's sound choices.
+  const [muted, setMuted] = useState(() => readSounds().muted);
   // "Rest over" is said after the Rest field has gone, so the live line lives here.
   const [restOver, setRestOver] = useState(false);
 
@@ -92,15 +88,14 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
 
   useWakeLock(state.status === "active");
   const remainingS = useRestTimer(
-    state.phase === "rest" ? state.restEndsAt : undefined,
+    state.phase === "rest" ? (state.restEndsAt ?? null) : null,
     () => {
       setRestOver(true);
       dispatch({ type: "REST_ELAPSED" });
     },
-    muted,
   );
   const announcement =
-    remainingS !== null && remainingS > 0
+    remainingS > 0
       ? t("workout.rest_left", { time: formatClock(announceMark(remainingS)) })
       : restOver && state.phase === "lift"
         ? t("workout.rest_over")
@@ -121,7 +116,10 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const restTotalS = ((state.restEndsAt ?? 0) - (state.restStartedAt ?? 0)) / 1000;
 
   return (
-    <div className="workout">
+    // Any tap or key in the workout unlocks sound (browsers allow it only in a gesture: a click or
+    // a key, not a finger going down), so the rest's ticks and end, which come from a timer, can
+    // play. Capture: before the tap's own work, so its own sound can play too.
+    <div className="workout" onClickCapture={unlock} onKeyDownCapture={unlock}>
       {live}
       {state.phase === "lift" && step && (
         <LiftField
@@ -138,7 +136,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           }
         />
       )}
-      {state.phase === "rest" && step && remainingS !== null && (
+      {state.phase === "rest" && step && (
         <RestField
           next={step}
           remainingS={remainingS}
@@ -147,7 +145,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           timeLeftS={left}
           muted={muted}
           onToggleMute={() => {
-            localStorage.setItem(MUTE_KEY, muted ? "0" : "1");
+            saveSounds({ ...readSounds(), muted: !muted });
             setMuted(!muted);
           }}
         />

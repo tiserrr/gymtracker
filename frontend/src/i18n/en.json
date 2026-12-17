@@ -109,7 +109,31 @@
     "privacy_link": "How your data is handled",
     "training_heading": "Training",
     "consent_label": "Pain scores",
-    "consent_hint": "Stored only for you. They hold back weight increases when something hurts. Turning this off deletes the scores."
+    "consent_hint": "Stored only for you. They hold back weight increases when something hurts. Turning this off deletes the scores.",
+    "sounds": "Sounds"
+  },
+  "sounds": {
+    "title": "Sounds",
+    "subtitle": "Saved on this device",
+    "style_heading": "Style",
+    "style": {
+      "metal": "Gym metal",
+      "bells": "Soft bells",
+      "beeps": "Clean beeps"
+    },
+    "volume": "Volume",
+    "percent": "{{percent}}%",
+    "when_heading": "When to play",
+    "moment": {
+      "set": "Set done, rest starts",
+      "tick": "Last 3 seconds of rest",
+      "go": "Rest over, next set",
+      "win": "Plate won, workout done"
+    },
+    "play": "Play: {{moment}}",
+    "vibration": "Vibration",
+    "vibration_iphone": "iPhone does not allow this for web apps",
+    "vibration_elsewhere": "Works on Android phones"
   },
   "privacy": {
     "heading": "Privacy",

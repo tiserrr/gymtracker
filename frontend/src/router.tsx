@@ -5,7 +5,7 @@
 //     /onboarding                          only while the terms are not yet accepted
 //     (shell)                              terms accepted, else -> /onboarding; AppShell frame
 //       /, /workout/$sessionId, /plan, /plan/$planId, /plan/$planId/history,
-//       /exercises, /exercises/$slug, /progress, /settings, /rehab, /agents
+//       /exercises, /exercises/$slug, /progress, /settings, /settings/sounds, /rehab, /agents
 //
 // Guards read `Me` through the query cache (`ensureQueryData`), so a guard and the screens
 // share one request and one answer.
@@ -38,6 +38,7 @@ import { PlanScreen } from "./features/plan/PlanScreen";
 import { PrivacyPage } from "./features/privacy/PrivacyPage";
 import { ProgressScreen } from "./features/progress/ProgressScreen";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
+import { SoundsScreen } from "./features/settings/SoundsScreen";
 import { TodayScreen } from "./features/today/TodayScreen";
 import { WorkoutScreen } from "./features/workout/WorkoutScreen";
 
@@ -144,6 +145,7 @@ const shellPages = [
   shellPage("/exercises/$slug", ExerciseDetail),
   shellPage("/progress", ProgressScreen),
   shellPage("/settings", SettingsScreen),
+  shellPage("/settings/sounds", SoundsScreen),
   shellPage("/rehab", () => <LaterPlaceholder title="nav.rehab" body="placeholder.rehab" />),
   shellPage("/agents", () => <LaterPlaceholder title="nav.agents" body="placeholder.agents" />),
 ] as const;
