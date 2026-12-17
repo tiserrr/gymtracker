@@ -13,6 +13,7 @@ import { WIDE } from "../../components/Dialog";
 import { ErrorState } from "../../components/ErrorState";
 import { Icon } from "../../components/Icon";
 import { Photo } from "../../components/Photo";
+import { photoSrc } from "../../components/photoCrops";
 import { Row } from "../../components/Row";
 import { Segmented } from "../../components/Segmented";
 import { useMediaQuery } from "../../lib/useMediaQuery";
@@ -128,7 +129,9 @@ function ExerciseRow({ exercise }: { exercise: ExerciseSummary }) {
   return (
     <Row
       to={{ to: "/exercises/$slug", params: { slug: exercise.slug } }}
-      leading={<Photo path={exercise.images[0]} name={exercise.name} size={44} />}
+      leading={
+        <Photo slug={exercise.slug} name={exercise.name} src={photoSrc(exercise.slug, exercise.images)} size={44} />
+      }
       title={exercise.name}
       detail={[muscles, exercise.is_custom ? t("exercises.custom") : ""].filter(Boolean).join(", ")}
       trailing={<Icon name="chevron-right" />}

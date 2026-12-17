@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 
 import { WIDE } from "../../components/Dialog";
 import { Logo } from "../../components/Logo";
-import { PlainPlate } from "../../components/PlainPlate";
+import { Plate } from "../../components/Plate";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 
 interface AuthLayoutProps {
@@ -20,7 +21,12 @@ interface AuthLayoutProps {
  * the logo 84 px high. Styles in `styles/account.css`.
  */
 export function AuthLayout({ children, logo = true, phonePlate = true }: AuthLayoutProps) {
+  const { t } = useTranslation();
   const wide = useMediaQuery(WIDE);
+  // It only decorates (the headline beside it says the same), so it has no text equivalent.
+  const plate = (size: number) => (
+    <Plate size={size} state="plain" top={t("sign_in.plate_top")} value={t("sign_in.plate_bottom")} label="" />
+  );
   return (
     <main className="auth">
       <div className="auth__column">
@@ -31,14 +37,14 @@ export function AuthLayout({ children, logo = true, phonePlate = true }: AuthLay
         )}
         {!wide && phonePlate && (
           <div className="auth__plate">
-            <PlainPlate size={200} />
+            {plate(200)}
           </div>
         )}
         {children}
       </div>
       {wide && (
         <div className="auth__hero">
-          <PlainPlate size={440} />
+          {plate(440)}
         </div>
       )}
     </main>

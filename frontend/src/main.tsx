@@ -4,6 +4,7 @@ import "@fontsource/golos-text/cyrillic-600.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/controls.css";
+import "./styles/materials.css";
 import "./styles/shell.css";
 import "./styles/account.css";
 import "./styles/exercises.css";

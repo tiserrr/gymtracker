@@ -653,5 +653,19 @@
       "other": "Other"
     },
     "details_heading": "Details"
+  },
+  "plate": {
+    "next_plate": "Next plate",
+    "sets_done": "Sets done",
+    "sets_done_value": "{{done}} / {{total}}",
+    "to_go_label": "{{name}}, {{weight}} plate, {{left}} to go",
+    "won_label": "{{name}}, {{weight}} plate, won"
+  },
+  "wall": {
+    "stack": "{{name}}, {{date}}, {{sets}}, {{bests}}",
+    "sets_one": "{{count}} set",
+    "sets_other": "{{count}} sets",
+    "bests_one": "{{count}} personal best",
+    "bests_other": "{{count}} personal bests"
   }
 }

@@ -1,0 +1,185 @@
+/* The materials every screen shares (spec §2.5 to §2.8): iron plates (components/Plate.tsx),
+   the wall of blocks (Wall.tsx) and exercise photos (Photo.tsx). Values from the approved
+   design: docs/design/redesign/source/kit.css and ui.css. */
+
+/* ---- Plates (§2.5): the iron picture, a ring and lettering drawn over it. */
+
+.plate {
+  display: inline-flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.plate__drawing {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 28%)) drop-shadow(0 18px 24px rgb(20 22 25 / 20%));
+}
+
+.plate--small .plate__drawing {
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 28%)) drop-shadow(0 6px 8px rgb(20 22 25 / 18%));
+}
+
+/* On the dark workout a shadow only muddies the edge. */
+.dark .plate__drawing {
+  filter: none;
+}
+
+.plate__letters text {
+  fill: #e9e9e4;
+  stroke: #e9e9e4;
+  font-family: var(--font-plate);
+  font-weight: 600;
+  text-anchor: middle;
+  filter: drop-shadow(1px 2px 1px rgb(0 0 0 / 55%));
+}
+
+/* A plate still far off: the lettering is cast in, not painted. */
+.plate__letters--unpainted text {
+  fill: #66686c;
+  stroke: #66686c;
+}
+
+/* The ring lands (§2.8): 800 ms with a small overshoot, then holds its final length. */
+.plate__ring--landing {
+  animation: plate-ring var(--drop) both;
+}
+
+@keyframes plate-ring {
+  from {
+    stroke-dasharray: var(--ring-from) var(--ring-length);
+  }
+}
+
+.plate__below {
+  display: grid;
+  justify-items: center;
+  max-width: var(--plate-size);
+  text-align: center;
+}
+
+.plate__name {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+.plate__weight {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+/* ---- The wall of blocks (§2.6): stacks side by side, blocks filling from the bottom. */
+
+.wall {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--wall-gap, calc(var(--wall-block) * 1.3));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wall__stack {
+  display: block;
+}
+
+.wall__picture,
+.wall__open {
+  display: grid;
+  justify-items: center;
+}
+
+.wall__open {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.wall__open:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.wall__blocks {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-content: flex-start;
+}
+
+.wall__block {
+  display: block;
+  flex: none;
+}
+
+.wall__stack--dim .wall__blocks {
+  opacity: 0.18;
+}
+
+.wall__label {
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+/* A block lands (§2.8): dropped into place one after another, with a small overshoot. */
+.wall__block--landing {
+  animation: block-land var(--drop) both;
+  animation-delay: calc(var(--order) * 24ms);
+}
+
+@keyframes block-land {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--wall-block) * -3));
+  }
+
+  20% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plate__ring--landing,
+  .wall__block--landing {
+    animation: none;
+  }
+}
+
+/* ---- Photos (§2.7): black and white squares, radius 10; a metal disc without one. */
+
+.photo {
+  position: relative;
+  display: block;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--radius-row);
+  background: var(--fill);
+}
+
+.photo__img {
+  position: absolute;
+  display: block;
+  max-width: none;
+  filter: grayscale(1) contrast(0.92) brightness(1.06);
+}
+
+.photo--disc {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #eceef0, #a4a8ad 62%, #7b8086);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 18%);
+  color: #1a1c1e;
+  font-family: var(--font-plate);
+  font-weight: 600;
+  line-height: 1;
+}

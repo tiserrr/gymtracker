@@ -79,6 +79,7 @@ export default defineConfig(({ mode }) => ({
         "src/lib/plates.ts": { lines: 100, branches: 100 },
         "src/lib/bests.ts": { lines: 100, branches: 100 },
         "src/features/workout/rewards.ts": { lines: 100, branches: 100 },
+        "src/components/photoCrops.ts": { lines: 100, branches: 100 },
       },
     },
   },
