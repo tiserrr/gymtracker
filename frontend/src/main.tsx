@@ -1,3 +1,6 @@
+// Golos Text is only the plate lettering (spec §2.2): weight 600, Latin and Cyrillic.
+import "@fontsource/golos-text/latin-600.css";
+import "@fontsource/golos-text/cyrillic-600.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./i18n";

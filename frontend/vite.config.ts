@@ -23,8 +23,8 @@ const pwa = VitePWA({
     start_url: "/",
     scope: "/",
     display: "standalone",
-    theme_color: "#1c2e46",
-    background_color: "#fbfcfd",
+    theme_color: "#F6F6F7",
+    background_color: "#F6F6F7",
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -37,7 +37,7 @@ const pwa = VitePWA({
     ],
   },
   workbox: {
-    globPatterns: ["**/*.{html,js,css,woff2,png,svg,webmanifest}"],
+    globPatterns: ["**/*.{html,js,css,woff2,png,svg,ico,webmanifest}"],
     navigateFallback: "/index.html",
     navigateFallbackDenylist: [/^\/api\//, /^\/media\//],
     // No runtime caching at all: nothing from the API is ever stored by the service worker.

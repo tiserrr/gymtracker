@@ -1,13 +1,6 @@
 /* Base styles and the small set of shared layout classes. Components keep their own rules here
    too, grouped by component, so the whole look can be read in one place. */
 
-@import "@fontsource/golos-text/latin-400.css";
-@import "@fontsource/golos-text/latin-500.css";
-@import "@fontsource/golos-text/latin-600.css";
-@import "@fontsource/golos-text/cyrillic-400.css";
-@import "@fontsource/golos-text/cyrillic-500.css";
-@import "@fontsource/golos-text/cyrillic-600.css";
-
 *,
 *::before,
 *::after {
@@ -26,6 +19,7 @@ body {
   font-family: var(--font);
   font-size: var(--text-base);
   line-height: 1.45;
+  font-variant-numeric: tabular-nums;
 }
 
 h1,
@@ -314,7 +308,7 @@ select {
 }
 
 .stepper--small .stepper__input {
-  font-size: 42px;
+  font-size: 2.625rem;
   letter-spacing: -0.04em;
 }
 
@@ -324,7 +318,7 @@ select {
   border: 0;
   border-radius: 50%;
   background: var(--on-field-button);
-  font-size: 23px;
+  font-size: 1.4375rem;
   cursor: pointer;
 }
 
@@ -715,7 +709,7 @@ select {
   }
 
   .auth__field .field__title {
-    font-size: 56px;
+    font-size: 3.5rem;
     max-width: 12ch;
   }
 
@@ -1413,7 +1407,7 @@ select {
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
-  font-size: 21px;
+  font-size: 1.3125rem;
   cursor: pointer;
 }
 
@@ -2192,7 +2186,7 @@ select {
 
   .it b {
     font-weight: var(--weight-medium);
-    font-size: 14.5px;
+    font-size: 0.90625rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2565,7 +2559,7 @@ select {
 }
 
 .progress__figure b {
-  font-size: 56px;
+  font-size: 3.5rem;
   font-weight: var(--weight-medium);
   letter-spacing: -0.05em;
   line-height: 1.05;
@@ -2871,7 +2865,7 @@ select {
   width: var(--target);
   height: var(--target);
   background: var(--soft);
-  font-size: 20px;
+  font-size: 1.25rem;
 }
 
 .settings__actions {
@@ -2904,4 +2898,16 @@ select {
     padding-left: var(--space-6);
     border-left: 1px solid var(--line);
   }
+}
+
+/* Logo (spec §2.9): the icon and the letters side by side; the letters take the text colour. */
+.logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 11px;
+}
+
+.logo svg {
+  display: block;
 }
