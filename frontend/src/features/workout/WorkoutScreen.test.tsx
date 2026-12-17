@@ -1,0 +1,128 @@
+// The workout route (spec §2.1, §4.1): full screen and dark with no navigation, the theme colour,
+// Set done with its sound, logged once per tap, and a failed save. Invented data.
+import { QueryClient } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { App } from "../../App";
+import { setQueryClient } from "../../api/client";
+import { play } from "../../lib/sound/player";
+import { createAppRouter } from "../../router";
+import { fakeMe, json, stubFetch } from "../../test/render";
+import { benchWorkout } from "../../test/workoutFixtures";
+import { findResumable, loadWorkout, startWorkout } from "./workoutStore";
+
+vi.mock("../../lib/sound/player", () => ({ play: vi.fn(), unlock: vi.fn() }));
+
+// A save on this phone that fails (storage full or blocked), switched on per test.
+const failing = vi.hoisted(() => ({ saves: false }));
+vi.mock("../../offline/queue", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../offline/queue")>();
+  return {
+    ...real,
+    saveSession: (...args: Parameters<typeof real.saveSession>) =>
+      failing.saves ? Promise.reject(new Error("QuotaExceededError")) : real.saveSession(...args),
+  };
+});
+
+const SESSION = "00000000-0000-4000-8000-00000000c001";
+
+const noPlan = () =>
+  json({ plan_id: null, workouts: [], week: [], next: null, done_this_week: 0, active_session_id: null });
+
+function themeColor() {
+  return document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content;
+}
+
+async function openWorkout() {
+  stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "GET /api/v1/today": noPlan,
+    "POST /api/v1/sync": () => json({ accepted_ids: [], rejected: [] }),
+  });
+  await startWorkout(SESSION, "plan-1", benchWorkout());
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  setQueryClient(queryClient);
+  const router = createAppRouter(
+    queryClient,
+    createMemoryHistory({ initialEntries: [`/workout/${SESSION}`] }),
+  );
+  const view = render(<App router={router} queryClient={queryClient} />);
+  await screen.findByRole("heading", { level: 1, name: "Bench press" });
+  return { ...view, router };
+}
+
+beforeEach(() => {
+  failing.saves = false;
+  vi.mocked(play).mockClear();
+});
+
+test("the workout is full screen and dark, with no navigation around it", async () => {
+  const { container } = await openWorkout();
+
+  expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Plan" })).not.toBeInTheDocument();
+  expect(container.querySelector(".workout")).toHaveClass("dark");
+});
+
+test("opening sets the theme colour dark; leaving sets it back and the workout stays open", async () => {
+  const user = userEvent.setup();
+  const { router } = await openWorkout();
+  expect(themeColor()).toBe("#111315");
+
+  await user.click(screen.getByRole("link", { name: "Leave workout" }));
+
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(screen.queryByRole("button", { name: "Set done" })).not.toBeInTheDocument();
+  expect(themeColor()).toBe("#F6F6F7");
+  expect(await findResumable()).toBe(SESSION);
+});
+
+test("Set done plays the set sound, and a second tap in the same render logs once", async () => {
+  await openWorkout();
+  const setDone = screen.getByRole("button", { name: "Set done" });
+
+  // Both taps land before React draws the rest: the second must not log the next set.
+  act(() => {
+    setDone.click();
+    setDone.click();
+  });
+
+  expect(play).toHaveBeenCalledTimes(1);
+  expect(play).toHaveBeenCalledWith("set");
+  const saved = await loadWorkout(SESSION);
+  expect(Object.keys(saved.sets)).toHaveLength(1);
+});
+
+test("Enter on the desktop is Set done", async () => {
+  await openWorkout();
+
+  fireEvent.keyDown(document.body, { key: "Enter" });
+
+  expect(play).toHaveBeenCalledWith("set");
+  expect(await screen.findByRole("heading", { name: "Rest" })).toBeVisible();
+});
+
+test("All sets opens the sets of the exercise, and the keys rest while it is open", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+
+  await user.click(screen.getByRole("button", { name: "All sets" }));
+  const sheet = screen.getByRole("dialog", { name: "All sets" });
+  expect(within(sheet).getByRole("table", { name: "Sets of Bench press" })).toBeVisible();
+
+  fireEvent.keyDown(document.body, { key: "Enter" });
+  expect(play).not.toHaveBeenCalled();
+});
+
+test("a failed save shows its message and keeps the figures", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+  failing.saves = true;
+
+  await user.click(screen.getByRole("button", { name: "More weight" }));
+
+  expect(await screen.findByText("Could not save on this phone")).toBeVisible();
+  expect(screen.getByLabelText("weight")).toHaveValue("55");
+});

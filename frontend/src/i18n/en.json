@@ -240,7 +240,6 @@
     }
   },
   "workout": {
-    "lift": "Lift",
     "rest": "Rest",
     "weight": "weight",
     "reps": "reps",
@@ -255,10 +254,16 @@
     "side_right": "right side",
     "side_left": "left side",
     "with_side": "{{set}}, {{side}}",
-    "warmup_say": "Warm-up: light, to get ready",
+    "superset_with": "{{set}}, superset with {{names}}",
     "held_pain": "Same weight as last time: you noted pain then.",
     "held_deload": "Deload week: same weight, fewer sets.",
+    "last_time": "Last time {{figures}}",
+    "first_lift": "First time for this lift",
+    "beats_it": "This beats it",
     "set_done": "Set done",
+    "all_sets": "All sets",
+    "leave": "Leave workout",
+    "keys": "Enter: set done. Up and down: weight. Shift with them: reps.",
     "add_30": "+30 sec",
     "skip_rest": "Skip rest",
     "finish": "Finish workout",
@@ -339,7 +344,8 @@
     "offline": "Offline",
     "waiting": "Saved on this phone, will sync",
     "failed": "Some changes could not be synced",
-    "unsaved": "Could not save on this phone"
+    "unsaved": "Could not save on this phone",
+    "not_synced": "Not synced yet"
   },
   "delete": {
     "button": "Delete",
@@ -683,7 +689,8 @@
     "sets_done": "Sets done",
     "sets_done_value": "{{done}} / {{total}}",
     "to_go_label": "{{name}}, {{weight}} plate, {{left}} to go",
-    "won_label": "{{name}}, {{weight}} plate, won"
+    "won_label": "{{name}}, {{weight}} plate, won",
+    "sets_done_label": "{{done}} of {{total}} sets done"
   },
   "wall": {
     "stack": "{{name}}, {{date}}, {{sets}}",

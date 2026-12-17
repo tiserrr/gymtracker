@@ -1,5 +1,6 @@
-// The sheet under the field: every set of the current exercise with last time and today, the one
-// main button, and the optional per-set details (pain only with health consent, spec §11).
+// The sheet under the Rest field and in All sets: every set of the current exercise with last
+// time and today, Rest's two buttons, and the optional per-set details (pain only with health
+// consent, spec §11).
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -239,24 +240,17 @@ export function SetsSheet({ state, units, healthConsent, onEvent }: SetsSheetPro
   return (
     <section className="sheet workout__sheet">
       <SetRows state={state} units={units} />
-      <div className="workout__actions">
-        {state.phase === "lift" && (
-          <Button variant="primary" size="workout" block onClick={() => onEvent({ type: "SET_DONE" })}>
-            {t("workout.set_done")}
+      {/* Set done lives on Lift; Rest has no primary button (spec §2.4). */}
+      {state.phase === "rest" && (
+        <div className="workout__actions">
+          <Button size="workout" onClick={() => onEvent({ type: "REST_ADD_30" })}>
+            {t("workout.add_30")}
           </Button>
-        )}
-        {state.phase === "rest" && (
-          <>
-            {/* Rest has no primary button (spec §2.4). */}
-            <Button size="workout" onClick={() => onEvent({ type: "REST_ADD_30" })}>
-              {t("workout.add_30")}
-            </Button>
-            <Button size="workout" onClick={() => onEvent({ type: "REST_SKIP" })}>
-              {t("workout.skip_rest")}
-            </Button>
-          </>
-        )}
-      </div>
+          <Button size="workout" onClick={() => onEvent({ type: "REST_SKIP" })}>
+            {t("workout.skip_rest")}
+          </Button>
+        </div>
+      )}
       {state.phase !== "lift" && (
         <LastSetDetails state={state} healthConsent={healthConsent} onEvent={onEvent} />
       )}

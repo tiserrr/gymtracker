@@ -49,7 +49,7 @@ test("with consent, pain can be logged for the set just done", async () => {
   expect(onEvent).toHaveBeenCalledWith({ type: "SET_PAIN", setId: "set-1", value: 3 });
 });
 
-test("rest offers +30 sec and Skip rest, lifting offers Set done", async () => {
+test("rest offers +30 sec and Skip rest; Set done is on the Lift screen only", async () => {
   const user = userEvent.setup();
   const onEvent = renderSheet(restingAfterWarmup(), false);
 

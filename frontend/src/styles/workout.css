@@ -1,0 +1,674 @@
+/* The workout (spec §2.1, §4; pictures lift-*, rest-*, allsets-*, finish-*): full screen and
+   dark, with no menu, so it reads as a mode of its own. One thing at a time on the phone, a
+   workspace on the desktop. Sizes from the spec; where it is silent, from the pictures' source
+   (docs/design/redesign/source/gym.js, ui.css, kit.css). */
+
+.workout {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Overscroll and the sides of a wide window stay dark too. */
+body:has(.workout) {
+  background: #111315;
+  color-scheme: dark;
+}
+
+/* ---- Lift (§4.1): the plate is 228 on a phone and 170 at 375 × 667; it shrinks first, down
+   to 140, when names or lines need the room. Figures and buttons never do. Set done stays on
+   screen: when even a 140 plate leaves too little room (large text), the rest scrolls under it. */
+
+.lift {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 600px;
+  margin-inline: auto;
+  padding: max(8px, env(safe-area-inset-top)) 20px
+    max(20px, calc(env(safe-area-inset-bottom) + 16px));
+  overflow-y: auto;
+}
+
+.lift > * {
+  flex: none;
+}
+
+/* The leave button 8 from the edge, the minutes left 16 (source `.top`). */
+.lift__top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  margin: 0 -4px 0 -12px;
+}
+
+.lift__sync {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.lift__left {
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+/* Title 1. */
+.lift__name {
+  margin-top: var(--space-1);
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 2.125rem;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.lift__set,
+.lift__last,
+.lift__why {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.lift__set,
+.lift__last {
+  color: var(--ink-2);
+}
+
+/* The plate's box takes what is left: 228 at most, 140 at least. The drawing fills the box's
+   shorter side (container units), so it scales with no layout work in script. */
+.lift > .lift__plate {
+  flex: 0 1 228px;
+  min-height: 140px;
+  max-height: 228px;
+  margin: 22px 0 18px;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+.lift__plate .plate__drawing {
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+}
+
+@media (max-height: 700px) {
+  .lift > .lift__plate {
+    flex-basis: 170px;
+    max-height: 170px;
+    margin: 12px 0 8px;
+  }
+}
+
+/* Figure rows of 72 (source `.nm`): the figure at the left, − and + at the right. */
+.lift .stepper {
+  min-height: 72px;
+}
+
+.lift__last {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 14px;
+  margin-top: 10px;
+}
+
+.lift__beats {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.lift__why {
+  margin-top: var(--space-1);
+}
+
+/* At the foot; with no room left it sticks to the bottom of the screen. */
+.lift__actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: var(--space-6);
+  background: var(--bg);
+}
+
+.lift__all {
+  flex: none;
+  width: 112px;
+  padding-inline: 0;
+}
+
+.lift__done {
+  flex: 1;
+}
+
+/* The keys only matter on the desktop. */
+.lift__keys {
+  display: none;
+}
+
+/* Desktop (§2.3, picture lift-desktop): the plate at the left, the lift at the right, centred;
+   empty rows above and below take the spare height. */
+@media (min-width: 1100px) {
+  .lift {
+    position: relative;
+    display: grid;
+    grid-template-columns: 440px 500px;
+    grid-template-rows: 1fr repeat(7, auto) 1fr;
+    grid-template-areas:
+      "plate ."
+      "plate name"
+      "plate set"
+      "plate figures"
+      "plate last"
+      "plate why"
+      "plate actions"
+      "plate keys"
+      "plate .";
+    column-gap: 140px;
+    justify-content: center;
+    max-width: none;
+    padding: 20px 40px;
+  }
+
+  .lift__top {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    right: 40px;
+    margin: 0;
+  }
+
+  .lift__name {
+    grid-area: name;
+  }
+
+  .lift__set {
+    grid-area: set;
+    margin-bottom: 26px;
+  }
+
+  .lift > .lift__plate {
+    grid-area: plate;
+    align-self: center;
+    width: 440px;
+    height: 440px;
+    max-height: none;
+    margin: 0;
+  }
+
+  .lift__figures {
+    grid-area: figures;
+  }
+
+  .lift .stepper {
+    min-height: 72px;
+  }
+
+  .lift__last {
+    grid-area: last;
+    margin: 12px 0 0;
+  }
+
+  .lift__why {
+    grid-area: why;
+  }
+
+  .lift__actions {
+    grid-area: actions;
+    position: static;
+    gap: 12px;
+    margin-top: 30px;
+    padding-top: 0;
+  }
+
+  .lift__all {
+    width: 140px;
+  }
+
+  .lift__keys {
+    display: block;
+    grid-area: keys;
+    margin-top: var(--space-4);
+    color: var(--ink-2);
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+  }
+}
+
+/* ---- Until plan 2 Tasks 9 to 11 rewrite them: the old Rest field, sets sheet, next-up layer,
+   swap and summary, inside the dark workout. The old field colours point at the dark tokens. */
+
+.workout.dark {
+  --on-dusk: var(--ink);
+  --on-dusk-mute: var(--ink-2);
+  --on-field-button: var(--fill);
+  --on-rest-button: var(--fill);
+  --on-field-track: var(--mark-2);
+  --select-edge: var(--ink-2);
+}
+
+.workout .field {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.workout--fields {
+  display: flex;
+  flex-direction: column;
+}
+
+.workout__field {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 340px;
+}
+
+.workout__grow {
+  flex: 1;
+}
+
+.workout__sub {
+  margin-top: 3px;
+}
+
+/* The step label, with the sync badge in the field's corner under the minutes left. A long
+   badge wraps onto its own line, still on the right, rather than squeezing the label. */
+.workout__sub-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-3);
+}
+
+.workout__sub-row .sync-badge {
+  margin-left: auto;
+}
+
+/* "Saved on this phone, will sync" / "Offline": quiet text with a small sand dot. */
+.sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: 3px;
+  font-size: var(--text-sm);
+  text-align: right;
+}
+
+.sync-badge::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sand);
+}
+
+.field--rest .sync-badge::before {
+  background: var(--select-edge);
+}
+
+.sync-badge--quiet::before {
+  display: none;
+}
+
+.workout__field > .sync-badge {
+  align-self: flex-end;
+}
+
+.workout__phase {
+  margin-bottom: var(--space-2);
+}
+
+.workout__phase-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+
+.workout__say {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
+  margin-top: var(--space-3);
+}
+
+.workout__clock {
+  /* With large text the clock grows only as far as the phone is wide (29vw is 108 px at 375). */
+  font-size: min(var(--text-clock), 29vw);
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.06em;
+  line-height: 1;
+  margin: 2px 0 14px -4px;
+}
+
+.workout__line {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--on-field-track);
+  overflow: hidden;
+}
+
+.workout__line i {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transform-origin: left;
+  transition: transform 0.25s linear;
+}
+
+.workout__field .workout__line + .workout__say {
+  margin-top: var(--space-4);
+}
+
+.workout__sheet {
+  padding-top: 18px;
+  padding-bottom: 38px;
+}
+
+
+.workout__details {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-5) 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.workout__details legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+  font-weight: var(--weight-bold);
+}
+
+.workout__detail {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-md);
+}
+
+.workout__detail select,
+.workout__detail input {
+  /* A field's own width (about 20 letters) would not fit a phone at large text. */
+  min-width: 0;
+  width: 100%;
+  min-height: var(--target);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius-sm);
+  background: var(--input);
+}
+
+.workout__change {
+  margin-top: var(--space-4);
+}
+
+.workout__change summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  cursor: pointer;
+  color: var(--mute);
+}
+
+.workout__change-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+}
+
+/* The sets table: Set / Last time / Today. */
+
+.sets {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-base);
+}
+
+.sets th,
+.sets td {
+  height: 42px;
+  padding: 0;
+  text-align: left;
+  font-weight: var(--weight-regular);
+}
+
+.sets thead th {
+  height: 26px;
+  font-size: var(--text-sm);
+  color: var(--mute);
+}
+
+.sets th:first-child {
+  width: 76px;
+}
+
+.sets td:last-child,
+.sets thead th:last-child {
+  text-align: right;
+}
+
+.sets__now th,
+.sets__now td {
+  font-weight: var(--weight-bold);
+}
+
+/* The next exercise, tucked under the sheet. */
+
+.next {
+  position: relative;
+  margin-top: -22px;
+  border-radius: 22px 22px 0 0;
+  background: var(--soft);
+  font-size: var(--text-md);
+}
+
+.next__toggle {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: var(--target);
+  padding: 15px var(--space-6) 19px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.next__body {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0 var(--space-6) var(--space-6);
+}
+
+.next__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.next__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 36px;
+  align-items: center;
+}
+
+/* Swapping an exercise. */
+
+.swap {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.swap__heading {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  outline: none;
+}
+
+.swap__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The summary after finishing. */
+
+.summary__heading {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+.summary__items,
+.summary__changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.summary__item {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.summary__name {
+  font-weight: var(--weight-bold);
+}
+
+.summary__record {
+  justify-self: start;
+  margin-top: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--select);
+  box-shadow: inset 3px 0 0 var(--sand);
+  font-size: var(--text-sm);
+}
+
+.summary__offline,
+.summary__save {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--soft);
+}
+
+.summary__changes li {
+  padding: 2px 0;
+}
+
+.summary__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+.summary__error {
+  color: var(--error);
+}
+
+/* Desktop: the field on the left, sets and what comes next on the right. From 1100 px, where
+   the desktop layout starts (spec §2.3): from 900 the menu leaves too little room for both. */
+@media (min-width: 1100px) {
+  .workout--fields {
+    display: grid;
+    grid-template-columns: minmax(380px, 1fr) minmax(380px, 460px);
+    grid-template-rows: 1fr auto;
+    min-height: 100dvh;
+  }
+
+  .workout__field {
+    grid-row: 1 / span 2;
+    padding: 48px 56px;
+  }
+
+  .workout--fields .sheet {
+    margin-top: 0;
+    border-radius: 0;
+    overflow-y: auto;
+  }
+
+  .next {
+    margin-top: 0;
+    border-radius: 0;
+  }
+}
+
+.next__body[hidden] {
+  display: none;
+}
+
+.next .num {
+  white-space: nowrap;
+}
+
+.summary__save .button--secondary {
+  background: var(--paper);
+}
+
+/* The sound toggle in the Rest field: pressed (on) shows a filled dot. */
+.workout__sound {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  padding: 0 var(--space-3);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.workout__sound::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+}
+
+.workout__sound[aria-pressed="true"]::before {
+  background: currentColor;
+}
+
+.next__confirm {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* In the All sets sheet (until Task 10) the old sets sheet and next-up layer sit flat. */
+.modal .workout__sheet {
+  margin: 0;
+  padding: 0 0 var(--space-4);
+  border-radius: 0;
+  background: none;
+}
+
+.modal .next {
+  margin-top: 0;
+  border-radius: var(--radius-group);
+}

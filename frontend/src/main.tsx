@@ -9,6 +9,7 @@ import "./styles/shell.css";
 import "./styles/account.css";
 import "./styles/exercises.css";
 import "./styles/today.css";
+import "./styles/workout.css";
 import "./i18n";
 
 import { StrictMode } from "react";

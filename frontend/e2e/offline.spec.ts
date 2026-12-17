@@ -4,7 +4,7 @@
 // the network is back the sets reach the server and the badge clears.
 import { devices, expect, type Page, test } from "@playwright/test";
 
-import { signUp, startFromOtherDay } from "./helpers";
+import { expectLift, signUp, startFromOtherDay } from "./helpers";
 
 test.use({ ...devices["Pixel 7"] });
 
@@ -67,7 +67,7 @@ test("sets logged offline survive a reload and sync when back online", async ({
   const sessionId = page.url().split("/").pop()!;
 
   // Two sets: cat-cow, then bird-dog on the right side.
-  await expect(page.getByRole("heading", { name: "Lift" })).toBeVisible();
+  await expectLift(page);
   await setDone(page);
   await setDone(page);
   const badge = page.locator(".sync-badge");
@@ -82,7 +82,7 @@ test("sets logged offline survive a reload and sync when back online", async ({
 
   // Reload without network: the service worker serves the app, IndexedDB the workout.
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Lift" })).toBeVisible();
+  await expectLift(page);
   await expect(page.locator(".workout__sub")).toHaveText(where!);
   await expect(logged).toHaveCount(loggedBefore);
   await expect(badge).toHaveText(WAITING);

@@ -834,3 +834,16 @@
 .state--whole .state__action {
   margin-top: 0;
 }
+
+/* The workout's figure rows: the figure at the left, − and + together at the right. */
+.stepper--figure-first {
+  gap: var(--space-3);
+}
+
+.stepper--figure-first .stepper__value {
+  justify-content: flex-start;
+}
+
+.stepper--figure-first .stepper__input {
+  text-align: left;
+}

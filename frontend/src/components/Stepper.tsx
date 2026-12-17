@@ -24,6 +24,8 @@ interface StepperProps {
   /** Button names when "Less …"/"More …" reads badly ("Fewer reps"). */
   lessLabel?: string;
   moreLabel?: string;
+  /** The figure first, then − and + (the workout, pictures lift-*); else − figure +. */
+  figureFirst?: boolean;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -48,6 +50,7 @@ export function Stepper({
   onChange,
   lessLabel,
   moreLabel,
+  figureFirst = false,
 }: StepperProps) {
   const { t } = useTranslation();
   const id = useId();
@@ -129,29 +132,42 @@ export function Stepper({
     </button>
   );
 
-  return (
+  const less = button(-1, lessLabel ?? t("stepper.less", { label }));
+  const more = button(1, moreLabel ?? t("stepper.more", { label }));
+  const figure = (
+    <span className="stepper__value">
+      <label htmlFor={id} className="visually-hidden">
+        {label}
+      </label>
+      <input
+        id={id}
+        className="stepper__input"
+        inputMode="decimal"
+        value={draft ?? (value === null ? "" : String(value))}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => event.key === "Enter" && commit()}
+      />
+      {unit && (
+        <span className="stepper__unit" aria-hidden="true">
+          {unit}
+        </span>
+      )}
+    </span>
+  );
+
+  // In the page's order, so Tab goes the way the eye does.
+  return figureFirst ? (
+    <div className={`stepper stepper--${size} stepper--figure-first`}>
+      {figure}
+      {less}
+      {more}
+    </div>
+  ) : (
     <div className={`stepper stepper--${size}`}>
-      {button(-1, lessLabel ?? t("stepper.less", { label }))}
-      <span className="stepper__value">
-        <label htmlFor={id} className="visually-hidden">
-          {label}
-        </label>
-        <input
-          id={id}
-          className="stepper__input"
-          inputMode="decimal"
-          value={draft ?? (value === null ? "" : String(value))}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => event.key === "Enter" && commit()}
-        />
-        {unit && (
-          <span className="stepper__unit" aria-hidden="true">
-            {unit}
-          </span>
-        )}
-      </span>
-      {button(1, moreLabel ?? t("stepper.more", { label }))}
+      {less}
+      {figure}
+      {more}
     </div>
   );
 }

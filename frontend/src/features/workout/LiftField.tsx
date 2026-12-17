@@ -1,25 +1,43 @@
-// The Lift field (dusk): what to lift now, in big figures with large -/+ buttons, and a plain
-// sentence comparing it with last time (mockup phone-core-screens.html, "Lift").
-import type { ParseKeys } from "i18next";
+// Lift (spec §4.1, pictures lift-*): one screen, one job. Always the leave button, the minutes
+// left, the exercise, the set, the plate, the figures with − and +, last time, All sets and
+// Set done; one line each only when it applies (side, warm-up, superset partner, why a weight was
+// held, "Not synced yet", "This beats it"). On the desktop Enter is Set done, up and down change
+// the weight and Shift with them the reps. Styles in `styles/workout.css`.
+import { Link } from "@tanstack/react-router";
+import { useEffect, useEffectEvent, useId } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Button } from "../../components/Button";
+import { Icon } from "../../components/Icon";
+import { Plate } from "../../components/Plate";
 import { Stepper } from "../../components/Stepper";
-import { describeChange } from "../../lib/sentences";
 import { roundedMinutes } from "../../lib/time";
 import { fromDisplay, stepFor, toDisplay, type Units } from "../../lib/units";
-import { SyncBadge } from "../../offline/SyncBadge";
-import { stepLabel } from "./format";
-import type { AdjustField, StepView } from "./workoutMachine";
+import { SyncBadge, useSyncStatus } from "../../offline/SyncBadge";
+import { useOnline } from "../../offline/useOnline";
+import { lastFigures, liftLine, stepLabel } from "./format";
+import { beatsLast, liftPlate, type PlateView } from "./rewards";
+import { type AdjustField, type StepView, timeLeftS, type WorkoutState } from "./workoutMachine";
+
+/** The plate as drawn on a phone; CSS shrinks it to 170 on a small phone, then down to 140. */
+const PHONE_PLATE = 228;
+const MAX_KG = 9999;
+const MAX_REPS = 1000;
 
 interface LiftFieldProps {
+  state: WorkoutState;
   step: StepView;
   units: Units;
-  /** Without it no pain is shown, not even as the reason a weight was held (spec §11). */
+  /** Without it no pain is shown, not even as the reason a weight was held (spec §5.3). */
   healthConsent?: boolean;
-  timeLeftS: number;
+  /** The desktop keys work only while nothing covers the screen (a sheet, a dialog). */
+  keys?: boolean;
   onAdjust: (field: AdjustField, value: string | number) => void;
+  onSetDone: () => void;
+  onAllSets: () => void;
 }
 
+/** The old field header, still used by Rest until plan 2 Task 9 rewrites it. */
 export function FieldHeader({ step, timeLeftS }: { step: StepView; timeLeftS: number }) {
   const { t } = useTranslation();
   return (
@@ -36,72 +54,182 @@ export function FieldHeader({ step, timeLeftS }: { step: StepView; timeLeftS: nu
   );
 }
 
-function Comparison({ step, units }: { step: StepView; units: Units }) {
-  const { t, i18n } = useTranslation();
-  if (step.kind === "warmup") return <p className="workout__say">{t("workout.warmup_say")}</p>;
-  if (step.target.kind !== "reps") return null;
-  const today = {
-    kg: step.values.kg === null ? undefined : Number(step.values.kg),
-    reps: step.values.reps ?? undefined,
-  };
-  const last = step.last && {
-    kg: step.last.kg === null ? undefined : Number(step.last.kg),
-    reps: step.last.reps ?? undefined,
-  };
-  const sentence = describeChange(today, last, units, i18n.language);
+/**
+ * The short line beside the leave button: a save that failed on this phone, sets the server
+ * turned down, or sets waiting for a signal. Empty while all is well, so it does not flicker
+ * after every Set done. Always in the page, so screen readers hear it change.
+ */
+function SyncLine() {
+  const { t } = useTranslation();
+  const status = useSyncStatus();
+  const online = useOnline();
+  const text = status.unsaved
+    ? t("sync.unsaved")
+    : status.failed > 0
+      ? t("sync.failed")
+      : status.pending > 0 && (status.stalled || !online)
+        ? t("sync.not_synced")
+        : "";
   return (
-    <p className="workout__say">
-      {t(sentence.key as ParseKeys, { ...sentence.values, count: sentence.count })}
+    <p className="lift__sync" role="status">
+      {text}
     </p>
   );
 }
 
-/** Spec §9.5: a weight that was held instead of increased says why. */
-function HeldReason({ step, healthConsent }: { step: StepView; healthConsent: boolean }) {
-  const { t } = useTranslation();
-  if (step.reason === "hold_pain" && healthConsent) {
-    return <p className="field__lead">{t("workout.held_pain")}</p>;
+/** "80 kg", "185 lb": a plate's weight, already in the user's unit. */
+function plateWeight(value: number, units: Units, locale: string): string {
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value)} ${units}`;
+}
+
+function LiftPlate({ view, step, units }: { view: PlateView; step: StepView; units: Units }) {
+  const { t, i18n } = useTranslation();
+  if (view.kind === "plain") {
+    // A held lift has no goal (spec §5.3); the line under the figures says why.
+    return <Plate size={PHONE_PLATE} state="plain" label="" />;
   }
-  if (step.reason === "deload") return <p className="field__lead">{t("workout.held_deload")}</p>;
+  if (view.kind === "work") {
+    const counts = { done: view.done, total: view.total };
+    return (
+      <Plate
+        size={PHONE_PLATE}
+        state="work"
+        top={t("plate.sets_done")}
+        value={t("plate.sets_done_value", counts)}
+        fraction={view.total > 0 ? view.done / view.total : 0}
+        label={t("plate.sets_done_label", counts)}
+      />
+    );
+  }
+  const weight = plateWeight(view.goal.next, units, i18n.language);
+  return (
+    <Plate
+      size={PHONE_PLATE}
+      state="next"
+      // "Next plate", so nobody loads that weight by mistake (spec §2.5).
+      top={t("plate.next_plate")}
+      value={weight}
+      fraction={view.goal.fraction}
+      label={t("plate.to_go_label", {
+        name: step.name,
+        weight,
+        left: plateWeight(view.goal.toGo, units, i18n.language),
+      })}
+    />
+  );
+}
+
+/** Spec §5.3: a weight held instead of increased says why. Pain only with health consent. */
+function heldReason(step: StepView, healthConsent: boolean): "held_pain" | "held_deload" | null {
+  if (step.reason === "hold_pain" && healthConsent) return "held_pain";
+  if (step.reason === "deload") return "held_deload";
   return null;
 }
 
+/** Keys belong to the page only when no field, button or link has the focus. */
+function focusOwnsKeys(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest("input, textarea, select, button, a, summary, [contenteditable]") !== null
+  );
+}
+
 export function LiftField({
+  state,
   step,
   units,
   healthConsent = false,
-  timeLeftS,
+  keys = true,
   onAdjust,
+  onSetDone,
+  onAllSets,
 }: LiftFieldProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const headingId = useId();
   const { values, target } = step;
   const weighted = values.kg !== null || step.measure === "weight_reps";
+  const kg = toDisplay(values.kg ?? "0", units);
+  const kgStep = stepFor(units, Number(step.stepKg));
+
+  const block = state.blocks[step.cursor.itemIndex];
+  const partners =
+    block?.group && step.kind === "working"
+      ? block.members.filter((_, i) => i !== step.cursor.memberIndex).map((m) => m.name)
+      : [];
+  const held = heldReason(step, healthConsent);
+
+  const setWeight = (value: number) =>
+    onAdjust("kg", fromDisplay(Math.min(MAX_KG, Math.max(0, value)), units));
+
+  // The desktop keys (spec §4.1), read with the figures of the latest render.
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (!keys || event.defaultPrevented || focusOwnsKeys(event.target)) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "Enter") {
+      // A held Enter logs one set, not one per repeat.
+      if (!event.repeat) onSetDone();
+      event.preventDefault();
+      return;
+    }
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    const direction = event.key === "ArrowUp" ? 1 : -1;
+    if (event.shiftKey || !weighted) {
+      if (values.reps === null) return;
+      onAdjust("reps", Math.min(MAX_REPS, Math.max(0, values.reps + direction)));
+    } else {
+      // Rounded to the step's precision, as the stepper does.
+      setWeight(Math.round((kg + direction * kgStep) * 1000) / 1000);
+    }
+    event.preventDefault();
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onKey(event);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, []);
 
   return (
-    <section className="field on-dusk workout__field dark" aria-labelledby="workout-phase">
-      <FieldHeader step={step} timeLeftS={timeLeftS} />
-      <div className="workout__grow" />
-      <h1 id="workout-phase" className="field__title workout__phase">
-        {t("workout.lift")}
+    <section className="lift" aria-labelledby={headingId}>
+      <div className="lift__top">
+        <Link to="/" className="icon-button lift__leave" aria-label={t("workout.leave")}>
+          <Icon name="chevron-down" />
+        </Link>
+        <SyncLine />
+        <p className="lift__left num">
+          {t("workout.min_left", { count: roundedMinutes(timeLeftS(state)) })}
+        </p>
+      </div>
+
+      <h1 id={headingId} className="lift__name">
+        {step.name}
       </h1>
-      <div className="workout__figures">
+      <p className="lift__set">{liftLine(t, step, partners, i18n.language)}</p>
+
+      <div className="lift__plate">
+        <LiftPlate view={liftPlate(state, step, units)} step={step} units={units} />
+      </div>
+
+      <div className="lift__figures">
         {weighted && (
           <Stepper
+            figureFirst
             label={t("workout.weight")}
             unit={units}
-            value={toDisplay(values.kg ?? "0", units)}
-            step={stepFor(units, Number(step.stepKg))}
-            onChange={(value) => value !== null && onAdjust("kg", fromDisplay(value, units))}
+            value={kg}
+            step={kgStep}
+            max={MAX_KG}
+            onChange={(value) => value !== null && setWeight(value)}
           />
         )}
         {values.reps !== null && (
           <Stepper
+            figureFirst
             label={t("workout.reps")}
             unit={t("workout.reps")}
             value={values.reps}
             step={1}
             min={0}
-            max={1000}
+            max={MAX_REPS}
             lessLabel={t("workout.fewer_reps")}
             moreLabel={t("workout.more_reps")}
             onChange={(value) => value !== null && onAdjust("reps", Math.round(value))}
@@ -109,8 +237,9 @@ export function LiftField({
         )}
         {values.distance_m !== null && (
           <Stepper
+            figureFirst
             label={t("workout.metres")}
-            unit="m"
+            unit={t("workout.metres")}
             value={values.distance_m}
             step={10}
             max={1_000_000}
@@ -119,8 +248,9 @@ export function LiftField({
         )}
         {values.reps === null && values.distance_m === null && values.duration_s !== null && (
           <Stepper
+            figureFirst
             label={t("workout.seconds")}
-            unit="s"
+            unit={t("workout.seconds")}
             value={values.duration_s}
             step={target.kind === "intervals" ? 30 : 5}
             max={36_000}
@@ -128,8 +258,26 @@ export function LiftField({
           />
         )}
       </div>
-      <Comparison step={step} units={units} />
-      <HeldReason step={step} healthConsent={healthConsent} />
+
+      <p className="lift__last">
+        <span>
+          {step.last
+            ? t("workout.last_time", { figures: lastFigures(t, step.last, units, i18n.language) })
+            : t("workout.first_lift")}
+        </span>
+        {beatsLast(step) && <span className="lift__beats">{t("workout.beats_it")}</span>}
+      </p>
+      {held && <p className="lift__why">{t(`workout.${held}`)}</p>}
+
+      <div className="lift__actions">
+        <Button size="workout" className="lift__all" onClick={onAllSets}>
+          {t("workout.all_sets")}
+        </Button>
+        <Button variant="primary" size="workout" className="lift__done" onClick={onSetDone}>
+          {t("workout.set_done")}
+        </Button>
+      </div>
+      <p className="lift__keys">{t("workout.keys")}</p>
     </section>
   );
 }

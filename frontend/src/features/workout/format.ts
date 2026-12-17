@@ -84,6 +84,56 @@ export function stepLabel(t: TFunction, step: StepView): string {
   return t("workout.with_side", { set: where, side });
 }
 
+/** A name inside a sentence: "Lateral raise" becomes "lateral raise"; "EZ-bar curl" stays. */
+export function inSentence(name: string, locale = "en"): string {
+  const [first = "", second = ""] = name;
+  if (second !== second.toLocaleLowerCase(locale)) return name;
+  return first.toLocaleLowerCase(locale) + name.slice(1);
+}
+
+/**
+ * The line under the name on Lift (picture lift-*): "Set 2 of 3", "Warm-up 1 of 2", with the
+ * side and the superset partners when they apply: "Set 2 of 3, superset with lateral raise".
+ */
+export function liftLine(t: TFunction, step: StepView, partners: string[], locale = "en"): string {
+  const where =
+    step.kind === "warmup"
+      ? t("workout.warmup_of", { n: step.number, count: step.count })
+      : t("workout.set_of", { n: step.number, count: step.count });
+  const withSide =
+    step.side === null
+      ? where
+      : t("workout.with_side", {
+          set: where,
+          side: t(step.side === "right" ? "workout.side_right" : "workout.side_left"),
+        });
+  if (partners.length === 0) return withSide;
+  const names = joinNames(
+    t,
+    partners.map((name) => inSentence(name, locale)),
+  );
+  return t("workout.superset_with", { set: withSide, names });
+}
+
+/**
+ * Last time's set beside today's figures: "75 × 7" (the unit is already beside the figure on
+ * screen, picture lift-phone), "12 reps", "35 s".
+ */
+export function lastFigures(
+  t: TFunction,
+  last: Partial<SetValues>,
+  units: Units,
+  locale = "en",
+): string {
+  if (last.kg && Number(last.kg) > 0 && last.reps !== null && last.reps !== undefined) {
+    const weight = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(
+      toDisplay(last.kg, units),
+    );
+    return t("figures.weight_reps", { weight, reps: last.reps });
+  }
+  return formatSet(t, last, units, locale);
+}
+
 /** What comes after the rest: "Then 52.5 kg for 8 reps", "Then 12 reps", "Then 40 s". */
 export function thenLine(t: TFunction, step: StepView, units: Units, locale = "en"): string {
   const { kg, reps } = step.values;
