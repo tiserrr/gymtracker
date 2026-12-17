@@ -1152,6 +1152,13 @@ export interface components {
             /** Parent Id */
             parent_id: string;
         };
+        /** NextWorkout */
+        NextWorkout: {
+            /** Date */
+            date: string | null;
+            /** Workout Id */
+            workout_id: string;
+        };
         /** Overview */
         Overview: {
             /** Recent Sessions */
@@ -1959,8 +1966,13 @@ export interface components {
         Today: {
             /** Active Session Id */
             active_session_id: string | null;
+            /** Done This Week */
+            done_this_week: number;
+            next: components["schemas"]["NextWorkout"] | null;
             /** Plan Id */
             plan_id: string | null;
+            /** Week */
+            week: components["schemas"]["WeekWorkout"][];
             /** Workouts */
             workouts: components["schemas"]["TodayWorkout"][];
         };
@@ -1974,7 +1986,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "weekday" | "next_in_rotation";
+            reason: "weekday" | "waiting" | "next_in_rotation";
             /** Workout Id */
             workout_id: string;
         };
@@ -2075,6 +2087,24 @@ export interface components {
              * Format: date
              */
             week_start: string;
+        };
+        /** WeekWorkout */
+        WeekWorkout: {
+            /** Done On */
+            done_on: string | null;
+            /** Name */
+            name: string;
+            /** Predicted S */
+            predicted_s: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "today" | "waiting" | "done" | "upcoming" | "open";
+            /** Weekday */
+            weekday: number | null;
+            /** Workout Id */
+            workout_id: string;
         };
         /**
          * Workout

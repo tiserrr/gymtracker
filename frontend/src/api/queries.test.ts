@@ -285,7 +285,11 @@ test("a workout already deleted elsewhere counts as deleted", async () => {
 test("deleting a plan drops it from the cache and asks for today again", async () => {
   stubFetch({ "DELETE /api/v1/plans/p-1": () => new Response(null, { status: 204 }) });
   client.setQueryData(["plans", "p-1"], { id: "p-1" });
-  client.setQueryData(todayQuery.queryKey, { plan_id: "p-1", workouts: [], active_session_id: null });
+  client.setQueryData(todayQuery.queryKey, { plan_id: "p-1", workouts: [],
+    week: [],
+    next: null,
+    done_this_week: 0,
+    active_session_id: null });
 
   await deletePlan("p-1");
 

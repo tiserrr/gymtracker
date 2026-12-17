@@ -4,11 +4,12 @@
 from their settings, never the server's. A user in Los Angeles at 22:30 on Monday gets
 Monday's workout even though it is already Tuesday in UTC.
 
-A weekday plan offers the workout(s) of that weekday (none on a rest day). A rotation offers
+A weekday plan offers today's own workout(s), or else the oldest one of this week that still
+waits (`training.week`, spec redesign §3). A rotation, or a plan with no weekdays at all, offers
 the workout after the last finished one of this plan, or the first if there is none yet.
 """
 
-from datetime import datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -21,20 +22,40 @@ from gymtracker.plans import service as plans
 from gymtracker.plans.document import PlanDocument, Workout
 from gymtracker.plans.models import Plan
 from gymtracker.plans.prediction import predict_plan
+from gymtracker.training.week import Planned, State, week
 from gymtracker.users.models import UserSettings
 from gymtracker.workouts.models import WorkoutSession
+
+OPEN: tuple[State, date | None] = ("open", None)  # a rotation has no days to wait for
 
 
 class TodayWorkout(BaseModel):
     workout_id: str
     name: str
     predicted_s: int
-    reason: Literal["weekday", "next_in_rotation"]
+    reason: Literal["weekday", "waiting", "next_in_rotation"]
+
+
+class WeekWorkout(BaseModel):
+    workout_id: str
+    name: str
+    weekday: int | None
+    predicted_s: int
+    state: State
+    done_on: date | None
+
+
+class NextWorkout(BaseModel):
+    workout_id: str
+    date: date | None
 
 
 class Today(BaseModel):
     plan_id: UUID | None
     workouts: list[TodayWorkout]
+    week: list[WeekWorkout]  # every workout of the plan, with where it stands this week
+    next: NextWorkout | None  # None for a rotation, which has no dates
+    done_this_week: int  # finished sessions of any plan since Monday
     active_session_id: UUID | None  # a session still going on, to offer resuming it
 
 
@@ -58,21 +79,59 @@ async def today(db: AsyncSession, now: datetime) -> Today:
         .order_by(WorkoutSession.started_at.desc())
         .limit(1)
     )
+    timezone = ZoneInfo(await db.scalar(select(UserSettings.timezone)) or "UTC")
+    today_local = now.astimezone(timezone).date()
+    monday = today_local - timedelta(days=today_local.weekday())  # 0 = Monday, like the plan's
+    # One query: this week's finished sessions, Monday 00:00 to next Monday 00:00 in the user's
+    # zone (a clock change makes that week 167 or 169 hours, which is why it is not a timedelta).
+    sessions = (
+        await db.execute(
+            select(WorkoutSession.plan_id, WorkoutSession.workout_id, WorkoutSession.started_at)
+            .where(
+                WorkoutSession.status == "finished",
+                WorkoutSession.started_at >= _midnight(monday, timezone),
+                WorkoutSession.started_at < _midnight(monday + timedelta(days=7), timezone),
+            )
+            .order_by(WorkoutSession.started_at)
+        )
+    ).all()
+    done_this_week = len(sessions)
+
     plan = await db.scalar(select(Plan).where(Plan.is_active))  # archiving deactivates
     if plan is None:
-        return Today(plan_id=None, workouts=[], active_session_id=active_session_id)
+        return Today(
+            plan_id=None,
+            workouts=[],
+            week=[],
+            next=None,
+            done_this_week=done_this_week,
+            active_session_id=active_session_id,
+        )
     doc = plans.document_of(await plans.current_revision(db, plan))
+    predicted = (await predict_plan(db, doc)).workouts
+    by_id = {w.id: w for w in doc.workouts}
 
-    chosen: list[tuple[Workout, Literal["weekday", "next_in_rotation"]]] = []
-    if doc.schedule == "weekdays":
-        timezone = await db.scalar(select(UserSettings.timezone)) or "UTC"
-        # Python's weekday() and the plan's weekday both count 0 = Monday to 6 = Sunday.
-        weekday = now.astimezone(ZoneInfo(timezone)).weekday()
-        chosen = [(w, "weekday") for w in doc.workouts if w.weekday == weekday]
+    chosen: list[tuple[Workout, Literal["weekday", "waiting", "next_in_rotation"]]] = []
+    states: dict[str, tuple[State, date | None]] = {}
+    following: NextWorkout | None = None
+    if doc.schedule == "weekdays" and any(w.weekday is not None for w in doc.workouts):
+        done: dict[str, date] = {}  # sessions are in time order, so the latest day wins
+        for plan_id, workout_id, started_at in sessions:
+            if plan_id == plan.id:
+                done[workout_id] = started_at.astimezone(timezone).date()
+        followed_from = plan.followed_since and plan.followed_since.astimezone(timezone).date()
+        result = week(
+            [Planned(w.id, w.weekday) for w in doc.workouts], done, today_local, followed_from
+        )
+        states = {d.id: (d.state, d.done_on) for d in result.days}
+        for workout_id in result.offered:
+            own = states[workout_id][0] == "today"
+            chosen.append((by_id[workout_id], "weekday" if own else "waiting"))
+        if result.next:
+            following = NextWorkout(workout_id=result.next[0], date=result.next[1])
     elif doc.workouts:
         chosen = [(await _next_in_rotation(db, plan.id, doc), "next_in_rotation")]
 
-    predicted = (await predict_plan(db, doc)).workouts
     return Today(
         plan_id=plan.id,
         workouts=[
@@ -81,5 +140,23 @@ async def today(db: AsyncSession, now: datetime) -> Today:
             )
             for w, reason in chosen
         ],
+        week=[
+            WeekWorkout(
+                workout_id=w.id,
+                name=w.name,
+                weekday=w.weekday,
+                predicted_s=predicted[w.id].total_s,
+                state=states.get(w.id, OPEN)[0],
+                done_on=states.get(w.id, OPEN)[1],
+            )
+            for w in doc.workouts
+        ],
+        next=following,
+        done_this_week=done_this_week,
         active_session_id=active_session_id,
     )
+
+
+def _midnight(day: date, timezone: ZoneInfo) -> datetime:
+    """The start of this calendar day in the user's zone, as an instant."""
+    return datetime.combine(day, time(), tzinfo=timezone).astimezone(UTC)
