@@ -47,7 +47,7 @@ asyncio_default_fixture_loop_scope = "function"
 # Rule modules that must keep 100% line and branch coverage; scripts/check_full_coverage.py
 # checks them against the JSON report that `make check` writes.
 [tool.gymtracker]
-full_coverage = ["training/week.py"]
+full_coverage = ["training/week.py", "progress/plates.py", "progress/bests.py"]
 
 [dependency-groups]
 dev = [
