@@ -199,172 +199,13 @@ select {
   outline-offset: 2px;
 }
 
-/* ---- Demo banner. */
-
-.demo-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-4);
-  padding: var(--space-1) var(--space-6);
-  background: var(--select);
-  color: var(--ink);
-  font-size: var(--text-sm);
-}
-
-.demo-banner p {
-  padding: var(--space-2) 0;
-}
-
 /* ---- A question in a dialog: its buttons a little below the text. */
 
 .modal__panel .workout__actions {
   margin-top: var(--space-5);
 }
 
-/* ---- App shell: bottom bar on the phone, dark sidebar from 900 px. */
-
-.skip-link {
-  position: absolute;
-  left: var(--space-2);
-  top: -100px;
-  z-index: 10;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--paper);
-  color: var(--ink);
-}
-
-.skip-link:focus {
-  top: var(--space-2);
-}
-
-.shell {
-  min-height: 100dvh;
-}
-
-.shell__content {
-  display: flex;
-  flex-direction: column;
-  min-height: 100dvh;
-}
-
-.shell__main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  outline: none;
-}
-
-.sidebar {
-  display: none;
-}
-
-.bottom-nav {
-  position: sticky;
-  bottom: 0;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  padding: 0 10px max(14px, env(safe-area-inset-bottom));
-  background: var(--paper);
-  border-top: 1px solid var(--line-soft);
-  font-size: var(--text-sm);
-  text-align: center;
-}
-
-.bottom-nav__link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--target);
-  padding: 10px 0;
-  color: var(--mute);
-  text-decoration: none;
-}
-
-.bottom-nav__link[aria-current="page"] {
-  color: var(--ink);
-  font-weight: var(--weight-bold);
-}
-
-.phone-only {
-  display: inline-flex;
-}
-
-@media (min-width: 900px) {
-  .shell {
-    display: grid;
-    grid-template-columns: var(--sidebar-width) 1fr;
-  }
-
-  .bottom-nav,
-  .phone-only {
-    display: none;
-  }
-
-  .sidebar {
-    position: sticky;
-    top: 0;
-    height: 100dvh;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: var(--space-6) 14px;
-    background: var(--dusk-900);
-    color: var(--on-dusk-mute);
-    font-size: var(--text-md);
-  }
-
-  .sidebar__brand {
-    color: var(--on-dusk);
-    font-weight: var(--weight-bold);
-    font-size: var(--text-lg);
-    padding: 0 var(--space-3) var(--space-5);
-  }
-
-  .sidebar__list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 2px;
-  }
-
-  .sidebar__link {
-    display: flex;
-    align-items: center;
-    width: 100%;
-    min-height: var(--target);
-    padding: 0 var(--space-3);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: inherit;
-    text-align: left;
-    text-decoration: none;
-    cursor: pointer;
-  }
-
-  .sidebar__link:hover {
-    color: var(--on-dusk);
-  }
-
-  .sidebar__link[aria-current="page"] {
-    background: var(--dusk-700);
-    color: var(--on-dusk);
-    font-weight: var(--weight-medium);
-  }
-
-  .sidebar__foot {
-    margin-top: auto;
-    display: grid;
-    gap: 2px;
-    font-size: var(--text-sm);
-  }
-}
-
-/* ---- A signed-in page: field over sheet on the phone, title bar over panel on desktop. */
+/* ---- Today's planned workout still uses the old field over sheet until plan 3. */
 
 .page {
   flex: 1;
@@ -372,42 +213,11 @@ select {
   flex-direction: column;
 }
 
-.page__head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding-top: 56px;
-}
-
-.page__title {
-  font-size: var(--text-display-sm);
-  font-weight: var(--weight-medium);
-  letter-spacing: -0.035em;
-  line-height: 1.12;
-}
-
 .page__body {
   flex: 1;
 }
 
 @media (min-width: 900px) {
-  .page__head {
-    align-items: center;
-    min-height: var(--desktop-bar);
-    padding: 0 var(--space-6);
-    background: var(--paper);
-    color: var(--ink);
-    border-bottom: 1px solid var(--line);
-    --focus: var(--focus-on-light);
-  }
-
-  .page__title {
-    font-size: var(--text-2xl);
-    font-weight: var(--weight-bold);
-    letter-spacing: -0.01em;
-  }
-
   .page__body {
     margin-top: 0;
     border-radius: 0;
@@ -550,10 +360,6 @@ select {
 
 /* ---- Workout (mockup phone-core-screens.html, Lift and Rest): a field saying what to do now,
    the sets sheet, and the next exercise tucked underneath. The bottom bar steps aside. */
-
-.shell:has(.workout) .bottom-nav {
-  display: none;
-}
 
 .workout {
   flex: 1;
@@ -1002,18 +808,6 @@ select {
   background: var(--paper);
 }
 
-/* During a workout the demo banner shrinks to one line, so the field stays first. */
-.shell:has(.workout) .demo-banner {
-  flex-wrap: nowrap;
-}
-
-.shell:has(.workout) .demo-banner p {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 /* The sound toggle in the Rest field: pressed (on) shows a filled dot. */
 .workout__sound {
   display: inline-flex;
@@ -1043,11 +837,6 @@ select {
 .next__confirm {
   display: grid;
   gap: var(--space-2);
-}
-
-.shell:has(.workout) .demo-banner .button {
-  flex: none;
-  white-space: nowrap;
 }
 
 /* ---- Plan editor, phone (mockup phone-key-screens.html, "Plan editor"): workouts as tabs, the

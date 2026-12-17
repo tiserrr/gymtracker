@@ -1,0 +1,342 @@
+/* The app's frame (spec §2.3): the menus, the page frame, the skip link and the demo line.
+   Under 900 px the phone layout: at most 600 wide and centred, with a floating capsule tab bar.
+   From 900 px a 220 px menu on the left; from 1100 px the screens may use their desktop grid.
+   Values the spec leaves open come from `docs/design/redesign/source/ui.css` and `kit.css`. */
+
+/* ---- Skip link: the first focus stop, out of sight until focused. */
+
+.skip-link {
+  position: absolute;
+  left: var(--space-2);
+  top: -100px;
+  z-index: 30;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-row);
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.skip-link:focus {
+  top: calc(env(safe-area-inset-top) + var(--space-2));
+}
+
+/* ---- Shell. */
+
+.shell {
+  min-height: 100dvh;
+  background: var(--bg);
+}
+
+.shell__content {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  min-width: 0;
+}
+
+.shell__main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  outline: none;
+}
+
+.sidebar {
+  display: none;
+}
+
+/* ---- Demo line (§8): one line of text and "Leave the demo"; no coloured bar. */
+
+.demo-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  padding: env(safe-area-inset-top) var(--side) 0;
+  color: var(--ink-2);
+  font-size: 0.8125rem; /* footnote 13/18 */
+  line-height: 1.125rem;
+}
+
+.demo-line__text {
+  min-width: 0;
+}
+
+.demo-line__leave {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* ---- Page frame: a top row for back and tools, the large title, flat content. */
+
+.frame {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) var(--side) 0;
+}
+
+/* The demo line already keeps clear of the status bar. */
+.demo-line + .shell__main .frame {
+  padding-top: 0;
+}
+
+.frame__top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  margin-right: -4px; /* the round tools sit 16 from the edge, as in the pictures */
+}
+
+.frame__back {
+  margin-right: auto;
+  margin-left: -12px;
+}
+
+.frame__tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.frame__head {
+  margin: var(--space-1) 0 var(--space-5);
+}
+
+.frame__subtitle {
+  margin-top: var(--space-1);
+  color: var(--ink-2);
+}
+
+.frame__body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---- Phone tab bar: 62 high, 20 from each side, above the home indicator. */
+
+.tab-bar__edge {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 9;
+  height: calc(110px + env(safe-area-inset-bottom));
+  background: linear-gradient(color-mix(in srgb, var(--bg) 0%, transparent), var(--bg) 46%);
+  pointer-events: none;
+}
+
+.tab-bar__nav {
+  position: fixed;
+  z-index: 10;
+  left: 0;
+  right: 0;
+  bottom: max(21px, env(safe-area-inset-bottom));
+  width: min(
+    560px,
+    calc(100% - 40px - env(safe-area-inset-left) - env(safe-area-inset-right))
+  );
+  min-height: 62px;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-radius: 31px;
+  background: color-mix(in srgb, var(--raised) 94%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 13%),
+    0 8px 24px rgb(0 0 0 / 13%);
+}
+
+.tab-bar__link {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 7px 2px 6px;
+  border-radius: 31px;
+  color: var(--ink-2);
+  font-size: 0.6875rem; /* tab label 11/14 */
+  line-height: 0.875rem;
+  font-weight: 500;
+  text-align: center;
+  text-decoration: none;
+}
+
+.tab-bar__link[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The workout is full screen: the tab bar steps aside. */
+.shell:has(.workout) .tab-bar {
+  display: none;
+}
+
+/* ---- Workout (kept as it was until plan 2): only its Lift and Rest fields turn graphite.
+   The old field colours are re-pointed at the dark tokens inside them. */
+
+.workout__field.dark {
+  background: var(--bg);
+  color: var(--ink);
+  --on-dusk: var(--ink);
+  --on-dusk-mute: var(--ink-2);
+  --on-field-button: var(--fill);
+  --on-rest-button: var(--fill);
+  --on-field-track: var(--mark-2);
+  --select-edge: var(--ink-2);
+}
+
+/* ---- Phone layout: at most 600 wide and centred. */
+
+@media (max-width: 899.98px) {
+  .shell__content {
+    width: 100%;
+    max-width: 600px;
+    margin-inline: auto;
+  }
+
+  .phone-only {
+    display: inline-grid;
+  }
+
+  /* Every screen keeps clear of the floating tab bar, except the workout, which hides it. */
+  .shell__main {
+    padding-bottom: calc(120px + env(safe-area-inset-bottom));
+  }
+
+  .shell:has(.workout) .shell__main {
+    padding-bottom: 0;
+  }
+}
+
+/* ---- From 900 px: the menu on the left, the toolbar at the top right. */
+
+@media (min-width: 900px) {
+  .shell {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+
+  .tab-bar,
+  .phone-only {
+    display: none;
+  }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    padding: 28px 12px 16px;
+    font-size: 0.9375rem; /* desktop body 15/20 */
+    line-height: 1.25rem;
+  }
+
+  .sidebar__brand {
+    margin-top: -10px;
+    padding: 0 8px 18px;
+  }
+
+  /* Rows of 44 (the target), the grey fill 36 high inside them. */
+  .sidebar__link {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 0 12px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+
+  .sidebar__link::before {
+    content: "";
+    position: absolute;
+    inset: 4px 0;
+    z-index: -1;
+    border-radius: var(--radius-row);
+  }
+
+  .sidebar__link:hover::before {
+    background: color-mix(in srgb, var(--fill) 50%, transparent);
+  }
+
+  .sidebar__link[aria-current="page"] {
+    font-weight: 600;
+  }
+
+  .sidebar__link[aria-current="page"]::before {
+    background: var(--fill);
+  }
+
+  .sidebar__link .icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .sidebar__settings {
+    margin-top: auto;
+  }
+
+  .demo-line {
+    padding: 20px 40px 0;
+    padding-right: 280px; /* clear of the toolbar */
+  }
+
+  /* Content from 260 to 1400 at 1440 wide; above 1600 at most 1320. */
+  .frame {
+    width: 100%;
+    max-width: calc(1320px + 80px);
+    padding: 68px 40px 64px;
+  }
+
+  .demo-line + .shell__main .frame {
+    padding-top: 24px;
+  }
+
+  /* Toolbar: top right, 20 from the top, the way back with it. */
+  .frame__top {
+    position: absolute;
+    top: 20px;
+    right: 40px;
+    z-index: 2;
+    min-height: 0;
+    margin: 0;
+    gap: 10px;
+  }
+
+  .demo-line + .shell__main .frame__top {
+    top: -24px;
+  }
+
+  .frame__back {
+    order: 1;
+    margin: 0;
+  }
+
+  .frame__tools {
+    order: 2;
+  }
+
+  .frame__head {
+    margin: 0 0 var(--space-5);
+  }
+}

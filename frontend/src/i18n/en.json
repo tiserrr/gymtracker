@@ -62,7 +62,7 @@
     "submit": "Continue"
   },
   "demo_banner": {
-    "text": "This is a demo with invented data. Your changes are private and deleted after 24 hours.",
+    "text": "This is a demo with invented data.",
     "leave": "Leave the demo",
     "label": "Demo"
   },

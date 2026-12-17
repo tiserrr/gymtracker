@@ -78,7 +78,7 @@ export function LiftField({
   const weighted = values.kg !== null || step.measure === "weight_reps";
 
   return (
-    <section className="field on-dusk workout__field" aria-labelledby="workout-phase">
+    <section className="field on-dusk workout__field dark" aria-labelledby="workout-phase">
       <FieldHeader step={step} timeLeftS={timeLeftS} />
       <div className="workout__grow" />
       <h1 id="workout-phase" className="field__title workout__phase">

@@ -76,7 +76,7 @@ export function HistoryScreen() {
   return (
     <Page
       title={t("history.title")}
-      aside={
+      back={
         <Link to="/plan/$planId" params={{ planId }} className="field__link">
           {t("history.back")}
         </Link>

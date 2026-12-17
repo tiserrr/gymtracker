@@ -55,7 +55,7 @@ export function SignOutButton({
   variant,
 }: {
   children: ReactNode;
-  /** For a plain styled button (the sidebar); otherwise a `Button` of `variant`. */
+  /** For a plain styled button (the demo line); otherwise a `Button` of `variant`. */
   className?: string;
   variant?: ButtonVariant;
 }) {

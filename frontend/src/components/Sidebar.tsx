@@ -1,34 +1,44 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
+import { Icon } from "./Icon";
+import { Logo } from "./Logo";
 import { NAV_ITEMS } from "./navItems";
-import { SignOutButton } from "./SignOut";
 
-/** Desktop navigation (900 px and up): the dark sidebar from the approved workspace mockup. */
+/**
+ * The menu from 900 px: the logo, the four places, and Settings at the foot (spec §2.3, §2.9).
+ * The current place has a grey fill and its icon drawn solid. Signing out lives in Settings.
+ */
 export function Sidebar() {
   const { t } = useTranslation();
   return (
-    <nav className="sidebar on-dusk" aria-label={t("nav.label")}>
-      <p className="sidebar__brand">{t("app.name")}</p>
-      <ul className="sidebar__list">
-        {NAV_ITEMS.map((item) => (
-          <li key={item.to}>
-            <Link
-              to={item.to}
-              className="sidebar__link"
-              activeOptions={{ exact: item.to === "/" }}
-            >
-              {t(item.label)}
-            </Link>
-          </li>
-        ))}
-      </ul>
-      <div className="sidebar__foot">
-        <Link to="/settings" className="sidebar__link">
-          {t("nav.settings")}
-        </Link>
-        <SignOutButton className="sidebar__link">{t("nav.sign_out")}</SignOutButton>
+    <nav className="sidebar" aria-label={t("nav.label")}>
+      <div className="sidebar__brand">
+        <Logo size="menu" />
       </div>
+      {NAV_ITEMS.map((item) => (
+        <Link
+          key={item.to}
+          to={item.to}
+          className="sidebar__link"
+          activeOptions={{ exact: item.to === "/" }}
+        >
+          {({ isActive }) => (
+            <>
+              <Icon name={item.icon} filled={isActive} />
+              {t(item.label)}
+            </>
+          )}
+        </Link>
+      ))}
+      <Link to="/settings" className="sidebar__link sidebar__settings">
+        {({ isActive }) => (
+          <>
+            <Icon name="settings" filled={isActive} />
+            {t("nav.settings")}
+          </>
+        )}
+      </Link>
     </nav>
   );
 }

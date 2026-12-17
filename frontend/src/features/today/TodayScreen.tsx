@@ -20,6 +20,7 @@ import {
 import { Button, buttonClass } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
+import { Icon } from "../../components/Icon";
 import { roundedMinutes } from "../../lib/time";
 import { Page } from "../placeholders/Page";
 import { formatItem, joinNames } from "../workout/format";
@@ -32,11 +33,12 @@ import {
 
 type TodayWorkout = Today["workouts"][number];
 
+/** The phone's way to Settings, top right of Today's title area; the sidebar has it on desktop. */
 function SettingsLink() {
   const { t } = useTranslation();
   return (
-    <Link to="/settings" className="field__link phone-only">
-      {t("nav.settings")}
+    <Link to="/settings" className="icon-button phone-only" aria-label={t("nav.settings")}>
+      <Icon name="settings" />
     </Link>
   );
 }
@@ -210,7 +212,7 @@ function RestDay({ planId, active }: { planId: string; active: string | null }) 
   const navigate = useNavigate();
   const start = useStart(planId);
   return (
-    <Page title={t("nav.today")} aside={<SettingsLink />}>
+    <Page title={t("nav.today")} tools={<SettingsLink />}>
       <EmptyState
         title={t("today.rest_day")}
         body={t("today.rest_day_body")}
@@ -242,7 +244,7 @@ function NoPlan({ active }: { active: string | null }) {
   const navigate = useNavigate();
   const tryIt = useMutation({ mutationFn: tryReferencePlan });
   return (
-    <Page title={t("nav.today")} aside={<SettingsLink />}>
+    <Page title={t("nav.today")} tools={<SettingsLink />}>
       <EmptyState
         title={t("today.no_plan")}
         body={t("today.no_plan_body")}
@@ -312,14 +314,12 @@ export function TodayScreen() {
 
   if (today.isPending) {
     return (
-      <Page title={t("nav.today")}>
-        <p role="status">{t("app.loading")}</p>
-      </Page>
+      <Page title={t("nav.today")} tools={<SettingsLink />} loading />
     );
   }
   if (today.isError) {
     return (
-      <Page title={t("nav.today")}>
+      <Page title={t("nav.today")} tools={<SettingsLink />}>
         <ErrorState body={t("errors.network")} onRetry={() => void today.refetch()} />
       </Page>
     );
