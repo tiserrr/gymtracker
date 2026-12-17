@@ -206,14 +206,19 @@ async def test_week_with_a_clock_change_has_its_boundaries(
     plan = await start_plan(http, clock, at(1, month=10))
     before = session_payload(plan, 0, started_at=at(18, 21, 30, month=10))  # Sunday, last week
     after = session_payload(plan, 1, started_at=at(18, 22, 30, month=10))  # Monday 00:30
-    await sync(http, [before, after])
+    # The upper bound is the one the clock change moves: Monday 26 October 00:00 in Berlin is
+    # 23:00 UTC on the 25th, not 22:00.
+    last = session_payload(plan, 2, started_at=at(25, 22, 30, month=10))  # Sunday 23:30
+    next_week = session_payload(plan, 0, started_at=at(25, 23, 30, month=10))  # Monday 00:30
+    await sync(http, [before, after, last, next_week])
 
-    clock.current = at(25, 12, month=10)  # Sunday in Berlin
+    clock.current = at(25, 22, 45, month=10)  # Sunday 23:45 in Berlin
     body = (await http.get(TODAY)).json()
 
-    assert states(body)["day-a"] == "waiting"
+    assert states(body)["day-a"] == "waiting"  # neither Sunday's session nor next week's is A's
     assert states(body)["day-b"] == "done"
-    assert body["done_this_week"] == 1
+    assert states(body)["day-c"] == "done"  # Sunday 23:30 in Berlin is still this week
+    assert body["done_this_week"] == 2  # the 23:30 UTC one belongs to the next week
 
 
 async def test_sessions_of_another_plan_do_not_count_as_done(
