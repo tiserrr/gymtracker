@@ -26,12 +26,12 @@ export interface SetFact {
   meters: number | null;
 }
 
-/** Thousandths of a kilo from a kg decimal string (the API sends 3 places). */
+/** Thousandths of a kilo from a kg decimal string; exact only up to 3 decimals, as the API sends. */
 function thousandths(kg: string): number {
   return Math.round(Number(kg) * 1000);
 }
 
-function kgString(milli: number): string {
+function kgFromThousandths(milli: number): string {
   return (milli / 1000).toFixed(3);
 }
 
@@ -57,7 +57,7 @@ function positive(value: number | null): number | null {
 }
 
 function countsForWeight(fact: SetFact): boolean {
-  return fact.kg !== null && Number(fact.kg) > 0 && fact.reps !== null && fact.reps >= 1;
+  return fact.kg !== null && thousandths(fact.kg) > 0 && fact.reps !== null && fact.reps >= 1;
 }
 
 function addToSides(sides: Sides, fact: SetFact): Sides {
@@ -86,9 +86,9 @@ export function addSession(marks: Marks | null, sets: SetFact[]): Marks {
   }
   const best = bestOf(sides);
   return {
-    start_kg: marks?.start_kg ?? (best === null ? null : kgString(best)),
-    left_kg: sides.left === null ? null : kgString(sides.left),
-    right_kg: sides.right === null ? null : kgString(sides.right),
+    start_kg: marks?.start_kg ?? (best === null ? null : kgFromThousandths(best)),
+    left_kg: sides.left === null ? null : kgFromThousandths(sides.left),
+    right_kg: sides.right === null ? null : kgFromThousandths(sides.right),
     reps,
     seconds,
     meters,

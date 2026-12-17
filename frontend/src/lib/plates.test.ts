@@ -3,7 +3,7 @@ import { addSession, type Marks, type SetFact } from "./bests";
 import {
   lifted, milestoneGoal, milestonesBetween, weightGoal, weightPlatesBetween, weightPlatesWon,
 } from "./plates";
-import type { Units } from "./units";
+import { toDisplay, type Units } from "./units";
 
 function marksOf(sessions: { kg: string | null; reps: number | null; side: "left" | "right" | null }[][]): Marks {
   let marks: Marks = { start_kg: null, left_kg: null, right_kg: null, reps: null, seconds: null, meters: null, sessions: 0 };
@@ -18,6 +18,9 @@ describe("weight plates, the shared cases", () => {
   test.each(cases.weight)("$name", (testCase) => {
     const units = testCase.units as Units;
     const marks = marksOf(testCase.sessions as never);
+    const lower = marks.left_kg === null || marks.right_kg === null ? null : String(Math.min(Number(marks.left_kg), Number(marks.right_kg)));
+    expect(marks.start_kg === null ? null : toDisplay(marks.start_kg, units)).toBe(testCase.start === null ? null : Number(testCase.start));
+    expect(lower === null ? null : toDisplay(lower, units)).toBe(testCase.best === null ? null : Number(testCase.best));
     const goal = weightGoal(marks, testCase.equipment, units);
     if (testCase.next === null) {
       expect(goal).toBeNull();
