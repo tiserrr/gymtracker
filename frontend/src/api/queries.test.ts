@@ -2,7 +2,7 @@
 import { QueryClient } from "@tanstack/react-query";
 
 import { createWorkout, reduce } from "../features/workout/workoutMachine";
-import { cachePrepared, db, rememberedUser } from "../offline/db";
+import { cachePrepared, db, rememberedUser, setMeta } from "../offline/db";
 import { counts, loadSession, saveSession, saveSet } from "../offline/queue";
 import { fakeMe, json, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
@@ -15,6 +15,8 @@ import {
   exerciseProgressQuery,
   meQuery,
   prepareQuery,
+  saveSettings,
+  type SettingsIn,
   signOut,
   todayQuery,
   UnsyncedWork,
@@ -125,12 +127,34 @@ test("another user signing in on this device clears the previous user's data", a
 
 test("without signal, Today answers with what it said earlier the same day", async () => {
   client.setQueryData(ME_KEY, fakeMe);
-  const today = { plan_id: "plan-1", workouts: [], active_session_id: null };
+  const today = {
+    plan_id: "plan-1",
+    workouts: [],
+    week: [],
+    next: null,
+    done_this_week: 2,
+    active_session_id: null,
+  };
   stubFetch({ "GET /api/v1/today": () => json(today) });
   await client.fetchQuery(todayQuery);
 
   stubFetch({ "GET /api/v1/today": offline });
   expect(await client.fetchQuery({ ...todayQuery, staleTime: 0 })).toEqual(today);
+});
+
+test("without signal, a Today answer kept by an older version still opens", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC" }).format(new Date());
+  const old = { plan_id: "plan-1", workouts: [], active_session_id: null };
+  await setMeta("today", { date, today: old });
+
+  stubFetch({ "GET /api/v1/today": offline });
+  expect(await client.fetchQuery({ ...todayQuery, staleTime: 0 })).toEqual({
+    ...old,
+    week: [],
+    next: null,
+    done_this_week: 0,
+  });
 });
 
 test("signing out refuses while sets have not reached the server", async () => {
@@ -285,10 +309,60 @@ test("a workout already deleted elsewhere counts as deleted", async () => {
 test("deleting a plan drops it from the cache and asks for today again", async () => {
   stubFetch({ "DELETE /api/v1/plans/p-1": () => new Response(null, { status: 204 }) });
   client.setQueryData(["plans", "p-1"], { id: "p-1" });
-  client.setQueryData(todayQuery.queryKey, { plan_id: "p-1", workouts: [], active_session_id: null });
+  client.setQueryData(todayQuery.queryKey, { plan_id: "p-1", workouts: [],
+    week: [],
+    next: null,
+    done_this_week: 0,
+    active_session_id: null });
 
   await deletePlan("p-1");
 
   expect(client.getQueryData(["plans", "p-1"])).toBeUndefined();
   expect(client.getQueryState(todayQuery.queryKey)?.isInvalidated).toBe(true);
+});
+
+test("settings saves go one at a time, so the last change is the one kept", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  const answers: ((r: Response) => void)[] = [];
+  const fetchMock = vi.fn(
+    (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((resolve) => {
+        const sent = JSON.parse(String(init?.body));
+        answers.push(() => resolve(json({ ...fakeMe.settings, units: sent.units })));
+      }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const settings: SettingsIn = { ...fakeMe.settings, locale: "en", units: "kg" };
+
+  const first = saveSettings({ ...settings, units: "lb" });
+  const second = saveSettings({ ...settings, units: "kg" });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  // The second waits for the first, so a slow first answer cannot land last.
+  await new Promise((r) => setTimeout(r, 10));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  answers[0]!(new Response());
+  await first;
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  answers[1]!(new Response());
+  await second;
+
+  expect(client.getQueryData<typeof fakeMe>(ME_KEY)?.settings.units).toBe("kg");
+});
+
+test("a failed settings save does not stop the next one", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError("Failed to fetch");
+      return json({ ...fakeMe.settings, units: "lb" });
+    }),
+  );
+
+  const settings: SettingsIn = { ...fakeMe.settings, locale: "en", units: "kg" };
+  await expect(saveSettings(settings)).rejects.toBeInstanceOf(ApiErrorClass);
+  await saveSettings({ ...settings, units: "lb" });
+  expect(client.getQueryData<typeof fakeMe>(ME_KEY)?.settings.units).toBe("lb");
 });

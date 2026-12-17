@@ -89,7 +89,7 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
         >
           {t("plan.settings")}
         </Button>
-        <Button variant="main" className="plan-ws__button" onClick={addWorkoutNamed}>
+        <Button variant="primary" className="plan-ws__button" onClick={addWorkoutNamed}>
           {t("plan.add_workout")}
         </Button>
       </header>

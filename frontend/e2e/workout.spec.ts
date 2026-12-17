@@ -3,7 +3,7 @@
 // The Lift and Rest screens must pass an axe scan with zero violations.
 import { devices, expect, type Page, test } from "@playwright/test";
 
-import { expectNoAxeViolations, signUp } from "./helpers";
+import { expectNoAxeViolations, signUp, startFromOtherDay } from "./helpers";
 
 test.use({ ...devices["Pixel 7"] });
 
@@ -21,16 +21,8 @@ test("log a workout from the reference plan and see the summary", async ({ page 
   await signUp(page, "e2e-workout");
 
   await page.getByRole("button", { name: "Try the reference plan" }).click();
-  // Whatever weekday the test runs on, start Day A: from Today on a Monday, else from the list.
-  await expect(page.getByRole("button", { name: "Start another workout" })).toBeVisible();
-  const title = await page.getByRole("heading", { level: 1 }).textContent();
-  if (title === DAY_A) {
-    await page.getByRole("button", { name: "Start workout" }).click();
-  } else {
-    await page.getByRole("button", { name: "Start another workout" }).click();
-    await page.getByRole("button", { name: `Start ${DAY_A}` }).click();
-  }
-  await expect(page).toHaveURL(/\/workout\/[0-9a-f-]{36}$/);
+  // Whatever weekday the test runs on, start Day A from Other day.
+  await startFromOtherDay(page, DAY_A);
   const sessionId = page.url().split("/").pop()!;
 
   // Day A opens with six mobility exercises; skip them to reach the squat and its warm-ups.

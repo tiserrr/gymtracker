@@ -36,7 +36,15 @@ test("a new user must finish onboarding first", async () => {
   expect(router.state.location.pathname).toBe("/onboarding");
 });
 
-const noPlan = () => json({ plan_id: null, workouts: [], active_session_id: null });
+const noPlan = () =>
+  json({
+    plan_id: null,
+    workouts: [],
+    week: [],
+    next: null,
+    done_this_week: 0,
+    active_session_id: null,
+  });
 
 test("a signed-in user sees Today with the navigation", async () => {
   stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe), "GET /api/v1/today": noPlan });

@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { fakeMe, json, renderScreen, stubFetch } from "../../test/render";
+import { expectInOrder, fakeMe, json, renderScreen, stubFetch } from "../../test/render";
 import { Verify } from "./Verify";
 
 afterEach(() => {
@@ -70,4 +70,35 @@ test("too many attempts says so, and the same link can be tried again", async ()
   expect(screen.queryByText("This link no longer works")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("Home marker")).toBeInTheDocument();
+});
+
+test("an expired link reads as its picture: logo, heading, why, one way on", async () => {
+  window.location.hash = "#token=old";
+  stubFetch({
+    "POST /api/v1/auth/email/verify": () =>
+      json({ error: { code: "link_invalid", detail: null } }, 400),
+  });
+
+  renderScreen(<Verify />, "/auth/verify");
+
+  const heading = await screen.findByRole("heading", { level: 1, name: "This link no longer works" });
+  const again = screen.getByRole("link", { name: "Get a new link" });
+  expectInOrder(
+    screen.getByRole("img", { name: "GymTracker" }),
+    heading,
+    screen.getByText(/^Sign-in links work once and expire after 15 minutes\./),
+    again,
+  );
+  expect(again).toHaveClass("button--primary");
+  expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
+});
+
+test("while the link is checked it says so in one line", async () => {
+  window.location.hash = "#token=slow";
+  stubFetch({ "POST /api/v1/auth/email/verify": () => new Promise<Response>(() => {}) as never });
+
+  renderScreen(<Verify />, "/auth/verify");
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Signing you in" })).toBeVisible();
+  expect(screen.getByRole("img", { name: "GymTracker" })).toBeVisible();
 });

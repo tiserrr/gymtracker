@@ -2,7 +2,7 @@
 
 **Date:** 10 December 2026
 **Status:** Approved by owner, 10 December 2026
-**Mockups:** `docs/design/mockups/` (open in a browser; all data in them is invented)
+**Mockups:** `docs/design/archive/` (open in a browser; all data in them is invented)
 
 ---
 
@@ -76,10 +76,10 @@ One spec, four stages, in this order (confirmed by the owner; no external deadli
 
 | Stage | Outcome |
 |---|---|
-| **1. Usable at the gym** | Accounts, exercise library, plan editor, workout logging with last-time recall, warm-up sets, rest timer, time prediction, offline logging, basic per-exercise chart, demo account, deployment, CI. |
+| **1. Usable at the gym** | Accounts, exercise library, plan editor, workout logging with last-time recall, warm-up sets, rest timer, time prediction, offline logging, demo account, deployment, CI. Then the redesign (`2026-12-16-redesign-design.md`): plates and blocks, the new look, Progress with six views. |
 | **2. Agent connected** | MCP server with OAuth sign-in and permissions; agent plan editing with change history and undo; the owner's current artifact imported as their first real plan (privately, not in the repo). |
 | **3. Rehab** | 10 rehab guides, self-checks, cited search over guides and licensed sources, in app and over MCP; published search and safety evaluations. |
-| **4. Full progress and Apple Watch** | Overall dashboard, desktop progress workspace, pain trends, Apple Health import split by plan section. |
+| **4. Full progress and Apple Watch** | Choosing main lifts, pain trends, body measurements, Apple Health import split by plan section. |
 
 ## 7. Approach (decided)
 
@@ -146,19 +146,19 @@ The structure must represent the owner's artifact without loss, but impose none 
 
 ### 9.3 Logging a workout (phone)
 
-Matches the approved mockup (`phone-core-screens.html`, Lift and Rest phones).
+Screens and rules in detail: `2026-12-16-redesign-design.md` §4.
 
 - **Start** from Today, or start any workout from the plan.
 - **One thing at a time:** the top of the screen says what to do now: **Lift** (weight, reps, plus a plain-language comparison such as "2.5 kg more than last time") or **Rest** (large countdown and "Then 57.5 kg for 9 reps").
-- **Sets sheet** below always shows each set: last time and today.
+- **All sets** opens every set: last time and today. A logged set can be corrected or removed there, and later from Progress.
 - **Prefill:** each set starts with the suggested target (§9.5), or last time's numbers if there is no suggestion. Adjust with large +/− buttons or by typing.
 - **Set done** saves the set and starts the rest timer automatically.
-- **Rest timer:** "+30 sec" and "Skip rest". Actual rest taken is recorded. A gentle sound or vibration at zero where the device allows; the screen stays awake during a workout (web apps cannot reliably alert with the phone locked; this limitation is accepted).
+- **Rest timer:** "+30 sec" and "Skip rest". Actual rest taken is recorded. Sounds for a set done, the last three seconds, the end of rest and a plate won, with styles, volume and switches in Settings; vibration where the device allows; the screen stays awake during a workout (web apps cannot reliably alert with the phone locked; this limitation is accepted).
 - **Per set, optional:** pain 0–10, a note.
 - **Swap exercise** mid-workout, using the exercise's substitutions.
 - **Skip, reorder, or add** exercises and sets during a session without changing the plan; at the end, offer to save the changes to the plan.
 - **Timestamps:** record start and end of every set and section (needed for time prediction and Apple Watch splitting).
-- **Finish:** a summary of what changed compared with last time.
+- **Finish:** what was earned and what changed compared with last time.
 - **Offline:** logging must work with no signal. Sets are stored on the device and synced when back online; the server de-duplicates using a client-generated id per set. The user can see when something hasn't synced yet.
 - **Units:** weights stored in kilograms; display in kg or lb per user preference.
 
@@ -190,10 +190,12 @@ Matches the approved mockup (`phone-core-screens.html`, Lift and Rest phones).
 
 ### 9.7 Progress
 
-- **Per exercise:** every session set by set; heaviest set, estimated one-rep max (Epley formula, working sets only), total lifted; personal records marked; left and right shown separately for one-sided exercises; best time or distance for non-weighted exercises; pain shown alongside.
-- **Overall:** workouts done against planned; working sets per muscle per week; strength trend across the user's main lifts (average change in estimated one-rep max; the user picks which lifts are "main", defaulting to the four most-trained); predicted against actual time; optional body weight and measurements.
-- **Phone:** one clear headline and chart per view (mockup Progress phone).
-- **Desktop:** the progress workspace (mockup `desktop-workspace.html`): lift list with trend lines, summary numbers, main chart with measure switch and hover, weekly sets-per-muscle grid, recent sessions table.
+The screens, figures and their exact definitions are in `2026-12-16-redesign-design.md` §6, achievements in §5 and ADR 0005.
+
+- **Six views:** Strength, Wall, Plates, Compare, Time, Records, plus a page for each past month. The chosen lift and period stay across the views.
+- **Per exercise:** every session set by set; heaviest set, estimated one-rep max (Epley formula, working sets only), total lifted; personal bests marked; left and right shown separately for one-sided exercises; best time or distance for non-weighted exercises; pain shown alongside.
+- **Overall:** strength trend across the four most-trained lifts; working sets per muscle per week; weight lifted; real against predicted time.
+- **Later (stage 4):** choosing the main lifts, pain trends, body weight and measurements, Apple Watch.
 - Every chart has an accessible data-table view.
 
 ### 9.8 Agents (MCP)
@@ -272,18 +274,18 @@ Matches the approved mockup (`phone-core-screens.html`, Lift and Rest phones).
 
 ## 10. Design
 
-The approved look is in `docs/design/mockups/` and is part of this spec.
+The approved look is in `2026-12-16-redesign-design.md` §2 to §8, with pictures in `docs/design/redesign/screens/`. Both are part of this spec. In short:
 
-- **Colours:** dusk blue for the main field (deep `#1c2e46` to `#4a6580`), light mist blue for rest (`#dfe8ec` to `#b4c9d3`), near-white sheets (`#fbfcfd`), and **sand `#d9c8b0`** as the single accent (main buttons, record markers). Exact tokens live in one CSS variables file.
-- **Type:** Golos Text (supports Cyrillic, needed for Ukrainian later). One family, clear size scale, tabular numbers for all figures.
-- **Phone layout:** a coloured field at the top saying what to do now, a white sheet below with the details, the next item tucked underneath, one main button.
-- **State colour:** lifting is dark dusk blue, resting is light mist blue, so the state is obvious from a distance.
-- **Words over numbers:** plain sentences interpret data ("2.5 kg more than last time", "10 kg more than in September").
-- **Desktop is a workspace, not a stretched phone:** a dark sidebar, and panels that work together (plan: library | week | details; progress: lifts | summary, chart, grid and table). Mockup: `desktop-workspace.html`.
-- **Strict and minimal:** flat colour except the field gradient, a small palette, aligned grid, sentence case, no decorative illustrations.
+- **Native and quiet:** near-white `#F6F6F7`, near-black ink, the device's own font, flat capsule buttons, no panels or cards.
+- **Two materials:** iron plates for goals and achievements, blocks for every set done.
+- **One accent:** brass `#E0BE52`, meaning "earned". Red only for removing and deleting.
+- **The workout is dark and full screen,** lifting and resting alike; resting is told by its large clock.
+- **Words over numbers:** plain sentences interpret data ("2.5 kg more than last time").
+- **Desktop is a workspace, not a stretched phone.**
 - **Accessibility:** WCAG 2.2 AA contrast; 44 px minimum touch targets; full keyboard use; visible focus; respects reduced motion; screen-reader labels on all controls and charts.
-- **Theme:** light theme with the dark field for version 1; a full dark theme is a later addition (*owner may override*).
-- **Screens to design during build, following the same rules:** onboarding and sign-in, settings, exercise detail, plan list, session summary, Agents page (connections, permissions, activity log), consent screen, data export and deletion, empty states (no history yet, no plan yet), error states, and the demo banner.
+- **Theme:** light, with the dark workout. A full dark theme is a later addition.
+
+The first look (dusk blue, sand) is kept for reference in `docs/design/archive/`.
 
 ## 11. Security
 
@@ -323,7 +325,7 @@ Security is a standing part of the project, applied from stage 1, checked contin
 
 ## 12. Charts
 
-- Single-series charts use one dusk blue; personal records use sand; sequential grids use one blue ramp, light to dark.
+- Single-series charts use ink `#1A1C1E`; personal bests are a brass `#E0BE52` dot with an ink outline (ADR 0004); comparison marks use `#868B91`.
 - No dual axes. Titles say what is shown. Hover shows exact values. Every chart has a table view.
 - Multi-series categorical palettes, if ever needed, must be validated for colour-blind safety before use.
 

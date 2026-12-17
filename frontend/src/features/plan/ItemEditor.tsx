@@ -401,7 +401,7 @@ export function ItemEditor({
           {t("plan.remove")}
         </Button>
       </div>
-      <Button variant="main" block onClick={onClose}>
+      <Button variant="primary" block onClick={onClose}>
         {t("plan.done")}
       </Button>
     </Dialog>

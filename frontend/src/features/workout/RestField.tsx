@@ -40,7 +40,7 @@ export function RestField({
   const share = totalS > 0 ? Math.min(1, remainingS / totalS) : 0;
 
   return (
-    <section className="field field--rest workout__field" aria-labelledby="workout-phase">
+    <section className="field field--rest workout__field dark" aria-labelledby="workout-phase">
       <FieldHeader step={next} timeLeftS={timeLeftS} />
       <div className="workout__grow" />
       <div className="workout__phase-row">

@@ -10,9 +10,11 @@
 
 **Tech Stack:** Stage 1–3 stack. No new runtime dependencies.
 
-**Spec:** `docs/superpowers/specs/2026-12-10-gymtracker-design.md`. Stage 4 is spec §6 row 4. Read spec §9.7 (progress), §9.10 (Apple Watch), §12 (charts), §11 (health data and consent) and the Progress tab of `docs/design/mockups/desktop-workspace.html`.
+**Spec:** `docs/superpowers/specs/2026-12-10-gymtracker-design.md`. Stage 4 is spec §6 row 4. Read spec §9.7 (progress), §9.10 (Apple Watch), §12 (charts), §11 (health data and consent) and the Progress tab of `docs/design/archive/desktop-workspace.html`.
 
 **Depends on:** stages 1–3 merged. It uses `performed_sets`, `workout_sessions` (with `section_id` per set and timestamps), `epley`, `predict_workout`, `time_corrections`, the stage 1 `LineChart`/`ChartTable`, `require_health_consent`, `forbid_demo`, `register_exporter`, the consent-withdraw hooks, `new_token`, `RateLimiter`, the MCP `get_workout_history` tool and `test_tool_inventory`.
+
+> **Changed on 2026-12-16.** The redesign moved most progress work into stage 1. Built there, so not here: strength trend (with the definition in `2026-12-16-redesign-design.md` §6, which replaces the one below), sets per muscle, time accuracy, the desktop progress workspace, and the chart kit. Left of Tasks 1, 3 and 4: choosing the main lifts, the pain and body charts on the redesign's chart components, and their screens. Tasks 2 and 5 to 8 are unchanged, except that every colour comes from the new tokens (spec §12): no `--bar`, sand or blue ramp. Migrations start at the next free number. Rewrite Tasks 1, 3 and 4 to this scope before starting stage 4.
 
 ## Repository
 

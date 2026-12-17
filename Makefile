@@ -30,12 +30,13 @@ backend-check:
 	cd backend && uv run ruff check .
 	cd backend && uv run ruff format --check .
 	cd backend && uv run mypy
-	cd backend && uv run pytest
+	cd backend && uv run pytest --cov=gymtracker --cov-branch --cov-report=json --cov-report=term --cov-fail-under=84
+	cd backend && uv run python scripts/check_full_coverage.py
 
 frontend-check:
 	cd frontend && pnpm lint
 	cd frontend && pnpm typecheck
-	cd frontend && pnpm test
+	cd frontend && pnpm test --coverage
 
 # Playwright starts the API (port 8100, mail to Mailpit) and Vite (port 5180) itself.
 # First time only: `cd frontend && pnpm exec playwright install chromium`.

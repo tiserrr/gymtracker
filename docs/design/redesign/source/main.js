@@ -1,0 +1,1 @@
+const DK=/^(lift|rest|all|fin|pain)/.test(scr);if(DK){document.documentElement.classList.add('dark');document.body.classList.add('dark')}if(q.get('f')==='golos')document.documentElement.classList.add('golos');document.body.innerHTML=SC[scr]();

@@ -14,7 +14,7 @@
 - Frontend: Node 22, pnpm, React 19, Vite, TanStack Router + Query, i18next, idb, vite-plugin-pwa, openapi-typescript, Vitest + Testing Library, Playwright + @axe-core/playwright.
 - Data and serving: PostgreSQL 17 (`pgvector/pgvector:pg17` image, so stage 3 needs no migration), Caddy 2, Docker Compose, GitHub Actions, GHCR.
 
-**Spec:** `docs/superpowers/specs/2026-12-10-gymtracker-design.md` (approved). Stage 1 is spec §6 row 1. Read spec §1, §5, §9.1–§9.7, §10–§16 before starting any task. Visual reference: `docs/design/mockups/*.html`.
+**Spec:** `docs/superpowers/specs/2026-12-10-gymtracker-design.md` (approved). Stage 1 is spec §6 row 1. Read spec §1, §5, §9.1–§9.7, §10–§16 before starting any task. Visual reference: `docs/design/archive/*.html`.
 
 ## Repository
 
@@ -570,7 +570,7 @@ All functions are pure, using `Decimal` for kg, and have no database access.
 - `tokens.css` defines every colour in Global Constraints as CSS variables (`--dusk-900:#1c2e46`, `--dusk-600:#4a6580`, `--mist-100:#dfe8ec`, `--mist-300:#b4c9d3`, `--paper:#fbfcfd`, `--soft:#e8eef1`, `--mute:#586a7b`, `--bar:#4a6f92`, `--sand:#d9c8b0`, `--select:#f2ebe0`, `--select-edge:#b99f78`, `--warn-bg:#f3ebdf`), a type scale and spacing.
   - Golos Text comes from `@fontsource/golos-text` with Latin and Cyrillic subsets and weights 400/500/600.
   - `font-variant-numeric: tabular-nums` on `.num`.
-  - Copy values from `docs/design/mockups/phone-core-screens.html` where it defines more.
+  - Copy values from `docs/design/archive/phone-core-screens.html` where it defines more.
 - `api/client.ts`: `api<T>(path, init?) -> Promise<T>` with `credentials: "same-origin"`. It adds `X-CSRF-Token` from the cached `Me` on non-GET requests and throws `ApiErrorClass{code, status, detail}`. On 401 it redirects to `/sign-in`.
 - `lib/units.ts`:
   - `toDisplay(kg: string, units) -> number`: lb is rounded to 0.1 and kg is kept to 3 decimals, trimming trailing zeros.

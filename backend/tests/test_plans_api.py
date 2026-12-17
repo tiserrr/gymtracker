@@ -2,14 +2,18 @@
 
 import asyncio
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import httpx2
+import pytest
+from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.orm import SessionTransaction
 
-from conftest import SignedInClient
+from conftest import FakeClock, SignedInClient
 from gymtracker.plans.document import PlanDocument
 from gymtracker.training.volume import ExerciseInfo, weekly_sets_by_muscle
 
@@ -437,3 +441,77 @@ async def test_account_deletion_removes_plans(
             text("SELECT (SELECT count(*) FROM plans) + (SELECT count(*) FROM plan_revisions)")
         )
     assert left == 0
+
+
+async def followed_since(http: httpx2.AsyncClient, plan_id: str) -> datetime | None:
+    exported = (await http.get("/api/v1/me/export")).json()["plans"]
+    stamp: str | None = next(p["followed_since"] for p in exported if p["id"] == plan_id)
+    return None if stamp is None else datetime.fromisoformat(stamp)
+
+
+async def test_activate_stamps_the_day_once(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    assert await followed_since(http, plan["id"]) is None  # never followed yet
+    started = clock.current
+    await http.post(f"{PLANS}/{plan['id']}/activate")
+    clock.advance(days=3)
+    await http.post(f"{PLANS}/{plan['id']}/activate")  # already active: the day stays
+    assert await followed_since(http, plan["id"]) == started
+
+
+async def test_coming_back_to_a_plan_starts_again(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("a@example.org")
+    first, second = await create(http), await create(http)
+    await http.post(f"{PLANS}/{first['id']}/activate")
+    clock.advance(days=7)
+    await http.post(f"{PLANS}/{second['id']}/activate")
+    clock.advance(days=7)
+    await http.post(f"{PLANS}/{first['id']}/activate")
+    back = clock.current
+    assert await followed_since(http, first["id"]) == back
+    assert await followed_since(http, second["id"]) is not None
+
+
+async def test_export_has_followed_since(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    exported = (await http.get("/api/v1/me/export")).json()["plans"]
+    assert exported[0]["id"] == plan["id"] and exported[0]["followed_since"] is None
+
+
+async def test_a_new_plan_is_saved_before_the_answer_is_sent(
+    signed_in_client: SignedInClient, app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app imports a plan and activates it at once: the second request must find it, so the
+    transaction commits before the answer starts, not after it was sent."""
+    ada = await signed_in_client("ada@example.org")
+    events: list[str] = []
+    commit = SessionTransaction.commit
+
+    def recording_commit(self: SessionTransaction, *args: Any, **kwargs: Any) -> Any:
+        events.append("commit")
+        return commit(self, *args, **kwargs)
+
+    async def recording_app(scope: Any, receive: Any, send: Any) -> None:
+        async def recording_send(message: Any) -> None:
+            events.append(message["type"])
+            await send(message)
+
+        await app(scope, receive, recording_send)
+
+    monkeypatch.setattr(SessionTransaction, "commit", recording_commit)
+    transport = httpx2.ASGITransport(app=recording_app, client=("203.0.113.9", 50000))
+    async with httpx2.AsyncClient(
+        transport=transport, base_url="https://testserver", cookies=ada.cookies, headers=ada.headers
+    ) as http:
+        imported = await http.post(f"{PLANS}/import", json={"document": REFERENCE})
+
+    assert imported.status_code == 201
+    answer = events.index("http.response.start")
+    assert "commit" in events[:answer]
+    assert "commit" not in events[answer:], events

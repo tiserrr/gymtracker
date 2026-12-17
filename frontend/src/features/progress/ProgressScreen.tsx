@@ -136,7 +136,7 @@ function RecentWorkouts() {
               </small>
             </span>
             <Button
-              variant="quiet"
+              variant="danger"
               aria-label={t("progress.delete_named", label(workout))}
               onClick={() => {
                 setDeleted(null);

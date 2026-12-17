@@ -202,7 +202,7 @@ export function WorkoutScreen() {
           body={t("workout.not_found")}
           onRetry={() => void workout.refetch()}
           action={
-            <Link to="/" className={buttonClass("quiet")}>
+            <Link to="/" className={buttonClass("secondary")}>
               {t("nav.today")}
             </Link>
           }

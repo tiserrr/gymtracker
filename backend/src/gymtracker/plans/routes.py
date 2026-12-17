@@ -106,8 +106,8 @@ async def change_plan(
 
 
 @router.post("/{plan_id}/activate")
-async def activate_plan(plan_id: UUID, db: DbDep) -> PlanOut:
-    return await _out(db, await service.activate(db, plan_id))
+async def activate_plan(plan_id: UUID, db: DbDep, at: NowDep) -> PlanOut:
+    return await _out(db, await service.activate(db, plan_id, at))
 
 
 @router.delete("/{plan_id}", status_code=204, response_class=Response)
@@ -152,6 +152,7 @@ async def _export_plans(db: AsyncSession) -> list[dict[str, Any]]:
                 "is_active": plan.is_active,
                 "created_at": plan.created_at,
                 "archived_at": plan.archived_at,
+                "followed_since": plan.followed_since,
                 "current_revision_id": plan.current_revision_id,
                 "revisions": [
                     {

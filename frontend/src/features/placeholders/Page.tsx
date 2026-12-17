@@ -1,28 +1,59 @@
-import type { ReactNode } from "react";
-
-import { Sheet } from "../../components/Sheet";
+import { type ReactNode, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 interface PageProps {
   title: string;
-  /** Extra items in the header, right-aligned (phone only shortcuts, for example). */
+  /** One line under the title. */
+  subtitle?: ReactNode;
+  /** A lighter line: under the subtitle on the phone, at the title's right on the desktop. */
   aside?: ReactNode;
-  children: ReactNode;
+  /** Toolbar controls: top right, above the title on the phone, 20 from the top on desktop. */
+  tools?: ReactNode;
+  /** The way back (a link or button): top left on the phone, with the tools on desktop. */
+  back?: ReactNode;
+  /** While true the title shows at once and the content says "Loading" after 400 ms. */
+  loading?: boolean;
+  children?: ReactNode;
+}
+
+/** How long a page may load before it says so (spec §8): a quick answer never flickers. */
+export const LOADING_DELAY_MS = 400;
+
+function Loading() {
+  const { t } = useTranslation();
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), LOADING_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return <p role="status">{shown ? t("app.loading") : ""}</p>;
 }
 
 /**
- * A signed-in screen: on the phone a dusk field with the title over a sheet; on desktop the
- * same markup becomes the workspace's title bar over a plain panel.
+ * A signed-in screen in flat content (spec §2.3): a top row for the way back and the tools, the
+ * large title, then the content. Styles in `styles/shell.css`.
  */
-export function Page({ title, aside, children }: PageProps) {
+export function Page({
+  title,
+  subtitle,
+  aside,
+  tools,
+  back,
+  loading = false,
+  children,
+}: PageProps) {
   return (
-    <div className="page">
-      <header className="field on-dusk page__head">
-        <h1 className="page__title">{title}</h1>
-        {aside}
+    <div className="frame">
+      <div className="frame__top">
+        {back && <div className="frame__back">{back}</div>}
+        {tools && <div className="frame__tools">{tools}</div>}
+      </div>
+      <header className="frame__head">
+        <h1 className="frame__title t-large">{title}</h1>
+        {subtitle && <p className="frame__subtitle">{subtitle}</p>}
+        {aside && <p className="frame__aside">{aside}</p>}
       </header>
-      <Sheet as="div" className="page__body">
-        {children}
-      </Sheet>
+      <div className="frame__body">{loading ? <Loading /> : children}</div>
     </div>
   );
 }

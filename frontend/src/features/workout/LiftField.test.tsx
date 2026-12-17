@@ -19,6 +19,14 @@ test("the Lift field compares today's set with last time in words", () => {
   expect(screen.getByText("2.5 kg more than last time")).toBeVisible();
 });
 
+test("the Lift field is dark (graphite, light text) while the sheet under it stays light", () => {
+  const { container } = render(
+    <LiftField step={benchStep()} units="kg" timeLeftS={1500} onAdjust={() => {}} />,
+  );
+
+  expect(container.querySelector(".workout__field")).toHaveClass("dark");
+});
+
 test("the steppers have accessible names and move by the user's step", async () => {
   const user = userEvent.setup();
   const onAdjust = vi.fn();

@@ -1,0 +1,386 @@
+/* Account screens: sign-in, check your email, the link pages, setup, privacy and settings
+   (spec §7, §8; pictures sign-in-*, check-email-phone, link-expired-phone, setup-*,
+   settings-*, delete-account-phone). Values the spec leaves open come from
+   `docs/design/redesign/source/ui.css` and `more.js`. */
+
+/* ---- The signed-out frame: one column on the phone, beside a large plate from 900 px. */
+
+.auth {
+  width: min(100%, 600px);
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding: calc(60px + env(safe-area-inset-top)) var(--side) calc(34px + env(safe-area-inset-bottom));
+}
+
+.auth__column {
+  min-width: 0;
+}
+
+.auth__logo {
+  margin-bottom: 22px;
+  color: var(--ink);
+}
+
+.auth__plate {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 22px;
+}
+
+.auth__hero {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.auth__lead {
+  margin: 6px 0 26px;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.auth__notice {
+  margin-bottom: var(--space-4);
+  color: var(--danger);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.auth__form .form-field {
+  margin-bottom: var(--space-5);
+}
+
+.auth__or {
+  margin: var(--space-5) 0 10px;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* Without Google the form comes first: no gap above it. */
+.auth__lead + .auth__form .auth__or {
+  margin-top: 0;
+}
+
+.auth__links {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+}
+
+.auth__link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.auth__link .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.auth__link[aria-busy="true"] {
+  color: var(--ink-2);
+  cursor: progress;
+}
+
+.auth__link--end {
+  margin-left: auto;
+}
+
+.auth__note {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+/* Check your email, an expired link: the message in body size, a quieter hint below. */
+.auth__message {
+  margin: var(--space-2) 0 14px;
+  /* A long email address breaks rather than pushing the page sideways. */
+  overflow-wrap: anywhere;
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+}
+
+.auth__message--last {
+  margin-bottom: 26px;
+}
+
+.auth__hint {
+  margin-bottom: 26px;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.auth__title:focus {
+  outline: none;
+}
+
+.auth__title:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Setup: grouped rows, then Continue. */
+.auth__sub {
+  margin: var(--space-1) 0 var(--space-6);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.auth__read {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: -16px;
+  color: var(--ink);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  text-underline-offset: 2px;
+}
+
+.grouped--terms .switch-row {
+  padding-bottom: 0;
+}
+
+/* ---- The plain plate (components/PlainPlate.tsx): the iron picture, lettering on top. */
+
+.plain-plate {
+  position: relative;
+  display: block;
+  flex: none;
+  width: var(--plate-size);
+  height: var(--plate-size);
+}
+
+.plain-plate__iron,
+.plain-plate__letters {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.plain-plate__iron {
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 28%)) drop-shadow(0 18px 24px rgb(20 22 25 / 20%));
+}
+
+.plain-plate__letters {
+  overflow: visible;
+}
+
+.plain-plate__letters text {
+  fill: #e9e9e4;
+  stroke: #e9e9e4;
+  font-family: var(--font-plate);
+  font-weight: 600;
+  text-anchor: middle;
+  filter: drop-shadow(1px 2px 1px rgb(0 0 0 / 55%));
+}
+
+@media (min-width: 900px) {
+  .auth {
+    display: grid;
+    grid-template-columns: 400px minmax(0, 440px);
+    gap: clamp(40px, 12.5vw, 180px);
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    padding: var(--space-8);
+  }
+
+  .auth__logo {
+    margin-bottom: var(--space-8);
+  }
+
+  .auth__lead {
+    margin-bottom: 26px;
+    font-size: 1.0625rem;
+    line-height: 1.5rem;
+  }
+
+  .auth__hero .plain-plate {
+    width: min(var(--plate-size), 100%);
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
+
+/* ---- Grouped white rows: setup, Settings and sheets only (spec §2.3). */
+
+.grouped {
+  margin-bottom: var(--space-6);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-group);
+  background: var(--raised);
+}
+
+.grouped__heading {
+  margin: 0 var(--space-4) 6px;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+}
+
+.grouped .switch-row {
+  padding: 14px 0;
+}
+
+/* Rows of 52 hold a 44 px stepper or segmented control. */
+.grouped .row {
+  padding: var(--space-1) 0;
+}
+
+/* The steppers of Settings sit closer, so long names keep one line on the phone. */
+.grouped .stepper--list .stepper__value {
+  min-width: 3.1em;
+}
+
+/* A long address gives way before the name of the row does. */
+.settings__email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row__trailing:has(.settings__email) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.row:has(.settings__email) .row__text {
+  flex: none;
+}
+
+.grouped .row__trailing .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.units-choice {
+  flex: none;
+  width: 130px;
+}
+
+/* A row that is a native select: the select lies over the whole row, out of sight. */
+.picker-row {
+  position: relative;
+}
+
+.grouped .picker-row {
+  padding: 10px 0;
+}
+
+.picker-row__select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+}
+
+.picker-row:has(.picker-row__select:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-row);
+}
+
+/* ---- Privacy (spec §8): one column, at most 680 wide, the title and Title 3 headings. */
+
+.privacy {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: calc(var(--space-9) + env(safe-area-inset-top)) var(--side) var(--space-9);
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+}
+
+.privacy__lead {
+  margin-top: var(--space-2);
+  color: var(--ink-2);
+}
+
+.privacy__section {
+  margin-top: var(--space-7);
+}
+
+.privacy__section h2 {
+  margin-bottom: var(--space-2);
+}
+
+.privacy__back {
+  margin-top: var(--space-7);
+}
+
+/* ---- Settings: one column on the phone, two from 1100 px. */
+
+.settings__column {
+  min-width: 0;
+}
+
+.settings__action .row__title {
+  font-weight: 500;
+}
+
+.settings__action--danger .row__title {
+  color: var(--danger);
+}
+
+.settings__error {
+  padding-bottom: 14px;
+}
+
+/* A question before deleting something: Keep first, the filled red button second. */
+.confirm__body {
+  margin: var(--space-2) 0 var(--space-5);
+  color: var(--ink-2);
+}
+
+.confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.confirm__actions .button {
+  flex: 1;
+}
+
+.delete-account__body {
+  margin-bottom: 18px;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.delete-account .form-field {
+  margin-bottom: var(--space-5);
+}
+
+@media (min-width: 1100px) {
+  .settings {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-8);
+    align-items: start;
+  }
+}

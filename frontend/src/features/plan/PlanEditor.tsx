@@ -11,7 +11,6 @@ import { planQuery } from "../../api/queries";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { EmptyState } from "../../components/EmptyState";
-import { Sheet } from "../../components/Sheet";
 import { roundedMinutes } from "../../lib/time";
 import { formatTarget } from "../workout/format";
 import { formatRest, itemSummary, minutes } from "./format";
@@ -32,7 +31,7 @@ export function MutationError({ error, onDismiss }: { error: string | null; onDi
     <div className="plan-error" role="alert">
       <p>{error}</p>
       <Button
-        variant="quiet"
+        variant="secondary"
         onClick={() => {
           onDismiss();
           void client.invalidateQueries({ queryKey: planQuery(plan.id).queryKey });
@@ -128,14 +127,14 @@ export function PlanEditor({ error, onDismissError }: { error: string | null; on
           )}
         </div>
       </header>
-      <Sheet as="div" className="page__body plan-editor__sheet">
+      <div className="sheet page__body plan-editor__sheet">
         <MutationError error={error} onDismiss={onDismissError} />
         {!workout ? (
           <EmptyState
             title={t("plan.no_workouts_title")}
             body={t("plan.no_workouts")}
             action={
-              <Button variant="main" onClick={addWorkoutNamed}>
+              <Button variant="primary" onClick={addWorkoutNamed}>
                 {t("plan.add_workout")}
               </Button>
             }
@@ -203,7 +202,7 @@ export function PlanEditor({ error, onDismissError }: { error: string | null; on
               <p className="mute plan-editor__empty">{t("plan.empty_workout_phone")}</p>
             )}
             <div className="plan-editor__actions">
-              <Button variant="main" block onClick={() => setLayer({ kind: "library" })}>
+              <Button variant="primary" block onClick={() => setLayer({ kind: "library" })}>
                 {t("plan.add_exercise")}
               </Button>
               <Button block onClick={() => setLayer({ kind: "workout" })}>
@@ -212,7 +211,7 @@ export function PlanEditor({ error, onDismissError }: { error: string | null; on
             </div>
           </div>
         )}
-      </Sheet>
+      </div>
 
       {layer?.kind === "item" && (
         <ItemEditor
@@ -246,7 +245,7 @@ export function PlanEditor({ error, onDismissError }: { error: string | null; on
       {layer?.kind === "plan" && (
         <Dialog full labelledBy={layerHeading} onClose={close}>
           <PlanSettings headingId={layerHeading} />
-          <Button variant="main" block onClick={close}>
+          <Button variant="primary" block onClick={close}>
             {t("plan.done")}
           </Button>
         </Dialog>
@@ -264,7 +263,7 @@ export function PlanEditor({ error, onDismissError }: { error: string | null; on
               void remove(() => [removeEntity(workout.id)], workout.name);
             }}
           />
-          <Button variant="main" block onClick={close}>
+          <Button variant="primary" block onClick={close}>
             {t("plan.done")}
           </Button>
         </Dialog>

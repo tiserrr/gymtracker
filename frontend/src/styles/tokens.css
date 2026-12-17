@@ -1,86 +1,226 @@
-/* Design tokens: the single source of colours, type, spacing and radii (spec §10).
-   Values are copied from the approved mockups in docs/design/mockups/. */
+/* Design tokens: the single source of colours, type, spacing, radii and motion (redesign spec
+   §2.1 to §2.3, §2.8). The app is light; the workout screens sit inside `.dark`.
+   tokens.test.ts checks the contrast of every text colour, in both modes. */
 
 :root {
-  /* Lift field: dusk blue, deep to light (top to bottom gradient). */
-  --dusk-900: #1c2e46;
-  --dusk-700: #2c425d; /* sidebar selected row (desktop-workspace.html) */
-  --dusk-600: #4a6580;
-  /* Rest field: mist blue. */
-  --mist-100: #dfe8ec;
-  --mist-300: #b4c9d3;
-  /* Surfaces. */
-  --paper: #fbfcfd;
-  --soft: #e8eef1;
-  --soft-2: #f1f5f7; /* desktop side panels */
-  --line: #d7e0e6;
-  --line-soft: #e6edf1;
-  --input: #ffffff; /* fields, switches and checkboxes on paper or soft panels */
-  --hover: #e2eaef; /* a row under the pointer on a soft panel */
-  --control-edge: #8a9aa8; /* outlines of inputs and switches: 3:1 on paper and soft (WCAG 1.4.11) */
-  --grip: #9fb0bd; /* the dotted drag handle */
-  --scrim: rgb(28 46 70 / 45%); /* behind a sheet or dialog (dusk 900) */
-  /* Translucent white on the dusk and mist fields. */
-  --on-field-button: rgb(255 255 255 / 16%);
-  --on-rest-button: rgb(255 255 255 / 28%);
-  --on-field-track: rgb(255 255 255 / 60%);
-  /* Text. */
-  --ink: #1c2e46;
-  --mute: #586a7b;
-  --on-dusk: #ffffff;
-  --on-dusk-mute: #c6d2dd;
-  /* Data and accent. */
-  --bar: #4a6f92;
-  --sand: #d9c8b0; /* the single accent: main buttons, record markers */
-  --select: #f2ebe0;
-  --select-edge: #b99f78;
-  --warn-bg: #f3ebdf;
-  --focus-on-light: #3f6fd0; /* focus ring, from the mockups */
-  --focus: var(--focus-on-light);
-  --error: #a3412c;
+  /* Colour (§2.1). Brass means "earned" and never sits on a button. */
+  --bg: #f6f6f7;
+  --raised: #ffffff;
+  --fill: #e3e4e7;
+  --fill-press: #d6d8db;
+  --ink: #1a1c1e;
+  --ink-2: #5b6065;
+  --mark-2: #868b91; /* not text: 3:1 on bg and raised only */
+  --separator: rgb(26 28 30 / 18%);
+  --on-ink: #ffffff;
+  --brass: #e0be52;
+  --brass-text: #7a5412; /* the words "Personal best" only */
+  --danger: #af2b20;
+  --focus: #1a1c1e; /* 3 px ring with a 2 px gap */
 
-  --field-lift: linear-gradient(var(--dusk-900), var(--dusk-600));
-  --field-rest: linear-gradient(var(--mist-100), var(--mist-300));
-
-  /* Type: Golos Text, one family. Scale from the mockups. */
-  --font: "Golos Text", system-ui, sans-serif;
-  --text-xs: 13px;
-  --text-sm: 14px;
-  --text-md: 15px;
-  --text-base: 16px;
-  --text-lg: 17px;
-  --text-xl: 18px;
-  --text-2xl: 20px;
-  --text-3xl: 24px;
-  --text-display-sm: 32px; /* key screens heading, tracking -.035em */
-  --text-display: 40px; /* field heading ("Lift", "Full body"), tracking -.04em */
-  --text-figure: 70px; /* the weight in the Lift field */
-  --text-clock: 108px; /* the rest countdown */
+  /* Type (§2.2): the device's own font; Golos Text 600 only for plate lettering. */
+  --font: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-plate: "Golos Text", var(--font);
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-bold: 600;
 
-  /* Spacing. */
+  /* Spacing (§2.3): 4, 8, 12, 16, 20, 24, 32, 40, 48. */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
-  --space-7: 28px;
-  --space-8: 32px;
-  --space-field-bottom: 44px; /* the field runs under the sheet's rounded edge */
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 48px;
+  --side: 20px; /* phone side margin */
 
-  /* Radii and sizes. */
-  --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 16px;
-  --radius-sheet: 24px;
+  /* Radii (§2.3). Buttons and segments are half their height (a capsule). */
+  --radius-row: 10px; /* rows and photos */
+  --radius-menu: 14px; /* menus and toasts */
+  --radius-group: 16px; /* settings groups */
+  --radius-sheet: 28px;
+
+  /* Motion (§2.8): sheets, menus and segments, a plate or block landing. */
+  --smooth: 500ms cubic-bezier(0.22, 1, 0.36, 1);
+  --snappy: 360ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  --drop: 800ms linear(0, 0.18 8%, 0.62 20%, 0.94 32%, 1.035 42%, 1.02 52%, 0.995 66%, 1);
+}
+
+.dark {
+  --bg: #111315;
+  --raised: #1d2023;
+  --fill: #2b2f33;
+  --fill-press: #3a3f44;
+  --ink: #f4f5f6;
+  --ink-2: #a9aeb4;
+  --mark-2: #6f757c;
+  --separator: rgb(255 255 255 / 16%);
+  --on-ink: #111315;
+  --brass: #e0be52;
+  --brass-text: #e0be52;
+  --danger: #ff8f85;
+  --focus: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --smooth: 0ms linear;
+    --snappy: 0ms linear;
+    --drop: 0ms linear;
+  }
+}
+
+/* Type styles (§2.2), sizes in rem so they follow the reader's text size. */
+.t-large,
+.t-1,
+.t-2,
+.t-3,
+.t-body,
+.t-foot,
+.t-figure,
+.t-clock {
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.t-large {
+  font-size: 2.125rem; /* 34/41 */
+  line-height: 2.5625rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.t-1 {
+  font-size: 1.75rem; /* 28/34 */
+  line-height: 2.125rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.t-2 {
+  font-size: 1.375rem; /* 22/28 */
+  line-height: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.t-3 {
+  font-size: 1.25rem; /* 20/26 */
+  line-height: 1.625rem;
+  font-weight: 600;
+}
+
+.t-body {
+  font-size: 1.0625rem; /* 17/22; names use 500 */
+  line-height: 1.375rem;
+  font-weight: 400;
+}
+
+.t-foot {
+  font-size: 0.8125rem; /* 13/18 */
+  line-height: 1.125rem;
+  font-weight: 400;
+}
+
+.t-figure {
+  font-size: 3.5rem; /* 56/64, the unit 20 */
+  line-height: 4rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.t-figure small {
+  margin-left: var(--space-2);
+  font-size: 1.25rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.t-clock {
+  font-size: 7rem; /* 112/120 on the phone */
+  line-height: 7.5rem;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+
+@media (min-width: 1100px) {
+  .t-body {
+    font-size: 0.9375rem; /* desktop body 15/20 */
+    line-height: 1.25rem;
+  }
+
+  .t-clock {
+    font-size: 12.5rem; /* 200/210 on the desktop */
+    line-height: 13.125rem;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   OLD NAMES, kept as aliases of the tokens above so every screen not yet restyled still renders.
+   Declared for `:root, .dark` so that inside `.dark` they resolve against the dark values.
+   Plan 5 removes this block; new code uses only the names above.
+   --------------------------------------------------------------------------------------------- */
+:root,
+.dark {
+  /* The dark lift field and the light rest field. */
+  --dusk-900: var(--ink);
+  --dusk-700: color-mix(in srgb, var(--on-ink) 14%, var(--ink));
+  --dusk-600: color-mix(in srgb, var(--on-ink) 24%, var(--ink));
+  --mist-100: var(--fill);
+  --mist-300: var(--fill-press);
+  --field-lift: linear-gradient(var(--dusk-900), var(--dusk-600));
+  --field-rest: linear-gradient(var(--mist-100), var(--mist-300));
+  /* Surfaces. */
+  --paper: var(--bg);
+  --soft: var(--fill);
+  --soft-2: var(--raised);
+  --line: var(--separator);
+  --line-soft: var(--separator);
+  --input: var(--raised);
+  --hover: var(--fill-press);
+  --control-edge: var(--mark-2);
+  --grip: var(--mark-2);
+  --scrim: rgb(17 19 21 / 45%);
+  --on-field-button: color-mix(in srgb, var(--on-ink) 16%, transparent);
+  --on-rest-button: color-mix(in srgb, var(--raised) 60%, transparent);
+  --on-field-track: color-mix(in srgb, var(--on-ink) 60%, transparent);
+  /* Text. */
+  --mute: var(--ink-2);
+  --on-dusk: var(--on-ink);
+  --on-dusk-mute: color-mix(in srgb, var(--on-ink) 72%, var(--ink));
+  /* Data and accent. */
+  --bar: var(--ink);
+  --sand: var(--brass);
+  --select: var(--fill);
+  --select-edge: var(--ink-2);
+  --warn-bg: var(--fill);
+  --focus-on-light: var(--focus);
+  --error: var(--danger);
+
+  /* Old type scale, now in rem. */
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-base: 1rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.125rem;
+  --text-2xl: 1.25rem;
+  --text-3xl: 1.5rem;
+  --text-display-sm: 2rem;
+  --text-display: 2.5rem;
+  --text-figure: 4.375rem;
+  --text-clock: 6.75rem;
+
+  /* Old spacing, radii and sizes. */
+  --space-field-bottom: 44px;
+  --radius-sm: var(--radius-row);
+  --radius-md: var(--radius-menu);
+  --radius-lg: var(--radius-group);
   --radius-pill: 28px;
-  --target: 44px; /* WCAG 2.2 minimum touch target, used everywhere */
+  --target: 44px; /* WCAG 2.2 minimum touch target */
   --button-height: 56px;
   --round-button: 48px;
-  --sidebar-width: 196px;
-  --desktop-bar: 64px;
-  --breakpoint-desktop: 900px; /* documentation only: media queries cannot read variables */
 }

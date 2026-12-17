@@ -1,0 +1,836 @@
+/* The shared controls (redesign spec §2.4): buttons, icons, segmented controls, switches,
+   steppers, sheets and dialogs, menus, toasts, rows, fields and the empty and error states.
+   Sizes not in the spec come from docs/design/redesign/source (kit.css, ui.css).
+   Motion uses the tokens, which are 0 ms with reduced motion; base.css also turns every
+   transition and animation off then. */
+
+/* ---- Button: a capsule, weight 600, no gradient, border or shadow. Primary is ink (one per
+   screen), secondary the fill, danger red text on the fill; danger-filled only confirms a
+   delete (§8). Heights: workout 56, regular 52, small 36 with a 44 px target. */
+
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 52px;
+  padding: var(--space-2) var(--space-6);
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.375rem;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 80ms ease-out,
+    background-color 80ms ease-out;
+}
+
+.button:active:not(:disabled, [aria-disabled="true"]) {
+  transform: scale(0.97);
+}
+
+.button--secondary:active,
+.button--danger:active {
+  background: var(--fill-press);
+}
+
+.button--primary {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.button--danger {
+  color: var(--danger);
+}
+
+/* White on #AF2B20 in both modes: the dark --danger is a text colour, too light under white. */
+.button--danger-filled {
+  background: #af2b20;
+  color: #ffffff;
+}
+
+.button--workout {
+  min-height: 56px;
+}
+
+.button--small {
+  min-height: 36px;
+  padding: var(--space-1) var(--space-5);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* The 36 px button keeps a 44 px target. */
+.button--small::after,
+.icon-button--small::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+.button--block {
+  display: flex;
+  width: 100%;
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.button[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* Busy: the label stays (so the width and the name do not change) but is not seen. */
+.button__label {
+  opacity: 0;
+}
+
+.button__spinner {
+  position: absolute;
+  inset: 0;
+  width: 20px;
+  height: 20px;
+  margin: auto;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: button-spin 0.8s linear infinite;
+}
+
+@keyframes button-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* ---- Icon button: round, only an icon; regular 44, small 36 with a 44 px target. */
+
+.icon-button {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 80ms ease-out;
+}
+
+.icon-button:active:not(:disabled) {
+  transform: scale(0.97);
+  background: var(--fill-press);
+}
+
+.icon-button--small {
+  width: 36px;
+  height: 36px;
+}
+
+.icon-button--small .icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* ---- Icon: 24 grid, 1.75 stroke, the text colour. */
+
+.icon {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+/* ---- Segmented control: a fill track with the chosen segment raised. */
+
+.segments {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  padding: 2px;
+  border-radius: 18px;
+  background: var(--fill);
+}
+
+.segments__item {
+  position: relative;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  cursor: pointer;
+  transition:
+    background-color var(--snappy),
+    box-shadow var(--snappy);
+}
+
+/* A 44 px target on a 36 px track. */
+.segments__item::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+
+.segments__item[aria-checked="true"] {
+  background: var(--raised);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+}
+
+/* The strip: scrolls sideways, edge to edge on the phone; the chosen view sits on the fill. */
+.segments--scroll {
+  display: flex;
+  gap: 2px;
+  margin: 0 calc(-1 * var(--side));
+  padding: var(--space-1) var(--space-3);
+  overflow-x: auto;
+  background: none;
+  scrollbar-width: none;
+}
+
+.segments--scroll .segments__item {
+  flex: none;
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  border-radius: 18px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.segments--scroll .segments__item[aria-checked="true"] {
+  background: var(--fill);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+/* ---- Switch: the whole row is the button; the track is 51 x 31, ink when on. */
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.switch-row__text {
+  display: grid;
+  gap: 2px;
+}
+
+.switch-row__label {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.switch-row__hint {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.switch-row__track {
+  flex: none;
+  width: 51px;
+  height: 31px;
+  padding: 2px;
+  border-radius: 16px;
+  background: var(--mark-2);
+  transition: background-color var(--snappy);
+}
+
+.switch-row__track::after {
+  content: "";
+  display: block;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+  transition: transform var(--snappy);
+}
+
+.switch-row[aria-checked="true"] .switch-row__track {
+  background: var(--ink);
+}
+
+/* In the dark the track turns light, so the knob turns dark. */
+.switch-row[aria-checked="true"] .switch-row__track::after {
+  background: var(--on-ink);
+  transform: translateX(20px);
+}
+
+/* ---- Stepper: − figure +, round 56 px buttons (44 in lists). */
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.stepper__button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 80ms ease-out;
+}
+
+.stepper__button:active:not(:disabled) {
+  transform: scale(0.97);
+  background: var(--fill-press);
+}
+
+.stepper__button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.stepper__value {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap; /* large text: the unit goes under the figure */
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.stepper__input {
+  width: 4ch;
+  min-width: 1ch;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: inherit;
+  /* Figure 56/64; with large text it grows, but only as far as a small phone leaves room
+     beside the two buttons (18vw is 67 px at 375 wide, more than 56 at normal size). */
+  font-size: min(3.5rem, 18vw);
+  font-weight: 600;
+  line-height: min(4rem, 20.5vw);
+  letter-spacing: -0.02em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* As wide as its figure, so the unit sits right after it. */
+@supports (field-sizing: content) {
+  .stepper__input {
+    field-sizing: content;
+    width: auto;
+  }
+}
+
+.stepper__unit {
+  font-size: 1.25rem;
+  font-weight: 400;
+}
+
+.stepper--list {
+  gap: var(--space-2);
+}
+
+.stepper--list .stepper__button {
+  width: 44px;
+  height: 44px;
+}
+
+.stepper--list .stepper__value {
+  gap: var(--space-1);
+  min-width: 4.5em;
+}
+
+/* 15/20 as in the pictures (source ui.css `.st`). */
+.stepper--list .stepper__input,
+.stepper--list .stepper__unit {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  letter-spacing: 0;
+}
+
+/* ---- Sheet and dialog: a sheet from the bottom on the phone (radius 28, grabber, Close); from
+   900 px a centred 480 px dialog, or a 480 px panel on the right. Sheets move in 500 ms. */
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(0 0 0 / 40%);
+  color: var(--ink);
+}
+
+.modal__panel {
+  width: min(100%, 600px);
+  max-height: calc(100dvh - var(--space-6));
+  overflow-y: auto;
+  padding: var(--space-6) var(--side) calc(var(--space-7) + env(safe-area-inset-bottom));
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--raised);
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+  overscroll-behavior: contain;
+  transition: transform var(--smooth);
+  animation: modal-rise var(--smooth);
+}
+
+/* An editor fills the phone's screen. */
+.modal--sheet.modal--full .modal__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  height: calc(100dvh - var(--space-6));
+}
+
+.modal--dialog {
+  align-items: center;
+  padding: var(--space-7);
+}
+
+.modal--dialog .modal__panel {
+  width: min(100%, 480px);
+  max-height: calc(100dvh - 2 * var(--space-7));
+  padding-bottom: var(--space-6);
+  border-radius: var(--radius-sheet);
+  animation-name: modal-appear;
+}
+
+.modal--side {
+  align-items: stretch;
+  justify-content: flex-end;
+}
+
+.modal--side .modal__panel {
+  width: min(100%, 480px);
+  max-height: none;
+  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
+  animation-name: modal-slide;
+}
+
+/* The grabber: a 36 x 5 handle in a larger area that takes the drag. */
+.modal__grabber {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: var(--space-6);
+  margin: calc(-1 * var(--space-6)) auto 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.modal__grabber::before {
+  content: "";
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--mark-2);
+}
+
+.modal__head {
+  display: grid;
+  grid-template-columns: minmax(var(--space-9), 1fr) minmax(0, auto) minmax(var(--space-9), 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--space-9);
+  margin-bottom: var(--space-2);
+}
+
+.modal__title {
+  grid-column: 2;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.375rem;
+  text-align: center;
+}
+
+.modal__close {
+  grid-column: 3;
+  justify-self: end;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  cursor: pointer;
+}
+
+/* "Cancel" at the start of the bar, for a sheet that creates or deletes (15/20, 500). */
+.modal__close--start {
+  grid-column: 1;
+  justify-self: start;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.modal__large-title {
+  margin-bottom: var(--space-2);
+}
+
+/* A full sheet: its content takes the height, so its button can sit at the foot. */
+.modal--full .modal__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+@keyframes modal-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes modal-appear {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+@keyframes modal-slide {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+/* ---- Menu: raised, rows of 44, under its button; opens in 360 ms. */
+
+.menu {
+  position: relative;
+  display: inline-block;
+}
+
+.menu__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.menu__button:has(> .icon:only-child) {
+  padding: 0;
+}
+
+.menu__list {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: 30;
+  min-width: 220px;
+  max-width: min(320px, calc(100vw - 2 * var(--side)));
+  padding: var(--space-1) 0;
+  border-radius: var(--radius-menu);
+  background: var(--raised);
+  box-shadow:
+    0 0 0 0.5px var(--separator),
+    0 8px 24px rgb(0 0 0 / 16%);
+  transform-origin: top right;
+  animation: menu-open var(--snappy);
+}
+
+.menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu__item + .menu__item {
+  box-shadow: inset 0 0.5px 0 var(--separator);
+}
+
+.menu__item:hover,
+.menu__item:focus-visible {
+  background: var(--fill);
+}
+
+.menu__item:focus-visible {
+  outline-offset: -3px;
+}
+
+@keyframes menu-open {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/* ---- Toast: ink on the bottom of the screen, above the tab bar on the phone. */
+
+.toast {
+  position: fixed;
+  bottom: calc(62px + var(--space-9) + env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: min(calc(100% - 2 * var(--side)), 480px);
+  min-height: 52px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  border-radius: var(--radius-menu);
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  transform: translateX(-50%);
+}
+
+.toast__action {
+  flex: none;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-row);
+  background: none;
+  color: inherit;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toast__action:focus-visible {
+  outline-color: var(--on-ink);
+}
+
+@media (min-width: 900px) {
+  .toast {
+    bottom: var(--space-7);
+  }
+}
+
+/* ---- Row: leading, title and detail, trailing; hairlines between rows. */
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+  text-align: left;
+  text-decoration: none;
+}
+
+.row + .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.row--action {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.row--action:active {
+  background: var(--fill);
+}
+
+.row__leading,
+.row__trailing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.row__trailing {
+  color: var(--ink-2);
+}
+
+.row__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 14/18 right under the title, as in the pictures (source `.s`). */
+.row__detail {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+}
+
+/* ---- Field: a labelled input, 48 high, with a hint and an error. */
+
+.form-field {
+  display: grid;
+  gap: 6px;
+}
+
+/* Labels as in the pictures: 15/20, 500. */
+.form-field__label {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+.form-field__input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--mark-2); /* 3:1 on bg and raised (WCAG 1.4.11) */
+  color: var(--ink);
+  font-size: 1.0625rem;
+}
+
+.form-field__input::placeholder {
+  color: var(--ink-2);
+}
+
+.form-field__input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 2px var(--danger);
+}
+
+.form-field__hint,
+.form-field__error {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.form-field__hint {
+  color: var(--ink-2);
+}
+
+.form-field__error {
+  color: var(--danger);
+}
+
+/* ---- Empty and error states: where the section would be, no box around them (§8). */
+
+.state {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  max-width: 52ch;
+  padding: var(--space-6) 0;
+}
+
+.state__title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.625rem;
+}
+
+.state__body {
+  color: var(--ink-2);
+}
+
+.state--error .state__body {
+  color: var(--ink);
+}
+
+.state__action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* The whole screen failed (no-connection-phone): the message alone, in the middle of the screen,
+   with Title 1 and one primary "Try again". */
+.frame--whole {
+  justify-content: center;
+}
+
+.state--whole {
+  max-width: 600px;
+  padding: 0;
+}
+
+/* Title 1: the state's own title size would win over the type class. */
+.state--whole .state__title {
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  letter-spacing: -0.015em;
+}
+
+.state--whole .state__body {
+  margin-bottom: var(--space-2);
+  color: var(--ink-2);
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.state--whole .state__action {
+  margin-top: 0;
+}

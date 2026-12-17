@@ -7,6 +7,8 @@ import { expectNoAxeViolations } from "./helpers";
 test.use({ viewport: { width: 390, height: 844 } });
 
 test("delete a workout and a plan, after confirming", async ({ page }) => {
+  // Seeding a demo and several axe scans: more than the default 30 s while other tests run.
+  test.slow();
   await page.goto("/sign-in");
   await page.getByRole("button", { name: "Try the demo" }).click();
   // Seeding a demo takes a second or two, longer when the e2e tests run in parallel.

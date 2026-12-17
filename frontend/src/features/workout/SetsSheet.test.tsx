@@ -59,3 +59,13 @@ test("rest offers +30 sec and Skip rest, lifting offers Set done", async () => {
   expect(onEvent).toHaveBeenCalledWith({ type: "REST_SKIP" });
   expect(screen.queryByRole("button", { name: "Set done" })).not.toBeInTheDocument();
 });
+
+test("rest has no primary button, and its two buttons are the workout height (spec §2.4)", () => {
+  const { container } = render(
+    <SetsSheet state={restingAfterWarmup()} units="kg" healthConsent={false} onEvent={vi.fn()} />,
+  );
+  expect(container.querySelector(".button--primary")).toBeNull();
+  for (const name of ["+30 sec", "Skip rest"]) {
+    expect(screen.getByRole("button", { name })).toHaveClass("button--workout");
+  }
+});

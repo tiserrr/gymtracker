@@ -39,7 +39,7 @@ export function SwapSheet({ name, substitutes, onPick, onCancel }: SwapSheetProp
           ))}
         </ul>
       )}
-      <Button variant="quiet" onClick={onCancel}>
+      <Button variant="secondary" onClick={onCancel}>
         {t("workout.cancel")}
       </Button>
     </div>
