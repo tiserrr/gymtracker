@@ -69,14 +69,25 @@ test("three done are listed with commas and a last 'and'", () => {
   expect(weekLine(t, answer, "en")).toBe("Day A, Day B and Day C done.");
 });
 
-test("a waiting workout offered: ready when you are, and what comes next", () => {
+test("a waiting workout offered: what comes next (ready when you are is in the subtitle)", () => {
   const answer = today({
     workouts: [{ workout_id: "B", name: "Day B", predicted_s: 3600, reason: "waiting" }],
     week: [day("A", 0, "open"), day("B", 2, "waiting"), day("C", 4, "upcoming")],
     next: { workout_id: "C", date: "2026-12-18" },
   });
 
-  expect(weekLine(t, answer, "en")).toBe("Ready when you are. Day C is Friday.");
+  expect(weekLine(t, answer, "en")).toBe("Day C is Friday.");
+});
+
+test("while resuming, what comes next is said even with nothing offered", () => {
+  const answer = today({
+    week: [day("A", 0, "done", "2026-12-14"), day("B", 2, "done", "2026-12-16"), day("C", 4, "upcoming")],
+    next: { workout_id: "C", date: "2026-12-18" },
+    done_this_week: 2,
+  });
+
+  expect(weekLine(t, answer, "en", true)).toBe("Day A and Day B done. Day C is Friday.");
+  expect(weekLine(t, answer, "en")).toBe("Day A and Day B done.");
 });
 
 test("a plan without weekdays counts the week's workouts", () => {

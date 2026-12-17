@@ -184,6 +184,8 @@ function PlannedToday({
     title = inProgress?.name ?? offered?.name ?? t("nav.today");
   } else if (offered) {
     title = offered.name;
+    // A workout from earlier in the week (spec §3): the pictures open its subtitle with this.
+    if (offered.reason === "waiting" && about) subtitle = t("today.ready", { rest: about });
   } else {
     title = t("today.next_is", { name: next!.name });
     if (today.next?.date) {
@@ -220,7 +222,7 @@ function PlannedToday({
     <Page
       title={title}
       subtitle={subtitle}
-      aside={weekLine(t, today, i18n.language)}
+      aside={weekLine(t, today, i18n.language, active !== null)}
       tools={
         <>
           <OtherDay

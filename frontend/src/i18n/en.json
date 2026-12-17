@@ -182,6 +182,7 @@
     "start_now": "Start it now",
     "next_is": "Next is {{name}}",
     "next_when": "{{day}}. About {{count}} min",
+    "ready": "Ready when you are. {{rest}}",
     "resume": "Resume",
     "no_plan": "No plan yet",
     "no_plan_body": "Make a plan of your own, or try the reference plan to see how logging a workout works.",
@@ -196,7 +197,6 @@
     "contents": "In this workout",
     "start_failed": "The workout could not be started. Check your connection and try again.",
     "week": {
-      "ready": "Ready when you are.",
       "done": "{{names}} done.",
       "next": "{{name}} is {{day}}.",
       "count_one": "{{count}} workout this week",

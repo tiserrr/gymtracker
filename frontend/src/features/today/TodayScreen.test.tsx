@@ -145,7 +145,8 @@ test("a waiting workout is offered by its name, ready when you are", async () =>
   );
 
   expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
-  expect(screen.getByText("Ready when you are. Day C is Friday.")).toBeVisible();
+  expect(screen.getByText("Ready when you are. About 58 min")).toBeVisible();
+  expect(screen.getByText("Day C is Friday.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Start workout" })).toHaveClass("button--primary");
 });
 
@@ -171,6 +172,23 @@ test("with nothing planned today, the next workout can be started now", async ()
   await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
 });
 
+test("resuming with nothing offered: the session is the title, and the next is still said", async () => {
+  renderToday(
+    answer({
+      week: [dayA("done", "2026-12-14"), dayB("done", "2026-12-16"), dayC],
+      next: toFriday,
+      done_this_week: 2,
+      active_session_id: SESSION_ID,
+    }),
+  );
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+  expect(screen.getByText("About 58 min")).toBeVisible();
+  expect(screen.getByText("Day A and Day B done. Day C is Friday.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Resume" })).toBeVisible();
+  expect(screen.queryByText(/Ready when you are/)).not.toBeInTheDocument();
+});
+
 test("a workout in progress: its name is the title and the button resumes it", async () => {
   renderToday(
     answer({
@@ -183,6 +201,7 @@ test("a workout in progress: its name is the title and the button resumes it", a
 
   expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Resume" })).toHaveClass("button--primary");
+  expect(screen.queryByText(/Ready when you are/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Start workout" })).not.toBeInTheDocument();
 });
 

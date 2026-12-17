@@ -26,7 +26,16 @@ function listNames(t: TFunction, names: string[]): string {
   return t("today.week.and", { a: rest, b: last });
 }
 
-export function weekLine(t: TFunction, today: Today, locale: string): string | null {
+/**
+ * `resuming`: a workout is going on and is the title, so what comes next is said even when
+ * nothing is offered. "Ready when you are." opens the subtitle, not this line (the pictures).
+ */
+export function weekLine(
+  t: TFunction,
+  today: Today,
+  locale: string,
+  resuming = false,
+): string | null {
   if (!today.plan_id) return null;
   // A rotation has no dates, so nothing comes "next" on a day: count the week instead.
   if (!today.next) {
@@ -36,15 +45,13 @@ export function weekLine(t: TFunction, today: Today, locale: string): string | n
   }
 
   const parts: string[] = [];
-  const offered = today.workouts[0];
-  if (offered?.reason === "waiting") parts.push(t("today.week.ready"));
 
   const done = today.week.filter((w) => w.state === "done").map((w) => w.name);
   if (done.length > 0) parts.push(t("today.week.done", { names: listNames(t, done) }));
 
   // With nothing offered the next workout is already the title, so it is not repeated here.
   const next = today.week.find((w) => w.workout_id === today.next!.workout_id);
-  if (offered && next && today.next.date) {
+  if ((today.workouts.length > 0 || resuming) && next && today.next.date) {
     parts.push(t("today.week.next", { name: next.name, day: dayName(today.next.date, locale) }));
   }
   return parts.length > 0 ? parts.join(" ") : null;
