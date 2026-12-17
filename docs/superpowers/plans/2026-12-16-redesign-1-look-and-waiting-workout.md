@@ -280,5 +280,5 @@ Behaviour and routes stay. Only layout, order and controls change. Exercise deta
 | `exercises-desktop`, `exercises-phone`, `create-exercise-phone` | `ExerciseList.test`, `CustomExerciseForm.test`, `look.spec` |
 | `exercise-desktop`, `exercise-phone` (without the plate) | `ExerciseDetail.test`, `look.spec` |
 | `today-other-day-phone` | `OtherDaySheet.test`, `today.spec` |
-| Privacy text, "Signing you in", loading, demo line | `PrivacyPage.test`, `Verify.test`, `Page.test`, `AppShell.test` |
+| Privacy text, "Signing you in", loading, demo line | `PrivacyPage.test`, `Verify.test`, `AppShell.test` (loading state) |
 | Axe, small phone, 200% text | `look.spec` |
