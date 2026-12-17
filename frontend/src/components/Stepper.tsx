@@ -63,6 +63,11 @@ export function Stepper({
   const pressed = useRef(false);
 
   const stop = () => clearTimeout(timer.current);
+  // A press that leaves the button or is cancelled sends no click, so the next click is fresh.
+  const abandon = () => {
+    stop();
+    pressed.current = false;
+  };
   useEffect(() => stop, []);
 
   /** One step; false once the value is at the end it was moving towards. */
@@ -110,8 +115,8 @@ export function Stepper({
       disabled={value !== null && (direction === 1 ? value >= max : value <= min)}
       onPointerDown={press(direction)}
       onPointerUp={stop}
-      onPointerLeave={stop}
-      onPointerCancel={stop}
+      onPointerLeave={abandon}
+      onPointerCancel={abandon}
       onClick={click(direction)}
       onKeyDown={(event) => {
         // A press that ended at a limit (no click came) must not swallow the next key.

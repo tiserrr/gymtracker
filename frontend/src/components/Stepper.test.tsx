@@ -169,3 +169,20 @@ test("names read well when given, and the list size is smaller", () => {
     "stepper--list",
   );
 });
+
+test.each(["pointerLeave", "pointerCancel"] as const)(
+  "a press that ends with %s does not swallow the next click",
+  (end) => {
+    vi.useFakeTimers();
+    const onChange = vi.fn();
+    render(<Harness start={100} onChange={onChange} />);
+    const more = screen.getByRole("button", { name: "More weight" });
+
+    fireEvent.pointerDown(more);
+    fireEvent[end](more);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    // A click with no press before it (assistive technology) is one step.
+    fireEvent.click(more);
+    expect(onChange).toHaveBeenCalledTimes(2);
+  },
+);

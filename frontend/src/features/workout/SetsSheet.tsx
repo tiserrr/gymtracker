@@ -246,8 +246,11 @@ export function SetsSheet({ state, units, healthConsent, onEvent }: SetsSheetPro
         )}
         {state.phase === "rest" && (
           <>
-            <Button onClick={() => onEvent({ type: "REST_ADD_30" })}>{t("workout.add_30")}</Button>
-            <Button variant="primary" size="workout" onClick={() => onEvent({ type: "REST_SKIP" })}>
+            {/* Rest has no primary button (spec §2.4). */}
+            <Button size="workout" onClick={() => onEvent({ type: "REST_ADD_30" })}>
+              {t("workout.add_30")}
+            </Button>
+            <Button size="workout" onClick={() => onEvent({ type: "REST_SKIP" })}>
               {t("workout.skip_rest")}
             </Button>
           </>
