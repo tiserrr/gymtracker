@@ -155,12 +155,13 @@ test("a failed save says so and offers to send the settings again", async () => 
   expect(
     await screen.findByText("Could not save your settings. Check your connection and try again."),
   ).toBeInTheDocument();
-  // The form keeps what the user chose, and Try again sends it.
-  expect(screen.getByRole("radio", { name: "lb" })).toBeChecked();
+  // The form goes back to what the server has; Try again sends what was chosen.
+  expect(screen.getByRole("radio", { name: "kg" })).toBeChecked();
   fail = false;
   await user.click(screen.getByRole("button", { name: "Try again" }));
 
   expect(await screen.findByText("Settings saved.")).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: "lb" })).toBeChecked();
   expect(puts(fetchMock)).toHaveLength(2);
   expect(puts(fetchMock)[1]).toEqual(puts(fetchMock)[0]);
   expect(puts(fetchMock)[1]).toMatchObject({ units: "lb" });

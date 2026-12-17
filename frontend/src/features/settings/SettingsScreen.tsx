@@ -37,16 +37,25 @@ const EQUIPMENT: (keyof Increments)[] = ["barbell", "dumbbell", "machine", "cabl
  */
 export const SAVE_AFTER_MS = 600;
 
-/** Send the settings; say whether they were saved, and offer to send them again if not. */
-function send(settings: SettingsIn): void {
+/**
+ * Send the settings; say whether they were saved, and offer to send them again if not.
+ * `failed` runs when the save fails (the screen puts back what the server has), `saved` when it
+ * works (so a retry shows the sent values again).
+ */
+function send(settings: SettingsIn, failed?: () => void, saved?: () => void): void {
   saveSettings(settings).then(
-    () => showNotice({ message: i18n.t("settings.saved") }),
-    () =>
+    () => {
+      saved?.();
+      showNotice({ message: i18n.t("settings.saved") });
+    },
+    () => {
+      failed?.();
       showNotice({
         message: i18n.t("settings.save_failed"),
         actionLabel: i18n.t("errors.retry"),
-        onAction: () => send(settings),
-      }),
+        onAction: () => send(settings, failed, saved),
+      });
+    },
   );
 }
 
@@ -115,6 +124,22 @@ function TrainingSettings({ me }: { me: Me }) {
   // The latest form, so taps that come faster than renders build on each other.
   const latest = useRef(form);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // What the server has, to show again when a save fails.
+  const saved = useRef(formFrom(me));
+  saved.current = formFrom(me);
+
+  // Show these values (a newer change still waiting to be sent is not overwritten).
+  const show = (values: SettingsIn) => {
+    if (timer.current) return;
+    latest.current = values;
+    setForm(values);
+  };
+  const sendFromScreen = (values: SettingsIn) =>
+    send(
+      values,
+      () => show(saved.current),
+      () => show(values),
+    );
 
   // Leaving the screen right after a change still saves it (and reports a failure).
   useEffect(
@@ -134,7 +159,7 @@ function TrainingSettings({ me }: { me: Me }) {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       timer.current = null;
-      send(latest.current);
+      sendFromScreen(latest.current);
     }, SAVE_AFTER_MS);
   };
 
