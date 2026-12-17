@@ -397,3 +397,54 @@ test("the time on Finish is at most 24 hours", () => {
 
   expect(finishTimeS(start())).toBe(0); // not finished
 });
+
+// ---- Review fixes (Task 4, round 1)
+
+test("adding a set where there is nothing to copy leaves a finished workout as it is", () => {
+  // Only warm-ups: no working set to copy.
+  const warmupsOnly = prepared(
+    [exerciseItem("i-bench", "bench_press", [])],
+    [preparedItem("i-bench", "bench_press", "Bench press", { warmups: [{ kg: "20.000", reps: 10 }] })],
+  );
+  const finished = setDone(start(warmupsOnly), "w", T0 + MIN);
+  expect(finished.status).toBe("finished");
+
+  expect(act(finished, { type: "ADD_SET", setKey: "extra" }, T0 + 9 * MIN)).toBe(finished);
+});
+
+test("a workout that ends during a rest still writes that rest to its set", () => {
+  // The last open exercise skipped while resting.
+  let state = setDone(start(benchAndCurl()), "a", T0 + MIN);
+  expect(state.phase).toBe("rest");
+  const skipped = act(state, { type: "SKIP_ITEM" }, T0 + MIN + 40_000);
+  expect(skipped.status).toBe("finished");
+  expect(skipped.sets.a!.restTakenS).toBe(40);
+
+  // Finish now, while resting.
+  state = setDone(start(benchAndCurl()), "a", T0 + MIN);
+  const finished = act(state, { type: "FINISH" }, T0 + MIN + 25_000);
+  expect(finished.status).toBe("finished");
+  expect(finished.sets.a!.restTakenS).toBe(25);
+});
+
+test("a set removed while lifting starts the lift of its step again now", () => {
+  let state = twoLoggedResting();
+  state = skipRest(state, T0 + 4 * MIN);
+  expect(state.liftStartedAt).toBe(T0 + 4 * MIN);
+
+  state = act(state, { type: "SET_REMOVE", setId: "a" }, T0 + 6 * MIN);
+  expect(state.liftStartedAt).toBe(T0 + 6 * MIN);
+  expect(setDone(state, "a2", T0 + 7 * MIN).sets.a2!.startedAt).toBe(T0 + 6 * MIN);
+});
+
+test("removing a set that does not move the cursor leaves the lift's start alone", () => {
+  // Bench skipped after its set: removing that set frees nothing to do, so curl stays.
+  let state = setDone(start(benchAndCurl()), "a", T0 + MIN);
+  state = skipRest(state, T0 + 2 * MIN);
+  state = act(state, { type: "SKIP_ITEM", itemId: "i-bench" }, T0 + 3 * MIN);
+  const lifting = state.liftStartedAt;
+
+  state = act(state, { type: "SET_REMOVE", setId: "a" }, T0 + 5 * MIN);
+  expect(currentStep(state)?.slug).toBe("curl");
+  expect(state.liftStartedAt).toBe(lifting);
+});

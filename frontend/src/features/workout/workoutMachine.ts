@@ -421,6 +421,30 @@ function touchSession(state: WorkoutState, now: number): WorkoutState {
 const NO_REST = { restEndsAt: undefined, restStartedAt: undefined, restSetId: null } as const;
 
 /**
+ * The rest taken so far, written to the set the running rest belongs to (unless that set was
+ * removed). Used when a rest ends, and when the workout ends during one.
+ */
+function writeRest(state: WorkoutState, now: number): WorkoutState {
+  if (state.phase !== "rest") return state;
+  const rested = state.restSetId ? state.sets[state.restSetId] : undefined;
+  if (!rested || rested.removed) return state;
+  const restTakenS = Math.min(
+    MAX_REST_S,
+    Math.max(0, Math.round((now - rested.completedAt) / 1000)),
+  );
+  return editSet(state, rested.id, { restTakenS }, now);
+}
+
+const sameCursor = (a: Cursor | null, b: Cursor | null) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.itemIndex === b.itemIndex &&
+    a.memberIndex === b.memberIndex &&
+    a.setIndex === b.setIndex &&
+    a.side === b.side);
+
+/**
  * Recompute the cursor of an active workout after a change, and the phase that follows: with
  * nothing left to do it finishes (at `now`), or is "empty" if no set counts. A finished workout
  * is left as it is: fixing its sets only fixes them.
@@ -431,7 +455,14 @@ export function settle(state: WorkoutState, now: number): WorkoutState {
   if (cursor === null) {
     if (liveSets(state).length === 0) return { ...state, ...NO_REST, cursor, phase: "empty" };
     return touchSession(
-      { ...state, ...NO_REST, cursor, phase: "done", status: "finished", endedAt: now },
+      {
+        ...writeRest(state, now),
+        ...NO_REST,
+        cursor,
+        phase: "done",
+        status: "finished",
+        endedAt: now,
+      },
       now,
     );
   }
@@ -532,22 +563,7 @@ function logSet(state: WorkoutState, setId: string, now: number): WorkoutState {
 /** The rest is over: its time goes to the set it belongs to, unless that set was removed. */
 function endRest(state: WorkoutState, now: number): WorkoutState {
   if (state.phase !== "rest") return state;
-  const rested = state.restSetId ? state.sets[state.restSetId] : undefined;
-  const written =
-    rested && !rested.removed
-      ? editSet(
-          state,
-          rested.id,
-          {
-            restTakenS: Math.min(
-              MAX_REST_S,
-              Math.max(0, Math.round((now - rested.completedAt) / 1000)),
-            ),
-          },
-          now,
-        )
-      : state;
-  return { ...written, ...NO_REST, phase: "lift", liftStartedAt: now };
+  return { ...writeRest(state, now), ...NO_REST, phase: "lift", liftStartedAt: now };
 }
 
 function adjust(state: WorkoutState, field: AdjustField, value: string | number | null) {
@@ -668,6 +684,8 @@ function addSet(state: WorkoutState, setKey: string, now: number): WorkoutState 
     };
     return { ...m, sets: [...m.sets, copy] };
   });
+  // No working set to copy anywhere: nothing added, and a finished workout stays finished.
+  if (members.every((m, mi) => m === block.members[mi])) return state;
   return touchSession(
     settle(
       {
@@ -747,7 +765,7 @@ function finish(state: WorkoutState, now: number): WorkoutState {
   );
   return touchSession(
     {
-      ...state,
+      ...writeRest(state, now),
       blocks,
       cursor: null,
       phase: "done",
@@ -789,7 +807,7 @@ function removeLogged(state: WorkoutState, setId: string, now: number): WorkoutS
   const set = state.sets[setId];
   if (!set || set.removed) return state;
   const removed = editSet(state, setId, { removed: true }, now);
-  return settle({ ...removed, lastSetId: newestLiveId(removed) }, now);
+  return liftAgainIfMoved(state, settle({ ...removed, lastSetId: newestLiveId(removed) }, now), now);
 }
 
 /** Put a removed set back, unless its step was logged again meanwhile (two sets for one). */
@@ -797,7 +815,21 @@ function restoreLogged(state: WorkoutState, setId: string, now: number): Workout
   const set = state.sets[setId];
   if (!set?.removed || (set.stepKey && doneKeys(state.sets).has(set.stepKey))) return state;
   const restored = editSet(state, setId, { removed: false }, now);
-  return settle({ ...restored, lastSetId: newestLiveId(restored) }, now);
+  return liftAgainIfMoved(
+    state,
+    settle({ ...restored, lastSetId: newestLiveId(restored) }, now),
+    now,
+  );
+}
+
+/**
+ * The cursor moved while lifting (a set removed or restored): the lift of the step now shown
+ * starts now, so the set logged there does not take its start from the earlier lift.
+ */
+function liftAgainIfMoved(before: WorkoutState, after: WorkoutState, now: number) {
+  if (after.phase !== "lift" || before.phase !== "lift") return after;
+  if (sameCursor(before.cursor, after.cursor)) return after;
+  return { ...after, liftStartedAt: now };
 }
 
 /** Events about one logged set: allowed at any time, also after the workout. */
