@@ -109,6 +109,8 @@
 /* Check your email, an expired link: the message in body size, a quieter hint below. */
 .auth__message {
   margin: var(--space-2) 0 14px;
+  /* A long email address breaks rather than pushing the page sideways. */
+  overflow-wrap: anywhere;
   font-size: 1.0625rem;
   line-height: 1.5rem;
 }

@@ -717,6 +717,7 @@
   display: grid;
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* 14/18 right under the title, as in the pictures (source `.s`). */

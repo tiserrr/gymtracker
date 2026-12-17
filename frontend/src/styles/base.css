@@ -29,6 +29,15 @@ p {
   margin: 0;
 }
 
+/* At very large text a single long word can be wider than a phone: it breaks rather than
+   being cut. At ordinary sizes nothing changes, as words still fit. */
+h1,
+h2,
+h3,
+h4 {
+  overflow-wrap: anywhere;
+}
+
 a {
   color: inherit;
 }
@@ -380,11 +389,15 @@ select {
 .workout__detail {
   display: grid;
   gap: var(--space-1);
+  min-width: 0;
   font-size: var(--text-md);
 }
 
 .workout__detail select,
 .workout__detail input {
+  /* A field's own width (about 20 letters) would not fit a phone at large text. */
+  min-width: 0;
+  width: 100%;
   min-height: var(--target);
   padding: 0 var(--space-3);
   border: 1px solid var(--control-edge);
@@ -1313,9 +1326,10 @@ select {
 
   .plan-ws__bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 20px;
-    padding: 0 var(--space-6);
+    gap: var(--space-2) 20px;
+    padding: var(--space-2) var(--space-6);
     border-bottom: 1px solid var(--line);
     min-width: 0;
   }
@@ -1328,6 +1342,7 @@ select {
   }
 
   .plan-ws__spacer {
+    min-width: 0;
     margin-left: auto;
     overflow: hidden;
     text-overflow: ellipsis;
