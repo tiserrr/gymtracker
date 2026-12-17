@@ -31,6 +31,11 @@ export function muscleName(muscle: string): string {
   return muscle.charAt(0).toUpperCase() + muscle.slice(1);
 }
 
+/** Several muscles in sentence case: ["glutes", "lower back"] -> "Glutes, lower back". */
+export function muscleList(muscles: string[]): string {
+  return muscleName(muscles.join(", "));
+}
+
 /** A slug as words, until the library has answered with the real name. */
 export function slugWords(slug: string): string {
   const words = slug.replace(/[_-]+/g, " ").trim();

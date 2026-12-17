@@ -45,7 +45,7 @@ export async function signUp(page: Page, prefix: string): Promise<string> {
   const link = new URL(await readSignInLink(page, email));
   await page.goto(link.pathname + link.search + link.hash);
   await expect(page).toHaveURL(/\/onboarding$/);
-  await page.getByRole("checkbox", { name: /I accept the terms/ }).check();
+  await page.getByRole("switch", { name: /I accept the terms/ }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page).toHaveURL(/\/$/);
   return email;

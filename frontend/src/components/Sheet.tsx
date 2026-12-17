@@ -1,6 +1,8 @@
 // A sheet (spec §2.4): on the phone it rises from the bottom with a grabber and a Close button,
 // and closes on Escape, on Close or when the grabber is dragged down 120 px. From 900 px it is a
-// centred 480 px dialog, or with `side` a 480 px panel on the right (All sets).
+// centred 480 px dialog, or with `side` a 480 px panel on the right (All sets). A sheet that
+// creates or deletes something has "Cancel" at the start instead (create-exercise-phone,
+// delete-account-phone); Delete my account shows its title large, above its content.
 import { type PointerEvent, type ReactNode, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -14,10 +16,24 @@ interface SheetProps {
   title: string;
   onClose: () => void;
   side?: boolean;
+  /** "Cancel" at the start of the bar instead of "Close" at its end. */
+  cancel?: boolean;
+  /** The title as Title 1 above the content instead of in the bar. */
+  largeTitle?: boolean;
+  /** Fill the phone's screen, as an editor does. */
+  full?: boolean;
   children: ReactNode;
 }
 
-export function Sheet({ title, onClose, side = false, children }: SheetProps) {
+export function Sheet({
+  title,
+  onClose,
+  side = false,
+  cancel = false,
+  largeTitle = false,
+  full = false,
+  children,
+}: SheetProps) {
   const { t } = useTranslation();
   const id = useId();
   const wide = useMediaQuery(WIDE);
@@ -27,17 +43,34 @@ export function Sheet({ title, onClose, side = false, children }: SheetProps) {
       labelledBy={`${id}-title`}
       onClose={onClose}
       kind={wide ? (side ? "side" : "dialog") : "sheet"}
+      full={full}
     >
       {!wide && <Grabber onClose={onClose} />}
       <div className="modal__head">
-        <h2 id={`${id}-title`} className="modal__title">
-          {title}
-        </h2>
-        <button type="button" className="modal__close" onClick={onClose}>
-          {t("controls.close")}
-        </button>
+        {cancel && (
+          <button type="button" className="modal__close modal__close--start" onClick={onClose}>
+            {t("controls.cancel")}
+          </button>
+        )}
+        {!largeTitle && (
+          <h2 id={`${id}-title`} className="modal__title">
+            {title}
+          </h2>
+        )}
+        {!cancel && (
+          <button type="button" className="modal__close" onClick={onClose}>
+            {t("controls.close")}
+          </button>
+        )}
       </div>
-      <div className="modal__body">{children}</div>
+      <div className="modal__body">
+        {largeTitle && (
+          <h2 id={`${id}-title`} className="modal__large-title t-1">
+            {title}
+          </h2>
+        )}
+        {children}
+      </div>
     </Dialog>
   );
 }

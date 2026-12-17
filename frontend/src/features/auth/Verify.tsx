@@ -54,20 +54,21 @@ export function Verify() {
   }, [attempt]);
 
   return (
-    <AuthLayout title={t(failure === null ? "verify.heading" : "sign_in.heading")}>
+    <AuthLayout>
       {failure === "link" && (
-        <ErrorState
-          title={t("verify.failed_heading")}
-          body={t("verify.failed_body")}
-          action={
-            <Link to="/sign-in" className={buttonClass("primary")}>
-              {t("verify.new_link")}
-            </Link>
-          }
-        />
+        <>
+          <h1 className="auth__title t-large">{t("verify.failed_heading")}</h1>
+          <p className="auth__message auth__message--last">{t("verify.failed_body")}</p>
+          <Link to="/sign-in" className={buttonClass("primary", "regular", true)}>
+            {t("verify.new_link")}
+          </Link>
+        </>
       )}
       {(failure === "network" || failure === "rate_limited") && (
         <ErrorState
+          whole
+          headingLevel={1}
+          title={t(failure === "network" ? "errors.offline_title" : "errors.heading")}
           body={t(failure === "network" ? "errors.network" : "errors.rate_limited")}
           onRetry={() => {
             setFailure(null);
@@ -76,9 +77,10 @@ export function Verify() {
         />
       )}
       {failure === null && (
-        <p className="mute" role="status">
-          {t("app.loading")}
-        </p>
+        // "Signing you in" (spec §8): the sign-in layout with the plate and one line.
+        <div role="status">
+          <h1 className="auth__title t-large">{t("verify.heading")}</h1>
+        </div>
       )}
     </AuthLayout>
   );

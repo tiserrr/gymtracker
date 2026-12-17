@@ -18,19 +18,21 @@
   "sign_in": {
     "title": "One thing at a time.",
     "intro": "Plan your training, log each set at the gym, and see what changed since last time.",
-    "heading": "Sign in",
     "google": "Continue with Google",
     "or_email": "Or get a sign-in link by email. No password needed.",
     "email_label": "Email",
     "email_submit": "Email me a sign-in link",
     "demo": "Try the demo",
-    "demo_note": "A private copy with invented training history. It is deleted after 24 hours.",
+    "demo_note": "The demo is a private copy with invented history. It is deleted after 24 hours.",
     "privacy": "Privacy",
     "failed": {
       "access_denied": "Google sign-in was cancelled. Try again or use your email.",
       "sign_in_failed": "Signing in did not work. Try again or use your email."
     },
-    "by_email": "Get a sign-in link by email. No password needed."
+    "by_email": "Get a sign-in link by email. No password needed.",
+    "email_placeholder": "name@example.com",
+    "plate_top": "One thing at a time",
+    "plate_bottom": "20 kg"
   },
   "check_email": {
     "heading": "Check your email",
@@ -46,20 +48,18 @@
   },
   "onboarding": {
     "heading": "Before you start",
-    "intro": "Three choices, all of which you can change later in Settings.",
-    "terms_heading": "Terms",
+    "intro": "You can change all of this later in Settings.",
     "terms_label": "I accept the terms and the privacy notice",
-    "terms_read": "Read the privacy notice (opens in a new tab)",
+    "terms_read": "Read the privacy notice",
     "terms_required": "Accept the terms to continue.",
-    "health_heading": "Pain scores (optional)",
-    "health_label": "Let me log pain scores with my sets",
-    "health_body": "A pain score from 0 to 10 is health data. It is stored only for you and used to hold back weight increases when something hurts. You can turn this off in Settings at any time, which deletes the scores.",
+    "health_label": "Log pain scores",
+    "health_body": "Optional. A score from 0 to 10 is health data. It is stored only for you and holds back weight increases when something hurts. Turning it off deletes the scores.",
     "units_heading": "Weights in",
     "units_kg": "kg",
     "units_lb": "lb",
-    "timezone_label": "Time zone",
-    "timezone_hint": "Decides which day's workout is today. Detected from this device.",
-    "submit": "Continue"
+    "timezone_hint": "Decides which day's workout is today",
+    "submit": "Continue",
+    "terms_new_tab": " (opens in a new tab)"
   },
   "demo_banner": {
     "text": "This is a demo with invented data.",
@@ -72,12 +72,10 @@
     "agents": "Connect your own AI assistant to plan and adjust workouts with you."
   },
   "settings": {
-    "signed_in_as": "Signed in as {{email}}",
+    "signed_in_as": "Signed in as",
     "units_heading": "Weights in",
     "timezone_label": "Time zone",
-    "timezone_hint": "Decides which day's workout is today.",
     "increments_heading": "Weight steps",
-    "increments_hint": "The smallest step for each kind of equipment, in kg. In pounds, steps of 2.5 kg and more become 5 lb and smaller ones 2.5 lb.",
     "equipment": {
       "barbell": "Barbell",
       "dumbbell": "Dumbbells",
@@ -90,14 +88,9 @@
     "seconds_per_rep": "Seconds per rep",
     "setup_s": "Setup per exercise",
     "seconds_unit": "s",
-    "save": "Save settings",
     "saved": "Settings saved.",
     "save_failed": "Could not save your settings. Check your connection and try again.",
-    "consent_heading": "Pain scores",
-    "consent_on": "You log pain scores with your sets. A pain score is health data: it is stored only for you and holds back weight increases when something hurts.",
-    "consent_off": "Pain scores are off. Turn them on to log how much a set hurt, from 0 to 10; weight increases then wait when something hurts.",
-    "consent_give": "Allow pain scores",
-    "consent_withdraw": "Withdraw consent",
+    "consent_heading": "Health data",
     "withdraw_question": "Withdraw consent to pain scores?",
     "withdraw_warning": "Your pain scores will be deleted, here and on the server. This cannot be undone.",
     "withdraw_keep": "Keep pain scores",
@@ -105,16 +98,18 @@
     "consent_failed": "That did not work. Check your connection and try again.",
     "consent_demo": "The demo keeps its invented pain scores, so this cannot be changed here.",
     "export_heading": "Your data",
-    "export_body": "Everything GymTracker holds about you, as one JSON file.",
     "export_button": "Download my data",
     "export_demo": "The demo has nothing of yours to download.",
     "delete_heading": "Delete my account",
-    "delete_body": "Deletes your account and everything in it (plans, workouts, sets and pain scores) on the server and on this device. This cannot be undone.",
+    "delete_body": "Deletes your account and everything in it: plans, workouts, sets and pain scores, on the server and on this device. This cannot be undone.",
     "delete_label": "Type your email address to confirm",
     "delete_button": "Delete my account",
     "delete_failed": "Could not delete your account. Check your connection and try again.",
     "account_heading": "Account",
-    "privacy_link": "How your data is handled"
+    "privacy_link": "How your data is handled",
+    "training_heading": "Training",
+    "consent_label": "Pain scores",
+    "consent_hint": "Stored only for you. They hold back weight increases when something hurts. Turning this off deletes the scores."
   },
   "privacy": {
     "heading": "Privacy",
@@ -140,7 +135,9 @@
     "more": "More {{label}}"
   },
   "controls": {
-    "close": "Close"
+    "close": "Close",
+    "cancel": "Cancel",
+    "back": "Back"
   },
   "change": {
     "first_time": "First time: pick a comfortable weight",
@@ -160,7 +157,9 @@
     "invalid_email": "Enter an email address like name@example.com.",
     "demo_busy": "The demo is full right now. Try again in a while.",
     "unknown": "That did not work. Try again in a moment.",
-    "not_found": "There is nothing at this address"
+    "not_found": "There is nothing at this address",
+    "offline_title": "Could not reach GymTracker",
+    "offline_body": "Check your connection and try again. Workouts you log now are kept on this phone."
   },
   "figures": {
     "weight_reps": "{{weight}} × {{reps}}",
@@ -634,6 +633,7 @@
       "medicine_ball": "Medicine ball",
       "none": "None",
       "other": "Other"
-    }
+    },
+    "details_heading": "Details"
   }
 }

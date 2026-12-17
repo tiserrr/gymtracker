@@ -5,6 +5,8 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/controls.css";
 import "./styles/shell.css";
+import "./styles/account.css";
+import "./styles/exercises.css";
 import "./i18n";
 
 import { StrictMode } from "react";

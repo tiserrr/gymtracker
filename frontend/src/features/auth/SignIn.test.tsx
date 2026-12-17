@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { json, renderScreen, stubFetch } from "../../test/render";
+import { expectInOrder, json, renderScreen, stubFetch } from "../../test/render";
 import { SignIn } from "./SignIn";
 
 test("asking for a link shows the same message whether or not the account exists", async () => {
@@ -55,4 +55,27 @@ test("any other refused Google sign-in gets the general message", async () => {
   renderScreen(<SignIn />, "/sign-in", "/sign-in?error=sign_in_failed");
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Signing in did not work.");
+});
+
+test("reads as its picture: logo, headline, Google, email, demo, privacy", async () => {
+  stubFetch({ "GET /api/v1/auth/providers": () => json({ google: true, demo: true }) });
+  renderScreen(<SignIn />, "/sign-in");
+
+  const google = await screen.findByRole("link", { name: "Continue with Google" });
+  expectInOrder(
+    screen.getByRole("img", { name: "GymTracker" }),
+    screen.getByRole("heading", { level: 1, name: "One thing at a time." }),
+    screen.getByText(/^Plan your training, log each set/),
+    google,
+    screen.getByText("Or get a sign-in link by email. No password needed."),
+    screen.getByLabelText("Email"),
+    screen.getByRole("button", { name: "Email me a sign-in link" }),
+    screen.getByRole("button", { name: "Try the demo" }),
+    screen.getByRole("link", { name: "Privacy" }),
+    screen.getByText("The demo is a private copy with invented history. It is deleted after 24 hours."),
+  );
+  // One primary button: the email link. Google is secondary.
+  expect(screen.getByRole("button", { name: "Email me a sign-in link" })).toHaveClass("button--primary");
+  expect(google).toHaveClass("button--secondary");
+  expect(screen.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
 });

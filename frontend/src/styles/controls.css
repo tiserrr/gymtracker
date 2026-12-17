@@ -493,6 +493,25 @@
   cursor: pointer;
 }
 
+/* "Cancel" at the start of the bar, for a sheet that creates or deletes (15/20, 500). */
+.modal__close--start {
+  grid-column: 1;
+  justify-self: start;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.modal__large-title {
+  margin-bottom: var(--space-2);
+}
+
+/* A full sheet: its content takes the height, so its button can sit at the foot. */
+.modal--full .modal__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
 @keyframes modal-rise {
   from {
     transform: translateY(100%);
@@ -707,11 +726,14 @@
 
 .form-field {
   display: grid;
-  gap: var(--space-2);
+  gap: 6px;
 }
 
+/* Labels as in the pictures: 15/20, 500. */
 .form-field__label {
-  font-size: 1.0625rem;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.25rem;
 }
 
 .form-field__input {
@@ -777,4 +799,33 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-3);
+}
+
+/* The whole screen failed (no-connection-phone): the message alone, in the middle of the screen,
+   with Title 1 and one primary "Try again". */
+.frame--whole {
+  justify-content: center;
+}
+
+.state--whole {
+  max-width: 600px;
+  padding: 0;
+}
+
+/* Title 1: the state's own title size would win over the type class. */
+.state--whole .state__title {
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  letter-spacing: -0.015em;
+}
+
+.state--whole .state__body {
+  margin-bottom: var(--space-2);
+  color: var(--ink-2);
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.state--whole .state__action {
+  margin-top: 0;
 }

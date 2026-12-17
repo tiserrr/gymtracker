@@ -1,0 +1,329 @@
+/* Exercise screens: the library, one exercise and creating one (spec §7; pictures
+   exercises-*, exercise-*, create-exercise-phone). Values the spec leaves open come from
+   `docs/design/redesign/source/ui.css` and `more.js`. */
+
+/* ---- Photos (spec §2.7): black and white squares, radius 10; a metal disc without one. */
+
+.photo {
+  display: block;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--radius-row);
+  background: var(--fill);
+}
+
+.photo__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  filter: grayscale(1) contrast(0.92) brightness(1.06);
+}
+
+.photo--disc {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #eceef0, #a4a8ad 62%, #7b8086);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 18%);
+  color: #1a1c1e;
+  font-family: var(--font-plate);
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* ---- The library: search, the muscle strip, the rows. */
+
+/* The search sits 10 under the title, as in the pictures. */
+.library-tools {
+  margin-top: -10px;
+}
+
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  margin-bottom: var(--space-2);
+  padding: 0 var(--space-3);
+  border-radius: 18px;
+  background: var(--fill);
+  color: var(--ink-2);
+  cursor: text;
+}
+
+/* A 44 px target on a 36 px field. */
+.search::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+
+.search .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.search__input {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  outline: none;
+}
+
+.search__input::placeholder {
+  color: var(--ink-2);
+}
+
+.search__input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+.search:has(.search__input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.library-tools .segments--scroll {
+  margin-bottom: var(--space-3);
+}
+
+.exercise-rows,
+.exercise__instead {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exercise-rows li,
+.exercise__instead li {
+  position: relative;
+}
+
+/* Hairlines start at the name, past the 44 px photo. */
+.exercise-rows li + li::before,
+.exercise__instead li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 58px;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.exercise-rows .row,
+.exercise__instead .row {
+  gap: 14px;
+  min-height: 64px;
+}
+
+.exercise-rows .row__title,
+.exercise__instead .row__title {
+  font-weight: 500;
+}
+
+.exercise-rows .row__trailing .icon,
+.exercise__instead .row__trailing .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.exercise-rows__none {
+  padding: var(--space-6) 0;
+  color: var(--ink-2);
+}
+
+/* ---- One exercise: photos, progress, then cues, how to, details and what instead. */
+
+.exercise__photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+
+.exercise__part {
+  margin-top: var(--space-8);
+}
+
+.exercise__part-body {
+  margin-top: 14px;
+}
+
+.exercise__cues {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exercise__cues li,
+.exercise__details > div {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 0;
+}
+
+.exercise__cues li + li,
+.exercise__details > div + div {
+  border-top: 0.5px solid var(--separator);
+}
+
+.exercise__steps {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 22px;
+  line-height: 1.375rem;
+}
+
+.exercise__details {
+  margin: 0;
+}
+
+.exercise__details > div {
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.exercise__details dd {
+  margin: 0;
+  color: var(--ink-2);
+  text-align: right;
+}
+
+.exercise__note {
+  margin-top: var(--space-2);
+  color: var(--ink-2);
+}
+
+/* ---- Create an exercise: the fields, one side, the button at the foot. */
+
+.create-exercise {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.create-exercise__intro {
+  margin-bottom: var(--space-4);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.create-exercise .form-field {
+  margin-bottom: var(--space-4);
+}
+
+.create-exercise__go {
+  margin-top: auto;
+}
+
+.create-exercise .switch-row {
+  margin-bottom: var(--space-6);
+}
+
+/* A native select with a chevron: the phone opens its own wheel. */
+.select {
+  position: relative;
+  display: block;
+}
+
+.select__input {
+  padding-right: 44px;
+  appearance: none;
+}
+
+.select .icon {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+@media (min-width: 1100px) {
+  .library-tools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-5);
+    margin: 14px 0 18px;
+  }
+
+  .search {
+    flex: none;
+    width: 300px;
+    margin: 0;
+  }
+
+  .search__input {
+    font-size: 0.9375rem;
+  }
+
+  .library-tools .segments--scroll {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* Two columns, filled down the first, then the second (rows set by the screen). */
+  .exercise-rows {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-auto-flow: column;
+    column-gap: 50px;
+  }
+
+  .exercise-rows .exercise-rows__top::before {
+    display: none;
+  }
+
+  /* Progress on the left, the photos and the rest on the right. */
+  .exercise {
+    display: grid;
+    grid-template-columns: minmax(0, 600px) minmax(0, 1fr);
+    grid-template-areas:
+      "progress photos"
+      "progress about";
+    grid-template-rows: auto 1fr;
+    column-gap: 70px;
+    align-items: start;
+  }
+
+  .exercise__photos {
+    grid-area: photos;
+    margin-bottom: 0;
+  }
+
+  .exercise__progress {
+    grid-area: progress;
+  }
+
+  .exercise__about {
+    grid-area: about;
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+  }
+
+  .exercise__photos + .exercise__progress + .exercise__about > .exercise__part:first-child {
+    margin-top: var(--space-8);
+  }
+
+  .exercise__about > .exercise__part:first-child {
+    margin-top: 0;
+  }
+}

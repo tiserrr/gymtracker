@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
-import { AuthLayout } from "../auth/AuthLayout";
 
 // Heading and text pairs, in reading order. The wording matches docs/privacy/dpia.md (reviewed
 // in stage 1 Task 21); every statement must stay true of the code and the hosting.
@@ -17,23 +16,26 @@ const SECTIONS = [
 
 /**
  * The privacy notice (spec §11): what is stored, why, the lawful basis, retention, where it is
- * hosted and how to export or delete. Public, so it can be read before signing up.
+ * hosted and how to export or delete. Public, so it can be read before signing up. One column,
+ * at most 680 wide, the title and Title 3 headings (spec §8).
  */
 export function PrivacyPage() {
   const { t } = useTranslation();
   return (
-    <AuthLayout title={t("privacy.heading")} lead={t("privacy.intro")}>
+    <main className="privacy">
+      <h1 className="t-large">{t("privacy.heading")}</h1>
+      <p className="privacy__lead">{t("privacy.intro")}</p>
       {SECTIONS.map(([heading, body]) => (
-        <section key={heading} className="auth__section">
-          <h2 className="auth__subheading">{t(heading)}</h2>
+        <section key={heading} className="privacy__section">
+          <h2 className="t-3">{t(heading)}</h2>
           <p>{t(body)}</p>
         </section>
       ))}
-      <p>
+      <p className="privacy__back">
         <Link to="/" className="auth__link">
           {t("privacy.back")}
         </Link>
       </p>
-    </AuthLayout>
+    </main>
   );
 }

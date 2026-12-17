@@ -60,8 +60,7 @@ test("a demo's main lift: chart, table, keyboard and pounds", async ({ page }) =
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   await expectNoAxeViolations(page);
-  await page.getByRole("radio", { name: "lb" }).check();
-  await page.getByRole("button", { name: "Save settings" }).click();
+  await page.getByRole("radio", { name: "lb" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Settings saved." })).toBeVisible();
 
   // The chart now speaks pounds.

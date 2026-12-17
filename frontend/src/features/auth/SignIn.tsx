@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { providersQuery, startDemo, startEmailSignIn } from "../../api/queries";
 import { Button, buttonClass } from "../../components/Button";
 import { Field } from "../../components/Field";
+import { Icon } from "../../components/Icon";
 import { AuthLayout } from "./AuthLayout";
 import { CheckEmail } from "./CheckEmail";
 import { signInErrorKey } from "./errorMessage";
@@ -51,7 +52,7 @@ export function SignIn() {
   const googleFailure = googleFailureKey(search.error);
 
   return (
-    <AuthLayout title={t("sign_in.title")} lead={t("sign_in.intro")}>
+    <AuthLayout>
       {sentTo ? (
         <CheckEmail
           email={sentTo}
@@ -61,10 +62,9 @@ export function SignIn() {
           }}
         />
       ) : (
-        <section className="auth__section" aria-labelledby="sign-in-heading">
-          <h2 id="sign-in-heading" className="auth__heading">
-            {t("sign_in.heading")}
-          </h2>
+        <>
+          <h1 className="auth__title t-large">{t("sign_in.title")}</h1>
+          <p className="auth__lead">{t("sign_in.intro")}</p>
           {googleFailure && (
             <p className="auth__notice" role="alert">
               {t(googleFailure)}
@@ -76,7 +76,7 @@ export function SignIn() {
             </a>
           )}
           <form className="auth__form" onSubmit={submit}>
-            <p className="mute">
+            <p className="auth__or">
               {t(providers.data?.google ? "sign_in.or_email" : "sign_in.by_email")}
             </p>
             <Field
@@ -84,6 +84,7 @@ export function SignIn() {
               type="email"
               name="email"
               autoComplete="email"
+              placeholder={t("sign_in.email_placeholder")}
               required
               value={email}
               onChange={(event) => setEmail(event.target.value)}
@@ -93,26 +94,30 @@ export function SignIn() {
               {t("sign_in.email_submit")}
             </Button>
           </form>
-        </section>
-      )}
-      {providers.data?.demo && (
-        <section className="auth__demo" aria-label={t("sign_in.demo")}>
-          <Button variant="secondary" busy={demo.isPending} onClick={() => demo.mutate()}>
-            {t("sign_in.demo")}
-          </Button>
-          <p className="mute auth__small">{t("sign_in.demo_note")}</p>
+          <div className="auth__links">
+            {providers.data?.demo && (
+              <button
+                type="button"
+                className="auth__link"
+                aria-busy={demo.isPending || undefined}
+                onClick={() => !demo.isPending && demo.mutate()}
+              >
+                {t("sign_in.demo")}
+                <Icon name="chevron-right" />
+              </button>
+            )}
+            <Link to="/privacy" className="auth__link auth__link--end">
+              {t("sign_in.privacy")}
+            </Link>
+          </div>
+          {providers.data?.demo && <p className="auth__note">{t("sign_in.demo_note")}</p>}
           {demo.isError && (
             <p className="auth__notice" role="alert">
               {t(signInErrorKey(demo.error))}
             </p>
           )}
-        </section>
+        </>
       )}
-      <p className="auth__small">
-        <Link to="/privacy" className="auth__link">
-          {t("sign_in.privacy")}
-        </Link>
-      </p>
     </AuthLayout>
   );
 }

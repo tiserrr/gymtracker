@@ -228,136 +228,6 @@ select {
   padding: var(--space-8) var(--space-6);
 }
 
-/* ---- Signed-out screens and onboarding. */
-
-.auth {
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-}
-
-.auth__brand {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-  text-decoration: none;
-}
-
-.auth__words {
-  margin-top: var(--space-8);
-}
-
-.auth__sheet {
-  flex: 1;
-}
-
-.auth__panel {
-  display: grid;
-  gap: var(--space-6);
-  max-width: 420px;
-}
-
-.auth__section {
-  display: grid;
-  gap: var(--space-4);
-}
-
-.auth__heading {
-  font-size: var(--text-3xl);
-  font-weight: var(--weight-bold);
-  letter-spacing: -0.01em;
-}
-
-.auth__subheading {
-  font-size: var(--text-lg);
-  font-weight: var(--weight-bold);
-  padding: 0;
-}
-
-.auth__form {
-  display: grid;
-  gap: var(--space-4);
-}
-
-.auth__demo {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-1);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--line);
-}
-
-.auth__small {
-  font-size: var(--text-sm);
-}
-
-.auth__link {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-  text-underline-offset: 3px;
-}
-
-.auth__notice {
-  background: var(--warn-bg);
-  border-radius: var(--radius-md);
-  padding: 11px 14px;
-}
-
-.onboarding {
-  gap: var(--space-6);
-}
-
-.onboarding__group {
-  display: grid;
-  gap: var(--space-2);
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
-
-.onboarding__explain {
-  margin-left: 36px; /* under the checkbox label, past the box */
-}
-
-@media (min-width: 900px) {
-  .auth {
-    display: grid;
-    grid-template-columns: minmax(360px, 5fr) 6fr;
-  }
-
-  .auth__field {
-    position: sticky;
-    top: 0;
-    height: 100dvh;
-    display: flex;
-    flex-direction: column;
-    padding: var(--space-8) 48px 56px;
-  }
-
-  .auth__words {
-    margin-top: auto;
-  }
-
-  .auth__field .field__title {
-    font-size: 3.5rem;
-    max-width: 12ch;
-  }
-
-  .auth__sheet {
-    margin-top: 0;
-    border-radius: 0;
-    display: flex;
-    align-items: center;
-    padding: 56px 64px;
-  }
-
-  .auth__panel {
-    width: 100%;
-  }
-}
-
 /* ---- Workout (mockup phone-core-screens.html, Lift and Rest): a field saying what to do now,
    the sets sheet, and the next exercise tucked underneath. The bottom bar steps aside. */
 
@@ -1953,14 +1823,6 @@ select {
   letter-spacing: -0.01em;
 }
 
-/* A warning stated before an action that deletes something. */
-.warning-box {
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--warn-bg);
-  line-height: 1.5;
-}
-
 /* A row of pressed / not pressed buttons (measure, side): dusk when chosen, as on the mockup. */
 .switch-group {
   display: flex;
@@ -2266,8 +2128,7 @@ select {
 }
 
 .trained__link,
-.recent__row,
-.exercises__link {
+.recent__row {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2279,161 +2140,25 @@ select {
 }
 
 .trained__link > span:first-child,
-.recent__row > span:first-child,
-.exercises__link {
+.recent__row > span:first-child {
   display: grid;
 }
 
-.exercises__link {
-  justify-content: start;
-  gap: 2px;
-}
-
 .trained__link b,
-.recent__row b,
-.exercises__link b {
+.recent__row b {
   font-weight: var(--weight-medium);
 }
 
 .trained__link small,
-.recent__row small,
-.exercises__link .mute {
+.recent__row small {
   font-size: var(--text-sm);
 }
 
-.trained__link:hover,
-.exercises__link:hover {
+.trained__link:hover {
   background: var(--hover);
 }
 
-/* ---- Exercise library (/exercises) and one exercise (/exercises/$slug). */
-
-.exercises {
-  max-width: 720px;
-}
-
-.exercises__tools {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.exercises__tools .button {
-  min-height: var(--target);
-  font-size: var(--text-md);
-}
-
-.exercises__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.exercise {
-  display: grid;
-  gap: var(--space-8);
-}
-
-.exercise__about {
-  display: grid;
-  gap: var(--space-5);
-  align-content: start;
-}
-
-.exercise__facts {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-}
-
-.exercise__facts div {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-4);
-}
-
-.exercise__facts dt {
-  color: var(--mute);
-}
-
-.exercise__facts dd {
-  margin: 0;
-  text-align: right;
-}
-
-.exercise__pictures {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-2);
-}
-
-.exercise__pictures img {
-  width: 100%;
-  border-radius: var(--radius-md);
-  background: var(--soft);
-}
-
-.exercise__list,
-.exercise__subs {
-  margin: var(--space-2) 0 0;
-  padding-left: 1.25em;
-  display: grid;
-  gap: var(--space-2);
-  line-height: 1.5;
-}
-
-.exercise__subs {
-  padding: 0;
-  list-style: none;
-}
-
-/* ---- Settings. */
-
-.settings {
-  display: grid;
-  gap: var(--space-8);
-  max-width: 640px;
-}
-
-.settings__section,
-.settings__form {
-  display: grid;
-  gap: var(--space-4);
-  justify-items: stretch;
-}
-
-.settings__section > .button,
-.settings__section > a.button {
-  justify-self: start;
-}
-
-.settings__group {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.settings__group legend {
-  margin-bottom: var(--space-2);
-}
-
-.settings__row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--space-3);
-  align-items: center;
-  min-height: var(--target);
-}
-
-.settings__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
+/* A text link on the progress screen. */
 .settings__link {
   display: inline-flex;
   align-items: center;
@@ -2447,16 +2172,6 @@ select {
   .progress-overview {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
-  }
-
-  .exercise {
-    grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
-    align-items: start;
-  }
-
-  .exercise__about {
-    padding-left: var(--space-6);
-    border-left: 1px solid var(--line);
   }
 }
 
