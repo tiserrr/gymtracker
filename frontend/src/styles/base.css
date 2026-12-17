@@ -92,6 +92,7 @@ select {
 
 .field__top {
   display: flex;
+  flex-wrap: wrap; /* large text: the links go under the name rather than off the screen */
   justify-content: space-between;
   align-items: center;
   gap: var(--space-4);
@@ -321,7 +322,8 @@ select {
 }
 
 .workout__clock {
-  font-size: var(--text-clock);
+  /* With large text the clock grows only as far as the phone is wide (29vw is 108 px at 375). */
+  font-size: min(var(--text-clock), 29vw);
   font-weight: var(--weight-medium);
   letter-spacing: -0.06em;
   line-height: 1;
@@ -569,8 +571,9 @@ select {
   color: var(--error);
 }
 
-/* Desktop: the field on the left, sets and what comes next on the right. */
-@media (min-width: 900px) {
+/* Desktop: the field on the left, sets and what comes next on the right. From 1100 px, where
+   the desktop layout starts (spec §2.3): from 900 the menu leaves too little room for both. */
+@media (min-width: 1100px) {
   .workout {
     display: grid;
     grid-template-columns: minmax(380px, 1fr) minmax(380px, 460px);
@@ -647,6 +650,7 @@ select {
 
 .plan-editor__links {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
@@ -697,6 +701,7 @@ select {
 
 .plan-editor__heading {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
   gap: var(--space-4);
@@ -1181,6 +1186,7 @@ select {
 .plan-list__row,
 .history__row {
   display: flex;
+  flex-wrap: wrap; /* large text: the buttons go under the name */
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
@@ -1203,6 +1209,7 @@ select {
 .plan-list__actions {
   display: flex;
   flex: none;
+  margin-left: auto;
   align-items: center;
   gap: var(--space-3);
 }

@@ -327,6 +327,7 @@
 .stepper__value {
   display: flex;
   flex: 1;
+  flex-wrap: wrap; /* large text: the unit goes under the figure */
   align-items: baseline;
   justify-content: center;
   gap: var(--space-2);
@@ -341,9 +342,11 @@
   border-radius: var(--radius-row);
   background: transparent;
   color: inherit;
-  font-size: 3.5rem;
+  /* Figure 56/64; with large text it grows, but only as far as a small phone leaves room
+     beside the two buttons (18vw is 67 px at 375 wide, more than 56 at normal size). */
+  font-size: min(3.5rem, 18vw);
   font-weight: 600;
-  line-height: 4rem;
+  line-height: min(4rem, 20.5vw);
   letter-spacing: -0.02em;
   text-align: center;
   font-variant-numeric: tabular-nums;

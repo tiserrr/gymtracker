@@ -122,11 +122,9 @@
   color: var(--ink-2);
 }
 
-/* A lighter line (Today's week line): under the subtitle on the phone. */
+/* A lighter line (Today's week line): under the subtitle on the phone, at its size. */
 .frame__aside {
   color: var(--ink-2);
-  font-size: 0.9375rem; /* desktop body 15/20 */
-  line-height: 1.25rem;
 }
 
 .frame__body {
@@ -367,6 +365,8 @@
     grid-area: 1 / 2;
     justify-self: end;
     text-align: end;
+    font-size: 0.9375rem; /* desktop body 15/20 */
+    line-height: 1.25rem;
   }
 
   .frame__subtitle {
