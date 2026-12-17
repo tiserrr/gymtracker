@@ -76,6 +76,8 @@ export default defineConfig(({ mode }) => ({
         // "src/training/week.ts": { lines: 100, branches: 100 },
         "src/features/today/weekLine.ts": { lines: 100, branches: 100 },
         "src/offline/upgrade.ts": { lines: 100, branches: 100 },
+        "src/lib/plates.ts": { lines: 100, branches: 100 },
+        "src/lib/bests.ts": { lines: 100, branches: 100 },
       },
     },
   },

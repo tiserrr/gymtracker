@@ -28,7 +28,8 @@
    ],
    "next": "90",
    "base": "80",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "10"
   },
   {
    "name": "row 1: e-z curl bar kg",
@@ -57,7 +58,8 @@
    ],
    "next": "60",
    "base": "50",
-   "fraction": "0.5"
+   "fraction": "0.5",
+   "to_go": "5"
   },
   {
    "name": "row 1: machine kg",
@@ -86,7 +88,8 @@
    ],
    "next": "80",
    "base": "70",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "10"
   },
   {
    "name": "row 1: cable kg",
@@ -116,7 +119,8 @@
    ],
    "next": "50",
    "base": "40",
-   "fraction": "0.25"
+   "fraction": "0.25",
+   "to_go": "7.5"
   },
   {
    "name": "row 1: other kg",
@@ -145,7 +149,8 @@
    ],
    "next": "40",
    "base": "30",
-   "fraction": "0.1"
+   "fraction": "0.1",
+   "to_go": "9"
   },
   {
    "name": "row 1: cable lb, a plate every 20",
@@ -175,7 +180,8 @@
    ],
    "next": "180",
    "base": "160",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "20"
   },
   {
    "name": "row 2: dumbbell 8 to 10 kg",
@@ -204,7 +210,8 @@
    ],
    "next": "15",
    "base": "10",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "5"
   },
   {
    "name": "row 2: kettlebell 4 to 20 kg, every 2 up to 10 then every 5",
@@ -237,7 +244,8 @@
    ],
    "next": "25",
    "base": "20",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "5"
   },
   {
    "name": "row 2: dumbbell lb 20 to 45",
@@ -268,7 +276,8 @@
    ],
    "next": "55",
    "base": "45",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "10"
   },
   {
    "name": "row 2: dumbbell lb start 22.5, best 25",
@@ -297,7 +306,8 @@
    ],
    "next": "35",
    "base": "25",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "10"
   },
   {
    "name": "row 3: body only with 10 kg has no plates",
@@ -324,7 +334,8 @@
    "won": [],
    "next": null,
    "base": null,
-   "fraction": null
+   "fraction": null,
+   "to_go": null
   },
   {
    "name": "row 3: bands have no plates",
@@ -351,7 +362,8 @@
    "won": [],
    "next": null,
    "base": null,
-   "fraction": null
+   "fraction": null,
+   "to_go": null
   },
   {
    "name": "row 3: foam roll has no plates",
@@ -378,7 +390,8 @@
    "won": [],
    "next": null,
    "base": null,
-   "fraction": null
+   "fraction": null,
+   "to_go": null
   },
   {
    "name": "row 3: medicine ball has no plates",
@@ -405,7 +418,8 @@
    "won": [],
    "next": null,
    "base": null,
-   "fraction": null
+   "fraction": null,
+   "to_go": null
   },
   {
    "name": "row 3: exercise ball has no plates",
@@ -432,7 +446,8 @@
    "won": [],
    "next": null,
    "base": null,
-   "fraction": null
+   "fraction": null,
+   "to_go": null
   },
   {
    "name": "row 4: start 62.5, best 75, the 60 is not shown",
@@ -461,7 +476,8 @@
    ],
    "next": "80",
    "base": "70",
-   "fraction": "0.5"
+   "fraction": "0.5",
+   "to_go": "5"
   },
   {
    "name": "row 5: a start exactly on a plate does not win it",
@@ -488,7 +504,8 @@
    "won": [],
    "next": "70",
    "base": "60",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "10"
   },
   {
    "name": "row 6: best 79.5 is not the 80",
@@ -517,7 +534,8 @@
    ],
    "next": "80",
    "base": "70",
-   "fraction": "0.95"
+   "fraction": "0.95",
+   "to_go": "0.5"
   },
   {
    "name": "row 6: best 80 is the 80",
@@ -547,7 +565,8 @@
    ],
    "next": "90",
    "base": "80",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "10"
   },
   {
    "name": "row 6: best exactly 79.999 kg shows 79.999 and does not win the 80",
@@ -576,7 +595,8 @@
    ],
    "next": "80",
    "base": "70",
-   "fraction": "0.9999"
+   "fraction": "0.9999",
+   "to_go": "0.001"
   },
   {
    "name": "row 7: one set wins several, 62.5 to 85",
@@ -606,7 +626,8 @@
    ],
    "next": "90",
    "base": "80",
-   "fraction": "0.5"
+   "fraction": "0.5",
+   "to_go": "5"
   },
   {
    "name": "row 9: before the first plate the base is the start",
@@ -633,7 +654,8 @@
    "won": [],
    "next": "70",
    "base": "62.5",
-   "fraction": "0.3333"
+   "fraction": "0.3333",
+   "to_go": "5"
   },
   {
    "name": "row 10: right 22, left 20 gives best 20",
@@ -658,7 +680,8 @@
    "won": [],
    "next": "25",
    "base": "20",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "5"
   },
   {
    "name": "row 10: the plate comes when the left reaches it",
@@ -695,7 +718,8 @@
    "won": [],
    "next": "25",
    "base": "20",
-   "fraction": "0.4"
+   "fraction": "0.4",
+   "to_go": "3"
   },
   {
    "name": "row 10: both sides at 25 wins the 25",
@@ -734,7 +758,8 @@
    ],
    "next": "30",
    "base": "25",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "5"
   },
   {
    "name": "row 10: a set without a side counts for both",
@@ -770,7 +795,8 @@
    ],
    "next": "80",
    "base": "70",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "10"
   },
   {
    "name": "row 10: a set without a side, the other side not yet there",
@@ -797,7 +823,8 @@
    "won": [],
    "next": "70",
    "base": "60",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "10"
   },
   {
    "name": "row 11: only one side in the first workout has no start",
@@ -817,7 +844,8 @@
    "won": [],
    "next": null,
    "base": null,
-   "fraction": null
+   "fraction": null,
+   "to_go": null
   },
   {
    "name": "row 11: the start waits for both sides",
@@ -844,7 +872,8 @@
    "won": [],
    "next": "25",
    "base": "20",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "5"
   },
   {
    "name": "row 13: a set with 0 reps is ignored",
@@ -871,7 +900,8 @@
    "won": [],
    "next": "70",
    "base": "60",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "10"
   },
   {
    "name": "row 18: barbell lb, 135 to 160",
@@ -901,7 +931,8 @@
    ],
    "next": "180",
    "base": "160",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "20"
   },
   {
    "name": "row 18: 100 kg is 220.5 lb, shown in kg",
@@ -934,7 +965,8 @@
    ],
    "next": "110",
    "base": "100",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "10"
   },
   {
    "name": "row 18: 100 kg is 220.5 lb, shown in lb",
@@ -967,7 +999,8 @@
    ],
    "next": "240",
    "base": "220",
-   "fraction": "0.025"
+   "fraction": "0.025",
+   "to_go": "19.5"
   },
   {
    "name": "only 62.5 x 5 once",
@@ -987,7 +1020,8 @@
    "won": [],
    "next": "70",
    "base": "62.5",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "7.5"
   },
   {
    "name": "no finished session",
@@ -999,7 +1033,8 @@
    "won": [],
    "next": null,
    "base": null,
-   "fraction": null
+   "fraction": null,
+   "to_go": null
   },
   {
    "name": "first session without weight, second 60",
@@ -1026,7 +1061,8 @@
    "won": [],
    "next": "70",
    "base": "60",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "10"
   },
   {
    "name": "best drops later, 80 then 70",
@@ -1063,7 +1099,8 @@
    ],
    "next": "90",
    "base": "80",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "10"
   }
  ],
  "milestones": [
@@ -1078,7 +1115,8 @@
     "25"
    ],
    "next": "50",
-   "fraction": "0.28"
+   "fraction": "0.28",
+   "to_go": "18"
   },
   {
    "name": "workouts 0",
@@ -1086,7 +1124,8 @@
    "value": "0",
    "won": [],
    "next": "1",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "1"
   },
   {
    "name": "workouts 4",
@@ -1096,7 +1135,8 @@
     "1"
    ],
    "next": "5",
-   "fraction": "0.75"
+   "fraction": "0.75",
+   "to_go": "1"
   },
   {
    "name": "workouts 100",
@@ -1111,7 +1151,8 @@
     "100"
    ],
    "next": "150",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "50"
   },
   {
    "name": "workouts 149",
@@ -1126,7 +1167,8 @@
     "100"
    ],
    "next": "150",
-   "fraction": "0.98"
+   "fraction": "0.98",
+   "to_go": "1"
   },
   {
    "name": "workouts 150",
@@ -1142,7 +1184,8 @@
     "150"
    ],
    "next": "200",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "50"
   },
   {
    "name": "row 16: 163 tonnes",
@@ -1155,7 +1198,8 @@
     "100"
    ],
    "next": "200",
-   "fraction": "0.63"
+   "fraction": "0.63",
+   "to_go": "37"
   },
   {
    "name": "lifted 9.99",
@@ -1163,7 +1207,8 @@
    "value": "9.99",
    "won": [],
    "next": "10",
-   "fraction": "0.999"
+   "fraction": "0.999",
+   "to_go": "0.01"
   },
   {
    "name": "lifted 10",
@@ -1173,7 +1218,8 @@
     "10"
    ],
    "next": "25",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "15"
   },
   {
    "name": "lifted 199.999",
@@ -1186,7 +1232,8 @@
     "100"
    ],
    "next": "200",
-   "fraction": "0.9999"
+   "fraction": "0.9999",
+   "to_go": "0.001"
   },
   {
    "name": "lifted 200",
@@ -1200,7 +1247,8 @@
     "200"
    ],
    "next": "300",
-   "fraction": "0"
+   "fraction": "0",
+   "to_go": "100"
   }
  ],
  "bests": [
@@ -1694,6 +1742,44 @@
     ]
    ],
    "records": []
+  }
+ ],
+ "lifted": [
+  {
+   "name": "just under 10 tonnes rounds up at the 3rd decimal",
+   "volume_kg": "9999.5",
+   "units": "kg",
+   "value": "10"
+  },
+  {
+   "name": "163 tonnes",
+   "volume_kg": "163000",
+   "units": "kg",
+   "value": "163"
+  },
+  {
+   "name": "rounds half up at the 3rd decimal",
+   "volume_kg": "1234.5678",
+   "units": "kg",
+   "value": "1.235"
+  },
+  {
+   "name": "nothing lifted",
+   "volume_kg": "0",
+   "units": "kg",
+   "value": "0"
+  },
+  {
+   "name": "2000 lb is one ton",
+   "volume_kg": "907.18474",
+   "units": "lb",
+   "value": "1"
+  },
+  {
+   "name": "lb tons, rounded at the 3rd decimal",
+   "volume_kg": "12345.678",
+   "units": "lb",
+   "value": "13.609"
   }
  ]
 }

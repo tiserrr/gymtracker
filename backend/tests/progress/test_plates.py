@@ -25,6 +25,7 @@ from gymtracker.progress.plates import (
 ALL = json.loads((Path(__file__).parents[3] / "fixtures" / "plate-cases.json").read_text("utf-8"))
 WEIGHT_CASES = ALL["weight"]
 MILESTONE_CASES = ALL["milestones"]
+LIFTED_CASES = ALL["lifted"]
 
 
 def _decimal(value: str | None) -> Decimal | None:
@@ -65,6 +66,7 @@ def test_weight_cases(case: dict[str, Any]) -> None:
     goal = weight_goal(m, case["equipment"], units)
     if case["next"] is None:
         assert goal is None
+        assert case["to_go"] is None
         return
     assert goal is not None
     assert (goal.family, goal.next, goal.base) == (
@@ -74,6 +76,7 @@ def test_weight_cases(case: dict[str, Any]) -> None:
     )
     assert goal.now == best
     assert goal.to_go == goal.next - goal.now
+    assert goal.to_go == Decimal(case["to_go"])
     assert goal.fraction == float(Decimal(case["fraction"]))
 
 
@@ -86,6 +89,7 @@ def test_milestone_cases(case: dict[str, Any]) -> None:
     assert (goal.family, goal.next, goal.now) == (family, Decimal(case["next"]), value)
     assert goal.fraction == float(Decimal(case["fraction"]))
     assert goal.to_go == goal.next - value
+    assert goal.to_go == Decimal(case["to_go"])
 
 
 def test_milestones_have_no_weight_family() -> None:
@@ -130,6 +134,11 @@ def test_in_units_rounds_as_the_app_shows_it() -> None:
     assert in_units(Decimal("61.2344"), "kg") == Decimal("61.234")
     assert in_units(Decimal("100"), "lb") == Decimal("220.5")
     assert in_units(Decimal("61.235"), "lb") == Decimal("135.0")
+
+
+@pytest.mark.parametrize("case", LIFTED_CASES, ids=[case["name"] for case in LIFTED_CASES])
+def test_lifted_cases(case: dict[str, Any]) -> None:
+    assert lifted(Decimal(case["volume_kg"]), case["units"]) == Decimal(case["value"])
 
 
 def test_lifted_is_tonnes_or_tons_of_2000_lb() -> None:
