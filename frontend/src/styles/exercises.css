@@ -216,6 +216,7 @@
 }
 
 .create-exercise__intro {
+  margin-top: calc(-1 * var(--space-4)); /* close under the bar, as in create-exercise-phone */
   margin-bottom: var(--space-4);
   color: var(--ink-2);
   font-size: 0.9375rem;
@@ -260,7 +261,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-5);
-    margin: 14px 0 18px;
+    /* 18 under the title (exercises-desktop); the page head already leaves 20. */
+    margin: -2px 0 18px;
   }
 
   .search {

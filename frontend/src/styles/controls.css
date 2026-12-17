@@ -379,11 +379,12 @@
   min-width: 4.5em;
 }
 
+/* 15/20 as in the pictures (source ui.css `.st`). */
 .stepper--list .stepper__input,
 .stepper--list .stepper__unit {
-  font-size: 1.0625rem;
+  font-size: 0.9375rem;
   font-weight: 600;
-  line-height: 1.375rem;
+  line-height: 1.25rem;
   letter-spacing: 0;
 }
 
@@ -715,14 +716,14 @@
 .row__text {
   display: grid;
   flex: 1;
-  gap: 2px;
   min-width: 0;
 }
 
+/* 14/18 right under the title, as in the pictures (source `.s`). */
 .row__detail {
   color: var(--ink-2);
-  font-size: 0.9375rem;
-  line-height: 1.25rem;
+  font-size: 0.875rem;
+  line-height: 1.125rem;
 }
 
 /* ---- Field: a labelled input, 48 high, with a hint and an error. */

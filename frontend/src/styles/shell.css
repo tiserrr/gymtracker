@@ -169,10 +169,10 @@
 .tab-bar__link {
   display: grid;
   justify-items: center;
-  align-content: start;
   gap: 4px;
   min-width: 0;
-  padding: 7px 2px 6px;
+  /* The rows share the height below the 7 px top, as in kit.css: the label sits lower. */
+  padding: 7px 2px 0;
   border-radius: 31px;
   color: var(--ink-2);
   font-size: 0.6875rem; /* tab label 11/14 */
