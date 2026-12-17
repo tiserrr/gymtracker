@@ -83,7 +83,7 @@ test("plan on a computer, undo from history, edit on a phone", async ({ page }) 
 test("the week by keyboard: move, remove and undo", async ({ page }) => {
   await signUp(page, "e2e-keys");
   await page.getByRole("button", { name: "Try the reference plan" }).click();
-  await expect(page.getByRole("button", { name: "Start another workout" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
   await page.goto("/plan");
   await page.locator(".plan-list__link").first().click();
   const first = page.locator(".day").first().locator(".it");

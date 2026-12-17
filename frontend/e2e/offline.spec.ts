@@ -4,7 +4,7 @@
 // the network is back the sets reach the server and the badge clears.
 import { devices, expect, type Page, test } from "@playwright/test";
 
-import { signUp } from "./helpers";
+import { signUp, startFromOtherDay } from "./helpers";
 
 test.use({ ...devices["Pixel 7"] });
 
@@ -55,7 +55,7 @@ test("sets logged offline survive a reload and sync when back online", async ({
 }) => {
   await signUp(page, "e2e-offline");
   await page.getByRole("button", { name: "Try the reference plan" }).click();
-  await expect(page.getByRole("button", { name: "Start another workout" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
 
   // The service worker controls the page (the app shell is cached), and Today has prepared
   // the plan's three workouts.
@@ -63,14 +63,7 @@ test("sets logged offline survive a reload and sync when back online", async ({
   await expect.poll(() => preparedCount(page)).toBe(3);
 
   await context.setOffline(true);
-  const title = await page.getByRole("heading", { level: 1 }).textContent();
-  if (title === DAY_A) {
-    await page.getByRole("button", { name: "Start workout" }).click();
-  } else {
-    await page.getByRole("button", { name: "Start another workout" }).click();
-    await page.getByRole("button", { name: `Start ${DAY_A}` }).click();
-  }
-  await expect(page).toHaveURL(/\/workout\/[0-9a-f-]{36}$/);
+  await startFromOtherDay(page, DAY_A);
   const sessionId = page.url().split("/").pop()!;
 
   // Two sets: cat-cow, then bird-dog on the right side.
@@ -102,4 +95,93 @@ test("sets logged offline survive a reload and sync when back online", async ({
   expect(response.ok()).toBe(true);
   const session = (await response.json()) as { sets: { exercise_slug: string }[] };
   expect(session.sets).toHaveLength(2);
+});
+
+// An installed app from before the redesign (Review Focus 5): its service worker and its cache
+// are the old ones, and it still holds sets that never reached the server. Loading the new
+// build replaces the old cache and sends the sets.
+test("an old install gets the new build and keeps its unsent sets", async ({ page, context }) => {
+  await signUp(page, "e2e-upgrade");
+  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await expect.poll(() => preparedCount(page)).toBe(3);
+
+  // Two sets logged without signal: they are on the phone only.
+  await context.setOffline(true);
+  await startFromOtherDay(page, DAY_A);
+  const sessionId = page.url().split("/").pop()!;
+  await setDone(page);
+  await setDone(page);
+  await expect.poll(() => storedSetCount(page, sessionId)).toBe(2);
+
+  // Make it the previous version's install: no current service worker, and the files of an
+  // older precache under a name the new build does not use.
+  const OLD_CACHE = "workbox-precache-http://localhost:5181/";
+  await page.evaluate(async (old) => {
+    for (const registration of await navigator.serviceWorker.getRegistrations()) {
+      await registration.unregister();
+    }
+    for (const name of await caches.keys()) await caches.delete(name);
+    const cache = await caches.open(old);
+    await cache.put("/index.html", new Response("<!doctype html><title>old</title>"));
+  }, OLD_CACHE);
+
+  // The signal comes back and the app is opened again: the new build is what runs.
+  await context.setOffline(false);
+  await page.goto("/");
+  // The new service worker installs on this load and controls the next one.
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.reload();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await expect.poll(() => page.evaluate(() => caches.keys())).not.toContain(OLD_CACHE);
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+
+  // The sets went to the server.
+  await expect
+    .poll(async () => {
+      const response = await page.request.get(`/api/v1/sessions/${sessionId}`);
+      if (!response.ok()) return -1;
+      return ((await response.json()) as { sets: unknown[] }).sets.length;
+    })
+    .toBe(2);
+});
+
+// A Today answer kept by the previous version has no `week`, `next` or `done_this_week`. Read
+// without signal by the new build, Today still opens.
+test("today kept by the previous version opens offline", async ({ page, context }) => {
+  await signUp(page, "e2e-kept-today");
+  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await expect.poll(() => preparedCount(page)).toBe(3);
+
+  // Take the new fields out of the kept answer, as the previous version stored it.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("gymtracker");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const meta = open.result.transaction("meta", "readwrite").objectStore("meta");
+          const read = meta.get("today");
+          read.onsuccess = () => {
+            const kept = read.result as { date: string; today: Record<string, unknown> };
+            delete kept.today.week;
+            delete kept.today.next;
+            delete kept.today.done_this_week;
+            const write = meta.put(kept, "today");
+            write.onsuccess = () => resolve();
+            write.onerror = () => reject(write.error);
+          };
+        };
+      }),
+  );
+
+  await context.setOffline(true);
+  await page.reload();
+  const title = page.getByRole("heading", { level: 1 });
+  await expect(title).toBeVisible();
+  await expect(title).toHaveText(/^(Today|Day [ABC]: .+)$/);
+  await expect(page.getByText(/could not|went wrong|no connection/i)).toHaveCount(0);
 });
