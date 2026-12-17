@@ -17,6 +17,9 @@ const apiEnv = [
   "GT_DATABASE_OWNER_URL=postgresql://gymtracker:dev@localhost:5432/gymtracker",
   `GT_PUBLIC_URL=http://localhost:${WEB_PORT}`,
   "GT_SECRET_KEY=dev-only-not-a-secret",
+  // The run makes ~15 sign-ups from one IP and CI retries once: the production limit (20 per
+  // 15 minutes) would turn a retry into a 429 that hides the real failure.
+  "GT_EMAIL_PER_IP_LIMIT=1000",
   "GT_EMAIL_BACKEND=smtp",
   "GT_SMTP_HOST=localhost",
   "GT_SMTP_PORT=1025",
