@@ -296,13 +296,21 @@
     margin-top: auto;
   }
 
+  /* The demo line shares the toolbar's row: from 20 to 64. */
   .demo-line {
+    min-height: 64px;
     padding: 20px 40px 0;
-    padding-right: 280px; /* clear of the toolbar */
+  }
+
+  /* The toolbar is placed against the content column, not the page, so a demo line above the
+     page cannot push it down. */
+  .shell__content {
+    position: relative;
   }
 
   /* Content from 260 to 1400 at 1440 wide; above 1600 at most 1320. */
   .frame {
+    position: static;
     width: 100%;
     max-width: calc(1320px + 80px);
     padding: 68px 40px 64px;
@@ -312,19 +320,16 @@
     padding-top: 24px;
   }
 
-  /* Toolbar: top right, 20 from the top, the way back with it. */
+  /* Toolbar: 20 from the top, at the right edge of the content (40 in, or where a capped
+     1400 px page ends on a wider screen), the way back with it. */
   .frame__top {
     position: absolute;
     top: 20px;
-    right: 40px;
+    right: max(40px, calc(100% - 1360px));
     z-index: 2;
     min-height: 0;
     margin: 0;
     gap: 10px;
-  }
-
-  .demo-line + .shell__main .frame__top {
-    top: -24px;
   }
 
   .frame__back {

@@ -52,7 +52,7 @@ function linkNames(nav: HTMLElement) {
     .map((link) => link.textContent);
 }
 
-function filledIcon(name: "today") {
+function filledIcon(name: "today" | "plan") {
   return render(<Icon name={name} filled />).container.innerHTML;
 }
 
@@ -78,6 +78,7 @@ test("the current place is marked and its icon is filled", async () => {
     const plan = within(nav).getByRole("link", { name: "Plan" });
     expect(plan).not.toHaveAttribute("aria-current");
     expect(plan.querySelector("svg")).not.toBeNull();
+    expect(plan.querySelector("svg")!.outerHTML).not.toBe(filledIcon("plan"));
   }
 });
 
