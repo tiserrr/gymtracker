@@ -86,8 +86,12 @@ export function RestField({ state, next, units, healthConsent, remainingS, onEve
   const [editing, setEditing] = useState(false);
   const [askingPain, setAskingPain] = useState(false);
 
-  // Fresh: this rest's reward has not played yet. Read once, when the screen opens.
-  const [fresh] = useState(() => state.restSetId !== null && state.rewardedSetId !== state.restSetId);
+  // Fresh: this rest's reward has not played yet, and the rest is still running. Read once, when
+  // the screen opens. A rest already over (a reload after waking late) stays silent and is not
+  // marked shown: the workout's timer ends it in the same moment (spec §4.5).
+  const [fresh] = useState(
+    () => shownS > 0 && state.restSetId !== null && state.rewardedSetId !== state.restSetId,
+  );
   const [landing, setLanding] = useState(fresh);
   const played = useRef(false);
   const playReward = useEffectEvent(() => {

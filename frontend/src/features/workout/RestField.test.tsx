@@ -76,7 +76,12 @@ function resting(count = 8, last?: { kg: string; reps: number }): WorkoutState {
 }
 
 /** The rest screen fed by the real reducer, as the workout screen does; Lift is a marker. */
-function Harness(props: { initial: WorkoutState; healthConsent: boolean; events: UiEvent[] }) {
+function Harness(props: {
+  initial: WorkoutState;
+  healthConsent: boolean;
+  events: UiEvent[];
+  remainingS: number;
+}) {
   const [state, setState] = useState(props.initial);
   const step = currentStep(state);
   if (state.phase !== "rest" || !step) return <p>Lift marker</p>;
@@ -86,7 +91,7 @@ function Harness(props: { initial: WorkoutState; healthConsent: boolean; events:
       next={step}
       units="kg"
       healthConsent={props.healthConsent}
-      remainingS={72}
+      remainingS={props.remainingS}
       onEvent={(event) => {
         props.events.push(event);
         setState((now) => reduce(now, event as WorkoutEvent, T0 + 30 * MIN));
@@ -95,10 +100,10 @@ function Harness(props: { initial: WorkoutState; healthConsent: boolean; events:
   );
 }
 
-async function renderRest(state: WorkoutState, healthConsent = false) {
+async function renderRest(state: WorkoutState, healthConsent = false, remainingS = 72) {
   const events: UiEvent[] = [];
   const view = renderScreen(
-    <Harness initial={state} healthConsent={healthConsent} events={events} />,
+    <Harness initial={state} healthConsent={healthConsent} events={events} remainingS={remainingS} />,
   );
   await screen.findByRole("heading", { level: 1, name: "Rest" });
   return { ...view, events };
@@ -260,4 +265,13 @@ test("the sound switch mutes every sound, and the device keeps the choice", asyn
   await user.click(sound);
   expect(sound).toBeChecked();
   expect(readSounds().muted).toBe(false);
+});
+
+test("opened after its rest has ended (a reload when waking late), the reward stays silent", async () => {
+  // The app closed before the reward was remembered; the phone wakes after the rest's end.
+  const { container, events } = await renderRest(resting(8, { kg: "80.000", reps: 6 }), false, 0);
+
+  expect(play).not.toHaveBeenCalled();
+  expect(shown(events)).toEqual([]);
+  expect(container.querySelector(".plate__ring--landing")).not.toBeInTheDocument();
 });

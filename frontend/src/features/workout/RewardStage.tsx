@@ -44,7 +44,9 @@ function before(goalBefore: Goal | null, next: number): number {
   return goalBefore !== null && goalBefore.next === next ? goalBefore.fraction : 0;
 }
 
+/** The highest plate won is drawn large; any others of the round are named under it. */
 function WonStage({ plate, reward, units, landing }: { plate: WonPlate } & RewardStageProps) {
+  const others = reward.plates.slice(1);
   const { t, i18n } = useTranslation();
   const words = plateWords(t, plate.family, plate.value, units, i18n.language);
   // A weight plate carries its lift's name; a milestone its own ("25 workouts").
@@ -64,6 +66,18 @@ function WonStage({ plate, reward, units, landing }: { plate: WonPlate } & Rewar
         }
       />
       <p className="rest__caption">{t("reward.won", { weight: words.said })}</p>
+      {others.length > 0 && (
+        <p className="rest__also">
+          {t("reward.also", {
+            plates: others
+              .map((other) => {
+                const said = plateWords(t, other.family, other.value, units, i18n.language).said;
+                return other.name ? t("reward.lift_plate", { name: other.name, weight: said }) : said;
+              })
+              .join(t("reward.list_joiner")),
+          })}
+        </p>
+      )}
     </>
   );
 }

@@ -347,6 +347,13 @@ body:has(.workout) {
   line-height: 1.375rem;
 }
 
+/* Other plates the same round won, named under the highest one. */
+.rest__also {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
 /* Rows of 54 with hairlines between them and above the first (source `.row`, `.first`). */
 .rest__row {
   display: flex;
