@@ -126,7 +126,9 @@ function TrainingSettings({ me }: { me: Me }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // What the server has, to show again when a save fails.
   const saved = useRef(formFrom(me));
-  saved.current = formFrom(me);
+  useEffect(() => {
+    saved.current = formFrom(me);
+  }, [me]);
 
   // Show these values (a newer change still waiting to be sent is not overwritten).
   const show = (values: SettingsIn) => {
