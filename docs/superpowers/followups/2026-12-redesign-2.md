@@ -20,6 +20,7 @@ when.
 | R2-11 | `load_facts` reads the whole history for every prepare and summary | Plan 4's five-year timing check (spec §9) |
 | R2-12 | A finished session opened from another device: no flow in this plan opens one | Plan 4 ("past workout" sheet): check the phone's figures do not count it twice before the server's summary arrives |
 | R2-13 | Smaller notes, each harmless: focus modality is reset only by Tab (Enter after a click, then Escape, is Set done); the timer does not re-arm on `visibilitychange` (cosmetic); the old mute key is removed even when storage is full; `pending()` sends a done-but-active workout once as active; `findResumable` clears the failed flag (a refused session is retried); Done on Finish is tappable for a moment after it settles (idempotent); the double-tap test checks busy, not the send count; e2e rows are matched by visible text; the 264 px plate picture is slightly soft from 112 to 132 px; the summary of an unfinished session has no test (it returns no plates) | Accepted. Pick up when the code is next touched |
+| R2-16 | In `syncNow` (`offline/sync.ts`), if `counts()` rejects (the phone's storage failing), the run's promise rejects and `running` is never cleared, so every later sync gets the same rejection until the page reloads. Older than this plan | Wrap the run's loop in `try/finally` when sync is next touched |
 
 ## For the owner
 
