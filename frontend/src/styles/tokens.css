@@ -36,6 +36,9 @@
   --space-8: 40px;
   --space-9: 48px;
   --side: 20px; /* phone side margin */
+  /* The first row's distance from the top: the safe area, but never under 20, because iOS 26
+     reports 0 in a home-screen app and blurs the strip just under the clock. */
+  --top-gap: max(20px, env(safe-area-inset-top));
 
   /* Radii (§2.3). Buttons and segments are half their height (a capsule). */
   --radius-row: 10px; /* rows and photos */
@@ -184,9 +187,6 @@
   --control-edge: var(--mark-2);
   --grip: var(--mark-2);
   --scrim: rgb(17 19 21 / 45%);
-  --on-field-button: color-mix(in srgb, var(--on-ink) 16%, transparent);
-  --on-rest-button: color-mix(in srgb, var(--raised) 60%, transparent);
-  --on-field-track: color-mix(in srgb, var(--on-ink) 60%, transparent);
   /* Text. */
   --mute: var(--ink-2);
   --on-dusk: var(--on-ink);

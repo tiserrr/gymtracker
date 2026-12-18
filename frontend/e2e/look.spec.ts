@@ -14,7 +14,14 @@
 // height (Lift, Rest) draws its glyph boxes a little above and below its line by design.
 import { expect, type Page, test } from "@playwright/test";
 
-import { expectNoAxeViolations, readSignInLink, signUp, startFromOtherDay } from "./helpers";
+import {
+  expectLift,
+  expectNoAxeViolations,
+  readSignInLink,
+  signUp,
+  skipExercises,
+  startFromOtherDay,
+} from "./helpers";
 
 const DAY_A = "Day A: squat and push";
 
@@ -228,14 +235,8 @@ async function workout(page: Page, check: Check) {
   await signUp(page, "e2e-look-workout");
   await page.getByRole("button", { name: "Try the reference plan" }).click();
   await startFromOtherDay(page, DAY_A);
-  await expect(page.getByRole("heading", { name: "Lift" })).toBeVisible();
-  for (let i = 0; i < 6; i++) {
-    const change = page.locator("details.workout__change");
-    if (!(await change.evaluate((d: HTMLDetailsElement) => d.open))) {
-      await page.getByText("Change this exercise").click();
-    }
-    await page.getByRole("button", { name: "Skip exercise" }).click();
-  }
+  await expectLift(page);
+  await skipExercises(page, 6);
   await expect(page.getByText("Warm-up 1 of 2")).toBeVisible();
   await check("lift");
   await page.getByRole("button", { name: "Set done" }).click();

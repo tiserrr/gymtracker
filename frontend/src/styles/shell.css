@@ -53,7 +53,7 @@
   flex-wrap: wrap;
   align-items: center;
   column-gap: var(--space-3);
-  padding: env(safe-area-inset-top) var(--side) 0;
+  padding: var(--top-gap) var(--side) 0;
   color: var(--ink-2);
   font-size: 0.8125rem; /* footnote 13/18 */
   line-height: 1.125rem;
@@ -85,7 +85,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: env(safe-area-inset-top) var(--side) 0;
+  padding: var(--top-gap) var(--side) 0;
 }
 
 /* The demo line already keeps clear of the status bar. */
@@ -187,25 +187,6 @@
   font-weight: 600;
 }
 
-/* The workout is full screen: the tab bar steps aside. */
-.shell:has(.workout) .tab-bar {
-  display: none;
-}
-
-/* ---- Workout (kept as it was until plan 2): only its Lift and Rest fields turn graphite.
-   The old field colours are re-pointed at the dark tokens inside them. */
-
-.workout__field.dark {
-  background: var(--bg);
-  color: var(--ink);
-  --on-dusk: var(--ink);
-  --on-dusk-mute: var(--ink-2);
-  --on-field-button: var(--fill);
-  --on-rest-button: var(--fill);
-  --on-field-track: var(--mark-2);
-  --select-edge: var(--ink-2);
-}
-
 /* ---- Phone layout: at most 600 wide and centred. */
 
 @media (max-width: 899.98px) {
@@ -219,13 +200,9 @@
     display: inline-grid;
   }
 
-  /* Every screen keeps clear of the floating tab bar, except the workout, which hides it. */
+  /* Every screen keeps clear of the floating tab bar. */
   .shell__main {
     padding-bottom: calc(120px + env(safe-area-inset-bottom));
-  }
-
-  .shell:has(.workout) .shell__main {
-    padding-bottom: 0;
   }
 }
 

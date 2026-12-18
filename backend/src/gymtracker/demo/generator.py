@@ -37,6 +37,7 @@ from gymtracker.plans.document import (
     TimeTarget,
     Workout,
 )
+from gymtracker.progress.facts import LastSetOut
 from gymtracker.training.prediction import (
     WARMUP_REPS,
     WARMUP_REST_S,
@@ -48,7 +49,6 @@ from gymtracker.training.progression import SetSuggestion, Suggestion, suggest
 from gymtracker.training.warmup import WarmupSet, compute_warmups
 from gymtracker.workouts.prepare import (
     LastSession,
-    LastSetOut,
     deloaded,
     for_progression,
     is_deload_week,

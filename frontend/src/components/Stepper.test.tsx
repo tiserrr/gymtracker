@@ -186,3 +186,13 @@ test.each(["pointerLeave", "pointerCancel"] as const)(
     expect(onChange).toHaveBeenCalledTimes(2);
   },
 );
+
+test("in the workout the figure can come first, and Tab follows it: figure, minus, plus", () => {
+  render(<Stepper label="weight" unit="kg" value={75} step={2.5} figureFirst onChange={() => {}} />);
+
+  const figure = screen.getByLabelText("weight");
+  const less = screen.getByRole("button", { name: "Less weight" });
+  const more = screen.getByRole("button", { name: "More weight" });
+  expect(figure.compareDocumentPosition(less) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(less.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

@@ -3,7 +3,7 @@
 // one Today shows ticked; choosing another starts that workout, not Today's.
 import { devices, expect, test } from "@playwright/test";
 
-import { expectNoAxeViolations, signUp } from "./helpers";
+import { expectLift, expectNoAxeViolations, signUp } from "./helpers";
 
 test.use({ ...devices["Pixel 7"] });
 
@@ -36,7 +36,7 @@ test("a new account picks another day and starts it", async ({ page }) => {
   const chosen = (await other.locator(".row__title").textContent())!;
   await other.click();
   await expect(page).toHaveURL(/\/workout\/[0-9a-f-]{36}$/);
-  await expect(page.getByRole("heading", { name: "Lift" })).toBeVisible();
+  await expectLift(page);
 
   // The workout on the device is the one chosen; back on Today it is the one to resume.
   await page.goto("/");

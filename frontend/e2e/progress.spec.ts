@@ -4,7 +4,7 @@
 // lb in Settings: the chart's axis and tooltip and the Lift stepper of a workout show lb.
 import { expect, type Page, test } from "@playwright/test";
 
-import { expectNoAxeViolations, startFromOtherDay } from "./helpers";
+import { expectLift, expectNoAxeViolations, skipExercises, startFromOtherDay } from "./helpers";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -75,14 +75,8 @@ test("a demo's main lift: chart, table, keyboard and pounds", async ({ page }) =
   // And so does the Lift stepper: start Day A and skip its six mobility exercises.
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Today" }).click();
   await startFromOtherDay(page, DAY_A);
-  await expect(page.getByRole("heading", { name: "Lift" })).toBeVisible();
-  for (let i = 0; i < 6; i++) {
-    const change = page.locator("details.workout__change");
-    if (!(await change.evaluate((d: HTMLDetailsElement) => d.open))) {
-      await page.getByText("Change this exercise").click();
-    }
-    await page.getByRole("button", { name: "Skip exercise" }).click();
-  }
+  await expectLift(page);
+  await skipExercises(page, 6);
   await expect(page.getByText("Warm-up 1 of 2")).toBeVisible();
   await expect(page.locator(".stepper__value").first()).toContainText("lb");
 });

@@ -5,6 +5,7 @@ import { ME_KEY } from "../../api/client";
 import { expectInOrder, fakeMe, json, renderScreen, stubFetch } from "../../test/render";
 import { Notices } from "../../components/Notices";
 import { clearNotices } from "../../lib/notices";
+import { defaultSounds } from "../../lib/sound/settings";
 import { SAVE_AFTER_MS, SettingsScreen } from "./SettingsScreen";
 
 function renderSettings(me = fakeMe) {
@@ -51,6 +52,7 @@ test("reads as its picture: the six groups in order, Delete my account last", as
     title,
     screen.getByRole("radiogroup", { name: "Weights in" }),
     screen.getByRole("combobox", { name: "Time zone" }),
+    screen.getByRole("link", { name: /^Sounds/ }),
     screen.getByLabelText("Barbell"),
     screen.getByLabelText("Other"),
     screen.getByLabelText("Seconds per rep"),
@@ -65,6 +67,16 @@ test("reads as its picture: the six groups in order, Delete my account last", as
   expect(screen.getByText("sam@example.test")).toBeVisible();
   // Settings save as they change: there is no Save button.
   expect(screen.queryByRole("button", { name: "Save settings" })).toBeNull();
+});
+
+test("the Sounds row shows the style chosen on this device and opens Sounds", async () => {
+  stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe) });
+  localStorage.setItem("gt.sounds", JSON.stringify({ ...defaultSounds(), style: "bells" }));
+  renderSettings();
+
+  const row = await screen.findByRole("link", { name: /^Sounds/ });
+  expect(row).toHaveTextContent("Soft bells");
+  expect(row).toHaveAttribute("href", "/settings/sounds");
 });
 
 test("a changed setting is saved at once and says so", async () => {

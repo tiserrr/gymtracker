@@ -27,3 +27,14 @@ test("draws under the notch and colours the browser bar like the page", () => {
   expect(head.querySelector('meta[name="viewport"]')?.getAttribute("content")).toContain("viewport-fit=cover");
   expect(head.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe("#F6F6F7");
 });
+
+test("opens as a home-screen app with the plain status bar, never the see-through one", () => {
+  // black-translucent draws the page under the clock, where iOS 26 blurs the top buttons.
+  expect(head.querySelector('meta[name="apple-mobile-web-app-capable"]')?.getAttribute("content")).toBe("yes");
+  expect(head.querySelector('meta[name="mobile-web-app-capable"]')?.getAttribute("content")).toBe("yes");
+  expect(head.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')).toBeNull();
+  // The built page is index.html plus what the PWA plugin adds from vite.config.ts.
+  for (const file of ["index.html", "vite.config.ts"]) {
+    expect(readFileSync(FRONTEND + file, "utf8"), file).not.toContain("black-translucent");
+  }
+});

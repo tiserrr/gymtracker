@@ -1,6 +1,9 @@
-// Shared e2e helpers: axe scans, sign-in links from Mailpit, and a fresh signed-in user.
+// Shared e2e helpers: axe scans, sign-in links from Mailpit, a fresh signed-in user, invented
+// plans and exercises made through the API, and a count of the taps a workout takes.
+import { randomUUID } from "node:crypto";
+
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 const MAILPIT = "http://localhost:8025";
 
@@ -63,4 +66,318 @@ export async function startFromOtherDay(page: Page, workout: string) {
   const sheet = page.getByRole("dialog", { name: "Other day" });
   await sheet.getByRole("button", { name: new RegExp(`^${workout}`) }).click();
   await expect(page).toHaveURL(/\/workout\/[0-9a-f-]{36}$/);
+}
+
+/** The Lift screen is showing: its one main button. */
+export async function expectLift(page: Page) {
+  await expect(page.getByRole("button", { name: "Set done" })).toBeVisible();
+}
+
+/** Skips the exercise on screen `count` times through All sets, then closes it. */
+export async function skipExercises(page: Page, count: number) {
+  await page.getByRole("button", { name: "All sets" }).click();
+  const sheet = page.getByRole("dialog", { name: "All sets" });
+  for (let i = 0; i < count; i++) {
+    await sheet.getByRole("button", { name: "Skip exercise" }).click();
+  }
+  await sheet.getByRole("button", { name: "Close" }).click();
+}
+
+// ---- Invented plans and exercises, made through the API as the app would ---------------------
+
+/** A POST as the app sends it: the session cookie and the CSRF token from `Me`. */
+export async function apiPost<T>(page: Page, path: string, json: unknown): Promise<T> {
+  const me = (await (await page.request.get("/api/v1/auth/me")).json()) as { csrf_token: string };
+  const response = await page.request.post(path, {
+    data: json,
+    headers: { "X-CSRF-Token": me.csrf_token },
+  });
+  expect(response.ok(), `${path}: ${response.status()} ${await response.text()}`).toBe(true);
+  return (await response.json()) as T;
+}
+
+/** A custom exercise of this user; returns its slug. */
+export async function createExercise(
+  page: Page,
+  exercise: { name: string; equipment: string; unilateral?: boolean },
+): Promise<string> {
+  const created = await apiPost<{ slug: string }>(page, "/api/v1/exercises", {
+    name: exercise.name,
+    equipment: exercise.equipment,
+    body_region: "lower",
+    measure: "weight_reps",
+    is_unilateral: exercise.unilateral ?? false,
+    primary_muscles: ["hamstrings"],
+  });
+  return created.slug;
+}
+
+type Range = [number, number];
+
+/** One exercise of a plan: its sets alike, reps or seconds, a weight or none. */
+export interface PlanExercise {
+  exercise: string;
+  sets: number;
+  reps?: Range;
+  seconds?: Range;
+  kg?: string;
+  rest: number;
+  side?: "each";
+  /** One warm-up set at 50% of the working weight. */
+  warmup?: boolean;
+}
+
+/** A superset of exercises done back to back, with a rest after each round. */
+export interface PlanSuperset {
+  superset: { exercise: string; reps: Range; kg?: string; side?: "each" }[];
+  rounds: number;
+  rest: number;
+}
+
+const target = (item: { reps?: Range; seconds?: Range }) =>
+  item.seconds
+    ? { kind: "time", min_s: item.seconds[0], max_s: item.seconds[1] }
+    : { kind: "reps", min: item.reps![0], max: item.reps![1] };
+
+/** A rotation plan of one workout, so Today always offers it with Start workout. */
+export function planOf(workout: string, items: (PlanExercise | PlanSuperset)[]) {
+  return {
+    name: "Invented plan",
+    schedule: "rotation",
+    workouts: [
+      {
+        id: randomUUID(),
+        name: workout,
+        sections: [
+          {
+            id: randomUUID(),
+            items: items.map((item) =>
+              "superset" in item
+                ? {
+                    type: "group",
+                    id: randomUUID(),
+                    kind: "superset",
+                    rounds: item.rounds,
+                    rest_after_round_s: item.rest,
+                    members: item.superset.map((m) => ({
+                      id: randomUUID(),
+                      exercise: m.exercise,
+                      target: target(m),
+                      weight_kg: m.kg ?? null,
+                      side: m.side ?? null,
+                    })),
+                  }
+                : {
+                    type: "exercise",
+                    id: randomUUID(),
+                    exercise: item.exercise,
+                    sets: Array.from({ length: item.sets }, () => ({
+                      id: randomUUID(),
+                      target: target(item),
+                      weight_kg: item.kg ?? null,
+                      rest_s: item.rest,
+                      side: item.side ?? null,
+                    })),
+                    warmup: { enabled: item.warmup ?? false, sets: [{ percent: 50, reps: 5 }] },
+                  },
+            ),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** Make the plan the active one and open Today, which offers its workout. */
+export async function followPlan(page: Page, plan: ReturnType<typeof planOf>) {
+  const created = await apiPost<{ id: string }>(page, "/api/v1/plans/import", { document: plan });
+  await apiPost(page, `/api/v1/plans/${created.id}/activate`, {});
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Start workout" })).toBeVisible();
+}
+
+/**
+ * Counts every real click on the page from now on (a person's, not a script's): the taps a
+ * workout costs. Read it with `taps(page)`. The app is one page, so the count survives moving
+ * between screens.
+ */
+export async function countTaps(page: Page) {
+  await page.evaluate(() => {
+    const counted = window as unknown as { gtTaps: number };
+    counted.gtTaps = 0;
+    document.addEventListener(
+      "click",
+      (event) => {
+        if (event.isTrusted) counted.gtTaps += 1;
+      },
+      true,
+    );
+  });
+}
+
+export function taps(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as { gtTaps: number }).gtTaps);
+}
+
+/** The id of the workout open on screen, once it is open. */
+export async function sessionIdOf(page: Page): Promise<string> {
+  await expect(page).toHaveURL(/\/workout\/[0-9a-f-]{36}$/);
+  return page.url().split("/").pop()!;
+}
+
+export interface SessionSet {
+  exercise_slug: string;
+  set_index: number;
+  kind: string;
+  side: string | null;
+  weight_kg: string | null;
+  reps: number | null;
+  duration_s: number | null;
+}
+
+export interface ServerSession {
+  status: string;
+  sets: SessionSet[];
+}
+
+/** Types a figure as a person does: into the field, then away from it, which commits it. */
+export async function typeWeight(scope: Page | Locator, kg: string) {
+  const field = scope.getByLabel("weight", { exact: true });
+  await field.fill(kg);
+  await field.blur();
+  await expect(field).toHaveValue(kg);
+}
+
+/** The workout as the server has it now (sets removed left out), or null before it has it. */
+export async function readSession(page: Page, sessionId: string): Promise<ServerSession | null> {
+  const response = await page.request.get(`/api/v1/sessions/${sessionId}`);
+  return response.ok() ? ((await response.json()) as ServerSession) : null;
+}
+
+/** The workout as the server has it, once it holds `sets` sets (the queue sends them soon). */
+export async function serverSession(
+  page: Page,
+  sessionId: string,
+  sets: number,
+): Promise<ServerSession> {
+  let session: ServerSession | null = null;
+  await expect
+    .poll(async () => {
+      session = await readSession(page, sessionId);
+      return session?.sets.length ?? -1;
+    })
+    .toBe(sets);
+  return session!;
+}
+
+/** Until nothing moves: a sheet's rise or a plate's landing would be measured mid-way. */
+export async function settle(page: Page) {
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== "running"),
+  );
+}
+
+/** Axe once the screen is still. */
+export async function expectStillAndAccessible(page: Page) {
+  await settle(page);
+  await expectNoAxeViolations(page);
+}
+
+/**
+ * Pairs of text that overlap on screen, by their words ("Set done" over "Last time 60 × 5").
+ * Each text node's boxes are cut to its line height, as the eye reads a line: a glyph box of
+ * tall display type with a tight line height reaches past its line by design. The figures in
+ * the steppers are text fields and count as text too. With `allowUnderStickyBar`, text that
+ * scrolls under a bar stuck to the edge of the screen with its own background (Lift's buttons
+ * with large text, by design) is hidden there, not overlapped: such a pair is left out. Without
+ * it every pair counts.
+ */
+export function overlappingText(
+  page: Page,
+  within: string,
+  options: { allowUnderStickyBar?: boolean } = {},
+): Promise<string[]> {
+  return page.evaluate(([selector, allowUnderStickyBar]) => {
+    type Box = {
+      text: string;
+      owner: Element;
+      left: number;
+      right: number;
+      top: number;
+      bottom: number;
+    };
+    const root = document.querySelector(selector);
+    if (!root) return [`nothing matches ${selector}`];
+    const boxes: Box[][] = [];
+    const visible = (el: Element) => {
+      const box = el.getBoundingClientRect();
+      return box.width > 1 && box.height > 1 && getComputedStyle(el).visibility !== "hidden";
+    };
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent?.trim();
+      const parent = node.parentElement;
+      if (!text || !parent || !visible(parent)) continue;
+      const lineHeight = parseFloat(getComputedStyle(parent).lineHeight);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+      boxes.push(
+        rects.map((r) => {
+          const height = Number.isNaN(lineHeight) ? r.height : Math.min(r.height, lineHeight);
+          const middle = r.top + r.height / 2;
+          return {
+            text,
+            owner: parent,
+            left: r.left,
+            right: r.right,
+            top: middle - height / 2,
+            bottom: middle + height / 2,
+          };
+        }),
+      );
+    }
+    for (const input of root.querySelectorAll("input")) {
+      if (!input.value || !visible(input)) continue;
+      const r = input.getBoundingClientRect();
+      boxes.push([
+        { text: input.value, owner: input, left: r.left, right: r.right, top: r.top, bottom: r.bottom },
+      ]);
+    }
+    const found: string[] = [];
+    /** A bar stuck to an edge with a background of its own, which content scrolls under. */
+    const stuckBar = (el: Element | null): Element | null => {
+      for (let at = el; at && at !== root; at = at.parentElement) {
+        const style = getComputedStyle(at);
+        const opaque = !/rgba\(.*,\s*0\)|transparent/.test(style.backgroundColor);
+        if ((style.position === "sticky" || style.position === "fixed") && opaque) return at;
+      }
+      return null;
+    };
+    /** Whichever of the two is drawn on top there sits in a stuck bar the other is not in. */
+    const hiddenUnder = (a: Box, b: Box, x: number, y: number) => {
+      if (!allowUnderStickyBar) return false;
+      const bar = stuckBar(document.elementFromPoint(x, y));
+      return bar !== null && bar.contains(a.owner) !== bar.contains(b.owner);
+    };
+    // Half a pixel of slack for sub-pixel rounding.
+    const meet = (a: Box, b: Box) => {
+      const left = Math.max(a.left, b.left);
+      const right = Math.min(a.right, b.right);
+      const top = Math.max(a.top, b.top);
+      const bottom = Math.min(a.bottom, b.bottom);
+      return (
+        right - left > 0.5 &&
+        bottom - top > 0.5 &&
+        !hiddenUnder(a, b, (left + right) / 2, (top + bottom) / 2)
+      );
+    };
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const hit = boxes[i]!.find((a) => boxes[j]!.some((b) => meet(a, b)));
+        if (hit) found.push(`"${hit.text}" overlaps "${boxes[j]![0]!.text}"`);
+      }
+    }
+    return found;
+  }, [within, options.allowUnderStickyBar ?? false] as const);
 }

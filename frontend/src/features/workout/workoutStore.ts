@@ -8,15 +8,23 @@
 import { api, ApiErrorClass, getQueryClient, NETWORK_ERROR } from "../../api/client";
 import { prepareQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { cachedPrepared, cachePrepared, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
-import { syncer } from "../../offline/sync";
+import {
+  cachedPrepared,
+  cachePrepared,
+  type FinishedWorkout,
+  foldPrepared,
+  LEGACY_WORKOUT_PREFIX,
+} from "../../offline/db";
 import {
   forgetSession,
   listWorkouts,
   loadSession,
   saveSession,
   saveSet,
+  sessionSent,
 } from "../../offline/queue";
+import { syncer } from "../../offline/sync";
+import { foldOf } from "./rewards";
 import {
   blockSteps,
   changedSets,
@@ -40,12 +48,17 @@ let writing: Promise<void> = Promise.resolve();
 /**
  * Save a change: the workout's state, and each set that changed (all of them when `before` is
  * null). Saves run one after another, so a quick second tap never lands before the first.
+ * A finished workout (or one reopened) is then folded into the kept prepared workouts.
  */
 export function saveChange(before: WorkoutState | null, after: WorkoutState): Promise<void> {
   const sets = before ? changedSets(before, after) : Object.values(after.sets);
   const next = writing.then(async () => {
     await saveSession(after);
     for (const set of sets) await saveSet(after.sessionId, set);
+    if (after.status === "finished" || before?.status === "finished") {
+      // The workout is saved; a cache that could not be updated is not a failed save.
+      await foldIntoCache(after).catch(() => undefined);
+    }
   });
   // The badge says when saving on the phone failed; one failed save must not block the next.
   writing = next.then(
@@ -72,15 +85,39 @@ export async function startWorkout(
 const isNetworkError = (error: unknown) =>
   error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
 
-/** The prepared workout: from the server (and kept for later), else the copy kept offline. */
+function finishedWorkout(state: WorkoutState, sent: boolean): FinishedWorkout {
+  return { fold: foldOf(state), endedAt: state.endedAt ?? state.sessionUpdatedAt, sent };
+}
+
+/**
+ * Count this workout once in every kept prepared workout that cannot count it yet, so the next
+ * workout without signal starts from its marks (Review Focus 1). Runs when a workout finishes
+ * and again when it is fixed; a reopened workout is taken out until it finishes again.
+ */
+export async function foldIntoCache(state: WorkoutState): Promise<void> {
+  if (state.status !== "finished") return foldPrepared(state.sessionId, null);
+  return foldPrepared(state.sessionId, finishedWorkout(state, await sessionSent(state.sessionId)));
+}
+
+/**
+ * The prepared workout: from the server (and kept for later), else the copy kept offline. Both
+ * have the finished workouts on this phone that the answer cannot count folded in, also when the
+ * answer is one still fresh in memory from before a workout ended.
+ */
 export async function preparedWorkout(
   planId: string,
   workoutId: string,
 ): Promise<PreparedWorkout> {
   try {
-    const prepared = await getQueryClient().fetchQuery(prepareQuery(planId, workoutId));
-    await cachePrepared(planId, workoutId, prepared);
-    return prepared;
+    const client = getQueryClient();
+    const query = prepareQuery(planId, workoutId);
+    const answer = await client.fetchQuery(query);
+    const receivedAt = client.getQueryState(query.queryKey)?.dataUpdatedAt ?? Date.now();
+    await writing; // a workout finished a moment ago is saved (and folded) before it is read
+    const finished = (await listWorkouts())
+      .filter(({ state }) => state.status === "finished")
+      .map(({ state, sent }) => finishedWorkout(state, sent));
+    return await cachePrepared(planId, workoutId, answer, receivedAt, finished);
   } catch (error) {
     const kept = isNetworkError(error) ? await cachedPrepared(planId, workoutId) : null;
     if (kept) return kept;
@@ -134,12 +171,15 @@ async function serverStatus(sessionId: string): Promise<ServerStatus> {
 /**
  * The unfinished workout Today offers to resume, if any. Tidies up on the way: a finished
  * workout the server has is forgotten here, and so is an unfinished one the server says was
- * finished or deleted, once nothing of it is left to send.
+ * finished or deleted, once nothing of it is left to send. A finished one still to send is
+ * saved again, so one that only reads as finished (an older version's "all done") is sent.
  */
 export async function findResumable(): Promise<string | null> {
   const local = await listWorkouts();
   for (const { state, unsynced } of local) {
-    if (state.status === "finished" && !unsynced) await forgetSession(state.sessionId);
+    if (state.status !== "finished") continue;
+    if (unsynced) await saveSession(state);
+    else await forgetSession(state.sessionId);
   }
   const active = local
     .filter(({ state }) => state.status === "active")
@@ -175,6 +215,7 @@ function fromServer(set: SetOut, stepKeyFound: string | null): LoggedSet {
     startedAt: ms(set.started_at),
     completedAt: ms(set.completed_at),
     updatedAt: ms(set.client_updated_at),
+    removed: false, // the server sends only the sets that were not removed
   };
 }
 
@@ -239,15 +280,15 @@ export function restoreSession(detail: SessionDetail, prepared: PreparedWorkout)
     lastSetId: last?.id ?? null,
     sessionUpdatedAt: new Date(detail.client_updated_at).getTime(),
   };
-  // Plan edits made during the session (skips, added sets, moves) are only on the device that
-  // made them; a workout resumed on another device starts from the plan again for those.
-  // Recompute the cursor (and the "done" phase) the same way every event does.
-  const settled = settle(restored, Date.now());
   if (detail.status !== "active") {
     const ended = detail.ended_at ? new Date(detail.ended_at).getTime() : Date.now();
-    return { ...settled, status: "finished", phase: "done", cursor: null, endedAt: ended };
+    return { ...restored, status: "finished", phase: "done", cursor: null, endedAt: ended };
   }
-  return settled;
+  // Plan edits made during the session (skips, added sets, moves) are only on the device that
+  // made them; a workout resumed on another device starts from the plan again for those.
+  // Recompute the cursor the same way every event does. With every set logged it is finished
+  // (an older version left such a workout active), at its last set rather than now.
+  return settle(restored, last?.completedAt ?? Date.now());
 }
 
 /** This device's copy, else the server's. */

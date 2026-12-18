@@ -15,6 +15,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { Icon } from "../../components/Icon";
 import { MAX_PHOTO, Photo } from "../../components/Photo";
+import { mediaUrl, photoSrc } from "../../components/photoCrops";
 import { Row } from "../../components/Row";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { Page } from "../placeholders/Page";
@@ -147,11 +148,11 @@ function About({ exercise }: { exercise: Detail }) {
 
 /** A substitute with its photo, which comes with its own library row (kept for the session). */
 function Substitute({ slug, name, reason }: { slug: string; name: string; reason: string | null }) {
-  const photo = useQuery(exerciseQuery(slug)).data?.images[0];
+  const images = useQuery(exerciseQuery(slug)).data?.images ?? [];
   return (
     <Row
       to={{ to: "/exercises/$slug", params: { slug } }}
-      leading={<Photo path={photo} name={name} size={44} />}
+      leading={<Photo slug={slug} name={name} src={photoSrc(slug, images)} size={44} />}
       title={name}
       detail={reason ?? undefined}
       trailing={<Icon name="chevron-right" />}
@@ -168,7 +169,9 @@ function Photos({ exercise }: { exercise: Detail }) {
       {exercise.images.map((path, index) => (
         <Photo
           key={path}
-          path={path}
+          // Both pictures, each centred at full height: here the scene matters, not one detail.
+          slug={null}
+          src={mediaUrl(path)}
           name={exercise.name}
           size={MAX_PHOTO}
           alt={t("exercises.image_alt", { name: exercise.name, n: index + 1 })}

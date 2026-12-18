@@ -158,42 +158,6 @@
   padding-bottom: 0;
 }
 
-/* ---- The plain plate (components/PlainPlate.tsx): the iron picture, lettering on top. */
-
-.plain-plate {
-  position: relative;
-  display: block;
-  flex: none;
-  width: var(--plate-size);
-  height: var(--plate-size);
-}
-
-.plain-plate__iron,
-.plain-plate__letters {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.plain-plate__iron {
-  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 28%)) drop-shadow(0 18px 24px rgb(20 22 25 / 20%));
-}
-
-.plain-plate__letters {
-  overflow: visible;
-}
-
-.plain-plate__letters text {
-  fill: #e9e9e4;
-  stroke: #e9e9e4;
-  font-family: var(--font-plate);
-  font-weight: 600;
-  text-anchor: middle;
-  filter: drop-shadow(1px 2px 1px rgb(0 0 0 / 55%));
-}
-
 @media (min-width: 900px) {
   .auth {
     display: grid;
@@ -215,8 +179,13 @@
     line-height: 1.5rem;
   }
 
-  .auth__hero .plain-plate {
+  /* The large plate gives way on a narrow window rather than overflow it. */
+  .auth__hero .plate {
     width: min(var(--plate-size), 100%);
+  }
+
+  .auth__hero .plate__drawing {
+    width: 100%;
     height: auto;
     aspect-ratio: 1;
   }
@@ -277,6 +246,130 @@
 .units-choice {
   flex: none;
   width: 130px;
+}
+
+/* ---- Sounds (sounds-*): the settings' grouped rows, 640 wide on a computer. */
+
+.sounds {
+  max-width: 640px;
+}
+
+.sounds .row[aria-current] .row__trailing {
+  color: var(--ink);
+}
+
+.sounds .row__trailing .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.sounds__volume {
+  gap: var(--space-3);
+}
+
+.sounds__volume > .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.sounds__percent {
+  flex: none;
+  width: 44px;
+  text-align: right;
+}
+
+/* A native range input, drawn as a thin ink line to the value and grey after it, with a white
+   knob; 44 px tall so the whole height is the target. */
+.sounds__slider {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+  appearance: none;
+}
+
+.sounds__slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--ink) var(--filled), var(--mark-2) var(--filled));
+}
+
+.sounds__slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--ink) var(--filled), var(--mark-2) var(--filled));
+}
+
+.sounds__slider::-webkit-slider-thumb {
+  width: 28px;
+  height: 28px;
+  margin-top: -12px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+  appearance: none;
+}
+
+.sounds__slider::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+}
+
+/* The ring goes round the knob, not the whole line. */
+.sounds__slider:focus-visible {
+  outline: none;
+}
+
+.sounds__slider:focus-visible::-webkit-slider-thumb {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.sounds__slider:focus-visible::-moz-range-thumb {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* A play button, then the moment's switch, which is the rest of the row. Rows of 52. */
+.grouped .sounds__moment {
+  gap: var(--space-1);
+  padding: 0;
+}
+
+.sounds__play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -12px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.sounds__play .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.sounds__play:active {
+  transform: scale(0.97);
+}
+
+.grouped .sounds__moment .switch-row {
+  padding: var(--space-2) 0;
 }
 
 /* A row that is a native select: the select lies over the whole row, out of sight. */

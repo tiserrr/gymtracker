@@ -203,6 +203,11 @@
   margin: 0 calc(-1 * var(--side));
   padding: var(--space-1) var(--space-3);
   overflow-x: auto;
+  /* Sideways only: with overflow-y left visible it computes to auto, and iOS lets the strip slide
+     up and down. Vertical swipes on it still scroll the page, and pinch zoom still works. */
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y pinch-zoom;
   background: none;
   scrollbar-width: none;
 }
@@ -388,6 +393,14 @@
   letter-spacing: 0;
 }
 
+/* 16 on touch screens, so iOS does not zoom in when the field is tapped (see base.css). */
+@media (pointer: coarse) {
+  .stepper--list .stepper__input,
+  .stepper--list .stepper__unit {
+    font-size: 1rem;
+  }
+}
+
 /* ---- Sheet and dialog: a sheet from the bottom on the phone (radius 28, grabber, Close); from
    900 px a centred 480 px dialog, or a 480 px panel on the right. Sheets move in 500 ms. */
 
@@ -445,8 +458,26 @@
 .modal--side .modal__panel {
   width: min(100%, 480px);
   max-height: none;
-  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
+  padding: var(--space-5) 28px var(--space-7);
+  border-radius: 0;
   animation-name: modal-slide;
+}
+
+/* The panel's title sits at the start as Title 2, Close at the end (picture allsets-desktop). */
+.modal--side .modal__head {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.modal--side .modal__title {
+  grid-column: 1;
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+  text-align: left;
+}
+
+.modal--side .modal__close {
+  grid-column: 2;
 }
 
 /* The grabber: a 36 x 5 handle in a larger area that takes the drag. */
@@ -833,4 +864,17 @@
 
 .state--whole .state__action {
   margin-top: 0;
+}
+
+/* The workout's figure rows: the figure at the left, − and + together at the right. */
+.stepper--figure-first {
+  gap: var(--space-3);
+}
+
+.stepper--figure-first .stepper__value {
+  justify-content: flex-start;
+}
+
+.stepper--figure-first .stepper__input {
+  text-align: left;
 }

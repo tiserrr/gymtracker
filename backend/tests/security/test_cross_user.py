@@ -10,8 +10,10 @@ that takes a body fails until `BODIES` has a well-formed one (otherwise B would 
 validation, which proves nothing about ownership).
 """
 
+import json
 from dataclasses import dataclass
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 
 import httpx2
@@ -24,6 +26,7 @@ from workouts_support import (
     create_plan,
     log_session,
     plan_document,
+    prepare,
     session_payload,
     set_payload,
     sync,
@@ -78,6 +81,7 @@ class Owner:
             f"/api/v1/plans/{ids['plan_id']}",
             f"/api/v1/plans/{ids['plan_id']}/revisions",
             f"/api/v1/sessions/{ids['session_id']}",
+            f"/api/v1/sessions/{ids['session_id']}/summary",
             f"/api/v1/exercises/{ids['slug']}",
             f"/api/v1/progress/exercises/{ids['slug']}",
             "/api/v1/plans",
@@ -237,3 +241,35 @@ async def test_sync_cannot_touch_another_users_session_or_plan(
         stray_set["id"]: "unknown_session",
     }
     assert await owner.snapshot() == before
+
+
+async def test_prepare_and_summary_hold_nothing_of_the_owners(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    """B has history of their own. Their marks, totals, stacks and plates come from B's sets
+    only: A's squats (60 kg, two sets) and custom lift never reach B's answers."""
+    plan = await create_plan(intruder, plan_document(name="Intruder plan"))
+    await log_session(intruder, plan, MONDAY, [("40", 5)])
+    session_id = await log_session(intruder, plan, MONDAY + timedelta(days=2), [("45", 5)])
+
+    prepared = await prepare(intruder, plan["id"], "day-a")
+    summary = (await intruder.get(f"/api/v1/sessions/{session_id}/summary")).json()
+
+    squat = next(i for i in prepared["items"] if i["item_id"] == "a-squat")
+    assert Decimal(squat["marks"]["start_kg"]) == 40
+    assert Decimal(squat["marks"]["left_kg"]) == 45
+    assert squat["marks"]["sessions"] == 2
+    assert prepared["totals"]["workouts"] == 2
+    assert prepared["totals"]["sets"] == 2
+    assert Decimal(prepared["totals"]["volume_kg"]) == 40 * 5 + 45 * 5
+    assert [s["session_id"] for s in prepared["stacks"]] != []
+    assert Decimal(summary["totals"]["volume_kg"]) == 40 * 5 + 45 * 5
+    assert summary["totals"]["workouts"] == 2
+    for answer in (prepared, summary):
+        text = json.dumps(answer)
+        assert [marker for marker in owner.markers() if marker in text] == []
+    # A's session is not among B's stacks, and A's summary stays A's.
+    assert owner.ids["session_id"] not in {s["session_id"] for s in summary["stacks"]}
+    assert (await owner.http.get(f"/api/v1/sessions/{owner.ids['session_id']}/summary")).json()[
+        "totals"
+    ]["workouts"] == 1
