@@ -381,6 +381,8 @@ function textOverPlate(page: Page): Promise<string[]> {
       const text = node.textContent?.trim();
       const parent = node.parentElement;
       if (!text || !parent || plate.contains(parent)) continue;
+      // Text for screen readers only (clipped to nothing) is not drawn.
+      if (!parent.checkVisibility() || getComputedStyle(parent).clipPath !== "none") continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       const meets = Array.from(range.getClientRects()).some(

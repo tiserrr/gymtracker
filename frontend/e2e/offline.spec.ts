@@ -62,9 +62,13 @@ function storedSetCount(page: Page, sessionId: string): Promise<number> {
  * for here.)
  */
 async function serviceWorkerActive(page: Page) {
-  await page.waitForFunction(
-    async () => (await navigator.serviceWorker.getRegistration())?.active?.state === "activated",
-  );
+  // Polled from the test: waitForFunction does not wait for a promise, so it cannot ask
+  // getRegistration().
+  await expect
+    .poll(() =>
+      page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state),
+    )
+    .toBe("activated");
 }
 
 async function setDone(page: Page) {
