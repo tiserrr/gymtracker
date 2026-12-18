@@ -177,7 +177,8 @@ body:has(.workout) {
     column-gap: 140px;
     justify-content: center;
     max-width: none;
-    padding: 20px 40px;
+    /* Centred in the top 860 px of 900, as in the picture: the bar above is drawn over it. */
+    padding: 0 40px 40px;
   }
 
   .lift__top {
@@ -453,7 +454,8 @@ body:has(.workout) {
     column-gap: 160px;
     justify-content: center;
     max-width: none;
-    padding: 20px 40px;
+    /* Centred as Lift is (picture rest-desktop). */
+    padding: 0 40px 40px;
   }
 
   .rest .lift__top {
