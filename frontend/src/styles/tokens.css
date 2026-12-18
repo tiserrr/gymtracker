@@ -184,9 +184,6 @@
   --control-edge: var(--mark-2);
   --grip: var(--mark-2);
   --scrim: rgb(17 19 21 / 45%);
-  --on-field-button: color-mix(in srgb, var(--on-ink) 16%, transparent);
-  --on-rest-button: color-mix(in srgb, var(--raised) 60%, transparent);
-  --on-field-track: color-mix(in srgb, var(--on-ink) 60%, transparent);
   /* Text. */
   --mute: var(--ink-2);
   --on-dusk: var(--on-ink);

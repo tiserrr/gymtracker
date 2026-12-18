@@ -362,8 +362,6 @@
     "delete_confirm": "Delete workout"
   },
   "sync": {
-    "offline": "Offline",
-    "waiting": "Saved on this phone, will sync",
     "failed": "Some changes could not be synced",
     "unsaved": "Could not save on this phone",
     "not_synced": "Not synced yet"

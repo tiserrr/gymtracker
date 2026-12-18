@@ -13,7 +13,7 @@ import { Plate } from "../../components/Plate";
 import { Stepper } from "../../components/Stepper";
 import { roundedMinutes } from "../../lib/time";
 import { fromDisplay, stepFor, toDisplay, type Units } from "../../lib/units";
-import { useSyncStatus } from "../../offline/SyncBadge";
+import { useSyncStatus } from "../../offline/useSyncStatus";
 import { useOnline } from "../../offline/useOnline";
 import { lastFigures, liftLine } from "./format";
 import { beatsLast, liftPlate, type PlateView } from "./rewards";
