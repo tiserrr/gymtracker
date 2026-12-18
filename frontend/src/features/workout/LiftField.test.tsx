@@ -220,8 +220,8 @@ test("a superset names the partner", async () => {
   );
   renderLift(begin(workout));
 
-  // The picture's words (lift-superset-phone): the spec says pictures are right about copy.
-  expect(await screen.findByText("Set 1 of 3, superset with lateral raise")).toBeVisible();
+  // The picture's words (lift-superset-phone), with the name as stored (ruling R9).
+  expect(await screen.findByText("Set 1 of 3, superset with Lateral raise")).toBeVisible();
 });
 
 test("a weight held because of pain says why, only with health consent, on a plain plate", async () => {

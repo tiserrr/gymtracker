@@ -71,18 +71,11 @@ export function formatItem(t: TFunction, item: PlanItem): string {
   return t("figures.sets_of", { count: item.sets.length, target: formatTarget(t, first.target) });
 }
 
-/** A name inside a sentence: "Lateral raise" becomes "lateral raise"; "EZ-bar curl" stays. */
-export function inSentence(name: string, locale = "en"): string {
-  const [first = "", second = ""] = name;
-  if (second !== second.toLocaleLowerCase(locale)) return name;
-  return first.toLocaleLowerCase(locale) + name.slice(1);
-}
-
 /**
  * The line under the name on Lift (picture lift-*): "Set 2 of 3", "Warm-up 1 of 2", with the
- * side and the superset partners when they apply: "Set 2 of 3, superset with lateral raise".
+ * side and the superset partners when they apply: "Set 2 of 3, superset with Lateral raise".
  */
-export function liftLine(t: TFunction, step: StepView, partners: string[], locale = "en"): string {
+export function liftLine(t: TFunction, step: StepView, partners: string[]): string {
   const where =
     step.kind === "warmup"
       ? t("workout.warmup_of", { n: step.number, count: step.count })
@@ -95,10 +88,9 @@ export function liftLine(t: TFunction, step: StepView, partners: string[], local
           side: t(step.side === "right" ? "workout.side_right" : "workout.side_left"),
         });
   if (partners.length === 0) return withSide;
-  const names = joinNames(
-    t,
-    partners.map((name) => inSentence(name, locale)),
-  );
+  // Names exactly as stored, also inside a sentence (ruling R9): changing their case would
+  // break "Romanian" or "EZ-bar".
+  const names = joinNames(t, partners);
   return t("workout.superset_with", { set: withSide, names });
 }
 
@@ -123,7 +115,7 @@ export function lastFigures(
 
 /**
  * What comes after the rest (pictures rest-*): "Then 75 kg × 8"; when it is another exercise,
- * its name first: "Then shoulder press, 16 kg × 14".
+ * its name first, as stored: "Then Shoulder press, 16 kg × 14".
  */
 export function thenLine(
   t: TFunction,
@@ -134,7 +126,7 @@ export function thenLine(
 ): string {
   const figures = formatSet(t, step.values, units, locale);
   return otherExercise
-    ? t("workout.then_named", { name: inSentence(step.name, locale), figures })
+    ? t("workout.then_named", { name: step.name, figures })
     : t("workout.then", { figures });
 }
 

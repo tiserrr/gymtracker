@@ -231,7 +231,7 @@ export function LiftField({
       <h1 id={headingId} className="lift__name">
         {step.name}
       </h1>
-      <p className="lift__set">{liftLine(t, step, partners, i18n.language)}</p>
+      <p className="lift__set">{liftLine(t, step, partners)}</p>
 
       <div className="lift__plate">
         <LiftPlate view={liftPlate(state, step, units)} step={step} units={units} />
