@@ -1,15 +1,26 @@
 // Logging without signal (spec §9.3), against the built app so the service worker is real:
 // Today prepares the workouts, the network goes away, a workout starts and two sets are logged,
-// the badge says they are on the phone, a reload still opens the app and the workout, and when
-// the network is back the sets reach the server and the badge clears.
+// Lift says they are not synced yet, a reload still opens the app and the workout, and when
+// the network is back the sets reach the server and the line clears.
+//
+// Two workouts without signal (Review Focus 1): the second knows what the first won, a plate is
+// won and a set fixed offline, and once online the server's summary names the same plate.
 import { devices, expect, type Page, test } from "@playwright/test";
 
-import { expectLift, signUp, startFromOtherDay } from "./helpers";
+import {
+  expectLift,
+  followPlan,
+  planOf,
+  readSession,
+  sessionIdOf,
+  signUp,
+  startFromOtherDay,
+} from "./helpers";
 
 test.use({ ...devices["Pixel 7"] });
 
 const DAY_A = "Day A: squat and push";
-const WAITING = /Saved on this phone, will sync/;
+const NOT_SYNCED = "Not synced yet";
 
 /** How many prepared workouts the app keeps in IndexedDB. */
 function preparedCount(page: Page): Promise<number> {
@@ -70,31 +81,106 @@ test("sets logged offline survive a reload and sync when back online", async ({
   await expectLift(page);
   await setDone(page);
   await setDone(page);
-  const badge = page.locator(".sync-badge");
-  await expect(badge).toHaveText(WAITING);
-  await expect(badge).toContainText("Offline");
-  const where = await page.locator(".workout__sub").textContent();
-  const logged = page.getByText("done", { exact: true });
-  const loggedBefore = await logged.count();
-  expect(loggedBefore).toBeGreaterThan(0);
-  // The badge shows after the first set is saved; wait for the second to be on the device too.
+  // The line beside the leave button says the sets wait for a signal.
+  const syncLine = page.locator(".lift__sync");
+  await expect(syncLine).toHaveText(NOT_SYNCED);
+  const name = await page.getByRole("heading", { level: 1 }).textContent();
+  const where = await page.locator(".lift__set").textContent();
+  expect(where).toMatch(/left side/);
+  // The line shows after the first set is saved; wait for the second to be on the device too.
   await expect.poll(() => storedSetCount(page, sessionId)).toBe(2);
 
   // Reload without network: the service worker serves the app, IndexedDB the workout.
   await page.reload();
   await expectLift(page);
-  await expect(page.locator(".workout__sub")).toHaveText(where!);
-  await expect(logged).toHaveCount(loggedBefore);
-  await expect(badge).toHaveText(WAITING);
-  await page.screenshot({ path: "test-results/offline-badge.png" });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(name!);
+  await expect(page.locator(".lift__set")).toHaveText(where!);
+  await expect(syncLine).toHaveText(NOT_SYNCED);
+  await page.screenshot({ path: "test-results/offline-not-synced.png" });
 
-  // Back online: everything is sent and the badge says nothing.
+  // Back online: everything is sent and the line says nothing.
   await context.setOffline(false);
-  await expect(badge).toHaveText("");
+  await expect(syncLine).toHaveText("");
   const response = await page.request.get(`/api/v1/sessions/${sessionId}`);
   expect(response.ok()).toBe(true);
   const session = (await response.json()) as { sets: { exercise_slug: string }[] };
   expect(session.sets).toHaveLength(2);
+});
+
+test("two workouts without signal: the second knows what the first won", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  const DAY = "Invented squat day";
+  await signUp(page, "e2e-offline-plates");
+  await followPlan(
+    page,
+    planOf(DAY, [{ exercise: "barbell_squat", sets: 2, reps: [5, 5], kg: "60", rest: 60 }]),
+  );
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await expect.poll(() => preparedCount(page)).toBe(1);
+  await context.setOffline(true);
+
+  // The first workout: the first workout's plate, and the squat's start at 60.
+  await page.getByRole("button", { name: "Start workout" }).click();
+  const first = await sessionIdOf(page);
+  await setDone(page);
+  await setDone(page);
+  await expect(page.getByRole("heading", { level: 1, name: `${DAY} done` })).toBeVisible();
+  await expect(page.getByRole("img", { name: "1 workout plate, won" })).toBeVisible();
+  // Done goes to Today without signal; the workout stays on this phone.
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  // The second: the next plate is 70, so it knows the start the first set.
+  await page.getByRole("button", { name: "Start workout" }).click();
+  const second = await sessionIdOf(page);
+  expect(second).not.toBe(first);
+  await expect(
+    page.getByRole("img", { name: "Barbell Squat, 70 kg plate, 10 kg to go" }),
+  ).toBeVisible();
+  const weight = page.getByLabel("weight", { exact: true });
+  await weight.fill("70");
+  await weight.blur();
+  await page.getByRole("button", { name: "Set done" }).click();
+  await expect(page.getByRole("img", { name: "Barbell Squat, 70 kg plate, won" })).toBeVisible();
+  await page.getByRole("button", { name: "Skip rest" }).click();
+
+  // 800 by mistake in the last set, fixed on Finish: the 70 is the plate won, and the first
+  // workout's plate is not won twice.
+  await weight.fill("800");
+  await weight.blur();
+  await page.getByRole("button", { name: "Set done" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `${DAY} done` })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Barbell Squat, 800 kg plate, won" })).toBeVisible();
+  await page.getByRole("button", { name: "Fix a set" }).click();
+  const sheet = page.getByRole("dialog", { name: "All sets" });
+  await sheet.getByRole("button", { name: /^2\s*800 × 5/ }).click();
+  const fixed = sheet.getByLabel("weight", { exact: true });
+  await fixed.fill("70");
+  await fixed.blur();
+  await sheet.getByRole("button", { name: "Save" }).click();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  const won = page.getByRole("img", { name: /plate, won$/ });
+  await expect(won).toHaveCount(1);
+  await expect(won).toHaveAccessibleName("Barbell Squat, 70 kg plate, won");
+
+  // Online: both workouts reach the server, whose summary names the same plates.
+  await context.setOffline(false);
+  const summary = async (id: string) => {
+    if ((await readSession(page, id))?.status !== "finished") return null;
+    const response = await page.request.get(`/api/v1/sessions/${id}/summary`);
+    const { plates } = (await response.json()) as {
+      plates: { family: string; value: string; slug: string | null }[];
+    };
+    return plates.map((p) => ({ family: p.family, value: Number(p.value), slug: p.slug }));
+  };
+  await expect
+    .poll(() => summary(second), { timeout: 15_000 })
+    .toEqual([{ family: "weight", value: 70, slug: "barbell_squat" }]);
+  expect(await summary(first)).toEqual([{ family: "workouts", value: 1, slug: null }]);
+  await expect(won).toHaveAccessibleName("Barbell Squat, 70 kg plate, won");
 });
 
 // An installed app from before the redesign (Review Focus 5): its service worker and its cache

@@ -1,19 +1,40 @@
-// Logging a workout on a phone: import the reference plan, start Day A (the Monday workout), log
-// three sets with one weight change, use "+30 sec" and "Skip rest", finish and see the summary.
-// The Lift and Rest screens must pass an axe scan with zero violations.
-import { devices, expect, test } from "@playwright/test";
+// The workout in the browser (spec redesign §4, §9).
+//
+// - The reference plan on a phone: Day A with three sets, a weight change, "+30 sec" and
+//   "Skip rest", finished early, the summary and Save to plan.
+// - A whole invented workout at 390 and at 1440 wide, with a warm-up, a superset, a one-sided and
+//   a timed exercise: it costs one tap to start, one per set and one per skipped rest, nothing
+//   else (the last set finishes it). Lift, Rest, All sets and Finish pass axe at both sizes.
+// - The small phone (375 × 667) with a long name, a side and a superset line: Set done stays on
+//   screen and no two pieces of text overlap, also with text at 200% (Review Focus 5).
+// - Reduced motion: no animation runs on Lift, Rest or Finish (spec §2.8).
+import { devices, expect, type Page, test } from "@playwright/test";
 
 import {
+  countTaps,
+  createExercise,
   expectLift,
   expectNoAxeViolations,
+  expectStillAndAccessible,
+  followPlan,
+  overlappingText,
+  planOf,
+  serverSession,
+  sessionIdOf,
+  settle,
   signUp,
   skipExercises,
   startFromOtherDay,
+  taps,
 } from "./helpers";
 
-test.use({ ...devices["Pixel 7"] });
-
 const DAY_A = "Day A: squat and push";
+
+// A phone as Playwright knows it, without its browser type, which only a whole file can set.
+const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices["Pixel 7"];
+
+test.describe("the reference plan", () => {
+  test.use({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
 
 test("log a workout from the reference plan and see the summary", async ({ page }) => {
   await signUp(page, "e2e-workout");
@@ -82,4 +103,203 @@ test("log a workout from the reference plan and see the summary", async ({ page 
 
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page).toHaveURL(/\/$/);
+});
+});
+
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1440, height: 900 };
+const SMALL_PHONE = { width: 375, height: 667 };
+
+const WHOLE = "Invented full workout";
+
+/** The line under the exercise's name on Lift: "Set 1 of 2, right side". */
+function setLine(page: Page) {
+  return page.locator(".lift__set");
+}
+
+for (const [size, screen] of [
+  ["phone", PHONE],
+  ["desktop", DESKTOP],
+] as const) {
+  test.describe(`a whole workout on the ${size}`, () => {
+    test.use({ viewport: screen });
+
+    test("one tap to start, one per set and one per skipped rest", async ({ page }) => {
+      test.setTimeout(120_000);
+      await signUp(page, `e2e-whole-${size}`);
+      await followPlan(
+        page,
+        planOf(WHOLE, [
+          { exercise: "barbell_squat", sets: 2, reps: [5, 5], kg: "60", rest: 60, warmup: true },
+          {
+            superset: [
+              { exercise: "dumbbell_bench_press", reps: [8, 8], kg: "20" },
+              { exercise: "one-arm_dumbbell_row", reps: [8, 8], kg: "20" },
+            ],
+            rounds: 2,
+            rest: 60,
+          },
+          { exercise: "dumbbell_lunges", sets: 1, reps: [8, 8], kg: "10", rest: 30, side: "each" },
+          { exercise: "plank", sets: 1, seconds: [30, 40], rest: 0 },
+        ]),
+      );
+
+      await countTaps(page);
+      let setsDone = 0;
+      let restsSkipped = 0;
+      const setDone = async (line: string | RegExp) => {
+        await expect(setLine(page)).toHaveText(line);
+        await page.getByRole("button", { name: "Set done" }).click();
+        setsDone += 1;
+      };
+      const skipRest = async () => {
+        await expect(page.getByRole("heading", { level: 1, name: "Rest" })).toBeVisible();
+        await page.getByRole("button", { name: "Skip rest" }).click();
+        restsSkipped += 1;
+      };
+
+      await page.getByRole("button", { name: "Start workout" }).click();
+      await expect(page).toHaveURL(/\/workout\/[0-9a-f-]{36}$/);
+      const sessionId = await sessionIdOf(page);
+
+      // The squat: its warm-up, then two working sets, each followed by a rest.
+      await expect(page.getByRole("heading", { level: 1, name: "Barbell Squat" })).toBeVisible();
+      await expect(setLine(page)).toHaveText("Warm-up 1 of 1");
+      await expectStillAndAccessible(page);
+      await setDone("Warm-up 1 of 1");
+      await expect(page.getByRole("heading", { level: 1, name: "Rest" })).toBeVisible();
+      await expectStillAndAccessible(page);
+      await skipRest();
+      await setDone("Set 1 of 2");
+      await skipRest();
+      await setDone("Set 2 of 2");
+      await skipRest();
+
+      // The superset: no rest between its two exercises, a rest after each round.
+      // All sets, for axe: a look, not part of the workout's taps.
+      await expect(setLine(page)).toHaveText(/^Set 1 of 2, superset with one-arm dumbbell row$/i);
+      const beforeLooking = await taps(page);
+      await page.getByRole("button", { name: "All sets" }).click();
+      const sheet = page.getByRole("dialog", { name: "All sets" });
+      await expect(sheet.getByRole("button", { name: "Finish workout now" })).toBeVisible();
+      await expectStillAndAccessible(page);
+      await sheet.getByRole("button", { name: "Close" }).click();
+      await expect(sheet).toHaveCount(0);
+      const looking = (await taps(page)) - beforeLooking;
+      expect(looking).toBe(2);
+      await setDone(/^Set 1 of 2, superset with one-arm dumbbell row$/i);
+      await expect(page.getByRole("heading", { level: 1, name: "One-Arm Dumbbell Row" })).toBeVisible();
+      await setDone(/^Set 1 of 2, superset with dumbbell bench press$/i);
+      await skipRest();
+      await setDone(/^Set 2 of 2, superset with one-arm dumbbell row$/i);
+      await setDone(/^Set 2 of 2, superset with dumbbell bench press$/i);
+      await skipRest();
+
+      // One-sided: right, then left at once, then the rest.
+      await setDone("Set 1 of 1, right side");
+      await setDone("Set 1 of 1, left side");
+      await skipRest();
+
+      // Timed: seconds, not reps. The last set finishes the workout: no Finish to press.
+      await expect(page.getByRole("heading", { level: 1, name: "Plank" })).toBeVisible();
+      await expect(page.getByLabel("seconds", { exact: true })).toBeVisible();
+      await setDone("Set 1 of 1");
+      await expect(page.getByRole("heading", { level: 1, name: `${WHOLE} done` })).toBeVisible();
+
+      expect({ setsDone, restsSkipped }).toEqual({ setsDone: 10, restsSkipped: 6 });
+      expect((await taps(page)) - looking).toBe(1 + setsDone + restsSkipped);
+      await expectStillAndAccessible(page);
+
+      const session = await serverSession(page, sessionId, 10);
+      expect(session.status).toBe("finished");
+      expect(session.sets.map((s) => s.kind)).toEqual(["warmup", ...Array(9).fill("working")]);
+      expect(session.sets.filter((s) => s.side).map((s) => s.side)).toEqual(["right", "left"]);
+      expect(session.sets.at(-1)).toMatchObject({ exercise_slug: "plank", reps: null });
+    });
+  });
+}
+
+test.describe("the small phone", () => {
+  test.use({ viewport: SMALL_PHONE });
+
+  test("a long name with a side and a superset line fits, Set done on screen", async ({
+    page,
+  }) => {
+    await signUp(page, "e2e-small-phone");
+    const slug = await createExercise(page, {
+      name: "Single-leg Romanian deadlift with dumbbells",
+      equipment: "dumbbell",
+      unilateral: true,
+    });
+    await followPlan(
+      page,
+      planOf("Invented legs", [
+        {
+          superset: [
+            { exercise: slug, reps: [8, 10], kg: "12", side: "each" },
+            { exercise: "dumbbell_bench_press", reps: [8, 10], kg: "20" },
+          ],
+          rounds: 2,
+          rest: 60,
+        },
+      ]),
+    );
+    await page.getByRole("button", { name: "Start workout" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Single-leg Romanian deadlift with dumbbells" }),
+    ).toBeVisible();
+    await expect(setLine(page)).toHaveText(
+      /^Set 1 of 2, right side, superset with dumbbell bench press$/i,
+    );
+    await settle(page);
+
+    // Without scrolling: the whole of Set done is inside the screen.
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    const done = await page.getByRole("button", { name: "Set done" }).boundingBox();
+    expect(done).not.toBeNull();
+    expect(done!.y).toBeGreaterThanOrEqual(0);
+    expect(done!.y + done!.height).toBeLessThanOrEqual(SMALL_PHONE.height);
+    expect(await overlappingText(page, "main")).toEqual([]);
+
+    // Text at 200% (a browser's text size setting): it may scroll, nothing overlaps.
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty("font-size", "200%", "important"),
+    );
+    await settle(page);
+    expect(await overlappingText(page, "main")).toEqual([]);
+  });
+});
+
+test.describe("reduced motion", () => {
+  test.use({ viewport: PHONE, reducedMotion: "reduce" });
+
+  test("no animation runs on Lift, Rest or Finish", async ({ page }) => {
+    const running = () => page.evaluate(() => document.getAnimations().length);
+    await signUp(page, "e2e-reduced-motion");
+    await followPlan(
+      page,
+      planOf("Invented quiet day", [
+        { exercise: "barbell_squat", sets: 2, reps: [5, 5], kg: "60", rest: 60 },
+      ]),
+    );
+    await page.getByRole("button", { name: "Start workout" }).click();
+    await expectLift(page);
+    expect(await running()).toBe(0);
+
+    // The rest's reward (a block lands) and the clock: still nothing moves.
+    await page.getByRole("button", { name: "Set done" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Rest" })).toBeVisible();
+    expect(await running()).toBe(0);
+    await page.waitForTimeout(300);
+    expect(await running()).toBe(0);
+
+    // Finish with the first workout's plate: it is drawn won, not landing.
+    await page.getByRole("button", { name: "Skip rest" }).click();
+    await page.getByRole("button", { name: "Set done" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Invented quiet day done" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "1 workout plate, won" })).toBeVisible();
+    expect(await running()).toBe(0);
+    await page.waitForTimeout(300);
+    expect(await running()).toBe(0);
+  });
 });
