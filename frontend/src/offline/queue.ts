@@ -175,9 +175,11 @@ export async function sessionSent(sessionId: string): Promise<boolean> {
   return (await database.get("sessions", id))?.synced === 1;
 }
 
-/** Whether this device holds the session as finished. */
+/** Whether this device holds the session as finished (under its id now, after a rename). */
 export async function isFinished(sessionId: string): Promise<boolean> {
-  return (await (await db()).get("sessions", sessionId))?.state.status === "finished";
+  const database = await db();
+  const id = await currentId(database.transaction("meta").store, sessionId);
+  return (await database.get("sessions", id))?.state.status === "finished";
 }
 
 /** The id a session has now (after an `id_conflict` rename), or the id itself. */

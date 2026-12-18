@@ -5,8 +5,10 @@ import {
   counts,
   dropAllHealthData,
   forgetSession,
+  isFinished,
   loadSession,
   pending,
+  renameSession,
   renameSet,
   saveSession,
   saveSet,
@@ -133,4 +135,15 @@ test("the rewarded set id is kept with the workout and follows a renamed set", a
   await renameSet("set-1", "set-1b");
 
   expect((await loadSession("s-1"))?.rewardedSetId).toBe("set-1b");
+});
+
+test("a finished workout is still finished under its renamed id", async () => {
+  const state: WorkoutState = { ...oneSetLogged(), status: "finished" };
+  await saveSession(state);
+  expect(await isFinished("s-1")).toBe(true);
+
+  await renameSession("s-1", "s-1b");
+
+  expect(await isFinished("s-1")).toBe(true);
+  expect(await isFinished("s-1b")).toBe(true);
 });
