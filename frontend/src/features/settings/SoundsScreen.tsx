@@ -1,5 +1,5 @@
-// Sounds (spec §4.5, sounds-*): the style, the volume, a switch and a play button for each
-// moment, and vibration. Grouped white rows, like Settings. Every choice is saved on this device
+// Sounds (spec §4.5, sounds-*): the style, the volume, the mute on Rest, a switch and a play
+// button for each moment, and vibration. Grouped white rows, like Settings. Every choice is saved on this device
 // as it changes; the workout reads them when it plays.
 import { Link } from "@tanstack/react-router";
 import { type CSSProperties, useState } from "react";
@@ -81,6 +81,17 @@ export function SoundsScreen() {
             </span>
           </div>
         </SettingsGroup>
+
+        {/* The switch on Rest mutes everything (§4.5). Shown here too, right under the volume,
+            where someone looks first for why it is silent; it is the same stored value. */}
+        <div className="grouped">
+          <Switch
+            label={t("sounds.muted")}
+            hint={t("sounds.muted_hint")}
+            checked={sounds.muted}
+            onChange={(muted) => change({ muted })}
+          />
+        </div>
 
         <SettingsGroup heading={t("sounds.when_heading")}>
           {MOMENTS.map((moment) => {

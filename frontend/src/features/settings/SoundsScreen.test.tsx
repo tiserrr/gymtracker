@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { forgetAudioForTests } from "../../lib/sound/player";
-import { readSounds } from "../../lib/sound/settings";
+import { defaultSounds, readSounds, saveSounds } from "../../lib/sound/settings";
 import { audio, installFakeAudio } from "../../test/fakeAudio";
 import { expectInOrder, renderScreen } from "../../test/render";
 import { SoundsScreen } from "./SoundsScreen";
@@ -47,6 +47,12 @@ test("reads as its picture: style, volume, when to play, then vibration on its o
   expect(screen.getByText("Saved on this device")).toBeVisible();
   const groups = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
   expect(groups).toEqual(["Style", "Volume", "When to play"]);
+  // The mute on Rest has its own row, between the volume and the moments (R2-14).
+  expectInOrder(
+    screen.getByRole("slider", { name: "Volume" }),
+    screen.getByRole("switch", { name: "Muted on Rest" }),
+    screen.getByRole("switch", { name: MOMENTS[0] }),
+  );
   expect(screen.getByText("Vibration")).toBeVisible();
 
   const styles = within(screen.getByRole("region", { name: "Style" })).getAllByRole("button");
@@ -133,4 +139,36 @@ test("Android: vibration is a switch, on at first, kept after a reload", async (
   await renderSounds("android");
   expect(screen.getByRole("switch", { name: "Vibration" })).toHaveAttribute("aria-checked", "false");
   expect(readSounds().vibrate).toBe(false);
+});
+
+test("the mute on Rest shows here, and turning it off unmutes Rest too", async () => {
+  const user = userEvent.setup();
+  saveSounds({ ...defaultSounds(), muted: true });
+  await renderSounds();
+
+  const muted = screen.getByRole("switch", { name: "Muted on Rest" });
+  expect(muted).toHaveAttribute("aria-checked", "true");
+  expect(muted).toHaveAccessibleDescription(
+    "Silences every sound until you turn it off. Rest has the same switch.",
+  );
+  // Muted, the other choices stay as they were and can still be changed.
+  expect(screen.getByRole("switch", { name: MOMENTS[0] })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("slider", { name: "Volume" })).toBeEnabled();
+
+  await user.click(muted);
+  expect(muted).toHaveAttribute("aria-checked", "false");
+  // The one value the Rest switch reads.
+  expect(readSounds().muted).toBe(false);
+
+  await user.click(muted);
+  expect(readSounds()).toMatchObject({ muted: true, on: { set: true, tick: true, go: true, win: true } });
+});
+
+test("muted, a play button still plays: the person asked for that preview", async () => {
+  const user = userEvent.setup();
+  saveSounds({ ...defaultSounds(), muted: true });
+  await renderSounds();
+
+  await user.click(screen.getByRole("button", { name: "Play: Set done, rest starts" }));
+  expect(audio()!.tones().length).toBeGreaterThan(0);
 });

@@ -123,6 +123,8 @@
     },
     "volume": "Volume",
     "percent": "{{percent}}%",
+    "muted": "Muted on Rest",
+    "muted_hint": "Silences every sound until you turn it off. Rest has the same switch.",
     "when_heading": "When to play",
     "moment": {
       "set": "Set done, rest starts",
