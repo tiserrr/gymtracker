@@ -151,7 +151,7 @@ Screens and rules in detail: `2026-12-16-redesign-design.md` §4.
 - **Start** from Today, or start any workout from the plan.
 - **One thing at a time:** the top of the screen says what to do now: **Lift** (weight, reps, plus a plain-language comparison such as "2.5 kg more than last time") or **Rest** (large countdown and "Then 57.5 kg for 9 reps").
 - **All sets** opens every set: last time and today. A logged set can be corrected or removed there, and later from Progress.
-- **Prefill:** each set starts with the suggested target (§9.5), or last time's numbers if there is no suggestion. Adjust with large +/− buttons or by typing.
+- **Prefill:** each set starts with the suggested target (§9.5), or last time's numbers if there is no suggestion, else the previous set of this workout (full order: redesign spec §4.1, ADR 0006). Adjust with large +/− buttons or by typing.
 - **Set done** saves the set and starts the rest timer automatically.
 - **Rest timer:** "+30 sec" and "Skip rest". Actual rest taken is recorded. Sounds for a set done, the last three seconds, the end of rest and a plate won, with styles, volume and switches in Settings; vibration where the device allows; the screen stays awake during a workout (web apps cannot reliably alert with the phone locked; this limitation is accepted).
 - **Per set, optional:** pain 0–10, a note.
