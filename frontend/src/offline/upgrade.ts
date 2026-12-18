@@ -4,7 +4,10 @@
 // No record is ever dropped for being old.
 import type { Today } from "../api/queries";
 import type {
+  Block,
   LoggedSet,
+  Member,
+  PlannedSet,
   PreparedItem,
   PreparedWorkout,
 } from "../features/workout/workoutMachine";
@@ -18,6 +21,12 @@ type KeptItem = Omit<Kept<PreparedItem, "marks" | "substitute_marks">, "substitu
 };
 type KeptPrepared = Omit<Kept<PreparedWorkout, "totals" | "stacks">, "items"> & {
   items: KeptItem[];
+};
+type KeptBlock = Omit<Block, "members"> & {
+  members: (Omit<Member, "sets"> & { sets: Kept<PlannedSet, "adjusted">[] })[];
+};
+type KeptWorkout = Omit<Kept<StoredWorkout, "restSetId" | "rewardedSetId">, "blocks"> & {
+  blocks: KeptBlock[];
 };
 
 /** A kept Today answer; versions before the waiting workout kept no week. */
@@ -47,16 +56,25 @@ export function readPrepared(kept: unknown): PreparedWorkout {
 
 /**
  * A kept workout (without its sets); versions before plan 2 kept no `restSetId` and no
- * `rewardedSetId` (they played no reward, so none has been shown).
+ * `rewardedSetId` (they played no reward, so none has been shown). Versions before the sets
+ * that follow the set before did not mark a planned set the user changed: each one counts as
+ * changed, so its figures stay exactly as kept.
  */
 export function readWorkout(kept: unknown): StoredWorkout {
-  const state = kept as Kept<StoredWorkout, "restSetId" | "rewardedSetId">;
+  const state = kept as KeptWorkout;
   return {
     // Those versions gave a running rest to the last set logged; it keeps going there.
     restSetId: state.phase === "rest" ? state.lastSetId : null,
     rewardedSetId: null,
     ...state,
     prepared: readPrepared(state.prepared),
+    blocks: state.blocks.map((block) => ({
+      ...block,
+      members: block.members.map((m) => ({
+        ...m,
+        sets: m.sets.map((set) => ({ adjusted: true, ...set })),
+      })),
+    })),
   };
 }
 

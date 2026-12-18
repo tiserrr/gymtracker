@@ -27,6 +27,7 @@ import { syncer } from "../../offline/sync";
 import { foldOf } from "./rewards";
 import {
   blockSteps,
+  carryForward,
   changedSets,
   createWorkout,
   type LoggedSet,
@@ -282,13 +283,20 @@ export function restoreSession(detail: SessionDetail, prepared: PreparedWorkout)
   };
   if (detail.status !== "active") {
     const ended = detail.ended_at ? new Date(detail.ended_at).getTime() : Date.now();
-    return { ...restored, status: "finished", phase: "done", cursor: null, endedAt: ended };
+    return carryForward({
+      ...restored,
+      status: "finished",
+      phase: "done",
+      cursor: null,
+      endedAt: ended,
+    });
   }
   // Plan edits made during the session (skips, added sets, moves) are only on the device that
   // made them; a workout resumed on another device starts from the plan again for those.
   // Recompute the cursor the same way every event does. With every set logged it is finished
-  // (an older version left such a workout active), at its last set rather than now.
-  return settle(restored, last?.completedAt ?? Date.now());
+  // (an older version left such a workout active), at its last set rather than now. The sets
+  // still to do start from the sets logged before them, as on the phone that logged them.
+  return carryForward(settle(restored, last?.completedAt ?? Date.now()));
 }
 
 /** This device's copy, else the server's. */
