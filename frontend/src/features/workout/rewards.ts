@@ -264,12 +264,13 @@ function reward(
 
 /**
  * The reward of the round the running rest belongs to: its live working sets (a superset's
- * members, both sides of a set). Nothing while no rest runs: between superset exercises and
+ * members, both sides of a set). Nothing after a warm-up, and nothing while no rest runs: between superset exercises and
  * between sides the visuals wait for the round's rest, and after the last set for Finish.
  */
 export function sinceLastRest(state: WorkoutState, units: Units): Reward {
   const rested = state.phase === "rest" && state.restSetId ? state.sets[state.restSetId] : null;
-  if (!rested) return NOTHING;
+  // A warm-up's rest has no reward: warm-ups and working sets both count `setIndex` from 0.
+  if (!rested || rested.kind !== "working") return NOTHING;
   const blockOf = (itemId: string) =>
     state.blocks.find((block) => block.members.some((m) => m.itemId === itemId));
   const round = workingSets(state).filter(

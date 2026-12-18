@@ -335,6 +335,22 @@ test("warm-up sets never count (ADR row 12)", () => {
   });
 });
 
+test("a warm-up logged again after a working set does not replay that set's reward", () => {
+  const warmups = [{ kg: "40.000", reps: 5 }];
+  const workout = rdlWorkout(marks("62.500", "62.500"), { warmups }, {}, 2);
+  let state = lift(begin(workout), "w", "40.000", 5, T0 + MIN);
+  state = lift(skipRest(state, T0 + 2 * MIN), "a", "85.000", 8, T0 + 3 * MIN);
+  expect(sinceLastRest(state, "kg").plates).toEqual([weightPlate(80), weightPlate(70)]);
+  state = skipRest(state, T0 + 4 * MIN);
+
+  // Removing the warm-up takes the cursor back to it; its rest has nothing to show.
+  state = reduce(state, { type: "SET_REMOVE", setId: "w" }, T0 + 5 * MIN);
+  expect(step(state).kind).toBe("warmup");
+  state = lift(state, "w2", "40.000", 5, T0 + 6 * MIN);
+  expect(state.phase).toBe("rest");
+  expect(sinceLastRest(state, "kg")).toEqual(NOTHING);
+});
+
 test("a swapped exercise's sets count for the exercise done (ADR row 14)", () => {
   const workout = rdlWorkout(marks("62.500", "75.000"), {
     substitutes: [
