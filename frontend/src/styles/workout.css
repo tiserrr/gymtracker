@@ -163,7 +163,7 @@ body:has(.workout) {
     position: relative;
     display: grid;
     grid-template-columns: 440px 500px;
-    grid-template-rows: 1fr repeat(7, auto) 1fr;
+    grid-template-rows: minmax(64px, 1fr) repeat(7, auto) 1fr;
     grid-template-areas:
       "plate ."
       "plate name"
@@ -177,7 +177,8 @@ body:has(.workout) {
     column-gap: 140px;
     justify-content: center;
     max-width: none;
-    /* Centred in the top 860 px of 900, as in the picture: the bar above is drawn over it. */
+    /* Centred in the top 860 px of 900, as in the picture: the bar above is drawn over it.
+       When the window is short or the text large, the first row still keeps the bar's 64 px. */
     padding: 0 40px 40px;
   }
 
@@ -198,13 +199,15 @@ body:has(.workout) {
     margin-bottom: 26px;
   }
 
+  /* Centred in its column; when the window is short it starts below the leave bar, not
+     behind it (the margins are even, so centring is as in the picture when there is room). */
   .lift > .lift__plate {
     grid-area: plate;
-    align-self: center;
+    align-self: safe center;
     width: 440px;
     height: 440px;
     max-height: none;
-    margin: 0;
+    margin: 64px 0;
   }
 
   .lift__figures {
@@ -440,7 +443,7 @@ body:has(.workout) {
     position: relative;
     display: grid;
     grid-template-columns: 520px 360px;
-    grid-template-rows: 1fr repeat(7, auto) 1fr;
+    grid-template-rows: minmax(64px, 1fr) repeat(7, auto) 1fr;
     grid-template-areas:
       ". reward"
       "title reward"
@@ -491,10 +494,11 @@ body:has(.workout) {
     line-height: 1.625rem;
   }
 
+  /* As Lift's plate: centred, and below the leave bar when the window is short. */
   .rest__reward {
     grid-area: reward;
-    align-self: center;
-    margin: 0;
+    align-self: safe center;
+    margin: 64px 0;
   }
 
   .rest__reward > .plate {

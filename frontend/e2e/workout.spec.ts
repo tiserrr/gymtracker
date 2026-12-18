@@ -287,6 +287,108 @@ async function expectSetDoneOnScreen(page: Page) {
   expect(done!.y + done!.height).toBeLessThanOrEqual(SMALL_PHONE.height);
 }
 
+// Spec §9 on the desktop: Lift and Rest centred as in their pictures when the window has room,
+// and when it has not (a window 1100 to 1250 wide, a short one, text at 200%) the leave bar
+// drawn over the top still covers nothing and no text overlaps. "Not synced yet" is shown by
+// turning the sync request down in the browser only, so the bar holds its longest line.
+test.describe("the desktop when room is short", () => {
+  test.use({ viewport: DESKTOP });
+
+  test("the leave bar covers nothing on Lift and Rest, also with text at 200%", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await signUp(page, "e2e-desktop-short");
+    await followPlan(
+      page,
+      planOf("Invented short window", [
+        { exercise: "barbell_squat", sets: 2, reps: [5, 5], kg: "60", rest: 60 },
+      ]),
+    );
+    await page.route("**/api/v1/sync", (route) => route.abort());
+    await page.getByRole("button", { name: "Start workout" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Barbell Squat" })).toBeVisible();
+
+    const screens = [
+      { width: 1150, height: 900 },
+      { width: 1440, height: 600 },
+      { width: 1150, height: 600 },
+    ];
+    const check = async (where: string) => {
+      for (const size of screens) {
+        await page.setViewportSize(size);
+        for (const text of ["100%", "200%"]) {
+          await page.evaluate(
+            (value) => document.documentElement.style.setProperty("font-size", value, "important"),
+            text,
+          );
+          await settle(page);
+          const at = `${where} at ${size.width} × ${size.height}, text at ${text}`;
+          expect(await overlappingText(page, "main"), at).toEqual([]);
+          expect(await underLeaveButton(page), at).toEqual([]);
+        }
+      }
+      await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
+      await page.setViewportSize(DESKTOP);
+    };
+
+    // With room (1440 × 900, the pictures' size) the grid sits where the pictures have it.
+    const top = (selector: string) =>
+      page.locator(selector).evaluate((el) => el.getBoundingClientRect().top);
+    await expect(page.getByText("Not synced yet")).toBeVisible();
+    await settle(page);
+    expect(Math.abs((await top(".lift__plate")) - 210)).toBeLessThanOrEqual(2);
+    expect(Math.abs((await top(".lift__name")) - 242)).toBeLessThanOrEqual(2);
+    await check("Lift");
+    await page.getByRole("button", { name: "Set done" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Rest" })).toBeVisible();
+    await settle(page);
+    expect(Math.abs((await top(".rest__title")) - 196)).toBeLessThanOrEqual(2);
+    expect(Math.abs((await top(".rest__reward")) - 250)).toBeLessThanOrEqual(2);
+    await check("Rest");
+  });
+});
+
+/**
+ * What the leave button lies over: visible text, fields, buttons and pictures in `main` outside
+ * the bar it sits in, by their words or their name.
+ */
+function underLeaveButton(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const leave = document.querySelector(".lift__leave");
+    const bar = leave?.closest(".lift__top");
+    if (!leave || !bar) return ["no leave button"];
+    const l = leave.getBoundingClientRect();
+    const meets = (r: DOMRect) =>
+      Math.min(l.right, r.right) - Math.max(l.left, r.left) > 0.5 &&
+      Math.min(l.bottom, r.bottom) - Math.max(l.top, r.top) > 0.5;
+    // Hidden text (a live region of 1 px) is not drawn, so the button covers none of it.
+    const visible = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== "hidden";
+    };
+    const found: string[] = [];
+    const main = document.querySelector("main")!;
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent?.trim();
+      if (!text || bar.contains(node) || !node.parentElement || !visible(node.parentElement)) {
+        continue;
+      }
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      if (Array.from(range.getClientRects()).some(meets)) found.push(`"${text}"`);
+    }
+    for (const el of main.querySelectorAll("input, button, a, svg, img, [role=img]")) {
+      if (bar.contains(el) || el.contains(leave) || !visible(el)) continue;
+      if (meets(el.getBoundingClientRect())) {
+        found.push(el.getAttribute("aria-label") ?? el.textContent?.trim() ?? el.tagName);
+      }
+    }
+    return found;
+  });
+}
+
 test.describe("reduced motion", () => {
   test.use({ viewport: PHONE, reducedMotion: "reduce" });
 
