@@ -474,11 +474,13 @@ body:has(.workout) {
     margin: 0;
   }
 
-  /* Rest clock 200/210 on the desktop (§2.2). */
+  /* Rest clock 200/210 on the desktop (§2.2). It does not grow with large text: at 200 px a
+     clock already fills its 520 px column in a wide device font (DejaVu Sans), and larger it
+     would run into the plate. The time is also said in words, which do grow. */
   .rest__clock {
     grid-area: clock;
     margin: 0 0 0 -8px;
-    font-size: 12.5rem;
+    font-size: min(12.5rem, 200px);
     line-height: 1.05;
   }
 

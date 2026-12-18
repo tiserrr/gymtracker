@@ -289,7 +289,8 @@ async function expectSetDoneOnScreen(page: Page) {
 
 // Spec §9 on the desktop: Lift and Rest centred as in their pictures when the window has room,
 // and when it has not (a window 1100 to 1250 wide, a short one, text at 200%) the leave bar
-// drawn over the top still covers nothing and no text overlaps. "Not synced yet" is shown by
+// drawn over the top still covers nothing, no text overlaps and none runs into the plate (the
+// Rest clock did, in a wide font). "Not synced yet" is shown by
 // turning the sync request down in the browser only, so the bar holds its longest line. The
 // Rest title's focus ring shows for a keyboard user.
 test.describe("the desktop when room is short", () => {
@@ -327,6 +328,7 @@ test.describe("the desktop when room is short", () => {
           const at = `${where} at ${size.width} × ${size.height}, text at ${text}`;
           expect(await overlappingText(page, "main"), at).toEqual([]);
           expect(await underLeaveButton(page), at).toEqual([]);
+          expect(await textOverPlate(page), at).toEqual([]);
         }
       }
       await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
@@ -361,6 +363,38 @@ test.describe("the desktop when room is short", () => {
     expect(await ring()).not.toBe("none");
   });
 });
+
+/**
+ * Text drawn over the plate: words in `main` outside the plate whose glyph boxes meet the plate's
+ * drawing. The words on the plate are text too, but a clock running into the iron hides the
+ * plate even where it misses those words, and how far it runs depends on the device's font.
+ */
+function textOverPlate(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const drawing = document.querySelector("main .plate__drawing");
+    if (!drawing) return ["no plate"];
+    const plate = drawing.closest(".plate") ?? drawing;
+    const p = drawing.getBoundingClientRect();
+    const found: string[] = [];
+    const walker = document.createTreeWalker(document.querySelector("main")!, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent?.trim();
+      const parent = node.parentElement;
+      if (!text || !parent || plate.contains(parent)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const meets = Array.from(range.getClientRects()).some(
+        (r) =>
+          r.width > 1 &&
+          r.height > 1 &&
+          Math.min(p.right, r.right) - Math.max(p.left, r.left) > 0.5 &&
+          Math.min(p.bottom, r.bottom) - Math.max(p.top, r.top) > 0.5,
+      );
+      if (meets) found.push(`"${text}" over the plate`);
+    }
+    return found;
+  });
+}
 
 /**
  * What the leave button lies over: visible text, fields, buttons and pictures in `main` outside
