@@ -298,3 +298,10 @@
     margin-top: 0;
   }
 }
+
+/* A wide touch screen (a tablet) keeps 16, so iOS does not zoom in when the field is tapped. */
+@media (min-width: 1100px) and (pointer: coarse) {
+  .search__input {
+    font-size: 1rem;
+  }
+}

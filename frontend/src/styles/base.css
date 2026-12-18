@@ -557,6 +557,15 @@ select {
   resize: vertical;
 }
 
+/* iOS zooms into a field whose text is under 16 px when it is tapped: on touch screens the
+   15 px fields are 16. Pinch zoom stays on (no maximum-scale in the viewport). */
+@media (pointer: coarse) {
+  .num-field__input,
+  .text-field__input {
+    font-size: 1rem;
+  }
+}
+
 .set-rows {
   display: grid;
   gap: var(--space-2);

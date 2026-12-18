@@ -203,6 +203,11 @@
   margin: 0 calc(-1 * var(--side));
   padding: var(--space-1) var(--space-3);
   overflow-x: auto;
+  /* Sideways only: with overflow-y left visible it computes to auto, and iOS lets the strip slide
+     up and down. Vertical swipes on it still scroll the page, and pinch zoom still works. */
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y pinch-zoom;
   background: none;
   scrollbar-width: none;
 }
@@ -386,6 +391,14 @@
   font-weight: 600;
   line-height: 1.25rem;
   letter-spacing: 0;
+}
+
+/* 16 on touch screens, so iOS does not zoom in when the field is tapped (see base.css). */
+@media (pointer: coarse) {
+  .stepper--list .stepper__input,
+  .stepper--list .stepper__unit {
+    font-size: 1rem;
+  }
 }
 
 /* ---- Sheet and dialog: a sheet from the bottom on the phone (radius 28, grabber, Close); from

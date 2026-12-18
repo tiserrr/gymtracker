@@ -53,7 +53,7 @@
   flex-wrap: wrap;
   align-items: center;
   column-gap: var(--space-3);
-  padding: env(safe-area-inset-top) var(--side) 0;
+  padding: var(--top-gap) var(--side) 0;
   color: var(--ink-2);
   font-size: 0.8125rem; /* footnote 13/18 */
   line-height: 1.125rem;
@@ -85,7 +85,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: env(safe-area-inset-top) var(--side) 0;
+  padding: var(--top-gap) var(--side) 0;
 }
 
 /* The demo line already keeps clear of the status bar. */
