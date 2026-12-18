@@ -156,6 +156,8 @@ Always: a button to leave the workout open and go to Today, "42 min left", exerc
 
 The plate is the lift's next plate. It is the `work` plate (sets done of the whole workout) for exercises without weight, for warm-up sets, and for a lift never finished before, which has no starting weight yet. It is `plain` when the lift is held.
 
+**Prefill** (extends the original spec's §9.3 line; ADR 0006). A working set starts with, in this order: today's suggestion for it; else last time's set at the same position; else the previous set of the same exercise and side logged in this workout, as logged or as fixed later; else the plan's weight and the target's lower reps (or seconds, metres); else no weight. A suggestion, last time's figures and anything the user changed on the set itself are never overwritten. Warm-ups keep their own figures and never fill a working set; sets logged before a swap do not fill the substitute.
+
 The plate is 228 px on a phone and 170 px at 375 × 667; it shrinks first, down to 140 when names or lines need the room; figures and buttons never do. Keys on desktop: Enter is Set done, up and down change the weight, Shift with them the reps.
 
 ### 4.2 Rest
@@ -298,3 +300,4 @@ The pictures are right about look, order and copy. Their numbers are invented an
 5. Compare keeps its own period, because "all" has nothing to compare with.
 6. Rowing and other distance work shows metres: the app does not log its time.
 7. "Add an exercise during a workout" (follow-up O9a) stays a follow-up.
+8. A set with no suggestion and no last time takes the previous set of this workout, not 0 kg (§4.1 Prefill, owner's yes 2026-12-18).
