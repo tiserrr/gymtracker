@@ -422,6 +422,59 @@ test("a set fixed while a send is on its way is sent again", async () => {
   expect(await counts()).toEqual({ pending: 0, failed: 0 });
 });
 
+test("a sync asked for while a run is finishing is not lost", async () => {
+  // Finish: the run that sent the workout is in its last steps when Fix a set saves 80 and
+  // asks for a sync; that call must send the fix, not return the run that is ending.
+  const server = fakeServer();
+  const finished = workout(3);
+  await queueWorkout(finished);
+  const fix = { type: "SET_EDIT", setId: "set-3", values: { kg: "80.000" } } as const;
+  const fixed = reduce(finished, fix, T0 + 1e6);
+  let asked: Promise<unknown> | null = null;
+  const timers = fakeTimers();
+  const syncer = createSyncer({
+    send: (body) => server.send(body),
+    setTimer: timers.set,
+    clearTimer: timers.clear,
+    random: () => 0.5,
+    newId: () => "new",
+    // Runs after the last send of the run and before it ends.
+    synced: () => {
+      asked ??= saveSet("s-1", fixed.sets["set-3"]!).then(() => syncer.syncNow());
+    },
+  });
+
+  await syncer.syncNow();
+  await vi.waitFor(() => expect(asked).not.toBeNull());
+  expect(await asked).toMatchObject({ reached: true, pending: 0 });
+  expect(server.bodies.at(-1)!.sets.map((s) => [s.id, s.weight_kg])).toEqual([
+    ["set-3", "80.000"],
+  ]);
+  expect(timers.waiting()).toBeUndefined();
+});
+
+test("the network back while a send is failing: it tries again at once, not after the wait", async () => {
+  const server = fakeServer();
+  server.offline = true;
+  const timers = fakeTimers();
+  const syncer = syncerFor(server, timers);
+  await queueWorkout(workout(1));
+  let back: Promise<unknown> | null = null;
+  const send = server.send;
+  server.send = async () => {
+    // The "online" event comes while this request is failing.
+    server.send = send;
+    server.offline = false;
+    back = syncer.retryNow();
+    throw new Error("offline");
+  };
+
+  await syncer.syncNow();
+
+  expect(await back).toMatchObject({ reached: true, pending: 0 });
+  expect(timers.waiting()).toBeUndefined();
+});
+
 // ---- After a sync (plan 2 Task 5)
 
 test("a sync that sent a finished or fixed workout calls synced; an active one not", async () => {

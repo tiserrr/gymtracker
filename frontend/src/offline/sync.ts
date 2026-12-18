@@ -180,6 +180,8 @@ export function createSyncer(deps: SyncDeps) {
   let timer: unknown = null;
   let running: Promise<SyncOutcome> | null = null;
   let again = false;
+  /** The network came back during the run: one more pass even if this one failed. */
+  let retry = false;
   /** The server accepted part of a finished workout during this run. */
   let finishedAccepted = false;
   let current: SyncStatus = { pending: 0, failed: 0, stalled: false, unsaved: false };
@@ -284,35 +286,49 @@ export function createSyncer(deps: SyncDeps) {
     await settle(batch, answer);
   }
 
+  /** One pass: send what waits, then settle the counts, the badge and the next wake-up. */
+  async function pass(): Promise<SyncOutcome> {
+    let reached: boolean;
+    try {
+      await sendAll();
+      failures = 0;
+      reached = true;
+    } catch {
+      failures += 1;
+      reached = false;
+    }
+    if (finishedAccepted) {
+      finishedAccepted = false;
+      deps.synced?.();
+    }
+    const left = await counts();
+    publish({ ...left, stalled: !reached, unsaved: current.unsaved });
+    if (!reached) wakeIn(backoffMs(failures, deps.random()));
+    else if (left.pending > 0) wakeIn(POLL_MS);
+    else cancelTimer();
+    return { reached, ...left };
+  }
+
+  /**
+   * A call while a run is going on joins it, and the run makes one more pass for it: up to the
+   * moment the run ends, also in its last steps after sending (a fix saved on Finish just then
+   * would otherwise wait for the 30 s poll). After a failed pass only `retryNow` asks for
+   * another; any other call waits for the back-off.
+   */
   function syncNow(): Promise<SyncOutcome> {
     if (running) {
       again = true;
       return running;
     }
     running = (async () => {
-      let reached: boolean;
+      let outcome: SyncOutcome;
       do {
         again = false;
-        try {
-          await sendAll();
-          failures = 0;
-          reached = true;
-        } catch {
-          failures += 1;
-          reached = false;
-        }
-      } while (again && reached);
-      if (finishedAccepted) {
-        finishedAccepted = false;
-        deps.synced?.();
-      }
-      const left = await counts();
-      publish({ ...left, stalled: !reached, unsaved: current.unsaved });
-      if (!reached) wakeIn(backoffMs(failures, deps.random()));
-      else if (left.pending > 0) wakeIn(POLL_MS);
-      else cancelTimer();
+        retry = false;
+        outcome = await pass();
+      } while (again && (outcome.reached || retry));
       running = null;
-      return { reached, ...left };
+      return outcome;
     })();
     return running;
   }
@@ -331,6 +347,7 @@ export function createSyncer(deps: SyncDeps) {
     /** The network is back: forget the back-off and try now. */
     retryNow() {
       failures = 0;
+      retry = true;
       return syncNow();
     },
     /** Signed out: stop and forget the counts. */
