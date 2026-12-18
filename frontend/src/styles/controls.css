@@ -445,8 +445,26 @@
 .modal--side .modal__panel {
   width: min(100%, 480px);
   max-height: none;
-  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
+  padding: var(--space-5) 28px var(--space-7);
+  border-radius: 0;
   animation-name: modal-slide;
+}
+
+/* The panel's title sits at the start as Title 2, Close at the end (picture allsets-desktop). */
+.modal--side .modal__head {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.modal--side .modal__title {
+  grid-column: 1;
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+  text-align: left;
+}
+
+.modal--side .modal__close {
+  grid-column: 2;
 }
 
 /* The grabber: a 36 x 5 handle in a larger area that takes the drag. */

@@ -5,12 +5,14 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
 import type { components } from "../../api/schema";
+import { Notices } from "../../components/Notices";
+import { clearNotices } from "../../lib/notices";
 import { play } from "../../lib/sound/player";
 import { readSounds } from "../../lib/sound/settings";
 import { renderScreen } from "../../test/render";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
 import { RestField } from "./RestField";
-import type { UiEvent } from "./SetsSheet";
+import type { UiEvent } from "./AllSets";
 import {
   createWorkout,
   currentStep,
@@ -86,6 +88,7 @@ function Harness(props: {
   const step = currentStep(state);
   if (state.phase !== "rest" || !step) return <p>Lift marker</p>;
   return (
+    <>
     <RestField
       state={state}
       next={step}
@@ -97,6 +100,8 @@ function Harness(props: {
         setState((now) => reduce(now, event as WorkoutEvent, T0 + 30 * MIN));
       }}
     />
+    <Notices />
+    </>
   );
 }
 
@@ -115,6 +120,8 @@ beforeEach(() => {
   vi.mocked(play).mockClear();
   localStorage.clear();
 });
+
+afterEach(() => clearNotices());
 
 test("always there: leave, minutes left, clock, time bar, then, the set just logged, +30 sec, Skip rest, sound", async () => {
   const { container } = await renderRest(resting());
@@ -225,6 +232,41 @@ test("Edit opens the set just logged, and Save changes it", async () => {
   });
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.getByText("75 kg × 7")).toBeVisible();
+});
+
+test("Edit shows seconds beside reps for a set that has both", async () => {
+  const user = userEvent.setup();
+  const state = resting();
+  const set = state.sets["set-8"]!;
+  const timed = { ...state, sets: { ...state.sets, "set-8": { ...set, duration_s: 30 } } };
+  await renderRest(timed);
+
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  const sheet = screen.getByRole("dialog", { name: "Edit set" });
+  expect(within(sheet).getByLabelText("reps")).toHaveValue("8");
+  expect(within(sheet).getByLabelText("seconds")).toHaveValue("30");
+});
+
+test("Remove set in Edit takes the set out with a toast and Undo; the rest goes on", async () => {
+  const user = userEvent.setup();
+  const { events } = await renderRest(resting());
+
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  await user.click(
+    within(screen.getByRole("dialog", { name: "Edit set" })).getByRole("button", {
+      name: "Remove set",
+    }),
+  );
+
+  expect(events.at(-1)).toEqual({ type: "SET_REMOVE", setId: "set-8" });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: "Rest" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  expect(screen.getByText("Set removed")).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(events.at(-1)).toEqual({ type: "SET_RESTORE", setId: "set-8" });
+  expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
 });
 
 test("without health consent there is no pain row", async () => {

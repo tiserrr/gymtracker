@@ -18,19 +18,19 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/Icon";
 import { Sheet } from "../../components/Sheet";
-import { Stepper } from "../../components/Stepper";
 import { Wall } from "../../components/Wall";
 import { play } from "../../lib/sound/player";
 import { readSounds, saveSounds } from "../../lib/sound/settings";
 import { formatClock } from "../../lib/time";
-import { fromDisplay, stepFor, toDisplay, type Units } from "../../lib/units";
+import type { Units } from "../../lib/units";
 import { formatSet, thenLine } from "./format";
 import { WorkoutTop } from "./LiftField";
 import { PainSheet } from "./PainSheet";
 import { RewardStage } from "./RewardStage";
 import { setsDone, sinceLastRest, stackOf } from "./rewards";
-import type { UiEvent } from "./SetsSheet";
-import type { LoggedSet, SetValues, StepView, WorkoutState } from "./workoutMachine";
+import { removeWithUndo, type UiEvent } from "./AllSets";
+import { SetEditor } from "./SetEditor";
+import type { LoggedSet, StepView, WorkoutState } from "./workoutMachine";
 
 /** A little longer than the landing (800 ms, spec §2.8), so it ends before it is taken away. */
 const LANDING_MS = 1000;
@@ -188,16 +188,22 @@ export function RestField({ state, next, units, healthConsent, remainingS, onEve
       </div>
 
       {editing && logged && (
-        <EditSetSheet
-          set={logged}
-          stepKg={stepKgOf(state, logged)}
-          units={units}
-          onSave={(values) => {
-            onEvent({ type: "SET_EDIT", setId: logged.id, values });
-            setEditing(false);
-          }}
-          onClose={() => setEditing(false)}
-        />
+        <Sheet title={t("workout.edit_set")} onClose={() => setEditing(false)}>
+          <SetEditor
+            set={{ ...logged, measure: measureOf(state, logged) }}
+            stepKg={stepKgOf(state, logged)}
+            units={units}
+            onSave={(values) => {
+              onEvent({ type: "SET_EDIT", setId: logged.id, values });
+              setEditing(false);
+            }}
+            onRemove={() => {
+              // The rest goes on; the set is the next to do (spec §4.3).
+              removeWithUndo(t, onEvent, logged.id);
+              setEditing(false);
+            }}
+          />
+        </Sheet>
       )}
       {askingPain && logged && healthConsent && (
         <PainSheet
@@ -219,81 +225,8 @@ function stepKgOf(state: WorkoutState, set: LoggedSet): number {
   return Number(item?.step_kg ?? "2.5");
 }
 
-/**
- * Changing the set just logged: its figures and Save. A small stand-in until All sets opens a
- * logged set in place (plan 2 Task 10).
- */
-function EditSetSheet({
-  set,
-  stepKg,
-  units,
-  onSave,
-  onClose,
-}: {
-  set: LoggedSet;
-  stepKg: number;
-  units: Units;
-  onSave: (values: SetValues) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const [values, setValues] = useState<SetValues>({
-    kg: set.kg,
-    reps: set.reps,
-    duration_s: set.duration_s,
-    distance_m: set.distance_m,
-  });
-  const change = (field: keyof SetValues, value: SetValues[keyof SetValues]) =>
-    setValues((now) => ({ ...now, [field]: value }));
-
-  return (
-    <Sheet title={t("workout.edit_set")} onClose={onClose}>
-      <div className="rest__edit-figures">
-        {values.kg !== null && (
-          <Stepper
-            label={t("workout.weight")}
-            unit={units}
-            value={toDisplay(values.kg, units)}
-            step={stepFor(units, stepKg)}
-            onChange={(value) => value !== null && change("kg", fromDisplay(value, units))}
-          />
-        )}
-        {values.reps !== null && (
-          <Stepper
-            label={t("workout.reps")}
-            unit={t("workout.reps")}
-            value={values.reps}
-            step={1}
-            max={1000}
-            lessLabel={t("workout.fewer_reps")}
-            moreLabel={t("workout.more_reps")}
-            onChange={(value) => value !== null && change("reps", Math.round(value))}
-          />
-        )}
-        {values.distance_m !== null && (
-          <Stepper
-            label={t("workout.metres")}
-            unit={t("workout.metres")}
-            value={values.distance_m}
-            step={10}
-            max={1_000_000}
-            onChange={(value) => value !== null && change("distance_m", Math.round(value))}
-          />
-        )}
-        {values.reps === null && values.distance_m === null && values.duration_s !== null && (
-          <Stepper
-            label={t("workout.seconds")}
-            unit={t("workout.seconds")}
-            value={values.duration_s}
-            step={5}
-            max={36_000}
-            onChange={(value) => value !== null && change("duration_s", Math.round(value))}
-          />
-        )}
-      </div>
-      <Button variant="primary" block onClick={() => onSave(values)}>
-        {t("workout.save")}
-      </Button>
-    </Sheet>
-  );
+/** The measure of the set's exercise (a swap's own, if it was swapped). */
+function measureOf(state: WorkoutState, set: LoggedSet): string {
+  const exercise = state.blocks.flatMap((b) => b.members).find((m) => m.itemId === set.itemId);
+  return exercise?.measure ?? "weight_reps";
 }

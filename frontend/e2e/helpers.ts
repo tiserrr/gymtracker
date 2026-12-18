@@ -70,18 +70,11 @@ export async function expectLift(page: Page) {
   await expect(page.getByRole("button", { name: "Set done" })).toBeVisible();
 }
 
-/**
- * Skips the exercise on screen `count` times through All sets, then closes it. Until plan 2
- * Task 10 brings the new All sets, its changes sit under "Change this exercise".
- */
+/** Skips the exercise on screen `count` times through All sets, then closes it. */
 export async function skipExercises(page: Page, count: number) {
   await page.getByRole("button", { name: "All sets" }).click();
   const sheet = page.getByRole("dialog", { name: "All sets" });
   for (let i = 0; i < count; i++) {
-    const change = sheet.locator("details.workout__change");
-    if (!(await change.evaluate((d: HTMLDetailsElement) => d.open))) {
-      await sheet.getByText("Change this exercise").click();
-    }
     await sheet.getByRole("button", { name: "Skip exercise" }).click();
   }
   await sheet.getByRole("button", { name: "Close" }).click();

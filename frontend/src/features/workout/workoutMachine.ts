@@ -1005,11 +1005,3 @@ export function timeLeftS(state: WorkoutState): number {
   });
   return Math.round(total);
 }
-
-/** The blocks still to come after the current one, for the "Next" layer. */
-export function upcomingBlocks(state: WorkoutState): { block: Block; index: number }[] {
-  const from = state.cursor ? state.cursor.itemIndex + 1 : state.blocks.length;
-  return state.blocks
-    .map((block, index) => ({ block, index }))
-    .filter(({ block, index }) => index >= from && !block.skipped);
-}

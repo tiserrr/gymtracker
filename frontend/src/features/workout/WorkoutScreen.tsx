@@ -22,7 +22,8 @@ import { syncNow } from "../../offline/sync";
 import { FinishSummary } from "./FinishSummary";
 import { LiftField, WorkoutTop } from "./LiftField";
 import { RestField, restClock, useSpokenRest } from "./RestField";
-import { SetsSheet, type UiEvent } from "./SetsSheet";
+import { SwapSheet } from "./SwapSheet";
+import { AllSets, type UiEvent } from "./AllSets";
 import { useRestTimer } from "./useRestTimer";
 import { useWakeLock } from "./useWakeLock";
 import {
@@ -74,7 +75,8 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const me = useQuery(meQuery).data;
   const units: Units = me?.settings.units === "lb" ? "lb" : "kg";
   const [state, dispatch, latest] = useWorkout(initial);
-  const [allSets, setAllSets] = useState(false);
+  // What covers Lift: All sets, or the swap opened from it.
+  const [cover, setCover] = useState<"all-sets" | "swap" | null>(null);
   // "Rest over" is said after the Rest field has gone, so the live line lives here.
   const [restOver, setRestOver] = useState(false);
 
@@ -118,8 +120,8 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const lifting = state.phase === "lift" && step !== null;
   // All sets belongs to the Lift it was opened from: when the workout moves on without it
   // (nothing left to log), it does not come back by itself.
-  if (allSets && !lifting) setAllSets(false);
-  const sheetOpen = lifting && allSets;
+  if (cover !== null && !lifting) setCover(null);
+  const sheetOpen = lifting && cover !== null;
 
   const onEvent = (event: UiEvent) => {
     if (event.type === "SET_DONE") setRestOver(false);
@@ -138,8 +140,8 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
     play("set");
   };
 
-  const sets = (
-    <SetsSheet state={state} units={units} healthConsent={healthConsent} onEvent={onEvent} />
+  const allSets = (
+    <AllSets state={state} units={units} onEvent={onEvent} onSwap={() => setCover("swap")} />
   );
 
   return (
@@ -167,14 +169,27 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
             )
           }
           onSetDone={() => setDone(step.key)}
-          onAllSets={() => setAllSets(true)}
+          onAllSets={() => setCover("all-sets")}
         />
       )}
-      {sheetOpen && (
-        // Until plan 2 Task 10 brings the new All sets: the old sets sheet.
-        <Sheet title={t("workout.all_sets")} side onClose={() => setAllSets(false)}>
-          {sets}
+      {sheetOpen && cover === "all-sets" && (
+        // A panel on the right on the desktop (spec §2.4). The toasts sit inside it while it is
+        // open, so Tab reaches Undo: the sheet keeps the focus within itself.
+        <Sheet title={t("workout.all_sets")} side onClose={() => setCover(null)}>
+          {allSets}
+          <Notices />
         </Sheet>
+      )}
+      {sheetOpen && cover === "swap" && (
+        <SwapSheet
+          name={step.name}
+          substitutes={state.prepared.items.find((i) => i.item_id === step.itemId)?.substitutes ?? []}
+          onPick={(slug) => {
+            dispatch({ type: "SWAP", itemId: step.itemId, slug });
+            setCover(null);
+          }}
+          onCancel={() => setCover("all-sets")}
+        />
       )}
       {state.phase === "rest" && step && (
         <RestField
@@ -218,8 +233,11 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           )}
         </section>
       )}
-      {state.phase === "empty" && sets}
-      <Notices />
+      {state.phase === "empty" && (
+        // Until Finish gets its own "Nothing logged yet" (plan 2 Task 11): All sets beside it.
+        <section className="sheet workout__sheet">{allSets}</section>
+      )}
+      {cover !== "all-sets" && <Notices />}
     </main>
   );
 }

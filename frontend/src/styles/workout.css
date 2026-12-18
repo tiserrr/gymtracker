@@ -547,15 +547,7 @@ body:has(.workout) {
   padding: 0;
 }
 
-/* Editing the set just logged. */
-.rest__edit-figures {
-  display: grid;
-  gap: var(--space-2);
-  margin-bottom: var(--space-6);
-}
-
-/* ---- Until plan 2 Tasks 10 and 11 rewrite them: the old sets sheet, swap, summary and the
-   "Nothing logged yet" stand-in, inside the dark workout. The old field colours point at the
+/* ---- Until plan 2 Task 11 rewrites them: the summary and the "Nothing logged yet" stand-in, inside the dark workout. The old field colours point at the
    dark tokens. */
 
 .workout.dark {
@@ -620,115 +612,6 @@ body:has(.workout) {
   padding-bottom: 38px;
 }
 
-
-.workout__details {
-  display: grid;
-  gap: var(--space-3);
-  margin: var(--space-5) 0 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-
-.workout__details legend {
-  padding: 0;
-  margin-bottom: var(--space-2);
-  font-weight: var(--weight-bold);
-}
-
-.workout__detail {
-  display: grid;
-  gap: var(--space-1);
-  min-width: 0;
-  font-size: var(--text-md);
-}
-
-.workout__detail select,
-.workout__detail input {
-  /* A field's own width (about 20 letters) would not fit a phone at large text. */
-  min-width: 0;
-  width: 100%;
-  min-height: var(--target);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--control-edge);
-  border-radius: var(--radius-sm);
-  background: var(--input);
-}
-
-.workout__change {
-  margin-top: var(--space-4);
-}
-
-.workout__change summary {
-  display: flex;
-  align-items: center;
-  min-height: var(--target);
-  cursor: pointer;
-  color: var(--mute);
-}
-
-.workout__change-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-5);
-}
-
-/* The sets table: Set / Last time / Today. */
-
-.sets {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-base);
-}
-
-.sets th,
-.sets td {
-  height: 42px;
-  padding: 0;
-  text-align: left;
-  font-weight: var(--weight-regular);
-}
-
-.sets thead th {
-  height: 26px;
-  font-size: var(--text-sm);
-  color: var(--mute);
-}
-
-.sets th:first-child {
-  width: 76px;
-}
-
-.sets td:last-child,
-.sets thead th:last-child {
-  text-align: right;
-}
-
-.sets__now th,
-.sets__now td {
-  font-weight: var(--weight-bold);
-}
-
-/* Swapping an exercise. */
-
-.swap {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.swap__heading {
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-bold);
-  outline: none;
-}
-
-.swap__list {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
 /* The summary after finishing. */
 
@@ -816,16 +699,282 @@ body:has(.workout) {
   background: var(--paper);
 }
 
-.workout__finish {
-  display: grid;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
+/* ---- All sets (spec §4.3, pictures allsets-*): every exercise with its sets, the changes for
+   the exercise you are on, Finish workout now. Rows of 44 with hairlines (source `setRow`), the
+   changes in a rounded --fill group of rows with chevrons (source `tail`). */
+
+.allsets__exercise + .allsets__exercise,
+.allsets__change {
+  margin-top: var(--space-6);
 }
 
-/* In the All sets sheet (until Task 10) the old sets sheet sits flat. */
-.modal .workout__sheet {
-  margin: 0;
-  padding: 0 0 var(--space-4);
-  border-radius: 0;
+.allsets__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: 28px;
+  margin: var(--space-1) 0;
+}
+
+.allsets__name {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.375rem;
+  overflow-wrap: anywhere;
+}
+
+/* A skipped exercise reads quieter, with "Skipped" and Bring back (spec §8). */
+.allsets__exercise--skipped .allsets__name,
+.allsets__exercise--skipped .allsets__figures,
+.allsets__skipped {
+  color: var(--ink-2);
+}
+
+.allsets__skipped {
+  font-size: 0.9375rem;
+}
+
+.allsets__bring-back {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
   background: none;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.allsets__sets {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.allsets__set {
+  position: relative;
+}
+
+.allsets__set + .allsets__set::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.allsets__row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+
+button.allsets__row {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.allsets__row:focus-visible {
+  outline-offset: -3px;
+}
+
+.allsets__number {
+  flex: none;
+  width: 16px;
+  color: var(--ink-2);
+}
+
+/* Not logged yet: quiet. Logged: ink. The set to do now: ink and 600. */
+.allsets__figures {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.allsets__set--done .allsets__figures {
+  color: var(--ink);
+}
+
+.allsets__set--now .allsets__figures,
+.allsets__set--now .allsets__trailing,
+.allsets__row[aria-expanded="true"] .allsets__figures {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.allsets__trailing {
+  flex: none;
+  max-width: 55%;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  text-align: right;
+}
+
+.allsets__tick {
+  display: flex;
+  flex: none;
+  width: 20px;
+  color: var(--ink);
+}
+
+.allsets__tick .icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* A logged set open in place: its steppers in one row, then Save and Remove set, 44 high. */
+.set-editor {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-1) 0 var(--space-4);
+}
+
+.set-editor__figures {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* Two steppers side by side on a 390 phone (picture allsets-phone); they wrap when they must. */
+.set-editor .stepper__value {
+  min-width: 56px;
+}
+
+/* The row being changed says "Editing" in place of its tick. */
+.allsets__row[aria-expanded="true"] .allsets__tick .icon {
+  visibility: hidden;
+}
+
+.set-editor__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.set-editor__actions .button {
+  min-height: 44px;
+}
+
+.allsets__actions {
+  margin-top: var(--space-3);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-group);
+  background: var(--fill);
+}
+
+.allsets__finish {
+  margin-top: var(--space-5);
+}
+
+.allsets__action {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.allsets__actions > * + *::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.allsets__actions > * {
+  position: relative;
+}
+
+.allsets__action .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ink);
+}
+
+.allsets__action:disabled {
+  color: var(--ink-2);
+  cursor: default;
+}
+
+.allsets__action:disabled .icon {
+  visibility: hidden;
+}
+
+.allsets__action:focus-visible {
+  outline-offset: -3px;
+}
+
+.allsets__note,
+.allsets__confirm {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+}
+
+.allsets__note input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-row);
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+}
+
+.allsets__buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+/* Swap (picture swap-phone): "Instead of …", a quiet line, rows with a 44 px photo. */
+.swap__heading {
+  margin-bottom: 2px;
+}
+
+.swap__note {
+  margin-bottom: var(--space-2);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.swap__list .row {
+  min-height: 64px;
+}
+
+/* The hairlines start after the photo (source `.in44`). */
+.swap__list .row + .row::before {
+  left: 58px;
 }

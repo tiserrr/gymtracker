@@ -110,10 +110,57 @@ test("All sets opens the sets of the exercise, and the keys rest while it is ope
 
   await user.click(screen.getByRole("button", { name: "All sets" }));
   const sheet = screen.getByRole("dialog", { name: "All sets" });
-  expect(within(sheet).getByRole("table", { name: "Sets of Bench press" })).toBeVisible();
+  expect(within(sheet).getByRole("list", { name: "Sets of Bench press" })).toBeVisible();
+  expect(sheet).toHaveClass("modal--sheet");
 
   fireEvent.keyDown(document.body, { key: "Enter" });
   expect(play).not.toHaveBeenCalled();
+});
+
+test("at 1440 All sets is a panel on the right", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: 1440 >= Number(/min-width:\s*(\d+)px/.exec(query)?.[1] ?? Infinity),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  const user = userEvent.setup();
+  await openWorkout();
+
+  await user.click(screen.getByRole("button", { name: "All sets" }));
+  expect(screen.getByRole("dialog", { name: "All sets" })).toHaveClass("modal--side");
+});
+
+test("a set removed in All sets can be undone from its toast, inside the sheet", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+  await user.click(screen.getByRole("button", { name: "Set done" }));
+  await user.click(await screen.findByRole("button", { name: "Skip rest" }));
+  await user.click(await screen.findByRole("button", { name: "All sets" }));
+  const sheet = screen.getByRole("dialog", { name: "All sets" });
+
+  await user.click(within(sheet).getByRole("button", { name: /52.5 × 8/ }));
+  await user.click(within(sheet).getByRole("button", { name: "Remove set" }));
+
+  // The toast sits in the sheet, so Tab reaches Undo while the sheet holds the focus.
+  const undo = within(sheet).getByRole("button", { name: "Undo" });
+  expect(screen.getByText("Set 1 of 3")).toBeInTheDocument();
+  await user.click(undo);
+  expect(await screen.findByText("Set 2 of 3")).toBeInTheDocument();
+  await waitFor(async () => expect(Object.values((await loadWorkout(SESSION)).sets)[0]!.removed).toBe(false));
+});
+
+test("Swap exercise opens the swap sheet; Cancel goes back to All sets", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+
+  await user.click(screen.getByRole("button", { name: "All sets" }));
+  await user.click(screen.getByRole("button", { name: "Swap exercise" }));
+  const swap = screen.getByRole("dialog", { name: "Swap" });
+  expect(within(swap).getByText("No substitutes for this exercise.")).toBeVisible();
+  expect(screen.queryByRole("dialog", { name: "All sets" })).not.toBeInTheDocument();
+
+  await user.click(within(swap).getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("dialog", { name: "All sets" })).toBeVisible();
 });
 
 test("a failed save shows its message and keeps the figures", async () => {
@@ -177,7 +224,6 @@ test("with nothing logged and nothing left, the leave button is still there", as
   await openWorkout();
 
   await user.click(screen.getByRole("button", { name: "All sets" }));
-  await user.click(screen.getByText("Change this exercise"));
   await user.click(screen.getByRole("button", { name: "Skip exercise" }));
 
   expect(await screen.findByRole("heading", { name: "Nothing logged yet" })).toBeVisible();

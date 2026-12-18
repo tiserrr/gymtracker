@@ -57,7 +57,7 @@ test("log a workout from the reference plan and see the summary", async ({ page 
   // Finish early from All sets.
   await page.getByRole("button", { name: "Skip rest" }).click();
   await page.getByRole("button", { name: "All sets" }).click();
-  await page.getByRole("button", { name: "Finish workout" }).click();
+  await page.getByRole("button", { name: "Finish workout now" }).click();
   await page.getByRole("button", { name: "Finish", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Workout done" })).toBeVisible();
   await expect(page.locator(".summary__item")).toHaveCount(1);
