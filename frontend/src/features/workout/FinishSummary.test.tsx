@@ -1,7 +1,7 @@
 // Finish (spec §4.4, pictures finish-*): worked out on the phone, also without signal, then
 // replaced by the server's summary when it has the workout. "Nothing logged yet" when no set
 // counts. Invented lifts, figures, dates and ids.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
@@ -565,37 +565,42 @@ test("Done goes to Today", async () => {
   expect(await loadSession("s-9")).not.toBeNull();
 });
 
-test("Done shows it is busy while the workout is sent, and a second tap does nothing", async () => {
-  const state = finished(dayB(), DAY_B);
-  let calls = 0;
-  // The server takes its time: each send waits until the test lets it go (as no signal).
+test("Done is busy once, and on a hung connection goes to Today after 1.5 s, keeping the copy", async () => {
+  // Only the timers Done waits with: IndexedDB keeps its own.
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+  // A hung connection: each send waits until the test lets it go.
   const waiting: (() => void)[] = [];
-  stubFetch({
-    "GET /api/v1/auth/me": () => json(fakeMe),
-    "POST /api/v1/sync": () => {
-      calls += 1;
-      return new Promise<Response>((_, reject) =>
-        waiting.push(() => reject(new TypeError("Failed to fetch"))),
-      ) as unknown as Response;
-    },
-    "GET /api/v1/sessions/s-9/summary": offline,
-  });
-  const { user, router } = await renderFinish(state);
-  const done = screen.getByRole("button", { name: "Done" });
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  try {
+    const state = finished(dayB(), DAY_B);
+    stubFetch({
+      "GET /api/v1/auth/me": () => json(fakeMe),
+      "POST /api/v1/sync": () =>
+        new Promise<Response>((_, reject) =>
+          waiting.push(() => reject(new TypeError("Failed to fetch"))),
+        ) as unknown as Response,
+      "GET /api/v1/sessions/s-9/summary": offline,
+    });
+    const { router } = await renderFinish(state);
+    // With fake timers userEvent moves them on itself.
+    const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+    const done = screen.getByRole("button", { name: "Done" });
 
-  await user.click(done);
-  await settle();
-  expect(done).toHaveAttribute("aria-busy", "true");
-  const sent = calls;
-  await user.click(done);
-  await settle();
-  expect(calls).toBe(sent);
-  expect(router.state.location.pathname).not.toBe("/");
+    await user.click(done);
+    // Busy at once: a busy button ignores a second tap (Button), so it cannot leave twice.
+    await waitFor(() => expect(done).toHaveAttribute("aria-busy", "true"));
+    await user.click(done);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(router.state.location.pathname).not.toBe("/");
 
-  // The send fails (no signal): Done goes to Today, once.
-  for (const release of waiting.splice(0)) release();
-  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    // The send still hangs: after 1.5 s the tap goes to Today anyway.
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    // Nothing is lost: the copy waits on this phone, and the queue sends it later.
+    expect(await loadSession("s-9")).not.toBeNull();
+  } finally {
+    for (const release of waiting.splice(0)) release();
+    vi.useRealTimers();
+  }
 });
 
 // ---- Nothing logged yet

@@ -130,6 +130,22 @@ async function synced(state: WorkoutState): Promise<boolean> {
 
 class NotSynced extends Error {}
 
+/** How long Done waits for the send before it goes to Today anyway. */
+const SEND_WAIT_MS = 1500;
+
+/** `synced`, but false after SEND_WAIT_MS or on any failure: then this phone keeps its copy. */
+async function sentInTime(state: WorkoutState): Promise<boolean> {
+  let timer = 0;
+  const late = new Promise<boolean>((resolve) => {
+    timer = window.setTimeout(() => resolve(false), SEND_WAIT_MS);
+  });
+  try {
+    return await Promise.race([synced(state).catch(() => false), late]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 function namesBySlug(state: WorkoutState): Map<string, string> {
   const names = new Map<string, string>();
   for (const item of state.prepared.items) {
@@ -361,9 +377,15 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
     // One tap, one leave: a second tap while the workout is sent does nothing.
     if (leaving) return;
     setLeaving(true);
-    // Keep this device's copy until the server has everything; it syncs later.
-    if (await synced(state)) await forgetSession(state.sessionId);
-    await navigate({ to: "/" });
+    try {
+      // On weak signal the tap waits SEND_WAIT_MS at most, then goes to Today anyway.
+      // Nothing is lost: the copy stays on this phone, and the queue sends it later.
+      if (await sentInTime(state)) await forgetSession(state.sessionId);
+      await navigate({ to: "/" });
+    } finally {
+      // Still here (a failure): Done works again.
+      setLeaving(false);
+    }
   };
 
   const line = [
