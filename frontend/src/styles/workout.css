@@ -474,11 +474,17 @@ body:has(.workout) {
     margin: 0;
   }
 
-  /* Rest clock 200/210 on the desktop (§2.2). */
-  .rest__clock {
+  /* Rest clock 200/210 on the desktop (§2.2). With large text it grows only as far as its
+     520 px column holds a clock (40cqi is 208 px): larger, a wide device font such as DejaVu Sans
+     would run it into the plate. */
+  .rest__clock-box {
     grid-area: clock;
+    container-type: inline-size;
+  }
+
+  .rest__clock {
     margin: 0 0 0 -8px;
-    font-size: 12.5rem;
+    font-size: min(12.5rem, 40cqi);
     line-height: 1.05;
   }
 

@@ -43,6 +43,12 @@ const pwa = VitePWA({
     // No runtime caching at all: nothing from the API is ever stored by the service worker.
     runtimeCaching: [],
     cleanupOutdatedCaches: true,
+    // Take the page the worker was installed from, so a first visit is served by it too. For
+    // autoUpdate the plugin sets this (and skipWaiting) only when it injects the registration,
+    // which main.tsx does instead. skipWaiting stays off on purpose: with it, an update would
+    // reload the page in the middle of a workout; without it, the claim only ever applies to a
+    // first install.
+    clientsClaim: true,
   },
 });
 

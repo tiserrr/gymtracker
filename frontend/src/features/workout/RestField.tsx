@@ -143,9 +143,11 @@ export function RestField({ state, next, units, healthConsent, remainingS, onEve
       <h1 id="workout-phase" ref={title} tabIndex={-1} className="rest__title">
         {t("workout.rest")}
       </h1>
-      <p className="rest__clock num" aria-hidden="true">
-        {formatClock(shownS)}
-      </p>
+      <div className="rest__clock-box">
+        <p className="rest__clock num" aria-hidden="true">
+          {formatClock(shownS)}
+        </p>
+      </div>
       <div className="rest__bar" aria-hidden="true">
         <i style={{ transform: `scaleX(${share})` }} />
       </div>
