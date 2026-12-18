@@ -753,16 +753,12 @@ body:has(.workout) {
   color: var(--danger);
 }
 
+/* Save to plan and Not now, two secondaries side by side (picture finish-end-phone). */
 .finish__buttons {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
   margin-top: 14px;
-}
-
-/* Done is the one primary (spec §2.4): Not now is plain text, so it does not look like Save. */
-.finish__buttons .finish__not-now {
-  background: transparent;
 }
 
 /* At the foot; the page scrolls under it. */

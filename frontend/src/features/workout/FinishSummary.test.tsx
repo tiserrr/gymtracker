@@ -533,7 +533,7 @@ test("plan changes are asked only when there are some", async () => {
   expect(screen.getByText("Added a set to Romanian deadlift")).toBeVisible();
 });
 
-test("Save to plan and Not now look different; a 409 shows the existing message", async () => {
+test("Save to plan and Not now are both filled secondaries; a 409 shows the existing message", async () => {
   noSignal({
     "PATCH /api/v1/plans/plan-1": () =>
       json({ error: { code: "plan_changed", detail: null } }, 409),
@@ -545,8 +545,10 @@ test("Save to plan and Not now look different; a 409 shows the existing message"
 
   const save = screen.getByRole("button", { name: "Save to plan" });
   const notNow = screen.getByRole("button", { name: "Not now" });
-  expect(save.className).not.toBe(notNow.className);
-  expect(save).not.toHaveClass("button--primary"); // Done is the one primary
+  // Spec §2.4 and picture finish-end-phone: two secondaries; Done is the one primary.
+  expect(save.className).toBe(notNow.className);
+  expect(notNow).toHaveClass("button--secondary");
+  expect(save).not.toHaveClass("button--primary");
 
   await user.click(save);
   expect(

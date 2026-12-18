@@ -248,12 +248,12 @@ function SaveChanges({ state }: { state: WorkoutState }) {
             </p>
           )}
           {!failed && (
-            // Done is the one primary (spec §2.4): Save is the filled secondary, Not now plain.
+            // Done is the one primary (spec §2.4): Save to plan and Not now are secondaries.
             <div className="finish__buttons">
               <Button busy={save.isPending} onClick={() => save.mutate()}>
                 {t("summary.save")}
               </Button>
-              <Button className="finish__not-now" onClick={() => setDismissed(true)}>
+              <Button onClick={() => setDismissed(true)}>
                 {t("summary.not_now")}
               </Button>
             </div>
