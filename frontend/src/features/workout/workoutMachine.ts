@@ -519,11 +519,14 @@ function reopen(state: WorkoutState, now: number): WorkoutState {
 /**
  * A workout read back from this device. The version before plan 2 stopped at "done" with the
  * workout still active, waiting for Finish; such a workout is finished now, at its last set.
+ * Its sets still to do follow the sets logged before them, as after any event.
  */
 export function settleLoaded(state: WorkoutState): WorkoutState {
-  if (state.status !== "active" || state.phase !== "done") return state;
+  if (state.status !== "active" || state.phase !== "done") return carryForward(state);
   const last = liveSets(state).at(-1);
-  return settle({ ...state, phase: "lift" }, last?.completedAt ?? state.sessionUpdatedAt);
+  return carryForward(
+    settle({ ...state, phase: "lift" }, last?.completedAt ?? state.sessionUpdatedAt),
+  );
 }
 
 function editSet(state: WorkoutState, setId: string, edit: Partial<LoggedSet>, now: number) {
@@ -701,8 +704,9 @@ function carryMember(state: WorkoutState, m: Member, live: LoggedSet[], done: Se
       continue;
     }
     // An added set was copied from the set before it: without a logged set, that is its base.
-    const before = sets.find((s) => s.kind === "working" && s.index === set.index - 1);
-    const base = set.added ? (before?.values ?? set.values) : prefillFor(set, item, planned);
+    // There always is one: ADD_SET copies a working set and REMOVE_SET takes only the last.
+    const before = sets.find((s) => s.kind === "working" && s.index === set.index - 1)!;
+    const base = set.added ? before.values : prefillFor(set, item, planned);
     const previous = previousLogged(set, logged);
     const values = previous ? carried(previous, base) : base;
     sets.push(sameValues(values, set.values) ? set : { ...set, values });
@@ -712,9 +716,11 @@ function carryMember(state: WorkoutState, m: Member, live: LoggedSet[], done: Se
 
 /**
  * Refill the working sets not started yet from the sets logged before them (the Prefill order at
- * the top). Pure and idempotent; returns the same state when nothing changes.
+ * the top). Pure and idempotent; returns the same state when nothing changes. `reduce` runs it
+ * after every event on purpose, rather than listing the events that matter: at workout sizes
+ * (tens of sets) it costs nothing. A workout built or loaded outside `reduce` runs it too.
  */
-function carryForward(state: WorkoutState): WorkoutState {
+export function carryForward(state: WorkoutState): WorkoutState {
   const live = liveSets(state);
   const done = doneKeys(state.sets);
   const blocks = state.blocks.map((block) => {

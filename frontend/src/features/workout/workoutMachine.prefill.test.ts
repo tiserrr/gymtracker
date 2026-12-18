@@ -13,6 +13,7 @@ import {
   createWorkout,
   currentStep,
   reduce,
+  settleLoaded,
   type SetValues,
   type WorkoutEvent,
   type WorkoutState,
@@ -318,4 +319,39 @@ test("a set counted in reps after a timed set keeps its reps from the plan", () 
   const state = log(start(workout), { kg: "28.000", duration_s: 40 });
 
   expect(currentStep(state)?.values).toEqual(kgReps("28.000", 8));
+});
+
+test("skipping, bringing back and moving exercises keep each exercise's own carry", () => {
+  const workout = prepared(
+    [
+      exerciseItem("i-squat", "squat", [repsSet("p1", 90), repsSet("p2", 90)]),
+      exerciseItem("i-curl", "curl", [repsSet("c1", 60, { weight_kg: "12.000" })]),
+      exerciseItem("i-calf", "calf_raise", [repsSet("k1", 60, { weight_kg: "40.000" })]),
+    ],
+    [
+      preparedItem("i-squat", "squat", "Squat"),
+      preparedItem("i-curl", "curl", "Curl"),
+      preparedItem("i-calf", "calf_raise", "Calf raise"),
+    ],
+  );
+  let state = log(start(workout), { kg: "60.000", reps: 10 });
+  state = send(state, { type: "SKIP_ITEM", itemId: "i-squat" });
+  expect(currentStep(state)).toMatchObject({ slug: "curl", values: kgReps("12.000", 8) });
+
+  state = send(state, { type: "MOVE_ITEM", itemId: "i-calf", toIndex: 0 });
+  state = send(state, { type: "UNSKIP_ITEM", itemId: "i-squat" });
+  expect(currentStep(state)).toMatchObject({ slug: "calf_raise", values: kgReps("40.000", 8) });
+  expect(figures(state, 1, 0, 1)).toEqual(kgReps("60.000", 10));
+});
+
+test("a workout read back from this device has its sets to do carried", () => {
+  const state = log(start(), { kg: "60.000", reps: 10 });
+  // As a copy saved before its sets to do were carried would hold them: at the plan.
+  const sets = state.blocks[0]!.members[0]!.sets.map((s, i) =>
+    i === 0 ? s : { ...s, values: kgReps("50.000", 8) },
+  );
+  const block = state.blocks[0]!;
+  const saved = { ...state, blocks: [{ ...block, members: [{ ...block.members[0]!, sets }] }] };
+
+  expect(currentStep(settleLoaded(saved))?.values).toEqual(kgReps("60.000", 10));
 });

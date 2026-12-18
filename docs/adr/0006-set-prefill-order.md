@@ -23,7 +23,7 @@ Option C. A working set starts with, in this order:
 4. else the plan's weight and the target's lower reps (or seconds, metres);
 5. else no weight.
 
-A suggestion, last time's figures and a figure the user changed on the set itself are never overwritten. Warm-ups keep their own figures and never fill a working set. Sets logged before a swap belong to the other exercise and do not fill the substitute. In a superset each exercise follows its own sets.
+A suggestion, last time's figures and a figure the user changed on the set itself are never overwritten, except when the exercise is swapped: then the sets not started yet start over for the new exercise. A set added during the workout has no suggestion or last time of its own: it starts from the previous set logged, else from the set before it, which it copies. Warm-ups keep their own figures and never fill a working set. Sets logged before a swap belong to the other exercise and do not fill the substitute. In a superset each exercise follows its own sets.
 
 The rule lives in the pure workout reducer (`frontend/src/features/workout/workoutMachine.ts`): it is worked out again from the logged sets after each change, so it works offline and a fix or removal of an earlier set is followed at once.
 
