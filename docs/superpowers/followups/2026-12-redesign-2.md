@@ -26,5 +26,5 @@ when.
 
 | Id | Item | When |
 |---|---|---|
-| R2-14 | The mute on Rest is kept per device and silences every sound, also Set done on Lift. Lift has no sound control, and Sounds shows all four switches on (its play buttons play anyway), so a mute from last week can only be found on a Rest screen. The pictures show no row for it | Owner decision, for example a "Muted on Rest" row with a switch in Sounds |
+| R2-14 | The mute on Rest is kept per device and silences every sound, also Set done on Lift. Lift has no sound control, and Sounds shows all four switches on (its play buttons play anyway), so a mute from last week can only be found on a Rest screen. The pictures show no row for it | Done: the owner chose a "Muted on Rest" switch in Sounds, in its own group right under Volume, with the line "Silences every sound until you turn it off. Rest has the same switch." It reads and writes the same `muted` in `gt.sounds`, so turning it off there unmutes Rest. The moment switches and volume stay editable while muted, and the play buttons still play (a preview is a tap) |
 | R2-15 | Looks: on rest-desktop the "to your plate" line and Edit read heavier than in the picture; in allsets-phone the superset groups have almost no gap between them | Owner's look at the built screens; no rule is broken |
