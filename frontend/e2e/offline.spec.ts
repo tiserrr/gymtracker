@@ -55,11 +55,34 @@ function storedSetCount(page: Page, sessionId: string): Promise<number> {
   );
 }
 
+/**
+ * Wait until the service worker is installed and active: from then on every page load is served
+ * by it, with or without signal. (The page it was installed from comes under it too, unless that
+ * page was still loading at the moment it became active, so `controller` is not the thing to wait
+ * for here.)
+ */
+async function serviceWorkerActive(page: Page) {
+  await page.waitForFunction(
+    async () => (await navigator.serviceWorker.getRegistration())?.active?.state === "activated",
+  );
+}
+
 async function setDone(page: Page) {
   await page.getByRole("button", { name: "Set done" }).click();
   const skip = page.getByRole("button", { name: "Skip rest" });
   if (await skip.isVisible()) await skip.click();
 }
+
+// The first visit: once the service worker is installed it also takes the page it was installed
+// from, so even a first session that loses signal is served by it (clientsClaim in
+// vite.config.ts). No navigation happens here, so nothing else can bring the page under it.
+test("the page of a first visit comes under the service worker once it is active", async ({
+  page,
+}) => {
+  await page.goto("/sign-in");
+  await serviceWorkerActive(page);
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+});
 
 test("sets logged offline survive a reload and sync when back online", async ({
   page,
@@ -69,9 +92,9 @@ test("sets logged offline survive a reload and sync when back online", async ({
   await page.getByRole("button", { name: "Try the reference plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
 
-  // The service worker controls the page (the app shell is cached), and Today has prepared
-  // the plan's three workouts.
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  // The service worker is active (the app shell is cached), and Today has prepared the plan's
+  // three workouts.
+  await serviceWorkerActive(page);
   await expect.poll(() => preparedCount(page)).toBe(3);
 
   await context.setOffline(true);
@@ -119,7 +142,7 @@ test("two workouts without signal: the second knows what the first won", async (
     page,
     planOf(DAY, [{ exercise: "barbell_squat", sets: 2, reps: [5, 5], kg: "60", rest: 60 }]),
   );
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await serviceWorkerActive(page);
   await expect.poll(() => preparedCount(page)).toBe(1);
   await context.setOffline(true);
 
@@ -188,7 +211,7 @@ test("an old install gets the new build and keeps its unsent sets", async ({ pag
   await signUp(page, "e2e-upgrade");
   await page.getByRole("button", { name: "Try the reference plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await serviceWorkerActive(page);
   await expect.poll(() => preparedCount(page)).toBe(3);
 
   // Two sets logged without signal: they are on the phone only.
@@ -237,7 +260,7 @@ test("today kept by the previous version opens offline", async ({ page, context 
   await signUp(page, "e2e-kept-today");
   await page.getByRole("button", { name: "Try the reference plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await serviceWorkerActive(page);
   await expect.poll(() => preparedCount(page)).toBe(3);
   // Today is kept on the phone a moment after it is shown: wait for it rather than race it.
   await expect.poll(() => keptTodayExists(page)).toBe(true);

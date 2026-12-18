@@ -43,6 +43,10 @@ const pwa = VitePWA({
     // No runtime caching at all: nothing from the API is ever stored by the service worker.
     runtimeCaching: [],
     cleanupOutdatedCaches: true,
+    // Take the page the worker was installed from, so a first visit is served by it too. The
+    // plugin sets this itself for autoUpdate only when it injects the registration, which
+    // main.tsx does instead.
+    clientsClaim: true,
   },
 });
 
