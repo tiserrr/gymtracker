@@ -63,7 +63,7 @@ and publish no ports (spec §16). TLS ends at the edge Caddy. Details and comman
 | `plans/` | The plan document, id-addressed operations, revisions and undo ([ADR 0003](adr/0003-plans-as-documents.md)), time prediction for a plan |
 | `training/` | Pure rules with no database: rounding to increments, warm-ups, estimated one-rep max, double progression, time prediction, weekly sets |
 | `workouts/` | Preparing today's workout, offline sync (idempotent, newest edit wins), finishing and the summary |
-| `progress/` | Per-exercise series, records and the weekly overview |
+| `progress/` | Per-exercise series, records and the weekly overview; plates and personal bests as pure rules (`plates.py`, `bests.py`) |
 | `demo/` | Private demo copies with invented history, expiring after 24 hours |
 | `audit/` | The append-only security log |
 | `db/` | Engine, the per-request transaction that sets the user for row-level security, database roles |
@@ -78,7 +78,7 @@ their own, and shared by plans, sync, progress and the demo generator.
 
 ## Inside the web app
 
-`frontend/src/` follows the screens: `features/today`, `workout` (Lift and Rest), `plan`
+`frontend/src/` follows the screens: `features/today`, `workout` (Lift, Rest, All sets, Finish), `plan`
 (editor, desktop workspace, history and undo), `exercises`, `progress`, `settings`, `privacy`,
 `auth`. `api/` holds the typed client generated from the API's OpenAPI schema (`make gen-api`).
 `offline/` is the IndexedDB queue and the sync loop: a set is saved on the device first, then
@@ -105,6 +105,36 @@ sequenceDiagram
     W->>Q: mark synced or re-queue
   end
 ```
+
+## Plates, bests and fixing a set
+
+Added with the workout's redesign (spec redesign §4, §5; [ADR 0005](adr/0005-achievement-rules.md)).
+
+- **Pure rules, twice.** Plates and personal bests are worked out from the log, never stored:
+  `progress/plates.py` and `progress/bests.py` on the server, `lib/plates.ts` and `lib/bests.ts`
+  on the phone. Both run every case in `fixtures/plate-cases.json`, so the two cannot drift
+  apart. A correction or a deleted workout simply gives a new answer.
+- **Sent with the workout.** The prepared workout carries each lift's marks (its start and its
+  best on each side, its most reps), the user's totals (workouts, sets, weight lifted) and the
+  last stacks of the Wall. With them the phone names the next plate on Lift and rewards a set
+  on Rest and on Finish without signal (`features/workout/rewards.ts`). Once the server has every
+  set, its own summary (`GET /api/v1/sessions/{id}/summary`) replaces the phone's figures.
+- **Fixing a set.** Editing and removing a logged set are events of the same pure reducer
+  (`SET_EDIT`, `SET_REMOVE`, `SET_RESTORE` for Undo), so they work after the workout too. A
+  removed set stays on the phone marked removed and goes through the same queue with
+  `deleted: true`; the server's newest-edit-wins rule handles the rest.
+- **Two workouts without signal.** A finished workout is folded into the prepared workouts kept
+  in IndexedDB (`offline/db.ts`): each record keeps the server's answer and, by session id, what
+  each finished workout adds (each lift's working sets, the sets, the weight lifted and its
+  stack). Reading applies the folds, so a workout counts once however often it is folded and a
+  fixed one replaces its own fold. The next workout started offline therefore knows the plates
+  already won. A fresh answer from the server replaces the record, and only the workouts it
+  cannot count yet are folded in again.
+- **Sounds made in the app.** The workout's sounds are synthesised with Web Audio from small
+  recipes (`lib/sound/recipes.ts`, played by `lib/sound/player.ts`): no audio files. The
+  choices (style, volume, which moments, mute, vibration) belong to the device and live in
+  `localStorage` under `gt.sounds`. A sound is scheduled and never waits, so it cannot delay a
+  tap.
 
 ## Connections
 
