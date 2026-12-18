@@ -67,15 +67,18 @@ function SyncLine() {
  */
 export function WorkoutTop({ state, children }: { state: WorkoutState; children?: ReactNode }) {
   const { t } = useTranslation();
+  // No time left to predict (all skipped, or no prediction): the line is left out, never
+  // "0 min left" (spec §1).
+  const minutes = roundedMinutes(timeLeftS(state));
   return (
     <div className="lift__top">
       <Link to="/" className="icon-button lift__leave" aria-label={t("workout.leave")}>
         <Icon name="chevron-down" />
       </Link>
       <SyncLine />
-      <p className="lift__left num">
-        {t("workout.min_left", { count: roundedMinutes(timeLeftS(state)) })}
-      </p>
+      {minutes > 0 && (
+        <p className="lift__left num">{t("workout.min_left", { count: minutes })}</p>
+      )}
       {children}
     </div>
   );

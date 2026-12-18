@@ -108,6 +108,13 @@ const ONLY_WHEN = [
   "This beats it",
 ];
 
+test("no predicted time left: the minutes are left out, never 0 min left (spec §1)", async () => {
+  renderLift(begin({ ...rdl(), prediction: { total_s: 0, by_item: {}, by_section: {} } }));
+
+  expect(await screen.findByRole("link", { name: "Leave workout" })).toBeVisible();
+  expect(screen.queryByText(/min left/)).not.toBeInTheDocument();
+});
+
 test("always there: leave, minutes left, name, set, plate, figures, last time, All sets, Set done", async () => {
   const { container } = renderLift(begin(rdl()));
 

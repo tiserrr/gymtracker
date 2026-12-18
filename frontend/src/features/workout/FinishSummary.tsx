@@ -5,8 +5,9 @@
 // and the sets so far. Styles in `styles/workout.css`.
 //
 // Everything is worked out on the phone first, also without signal (rewards.ts). Once the server
-// has every set it answers with its own summary, which then replaces the phone's figures; equal
-// figures ("80.000" and 80) look the same, so nothing moves. The reward (the plate, the blocks
+// has every set it answers with its own summary, which then replaces the phone's figures. Equal
+// figures ("80.000" and 80) look the same; the server can still add what the phone cannot know,
+// such as a swapped-in lift that beat its last time. The reward (the plate, the blocks
 // landing, the "win" sound) plays once, when the workout has just finished: not again after a
 // reload or when the server answers. A fixed set recomputes everything and asks the server again.
 //
@@ -100,18 +101,13 @@ function fromServer(summary: SessionSummary, names: Map<string, string>): Figure
     plates: summary.plates.map((plate) => ({ ...plate, value: Number(plate.value) })),
     stacks: summary.stacks,
     setsSoFar: summary.totals.sets,
-    beaten: summary.items.flatMap((item) =>
-      item.best && item.last_best && better(item.best, item.last_best)
-        ? [
-            {
-              slug: item.exercise_slug,
-              name: names.get(item.exercise_slug) ?? item.exercise_slug,
-              last: item.last_best,
-              today: item.best,
-            },
-          ]
-        : [],
-    ),
+    // A lift the phone has no name for is left out: a slug is never shown.
+    beaten: summary.items.flatMap((item) => {
+      const name = names.get(item.exercise_slug);
+      return name && item.best && item.last_best && better(item.best, item.last_best)
+        ? [{ slug: item.exercise_slug, name, last: item.last_best, today: item.best }]
+        : [];
+    }),
   };
 }
 
@@ -356,8 +352,19 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
   const figures = summary.data ? fromServer(summary.data, names) : fromPhone(state, units);
   const goalBefore = sessionReward(state, units).goalBefore;
   const won = figures.plates.length > 0;
-  const last = state.lastSetId ? state.sets[state.lastSetId] : undefined;
-  const lastSet = last && !last.removed ? last : undefined;
+  // Pain goes to the last live working set, also after a later one was removed.
+  const lastSet = liveSets(state)
+    .filter((set) => set.kind === "working")
+    .at(-1);
+  const [leaving, setLeaving] = useState(false);
+  const done = async () => {
+    // One tap, one leave: a second tap while the workout is sent does nothing.
+    if (leaving) return;
+    setLeaving(true);
+    // Keep this device's copy until the server has everything; it syncs later.
+    if (await synced(state)) await forgetSession(state.sessionId);
+    await navigate({ to: "/" });
+  };
 
   const line = [
     timeWords(t, finishTimeS(state)),
@@ -457,16 +464,7 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
         </div>
         <SaveChanges state={state} />
         <div className="finish__done">
-          <Button
-            variant="primary"
-            size="workout"
-            block
-            onClick={async () => {
-              // Keep this device's copy until the server has everything; it syncs later.
-              if (await synced(state)) await forgetSession(state.sessionId);
-              await navigate({ to: "/" });
-            }}
-          >
+          <Button variant="primary" size="workout" block busy={leaving} onClick={() => void done()}>
             {t("summary.done")}
           </Button>
         </div>

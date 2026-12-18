@@ -159,7 +159,12 @@ const DAY_B: Lifted[] = [
 ];
 
 /** The screens fed by the real reducer, as the workout screen does; Lift is a marker. */
-function Harness(props: { initial: WorkoutState; healthConsent: boolean; events: UiEvent[] }) {
+function Harness(props: {
+  initial: WorkoutState;
+  healthConsent: boolean;
+  events: UiEvent[];
+  units: "kg" | "lb";
+}) {
   const [state, setState] = useState(props.initial);
   const onEvent = (event: UiEvent) => {
     props.events.push(event);
@@ -175,7 +180,12 @@ function Harness(props: { initial: WorkoutState; healthConsent: boolean; events:
   if (state.phase === "empty") return <NothingLogged state={state} onEvent={onEvent} />;
   if (state.status !== "finished") return <p>Lift marker</p>;
   return (
-    <FinishSummary state={state} units="kg" healthConsent={props.healthConsent} onEvent={onEvent} />
+    <FinishSummary
+      state={state}
+      units={props.units}
+      healthConsent={props.healthConsent}
+      onEvent={onEvent}
+    />
   );
 }
 
@@ -215,11 +225,11 @@ function withSignal(state: WorkoutState, summary: Partial<SessionSummary>) {
   });
 }
 
-async function renderFinish(state: WorkoutState, healthConsent = false) {
+async function renderFinish(state: WorkoutState, healthConsent = false, units: "kg" | "lb" = "kg") {
   await saveChange(null, state);
   const events: UiEvent[] = [];
   const user = userEvent.setup();
-  const view = renderScreen(<Harness initial={state} healthConsent={healthConsent} events={events} />);
+  const view = renderScreen(<Harness initial={state} healthConsent={healthConsent} events={events} units={units} />);
   view.queryClient.setQueryData(ME_KEY, fakeMe);
   await screen.findByRole("heading", { level: 1 });
   return { ...view, events, user };
@@ -376,31 +386,83 @@ test("the server's summary replaces the phone's figures, without a second animat
     ],
   });
   const { container } = await renderFinish(state);
+  const landing = () => container.querySelectorAll(".wall__block--landing").length;
   expect(screen.getByText("80 kg. Yours.")).toBeVisible();
+  expect(landing()).toBe(5);
 
   expect(await screen.findByText("90 kg. Yours.")).toBeVisible();
   const section = screen.getByRole("region", { name: "Beat last time" });
   expect(within(section).getAllByRole("listitem")).toHaveLength(2);
   expect(within(section).getByText("Face pull")).toBeVisible();
   expect(play).toHaveBeenCalledTimes(1);
-  // Only this workout's five blocks ever land.
-  expect(container.querySelectorAll(".wall__block--landing").length).toBeLessThanOrEqual(5);
+  // The same five blocks are still landing: nothing starts again.
+  expect(landing()).toBe(5);
 });
 
-test("an answer equal as numbers ('80.000' and 80) shows the same figures", async () => {
+test("an answer equal as numbers ('80.000' and 80) changes nothing on screen", async () => {
   const state = finished(dayB(), DAY_B);
   withSignal(state, {
     plates: [{ family: "weight", value: "80.000", slug: RDL, name: "Romanian deadlift" }],
+    items: [
+      {
+        exercise_slug: RDL,
+        records: [],
+        compared_to_last: null,
+        best: { kg: "80.000", reps: 6, seconds: null, meters: null },
+        last_best: { kg: "75", reps: 7, seconds: null, meters: null },
+        last_sets: [],
+      },
+      {
+        exercise_slug: "face_pull",
+        records: [],
+        compared_to_last: null,
+        best: { kg: "20", reps: 13, seconds: null, meters: null },
+        last_best: { kg: "20.000", reps: 13, seconds: null, meters: null },
+        last_sets: [],
+      },
+    ],
   });
-  await renderFinish(state);
-  // The server compared nothing (no items): once its answer is in, the section goes.
-  expect(screen.getByRole("region", { name: "Beat last time" })).toBeVisible();
+  const { container, queryClient } = await renderFinish(state);
+  const screenText = () => container.textContent;
+  const before = screenText();
+
   await waitFor(() =>
-    expect(screen.queryByRole("region", { name: "Beat last time" })).not.toBeInTheDocument(),
+    expect(
+      queryClient.getQueryCache().findAll({ queryKey: ["session-summary"] })[0]?.state.status,
+    ).toBe("success"),
   );
+  expect(screenText()).toBe(before);
   expect(screen.getByText("80 kg. Yours.")).toBeVisible();
   expect(screen.getByText("56 minutes, 5 sets, 2.2 tonnes")).toBeVisible();
   expect(play).toHaveBeenCalledTimes(1);
+});
+
+test("a lift the phone has no name for is left out, never shown by its slug", async () => {
+  const state = finished(dayB(), DAY_B);
+  withSignal(state, {
+    items: [
+      {
+        exercise_slug: "mystery_lift",
+        records: [],
+        compared_to_last: null,
+        best: { kg: "50.000", reps: 8, seconds: null, meters: null },
+        last_best: { kg: "40.000", reps: 8, seconds: null, meters: null },
+        last_sets: [],
+      },
+    ],
+  });
+  await renderFinish(state);
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Beat last time" })).not.toBeInTheDocument(),
+  );
+  expect(screen.queryByText(/mystery_lift/)).not.toBeInTheDocument();
+});
+
+test("for pound users weight lifted is in tons of 2000 lb", async () => {
+  noSignal();
+  await renderFinish(finished(dayB(), DAY_B), false, "lb");
+  // 2200 kg is 4850 lb, 2.4 tons.
+  expect(screen.getByText("56 minutes, 5 sets, 2.4 tons")).toBeVisible();
 });
 
 // ---- Fixing, pain, plan changes, Done
@@ -440,6 +502,21 @@ test("pain in the last set, only with consent", async () => {
 
   await renderFinish(state, false);
   expect(screen.queryByRole("button", { name: /Pain in the last set/ })).not.toBeInTheDocument();
+});
+
+test("pain goes to the last live set, also after the last one was removed in Fix a set", async () => {
+  noSignal();
+  const { user, events } = await renderFinish(finished(dayB(), DAY_B), true);
+
+  await user.click(screen.getByRole("button", { name: "Fix a set" }));
+  const sheet = screen.getByRole("dialog", { name: "All sets" });
+  await user.click(within(sheet).getAllByRole("button", { name: /20 × 13/ }).at(-1)!);
+  await user.click(within(sheet).getByRole("button", { name: "Remove set" }));
+  await user.click(within(sheet).getByRole("button", { name: "Close" }));
+
+  await user.click(screen.getByRole("button", { name: "Pain in the last set, optional" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Pain" })).getByRole("button", { name: "2" }));
+  expect(events).toContainEqual({ type: "SET_PAIN", setId: "set-4", value: 2 });
 });
 
 test("plan changes are asked only when there are some", async () => {
@@ -488,6 +565,39 @@ test("Done goes to Today", async () => {
   expect(await loadSession("s-9")).not.toBeNull();
 });
 
+test("Done shows it is busy while the workout is sent, and a second tap does nothing", async () => {
+  const state = finished(dayB(), DAY_B);
+  let calls = 0;
+  // The server takes its time: each send waits until the test lets it go (as no signal).
+  const waiting: (() => void)[] = [];
+  stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "POST /api/v1/sync": () => {
+      calls += 1;
+      return new Promise<Response>((_, reject) =>
+        waiting.push(() => reject(new TypeError("Failed to fetch"))),
+      ) as unknown as Response;
+    },
+    "GET /api/v1/sessions/s-9/summary": offline,
+  });
+  const { user, router } = await renderFinish(state);
+  const done = screen.getByRole("button", { name: "Done" });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  await user.click(done);
+  await settle();
+  expect(done).toHaveAttribute("aria-busy", "true");
+  const sent = calls;
+  await user.click(done);
+  await settle();
+  expect(calls).toBe(sent);
+  expect(router.state.location.pathname).not.toBe("/");
+
+  // The send fails (no signal): Done goes to Today, once.
+  for (const release of waiting.splice(0)) release();
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+});
+
 // ---- Nothing logged yet
 
 function nothingLogged(skip: string[]): WorkoutState {
@@ -507,6 +617,8 @@ test("nothing logged: the workout does not finish; Bring back an exercise", asyn
   expect(screen.getByRole("heading", { level: 1, name: "Nothing logged yet" })).toBeVisible();
   expect(screen.getByRole("link", { name: "Leave workout" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Delete this workout" })).toBeVisible();
+  // Every exercise skipped: no time is left, and no "0 min left" says so (spec §1).
+  expect(screen.queryByText(/min left/)).not.toBeInTheDocument();
 
   // Two were skipped: pick which one comes back.
   await user.click(screen.getByRole("button", { name: "Bring back an exercise" }));
