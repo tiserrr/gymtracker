@@ -84,6 +84,16 @@ export function RestField({ state, next, units, healthConsent, remainingS, onEve
 
   const [muted, setMuted] = useState(() => readSounds().muted);
   const [editing, setEditing] = useState(false);
+  // After Remove set the Edit button is gone with the set: the focus goes to the title, and back
+  // to Edit after Undo. Moved once the screen shows the change.
+  const title = useRef<HTMLHeadingElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const focusNext = useRef<"title" | "edit" | null>(null);
+  useEffect(() => {
+    const next = focusNext.current;
+    focusNext.current = null;
+    if (next) (next === "title" ? title : editButton).current?.focus();
+  });
   const [askingPain, setAskingPain] = useState(false);
 
   // Fresh: this rest's reward has not played yet, and the rest is still running. Read once, when
@@ -130,7 +140,7 @@ export function RestField({ state, next, units, healthConsent, remainingS, onEve
         </button>
       </WorkoutTop>
 
-      <h1 id="workout-phase" className="rest__title">
+      <h1 id="workout-phase" ref={title} tabIndex={-1} className="rest__title">
         {t("workout.rest")}
       </h1>
       <p className="rest__clock num" aria-hidden="true">
@@ -163,7 +173,12 @@ export function RestField({ state, next, units, healthConsent, remainingS, onEve
               ? t("workout.warmup")
               : t("workout.set_of", { n: work.done, count: work.total })}
           </p>
-          <button type="button" className="rest__edit" onClick={() => setEditing(true)}>
+          <button
+            ref={editButton}
+            type="button"
+            className="rest__edit"
+            onClick={() => setEditing(true)}
+          >
             {t("workout.edit")}
           </button>
         </div>
@@ -199,8 +214,11 @@ export function RestField({ state, next, units, healthConsent, remainingS, onEve
             }}
             onRemove={() => {
               // The rest goes on; the set is the next to do (spec §4.3).
-              removeWithUndo(t, onEvent, logged.id);
+              removeWithUndo(t, onEvent, logged.id, () => {
+                focusNext.current = "edit";
+              });
               setEditing(false);
+              focusNext.current = "title";
             }}
           />
         </Sheet>

@@ -89,11 +89,17 @@ class SessionTemplate(BaseModel):
     plan_revision_id: UUID
 
 
+class SubstituteOut(ExerciseSummary):
+    """A substitute and why it suits: the library's sentence, or the plan's own (None: none)."""
+
+    reason: str | None
+
+
 class PreparedItem(BaseModel):
     item_id: str  # an exercise item, or a member of a group
     group_id: str | None  # the superset or circuit a member belongs to
     exercise: ExerciseSummary | None  # None: the exercise is no longer in the library
-    substitutes: list[ExerciseSummary]
+    substitutes: list[SubstituteOut]
     last: LastSession | None
     suggestion: Suggestion
     warmups: list[WarmupSet]
@@ -214,27 +220,36 @@ async def _substitutes(
     doc: PlanDocument,
     exercises: dict[str, tuple[Exercise, ExerciseSummary]],
     lang: str,
-) -> dict[str, list[ExerciseSummary]]:
-    """Per slug: the library's swaps, then the plan's own substitution table (no repeats)."""
+) -> dict[str, list[SubstituteOut]]:
+    """Per slug: the library's swaps, then the plan's own substitution table (no repeats).
+
+    A swap found twice keeps the library's reason. Still two queries for any number of lifts.
+    """
     by_id = {exercise.id: slug for slug, (exercise, _) in exercises.items()}
-    swaps: dict[str, list[str]] = {slug: [] for slug in exercises}
+    swaps: dict[str, list[tuple[str, str | None]]] = {slug: [] for slug in exercises}
     rows = await db.execute(
-        select(ExerciseSubstitution.from_id, Exercise.slug)
+        select(ExerciseSubstitution.from_id, Exercise.slug, ExerciseSubstitution.reason)
         .join(Exercise, Exercise.id == ExerciseSubstitution.to_id)
         .where(ExerciseSubstitution.from_id.in_(by_id))
         .order_by(Exercise.slug)
     )
-    for from_id, to_slug in rows:
-        swaps[by_id[from_id]].append(to_slug)
+    for from_id, to_slug, reason in rows:
+        swaps[by_id[from_id]].append((to_slug, reason.get(lang) or reason.get(FALLBACK_LANG)))
     for rule in doc.substitutions:
         if rule.avoid in swaps:
-            swaps[rule.avoid].append(rule.use)
+            swaps[rule.avoid].append((rule.use, rule.reason.strip() or None))
 
-    targets = await _summaries(db, {s for found in swaps.values() for s in found}, lang)
-    result: dict[str, list[ExerciseSummary]] = {}
+    targets = await _summaries(db, {s for found in swaps.values() for s, _ in found}, lang)
+    result: dict[str, list[SubstituteOut]] = {}
     for slug, found in swaps.items():
-        unique = list(dict.fromkeys(s for s in found if s in targets and s != slug))
-        result[slug] = [targets[s][1] for s in unique]
+        unique: dict[str, str | None] = {}
+        for to_slug, reason in found:
+            if to_slug in targets and to_slug != slug and to_slug not in unique:
+                unique[to_slug] = reason
+        result[slug] = [
+            SubstituteOut(**targets[s][1].model_dump(), reason=reason)
+            for s, reason in unique.items()
+        ]
     return result
 
 

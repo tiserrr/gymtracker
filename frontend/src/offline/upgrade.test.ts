@@ -1,7 +1,7 @@
 import type { Today } from "../api/queries";
 import { createWorkout, reduce } from "../features/workout/workoutMachine";
 import { saveChange } from "../features/workout/workoutStore";
-import { benchWorkout } from "../test/workoutFixtures";
+import { benchWorkout, exerciseSummary } from "../test/workoutFixtures";
 import { cachedPrepared, db, type PreparedRecord, type SessionRecord, type SetRecord } from "./db";
 import keptPrepared from "./kept/prepared.json";
 import keptSets from "./kept/sets.json";
@@ -61,6 +61,15 @@ test("a prepared workout kept by an older version knows no marks, totals or stac
   expect(prepared.stacks).toEqual([]);
   expect(prepared.items.map((i) => [i.marks, i.substitute_marks])).toEqual([[null, {}]]);
   expect(prepared.session_template).toEqual(keptPrepared.prepared.session_template);
+});
+
+test("a substitute kept by a version before its reason has none", () => {
+  const leg = { ...exerciseSummary("leg_press", "Leg press") }; // no reason: kept before Task 10
+  const old = {
+    ...keptPrepared.prepared,
+    items: keptPrepared.prepared.items.map((i) => ({ ...i, substitutes: [leg] })),
+  };
+  expect(readPrepared(old).items[0]!.substitutes).toEqual([{ ...leg, reason: null }]);
 });
 
 test("a prepared workout kept by this version is read as it is", () => {

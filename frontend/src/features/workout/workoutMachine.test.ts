@@ -154,6 +154,7 @@ test("swap keeps logged sets and changes slug for remaining", () => {
     substitutes: [
       {
         ...preparedItem("x", "dumbbell_bench_press", "Dumbbell bench press").exercise!,
+        reason: null,
       },
     ],
   });
@@ -181,7 +182,7 @@ test("swap keeps logged sets and changes slug for remaining", () => {
 });
 
 test("swap to a bodyweight substitute clears the weight of the sets still to do", () => {
-  const pushups = preparedItem("x", "pushups", "Push-ups").exercise!;
+  const pushups = { ...preparedItem("x", "pushups", "Push-ups").exercise!, reason: null };
   const workout = benchWorkout({ substitutes: [{ ...pushups, measure: "reps" }] });
   let state = done(start(workout), T0 + 30_000);
   state = reduce(state, { type: "REST_SKIP" }, T0 + 60_000);
@@ -202,7 +203,10 @@ test("swap to a bodyweight substitute clears the weight of the sets still to do"
 });
 
 test("swap to a weighted substitute asks for a new weight, and swapping back restores it", () => {
-  const dumbbells = preparedItem("x", "dumbbell_bench_press", "Dumbbell bench press").exercise!;
+  const dumbbells = {
+    ...preparedItem("x", "dumbbell_bench_press", "Dumbbell bench press").exercise!,
+    reason: null,
+  };
   const workout = benchWorkout({ substitutes: [dumbbells] });
   let state = reduce(
     start(workout),

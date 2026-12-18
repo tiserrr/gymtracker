@@ -10,7 +10,7 @@ import { setQueryClient } from "../../api/client";
 import { play } from "../../lib/sound/player";
 import { createAppRouter } from "../../router";
 import { fakeMe, json, stubFetch } from "../../test/render";
-import { benchWorkout } from "../../test/workoutFixtures";
+import { benchWorkout, prepared, preparedItem, substitute } from "../../test/workoutFixtures";
 import { findResumable, loadWorkout, startWorkout } from "./workoutStore";
 
 vi.mock("../../lib/sound/player", () => ({ play: vi.fn(), unlock: vi.fn() }));
@@ -35,13 +35,13 @@ function themeColor() {
   return document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content;
 }
 
-async function openWorkout() {
+async function openWorkout(workout = benchWorkout(), first = "Bench press") {
   stubFetch({
     "GET /api/v1/auth/me": () => json(fakeMe),
     "GET /api/v1/today": noPlan,
     "POST /api/v1/sync": () => json({ accepted_ids: [], rejected: [] }),
   });
-  await startWorkout(SESSION, "plan-1", benchWorkout());
+  await startWorkout(SESSION, "plan-1", workout);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   setQueryClient(queryClient);
   const router = createAppRouter(
@@ -49,7 +49,7 @@ async function openWorkout() {
     createMemoryHistory({ initialEntries: [`/workout/${SESSION}`] }),
   );
   const view = render(<App router={router} queryClient={queryClient} />);
-  await screen.findByRole("heading", { level: 1, name: "Bench press" });
+  await screen.findByRole("heading", { level: 1, name: first });
   return { ...view, router };
 }
 
@@ -147,6 +147,62 @@ test("a set removed in All sets can be undone from its toast, inside the sheet",
   await user.click(undo);
   expect(await screen.findByText("Set 2 of 3")).toBeInTheDocument();
   await waitFor(async () => expect(Object.values((await loadWorkout(SESSION)).sets)[0]!.removed).toBe(false));
+});
+
+test("in a superset the changes name both, and Swap changes only the exercise on screen", async () => {
+  const member = (id: string, exercise: string) => ({
+    id,
+    exercise,
+    cues: "",
+    side: null,
+    target: { kind: "reps" as const, min: 12, max: 15 },
+    weight_kg: "20.000",
+  });
+  const superset = prepared(
+    [
+      {
+        type: "group",
+        id: "g-1",
+        kind: "superset",
+        rounds: 2,
+        rest_after_round_s: 60,
+        members: [member("m-a", "face_pull"), member("m-b", "lateral_raise")],
+      },
+    ],
+    [
+      preparedItem("m-a", "face_pull", "Face pull", {
+        group_id: "g-1",
+        substitutes: [substitute("band_pull_apart", "Band pull-apart")],
+      }),
+      preparedItem("m-b", "lateral_raise", "Lateral raise", {
+        group_id: "g-1",
+        substitutes: [substitute("cable_raise", "Cable lateral raise", "Even pull all the way")],
+      }),
+    ],
+  );
+  const user = userEvent.setup();
+  await openWorkout(superset, "Face pull");
+  // Face pull done; no rest inside a round: lateral raise is on screen.
+  await user.click(screen.getByRole("button", { name: "Set done" }));
+  await screen.findByRole("heading", { level: 1, name: "Lateral raise" });
+
+  await user.click(screen.getByRole("button", { name: "All sets" }));
+  const change = screen.getByRole("group", { name: "Change Face pull + Lateral raise" });
+  await user.click(within(change).getByRole("button", { name: "Swap exercise" }));
+  const swap = screen.getByRole("dialog", { name: "Swap" });
+  expect(within(swap).getByRole("heading", { name: "Instead of Lateral raise" })).toBeVisible();
+  expect(within(swap).queryByText("Band pull-apart")).not.toBeInTheDocument();
+  await user.click(within(swap).getByRole("button", { name: /Cable lateral raise/ }));
+
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "Cable lateral raise" }),
+  ).toBeVisible();
+  await waitFor(async () =>
+    expect((await loadWorkout(SESSION)).blocks[0]!.members.map((m) => m.slug)).toEqual([
+      "face_pull",
+      "cable_raise",
+    ]),
+  );
 });
 
 test("Swap exercise opens the swap sheet; Cancel goes back to All sets", async () => {

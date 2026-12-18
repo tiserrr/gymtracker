@@ -1382,7 +1382,7 @@ export interface components {
                 [key: string]: components["schemas"]["MarksOut"];
             };
             /** Substitutes */
-            substitutes: components["schemas"]["ExerciseSummary"][];
+            substitutes: components["schemas"]["SubstituteOut"][];
             suggestion: components["schemas"]["Suggestion"];
             /** Warmups */
             warmups: components["schemas"]["WarmupSet"][];
@@ -1998,6 +1998,42 @@ export interface components {
         StartRequest: {
             /** Email */
             email: string;
+        };
+        /**
+         * SubstituteOut
+         * @description A substitute and why it suits: the library's sentence, or the plan's own (None: none).
+         */
+        SubstituteOut: {
+            /** Body Areas */
+            body_areas: string[];
+            /** Body Region */
+            body_region: string;
+            /** Category */
+            category: string;
+            /** Equipment */
+            equipment: string;
+            /** Images */
+            images: string[];
+            /** Is Custom */
+            is_custom: boolean;
+            /** Is Unilateral */
+            is_unilateral: boolean;
+            /** Measure */
+            measure: string;
+            /** Name */
+            name: string;
+            /** Pattern */
+            pattern: string;
+            /** Primary Muscles */
+            primary_muscles: string[];
+            /** Reason */
+            reason: string | null;
+            /** Secondary Muscles */
+            secondary_muscles: string[];
+            /** Slug */
+            slug: string;
+            /** Source */
+            source: string;
         };
         /** SubstitutionOut */
         SubstitutionOut: {

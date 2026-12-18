@@ -146,6 +146,27 @@ async def test_prepare_lists_substitutes(
     assert all(s["name"] for s in squat["substitutes"])
 
 
+async def test_prepare_substitutes_carry_their_reason(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    swaps = [
+        {"avoid": SQUAT, "use": "dumbbell_lunges", "reason": "Invented reason"},
+        {"avoid": SQUAT, "use": "leg_extensions", "reason": ""},
+    ]
+    plan = await create_plan(http, plan_document(substitutions=swaps))
+
+    squat = item(await prepare(http, plan["id"], "day-a"), "a-squat")
+
+    reasons = {s["slug"]: s["reason"] for s in squat["substitutes"]}
+    # The library's own sentence (English, the fallback), then the plan's; empty is null.
+    assert reasons["leg_press"] == (
+        "A machine supports the back, so you can train the legs without a bar on the shoulders."
+    )
+    assert reasons["dumbbell_lunges"] == "Invented reason"
+    assert reasons["leg_extensions"] is None  # a plan rule without a reason
+
+
 async def test_prepare_other_users_plan_is_not_found(
     signed_in_client: SignedInClient, seeded_library: None
 ) -> None:

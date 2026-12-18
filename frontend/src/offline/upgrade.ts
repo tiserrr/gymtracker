@@ -12,8 +12,12 @@ import type { StoredWorkout } from "./db";
 
 /** A record as an older version may have kept it: the fields added since may be missing. */
 type Kept<T, Added extends keyof T> = Omit<T, Added> & Partial<Pick<T, Added>>;
+type Substitute = PreparedItem["substitutes"][number];
+type KeptItem = Omit<Kept<PreparedItem, "marks" | "substitute_marks">, "substitutes"> & {
+  substitutes: Kept<Substitute, "reason">[];
+};
 type KeptPrepared = Omit<Kept<PreparedWorkout, "totals" | "stacks">, "items"> & {
-  items: Kept<PreparedItem, "marks" | "substitute_marks">[];
+  items: KeptItem[];
 };
 
 /** A kept Today answer; versions before the waiting workout kept no week. */
@@ -22,8 +26,9 @@ export function readToday(kept: unknown): Today {
 }
 
 /**
- * A kept prepared workout; versions before plan 2 kept no marks, totals or stacks. Totals stay
- * null ("not known", never zero): a zero would make the next workout win the first plates.
+ * A kept prepared workout; versions before plan 2 kept no marks, totals or stacks, and no reason
+ * for a substitute. Totals stay null ("not known", never zero): a zero would make the next
+ * workout win the first plates.
  */
 export function readPrepared(kept: unknown): PreparedWorkout {
   const prepared = kept as KeptPrepared;
@@ -31,7 +36,12 @@ export function readPrepared(kept: unknown): PreparedWorkout {
     ...prepared,
     totals: prepared.totals ?? null,
     stacks: prepared.stacks ?? [],
-    items: prepared.items.map((item) => ({ marks: null, substitute_marks: {}, ...item })),
+    items: prepared.items.map((item) => ({
+      marks: null,
+      substitute_marks: {},
+      ...item,
+      substitutes: item.substitutes.map((sub) => ({ reason: null, ...sub })),
+    })),
   };
 }
 

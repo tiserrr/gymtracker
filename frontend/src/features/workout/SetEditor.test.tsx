@@ -1,6 +1,6 @@
 // Changing a logged set's figures (spec §4.3, pictures allsets-*): the set's own fields, Save and
 // Remove set. Independent of the workout, so a past workout can use it too. Invented data.
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { SetEditor } from "./SetEditor";
@@ -60,4 +60,29 @@ test("Remove set asks the caller to remove it", async () => {
   await user.click(screen.getByRole("button", { name: "Remove set" }));
   expect(onRemove).toHaveBeenCalledTimes(1);
   expect(onSave).not.toHaveBeenCalled();
+});
+
+test("Save and Remove set each act once, also when tapped twice", () => {
+  const { onSave, onRemove } = renderEditor({ ...none, kg: "70.000", reps: 8, measure: "weight_reps" });
+  const save = screen.getByRole("button", { name: "Save" });
+  act(() => {
+    save.click();
+    save.click();
+  });
+  expect(onSave).toHaveBeenCalledTimes(1);
+
+  // A save already sent: Remove does nothing more either (the editor is closing).
+  const remove = screen.getByRole("button", { name: "Remove set" });
+  act(() => remove.click());
+  expect(onRemove).not.toHaveBeenCalled();
+});
+
+test("Remove set acts once, also when tapped twice", () => {
+  const { onRemove } = renderEditor({ ...none, kg: "70.000", reps: 8, measure: "weight_reps" });
+  const remove = screen.getByRole("button", { name: "Remove set" });
+  act(() => {
+    remove.click();
+    remove.click();
+  });
+  expect(onRemove).toHaveBeenCalledTimes(1);
 });

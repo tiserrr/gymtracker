@@ -263,10 +263,12 @@ test("Remove set in Edit takes the set out with a toast and Undo; the rest goes 
   expect(screen.getByRole("heading", { level: 1, name: "Rest" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   expect(screen.getByText("Set removed")).toBeVisible();
+  // The Edit button went with the set: the focus waits on the screen's title.
+  expect(screen.getByRole("heading", { level: 1, name: "Rest" })).toHaveFocus();
 
   await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(events.at(-1)).toEqual({ type: "SET_RESTORE", setId: "set-8" });
-  expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Edit" })).toHaveFocus();
 });
 
 test("without health consent there is no pain row", async () => {

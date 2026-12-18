@@ -12,6 +12,7 @@ import {
   prepared,
   preparedItem,
   repsSet,
+  substitute,
 } from "../../test/workoutFixtures";
 import { AllSets, type UiEvent } from "./AllSets";
 import { createWorkout, reduce, type WorkoutEvent, type WorkoutState } from "./workoutMachine";
@@ -62,7 +63,7 @@ function threeLifts() {
           ["70.000", 8],
           ["75.000", 7],
         ]),
-        substitutes: [exerciseSummary("leg_press", "Leg press")],
+        substitutes: [substitute("leg_press", "Leg press")],
       }),
       preparedItem("i-press", "shoulder_press", "Shoulder press", {
         last: lastTime([
@@ -144,6 +145,8 @@ afterEach(() => clearNotices());
 
 test("every exercise with its sets and last time; the current one marked, done ones ticked", () => {
   renderLive(logged(started(), "a"));
+  // A heading per exercise is enough: no landmark region for each (they would crowd the list).
+  expect(screen.queryByRole("region")).not.toBeInTheDocument();
 
   const rdl = setsOf("Romanian deadlift");
   expect(rdl).toHaveLength(3);
@@ -207,9 +210,13 @@ test("Remove set shows a toast; the set is the next to do; Undo puts it back", a
   expect(row()).toHaveTextContent("Now");
   expect(within(row()).queryByRole("button")).not.toBeInTheDocument();
 
+  expect(row().querySelector(".allsets__row")).toHaveFocus(); // the row, waiting as the next set
+
   await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(onEvent).toHaveBeenCalledWith({ type: "SET_RESTORE", setId: "a" });
   expect(within(row()).getByText("done")).toBeInTheDocument();
+  // Back in the list where it was: the focus is on the set again, not lost with the toast.
+  expect(within(row()).getByRole("button", { name: /65 × 8/ })).toHaveFocus();
   expect(screen.queryByText("Set removed")).not.toBeInTheDocument();
 });
 
@@ -245,6 +252,24 @@ test("a note goes to the last set of the exercise named above", async () => {
 
   expect(onEvent).toHaveBeenCalledWith({ type: "SET_NOTE", setId: "b", note: "Grip slipped" });
   expect(within(change).queryByLabelText("Note on the last set")).not.toBeInTheDocument();
+  expect(within(change).getByRole("button", { name: "Add a note to the last set" })).toHaveFocus();
+  // The note shows on its set's row, quietly.
+  expect(within(setsOf("Romanian deadlift")[1]!).getByText("Grip slipped")).toHaveClass(
+    "allsets__note-text",
+  );
+});
+
+test("Cancel leaves the note as it was and keeps the sheet open", async () => {
+  const { onEvent, user } = renderLive(logged(started(), "a"));
+  const change = screen.getByRole("group", { name: "Change Romanian deadlift" });
+
+  await user.click(within(change).getByRole("button", { name: "Add a note to the last set" }));
+  await user.type(within(change).getByLabelText("Note on the last set"), "Never mind");
+  await user.click(within(change).getByRole("button", { name: "Cancel" }));
+
+  expect(onEvent).not.toHaveBeenCalled();
+  expect(within(change).queryByLabelText("Note on the last set")).not.toBeInTheDocument();
+  expect(within(change).getByRole("button", { name: "Add a note to the last set" })).toHaveFocus();
 });
 
 test("with no set of the exercise logged, there is no last set to note", () => {
@@ -264,7 +289,7 @@ test("Skip exercise skips the one named above; its row then says Skipped with Br
   expect(onEvent).toHaveBeenCalledWith({ type: "SKIP_ITEM", itemId: "i-rdl" });
   expect(screen.getByRole("group", { name: "Change Shoulder press" })).toBeInTheDocument();
 
-  const skipped = screen.getByRole("region", { name: "Romanian deadlift" });
+  const skipped = screen.getByRole("heading", { name: "Romanian deadlift" }).closest("section")!;
   expect(within(skipped).getByText("Skipped")).toBeInTheDocument();
   expect(skipped).toHaveClass("allsets__exercise--skipped");
   await user.click(within(skipped).getByRole("button", { name: "Bring back" }));
@@ -278,8 +303,9 @@ test("Do this exercise later moves it after the next; once a set is logged it is
   await user.click(screen.getByRole("button", { name: "Do this exercise later" }));
   expect(onEvent).toHaveBeenCalledWith({ type: "MOVE_ITEM", itemId: "i-rdl", toIndex: 1 });
   const names = screen
-    .getAllByRole("region")
-    .map((region) => within(region).getAllByRole("heading")[0]!.textContent);
+    .getAllByRole("heading", { level: 3 })
+    .map((heading) => heading.textContent)
+    .filter((name) => !name!.startsWith("Change"));
   expect(names).toEqual(["Shoulder press", "Romanian deadlift", "Side plank"]);
   expect(screen.getByRole("group", { name: "Change Shoulder press" })).toBeInTheDocument();
 });
@@ -399,4 +425,39 @@ test("with nothing logged the workout has nothing to change: no change group, no
   render(<AllSets state={empty} units="kg" onEvent={vi.fn()} onSwap={vi.fn()} />);
   expect(screen.queryByRole("group")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Finish workout now" })).not.toBeInTheDocument();
+});
+
+test("a superset's changes are named after both exercises", () => {
+  const member = (id: string, exercise: string) => ({
+    id,
+    exercise,
+    cues: "",
+    side: null,
+    target: { kind: "reps" as const, min: 12, max: 15 },
+    weight_kg: "20.000",
+  });
+  const superset = prepared(
+    [
+      {
+        type: "group",
+        id: "g-1",
+        kind: "superset",
+        rounds: 2,
+        rest_after_round_s: 60,
+        members: [member("m-a", "face_pull"), member("m-b", "lateral_raise")],
+      },
+    ],
+    [
+      preparedItem("m-a", "face_pull", "Face pull", { group_id: "g-1" }),
+      preparedItem("m-b", "lateral_raise", "Lateral raise", { group_id: "g-1" }),
+    ],
+  );
+  const state = apply(createWorkout({ sessionId: "s-2", planId: "p-1", prepared: superset }), {
+    type: "START",
+  });
+  renderLive(state);
+
+  expect(screen.getByRole("group", { name: "Change Face pull + Lateral raise" })).toBeInTheDocument();
+  expect(setsOf("Face pull")).toHaveLength(2);
+  expect(setsOf("Lateral raise")).toHaveLength(2);
 });

@@ -4,7 +4,7 @@
 //
 // Each figure the set has gets a stepper: weight for a weighted lift (also one logged at 0),
 // reps, metres, seconds. A set with both reps and seconds shows both.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
@@ -37,6 +37,14 @@ export function SetEditor({ set, units, stepKg, onSave, onRemove }: SetEditorPro
   });
   const change = (edit: Partial<SetValues>) => setValues((now) => ({ ...now, ...edit }));
   const whole = (value: number | null) => (value === null ? null : Math.round(value));
+  // One answer per editor: a second tap before it closes must not save or remove again (two
+  // removals would show two toasts).
+  const answered = useRef(false);
+  const once = (act: () => void) => () => {
+    if (answered.current) return;
+    answered.current = true;
+    act();
+  };
 
   return (
     <div className="set-editor">
@@ -90,10 +98,10 @@ export function SetEditor({ set, units, stepKg, onSave, onRemove }: SetEditorPro
         )}
       </div>
       <div className="set-editor__actions">
-        <Button variant="primary" onClick={() => onSave(values)}>
+        <Button variant="primary" onClick={once(() => onSave(values))}>
           {t("workout.save")}
         </Button>
-        <Button variant="danger" onClick={onRemove}>
+        <Button variant="danger" onClick={once(onRemove)}>
           {t("workout.remove_set")}
         </Button>
       </div>

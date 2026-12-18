@@ -978,3 +978,21 @@ button.allsets__row {
 .swap__list .row + .row::before {
   left: 58px;
 }
+
+/* A saved note under its set's figures: one quiet line (Footnote, --ink-2). */
+.allsets__note-text {
+  display: block;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Titles and rows that only hold the focus for a moment (after a set is removed) draw no ring. */
+.rest__title:focus,
+div.allsets__row:focus {
+  outline: none;
+}

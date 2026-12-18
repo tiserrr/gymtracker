@@ -28,6 +28,16 @@ export function exerciseSummary(slug: string, name: string, measure = "weight_re
   };
 }
 
+/** A substitute as the prepared workout lists it: an exercise and why it suits (or null). */
+export function substitute(
+  slug: string,
+  name: string,
+  reason: string | null = null,
+  measure = "weight_reps",
+) {
+  return { ...exerciseSummary(slug, name, measure), reason };
+}
+
 export function repsSet(id: string, rest_s: number, extra: Partial<SetPrescription> = {}) {
   return {
     id,

@@ -3,10 +3,10 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { exerciseSummary } from "../../test/workoutFixtures";
+import { substitute } from "../../test/workoutFixtures";
 import { SwapSheet } from "./SwapSheet";
 
-function renderSwap(substitutes = [exerciseSummary("leg_press", "Leg press")]) {
+function renderSwap(substitutes = [substitute("leg_press", "Leg press")]) {
   const onPick = vi.fn();
   const onCancel = vi.fn();
   render(
@@ -27,23 +27,37 @@ test("a sheet named Swap: instead of the exercise, for this workout only", () =>
   expect(within(sheet).getByText("For this workout only. Sets you logged stay.")).toBeVisible();
 });
 
-test("each substitute is a row with its photo; one held on one side says so", async () => {
+test("each substitute is a row with its photo and, under its name, why it suits", async () => {
   const user = userEvent.setup();
-  const row = { ...exerciseSummary("dumbbell_row", "Dumbbell row"), is_unilateral: true };
-  const { onPick } = renderSwap([exerciseSummary("leg_press", "Leg press"), row]);
+  const { onPick } = renderSwap([
+    substitute("leg_press", "Leg press", "When your lower back needs a day off"),
+    substitute("barbell_squat", "Barbell squat"),
+  ]);
 
   const sheet = screen.getByRole("dialog", { name: "Swap" });
   expect(sheet.querySelectorAll(".photo")).toHaveLength(2);
-  expect(within(sheet).getByRole("button", { name: /Dumbbell row/ })).toHaveTextContent(
+  const leg = within(sheet).getByRole("button", { name: /Leg press/ });
+  expect(within(leg).getByText("When your lower back needs a day off")).toHaveClass("row__detail");
+  // No reason known: the name alone.
+  expect(within(sheet).getByRole("button", { name: "Barbell squat" })).toBeInTheDocument();
+  await user.click(leg);
+  expect(onPick).toHaveBeenCalledWith("leg_press");
+});
+
+test("a lift done one side at a time says so when there is no reason", () => {
+  renderSwap([
+    { ...substitute("dumbbell_row", "Dumbbell row"), is_unilateral: true },
+    { ...substitute("lunge", "Lunge", "Kinder on the knees"), is_unilateral: true },
+  ]);
+  expect(screen.getByRole("button", { name: /Dumbbell row/ })).toHaveTextContent(
     "One side at a time",
   );
-  await user.click(within(sheet).getByRole("button", { name: "Leg press" }));
-  expect(onPick).toHaveBeenCalledWith("leg_press");
+  expect(screen.getByRole("button", { name: /Lunge/ })).toHaveTextContent("Kinder on the knees");
 });
 
 test("a substitute is picked once, also when tapped twice", () => {
   const { onPick } = renderSwap();
-  const button = screen.getByRole("button", { name: "Leg press" });
+  const button = screen.getByRole("button", { name: /Leg press/ });
   act(() => {
     button.click();
     button.click();

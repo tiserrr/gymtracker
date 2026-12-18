@@ -1,5 +1,5 @@
 // Swap the exercise you are on for one of its substitutes (picture swap-phone): a sheet with
-// Cancel at the start, "Instead of …", and one row per substitute with its photo. Sets already
+// Cancel at the start, "Instead of …", and one row per substitute with its photo and why it suits. Sets already
 // logged keep their exercise; the rest of the exercise is done as the substitute. A 480 px
 // dialog on the desktop (spec §8).
 import { useRef } from "react";
@@ -11,7 +11,7 @@ import { photoSrc } from "../../components/photoCrops";
 import { Row } from "../../components/Row";
 import { Sheet } from "../../components/Sheet";
 
-type ExerciseSummary = components["schemas"]["ExerciseSummary"];
+type Substitute = components["schemas"]["SubstituteOut"];
 
 /** The photo beside each substitute (source: `pic(…, 44)`). */
 const PHOTO = 44;
@@ -19,7 +19,7 @@ const PHOTO = 44;
 interface SwapSheetProps {
   /** The exercise being swapped. */
   name: string;
-  substitutes: ExerciseSummary[];
+  substitutes: Substitute[];
   onPick: (slug: string) => void;
   onCancel: () => void;
 }
@@ -54,8 +54,12 @@ export function SwapSheet({ name, substitutes, onPick, onCancel }: SwapSheetProp
                 />
               }
               title={substitute.name}
-              // The API sends no reason for a substitute; only what can be said for sure.
-              detail={substitute.is_unilateral ? t("workout.swap_one_side") : undefined}
+              // Why it suits (the library's sentence or the plan's own); without one, a lift done
+              // one side at a time says so, as the picture does.
+              detail={
+                substitute.reason ??
+                (substitute.is_unilateral ? t("workout.swap_one_side") : undefined)
+              }
               onClick={() => pick(substitute.slug)}
             />
           ))}

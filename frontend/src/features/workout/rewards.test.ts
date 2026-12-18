@@ -19,6 +19,7 @@ import {
   prepared,
   preparedItem,
   repsSet,
+  substitute,
 } from "../../test/workoutFixtures";
 import {
   beatsLast,
@@ -335,8 +336,8 @@ test("warm-up sets never count (ADR row 12)", () => {
 test("a swapped exercise's sets count for the exercise done (ADR row 14)", () => {
   const workout = rdlWorkout(marks("62.500", "75.000"), {
     substitutes: [
-      exerciseSummary("good_morning", "Good morning"),
-      exerciseSummary("front_squat", "Front squat"),
+      substitute("good_morning", "Good morning"),
+      substitute("front_squat", "Front squat"),
     ],
     substitute_marks: { good_morning: marks("40.000", "40.000") },
   });
@@ -496,8 +497,8 @@ test("folding keeps the last five stacks and updates substitutes and group membe
     marks("62.500", "75.000"),
     {
       substitutes: [
-        exerciseSummary("good_morning", "Good morning"),
-        exerciseSummary("front_squat", "Front squat"),
+        substitute("good_morning", "Good morning"),
+        substitute("front_squat", "Front squat"),
       ],
       substitute_marks: { good_morning: marks("40.000", "40.000") },
     },

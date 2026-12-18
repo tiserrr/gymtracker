@@ -40,13 +40,24 @@ export type UiEvent =
   | { type: "SET_DONE" }
   | { type: "ADD_SET" };
 
-/** Take a logged set out, with a toast that can put it back (spec §2.4: Undo for 6 seconds). */
-export function removeWithUndo(t: TFunction, onEvent: (event: UiEvent) => void, setId: string) {
+/**
+ * Take a logged set out, with a toast that can put it back (spec §2.4: Undo for 6 seconds).
+ * `onUndone` gives the focus a place once Undo, which had it, is gone.
+ */
+export function removeWithUndo(
+  t: TFunction,
+  onEvent: (event: UiEvent) => void,
+  setId: string,
+  onUndone?: () => void,
+) {
   onEvent({ type: "SET_REMOVE", setId });
   showNotice({
     message: t("workout.set_removed"),
     actionLabel: t("workout.undo"),
-    onAction: () => onEvent({ type: "SET_RESTORE", setId }),
+    onAction: () => {
+      onEvent({ type: "SET_RESTORE", setId });
+      onUndone?.();
+    },
   });
 }
 
@@ -122,6 +133,7 @@ export function AllSets({ state, units, onEvent, onSwap }: AllSetsProps) {
                 id={rowId(key)}
                 number={set.index + 1}
                 figures={describe(t, done ?? set.values, units, set.kind, cursor.side)}
+                note={done?.note ?? null}
                 trailing={
                   open
                     ? t("workout.editing")
@@ -147,7 +159,9 @@ export function AllSets({ state, units, onEvent, onSwap }: AllSetsProps) {
                     focusNext.current = rowId(key);
                   }}
                   onRemove={() => {
-                    removeWithUndo(t, onEvent, done.id);
+                    removeWithUndo(t, onEvent, done.id, () => {
+                      focusNext.current = rowId(key);
+                    });
                     setEditing(null);
                     // The row stays, as the next set to do: the focus waits there.
                     focusNext.current = rowId(key);
@@ -164,15 +178,12 @@ export function AllSets({ state, units, onEvent, onSwap }: AllSetsProps) {
   return (
     <div className="allsets">
       {state.blocks.map((block, itemIndex) => (
+        // A heading per exercise names it; no landmark region each (they would crowd the list).
         <section
           key={block.id}
           className={
             block.skipped ? "allsets__exercise allsets__exercise--skipped" : "allsets__exercise"
           }
-          aria-label={joinNames(
-            t,
-            block.members.map((m) => m.name),
-          )}
         >
           {block.members.map((exercise, memberIndex) => (
             <div key={exercise.itemId}>
@@ -226,6 +237,7 @@ function SetLine({
   id,
   number,
   figures,
+  note,
   trailing,
   done,
   expanded,
@@ -234,6 +246,8 @@ function SetLine({
   id: string;
   number: number;
   figures: string;
+  /** The set's note, shown under its figures in one quiet line. */
+  note: string | null;
   trailing: string | null;
   done: boolean;
   expanded: boolean | undefined;
@@ -243,7 +257,10 @@ function SetLine({
   const parts = (
     <>
       <span className="allsets__number num">{number}</span>
-      <span className="allsets__figures num">{figures}</span>
+      <span className="allsets__figures">
+        <span className="num">{figures}</span>
+        {note && <span className="allsets__note-text">{note}</span>}
+      </span>
       {trailing && <span className="allsets__trailing num">{trailing}</span>}
       <span className="allsets__tick">
         {done && (
@@ -367,6 +384,10 @@ function Changes({
                 setNoting(false);
                 focusNext.current = "note";
               }}
+              onCancel={() => {
+                setNoting(false);
+                focusNext.current = "note";
+              }}
             />
           ) : (
             <button
@@ -424,8 +445,19 @@ function Changes({
   );
 }
 
-/** The note on the last set: a field and Save note, in place of its row. */
-function NoteEditor({ note, onSave }: { note: string | null; onSave: (note: string) => void }) {
+/**
+ * The note on the last set: a field, Save note and Cancel, in place of its row. Escape would
+ * close the whole sheet, so Cancel is the way back to the list.
+ */
+function NoteEditor({
+  note,
+  onSave,
+  onCancel,
+}: {
+  note: string | null;
+  onSave: (note: string) => void;
+  onCancel: () => void;
+}) {
   const { t } = useTranslation();
   const id = useId();
   const [text, setText] = useState(note ?? "");
@@ -443,9 +475,12 @@ function NoteEditor({ note, onSave }: { note: string | null; onSave: (note: stri
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => event.key === "Enter" && onSave(text)}
       />
-      <Button variant="primary" onClick={() => onSave(text)}>
-        {t("workout.save_note")}
-      </Button>
+      <div className="allsets__buttons">
+        <Button variant="primary" onClick={() => onSave(text)}>
+          {t("workout.save_note")}
+        </Button>
+        <Button onClick={onCancel}>{t("controls.cancel")}</Button>
+      </div>
     </div>
   );
 }
