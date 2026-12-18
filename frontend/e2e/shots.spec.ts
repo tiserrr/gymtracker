@@ -11,13 +11,21 @@
 //
 // Data is invented: a new account with the sample plan, and the demo for an exercise with
 // history. Today's states that depend on the weekday (a waiting workout, nothing planned) are
-// made by changing the server's Today answer in the browser only.
+// made by changing the server's Today answer in the browser only. The workout's pictures come
+// from an invented plan done as a person does it; "Not synced yet" is made by turning the sync
+// request down in the browser only.
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
 
-import { readSignInLink } from "./helpers";
+import {
+  followPlan,
+  planOf,
+  readSignInLink,
+  signUp,
+  typeWeight,
+} from "./helpers";
 
 const DIR = process.env.SHOTS_DIR;
 // Playwright runs from frontend/.
@@ -26,27 +34,25 @@ const PICTURES = resolve("../docs/design/redesign/screens");
 test.skip(!DIR, "Set SHOTS_DIR to take the pictures.");
 test.describe.configure({ mode: "serial" });
 
-const PHONE = { width: 390, height: 844 };
-const DESKTOP = { width: 1440, height: 900 };
-
-/** A JPEG's height in pixels, from its start-of-frame marker. */
-function jpegHeight(file: string): number {
+/** A JPEG's size in pixels, from its start-of-frame marker. */
+function jpegSize(file: string): { width: number; height: number } {
   const bytes = readFileSync(file);
   let at = 2;
   while (at < bytes.length) {
     const marker = bytes[at + 1]!;
-    if (marker >= 0xc0 && marker <= 0xc3) return bytes.readUInt16BE(at + 5);
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      return { height: bytes.readUInt16BE(at + 5), width: bytes.readUInt16BE(at + 7) };
+    }
     at += 2 + bytes.readUInt16BE(at + 2);
   }
   throw new Error(`no size in ${file}`);
 }
 
-/** The approved picture's size in CSS pixels. */
+/** The approved picture's size in CSS pixels (the small phone is 375 wide, the others 390). */
 function pictureSize(name: string) {
-  const phone = name.endsWith("-phone");
-  const scale = phone ? 1.5 : 1;
-  const height = Math.round(jpegHeight(join(PICTURES, `${name}.jpg`)) / scale);
-  return { width: phone ? PHONE.width : DESKTOP.width, height };
+  const scale = name.endsWith("-phone") ? 1.5 : 1;
+  const { width, height } = jpegSize(join(PICTURES, `${name}.jpg`));
+  return { width: Math.round(width / scale), height: Math.round(height / scale) };
 }
 
 /** A page at the picture's size; with `from`, signed in as that page's account. */
@@ -174,7 +180,7 @@ test("signed out and setup", async ({ browser }) => {
   }
 });
 
-test("settings and exercises", async ({ browser }) => {
+test("settings", async ({ browser }) => {
   for (const name of ["settings-desktop", "settings-phone"]) {
     const page = await open(browser, name);
     await newAccount(page);
@@ -193,7 +199,9 @@ test("settings and exercises", async ({ browser }) => {
     }
     await page.context().close();
   }
+});
 
+test("exercises", async ({ browser }) => {
   for (const name of ["exercises-desktop", "exercises-phone"]) {
     const page = await open(browser, name);
     await newAccount(page);
@@ -253,6 +261,261 @@ test("today", async ({ browser }) => {
   }
 });
 
+// ---- Redesign plan 2: the workout, Finish and Sounds ----------------------------------------
+
+// An invented day like the pictures' Day B: a hinge, a superset, a press and a one-sided timed
+// hold, with substitutes for the hinge. The first workout makes the history (last time, the next
+// plate) and notes pain in a press set, so the second holds the press's weight.
+const DAY = "Day B";
+const dayB = {
+  ...planOf(DAY, [
+    { exercise: "romanian_deadlift", sets: 3, reps: [8, 8], kg: "70", rest: 90 },
+    {
+      superset: [
+        { exercise: "face_pull", reps: [12, 12], kg: "20" },
+        { exercise: "side_lateral_raise", reps: [12, 12], kg: "8" },
+      ],
+      rounds: 2,
+      rest: 60,
+    },
+    { exercise: "dumbbell_shoulder_press", sets: 2, reps: [12, 12], kg: "12", rest: 60 },
+    { exercise: "plank", sets: 1, seconds: [30, 40], rest: 30, side: "each" },
+  ]),
+  substitutions: [
+    { avoid: "romanian_deadlift", use: "leg_press", reason: "When the lower back needs a rest" },
+    { avoid: "romanian_deadlift", use: "barbell_squat", reason: "Same bar, more for the quads" },
+    { avoid: "romanian_deadlift", use: "one-arm_dumbbell_row", reason: "One arm at a time" },
+  ],
+};
+const dayBDesktop = planOf(DAY, [
+  { exercise: "romanian_deadlift", sets: 3, reps: [8, 8], kg: "70", rest: 90 },
+  { exercise: "dumbbell_shoulder_press", sets: 2, reps: [12, 12], kg: "12", rest: 60 },
+]);
+
+/** The picture's size on the page already open (same scale), still, then the shot. */
+async function shotAt(page: Page, name: string) {
+  await page.setViewportSize(pictureSize(name));
+  await settle(page);
+  await shot(page, name);
+}
+
+/** Every scroller inside `selector` (and the page) scrolled to its end. */
+async function scrollToEnd(page: Page, selector: string) {
+  await page.evaluate((within) => {
+    const root = document.querySelector(within) ?? document.body;
+    for (const el of [document.scrollingElement, root, ...root.querySelectorAll("*")]) {
+      if (el && el.scrollHeight > el.clientHeight) el.scrollTop = el.scrollHeight;
+    }
+  }, selector);
+}
+
+const liftHeading = (page: Page) => page.getByRole("heading", { level: 1 });
+const setDone = (page: Page) => page.getByRole("button", { name: "Set done" });
+const skipRest = (page: Page) => page.getByRole("button", { name: "Skip rest" });
+const finished = (page: Page) =>
+  page.getByRole("heading", { level: 1, name: `${DAY} done` });
+
+/**
+ * Sets done and rests skipped until Finish. `beforeSet` may act on Lift first (it is given the
+ * exercise's name and set line); `afterSet` on the Rest that follows a set.
+ */
+async function workToFinish(
+  page: Page,
+  hooks: {
+    beforeSet?: (name: string, line: string) => Promise<void>;
+    afterSet?: (name: string, line: string) => Promise<void>;
+  } = {},
+) {
+  for (;;) {
+    await expect(setDone(page).or(skipRest(page)).or(finished(page))).toBeVisible();
+    if (await finished(page).isVisible()) return;
+    if (await skipRest(page).isVisible()) {
+      await skipRest(page).click();
+      continue;
+    }
+    const name = (await liftHeading(page).textContent()) ?? "";
+    const line = (await page.locator(".lift__set").textContent()) ?? "";
+    await hooks.beforeSet?.(name, line);
+    await setDone(page).click();
+    if (hooks.afterSet && (await skipRest(page).isVisible({ timeout: 2_000 }).catch(() => false)))
+      await hooks.afterSet(name, line);
+  }
+}
+
+/** Consent to pain scores, as a person gives it in Settings. */
+async function consentToPain(page: Page) {
+  await page.goto("/settings");
+  const pain = page.getByRole("switch", { name: /^Pain scores/ });
+  await pain.click();
+  await expect(pain).toHaveAttribute("aria-checked", "true");
+}
+
+test("the workout on the phone", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const page = await open(browser, "lift-phone");
+  await signUp(page, "shots-workout");
+  await consentToPain(page);
+  await followPlan(page, dayB);
+
+  // The first Day B: the history, with pain 5 after the first press set.
+  await page.getByRole("button", { name: "Start workout" }).click();
+  await workToFinish(page, {
+    afterSet: async (name, line) => {
+      if (name !== "Dumbbell Shoulder Press" || line !== "Set 1 of 2") return;
+      await page.getByRole("button", { name: /^Pain/ }).click();
+      const sheet = page.getByRole("dialog", { name: "Pain" });
+      await sheet.getByRole("button", { name: "5", exact: true }).click();
+      await expect(sheet).toHaveCount(0);
+    },
+  });
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  // The second: Lift with the next plate, on the phone and the small phone.
+  await page.getByRole("button", { name: "Start workout" }).click();
+  await expect(page.getByRole("img", { name: /^Romanian Deadlift, .* to go$/ })).toBeVisible();
+  await shotAt(page, "lift-phone");
+  await shotAt(page, "lift-small-phone");
+  await page.setViewportSize(pictureSize("lift-phone"));
+
+  // Rest, and its pain sheet.
+  await setDone(page).click();
+  await expect(skipRest(page)).toBeVisible();
+  await shotAt(page, "rest-phone");
+  await page.getByRole("button", { name: /^Pain/ }).click();
+  await expect(page.getByRole("dialog", { name: "Pain" })).toBeVisible();
+  await shotAt(page, "rest-pain-phone");
+  await page.getByRole("dialog", { name: "Pain" }).getByRole("button", { name: "Close" }).click();
+  await skipRest(page).click();
+
+  // 80 in the second set: the plate is won on Rest.
+  await typeWeight(page, "80");
+  await setDone(page).click();
+  await expect(page.getByRole("img", { name: /80 kg plate, won$/ })).toBeVisible();
+  await shotAt(page, "rest-won-phone");
+  await skipRest(page).click();
+
+  // All sets with the second set open to fix, then its end, then Swap.
+  await page.getByRole("button", { name: "All sets" }).click();
+  let sheet = page.getByRole("dialog", { name: "All sets" });
+  await sheet.getByRole("button", { name: /^2\s*80 × 8/ }).click();
+  await expect(sheet.getByText("Editing")).toBeVisible();
+  await shotAt(page, "allsets-phone");
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toHaveCount(0);
+  await page.getByRole("button", { name: "All sets" }).click();
+  sheet = page.getByRole("dialog", { name: "All sets" });
+  await expect(sheet.getByRole("button", { name: "Finish workout now" })).toBeVisible();
+  await settle(page);
+  await scrollToEnd(page, "[role=dialog]");
+  await shotAt(page, "allsets-end-phone");
+  await sheet.getByRole("button", { name: "Swap exercise" }).click();
+  const swap = page.getByRole("dialog", { name: "Swap" });
+  await expect(swap.getByText("Leg Press")).toBeVisible();
+  await shotAt(page, "swap-phone");
+  await swap.getByRole("button", { name: "Cancel" }).click();
+  await expect(swap).toHaveCount(0);
+  if (await sheet.isVisible()) await sheet.getByRole("button", { name: "Close" }).click();
+
+  await workToFinish(page, {
+    beforeSet: async (name, line) => {
+      // The superset's partner while the sync cannot reach the server: "Not synced yet".
+      if (name === "Face Pull" && line.startsWith("Set 1 of 2")) {
+        await page.route("**/api/v1/sync", (route) => route.abort());
+      }
+      if (name === "Side Lateral Raise" && line.startsWith("Set 1 of 2")) {
+        await expect(page.getByText("Not synced yet")).toBeVisible();
+        await shotAt(page, "lift-superset-phone");
+        await page.unroute("**/api/v1/sync");
+      }
+      // The press held after the pain; a set added, so Finish asks to save the change.
+      if (name === "Dumbbell Shoulder Press" && line === "Set 1 of 2") {
+        await expect(page.getByText(/you noted pain then/)).toBeVisible();
+        await shotAt(page, "lift-held-phone");
+        await page.getByRole("button", { name: "All sets" }).click();
+        const sets = page.getByRole("dialog", { name: "All sets" });
+        await sets.getByRole("button", { name: "Add a set" }).click();
+        if (await sets.isVisible()) await sets.getByRole("button", { name: "Close" }).click();
+        await expect(sets).toHaveCount(0);
+      }
+      if (name === "Plank" && line.includes("left side")) {
+        await shotAt(page, "lift-timed-phone");
+      }
+    },
+  });
+
+  // Finish with the plate, then its end.
+  await expect(page.getByRole("img", { name: /80 kg plate, won$/ })).toBeVisible();
+  await shotAt(page, "finish-phone");
+  await page.setViewportSize(pictureSize("finish-end-phone"));
+  await settle(page);
+  await scrollToEnd(page, "main");
+  await shot(page, "finish-end-phone");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  // A third, short and lighter: Finish without a plate.
+  await page.getByRole("button", { name: "Start workout" }).click();
+  await typeWeight(page, "60");
+  await setDone(page).click();
+  await skipRest(page).click();
+  await page.getByRole("button", { name: "All sets" }).click();
+  await page.getByRole("button", { name: "Finish workout now" }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
+  await expect(finished(page)).toBeVisible();
+  await shotAt(page, "finish-no-plate-phone");
+  await page.context().close();
+});
+
+test("the workout on the desktop", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const page = await open(browser, "lift-desktop");
+  await signUp(page, "shots-workout-desktop");
+  await consentToPain(page);
+  await followPlan(page, dayBDesktop);
+  await page.getByRole("button", { name: "Start workout" }).click();
+  await workToFinish(page);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  await page.getByRole("button", { name: "Start workout" }).click();
+  await expect(page.getByRole("img", { name: /^Romanian Deadlift, .* to go$/ })).toBeVisible();
+  await shotAt(page, "lift-desktop");
+  await setDone(page).click();
+  await expect(skipRest(page)).toBeVisible();
+  await shotAt(page, "rest-desktop");
+  await skipRest(page).click();
+  await typeWeight(page, "80");
+  await setDone(page).click();
+  await skipRest(page).click();
+
+  await page.getByRole("button", { name: "All sets" }).click();
+  const sheet = page.getByRole("dialog", { name: "All sets" });
+  await sheet.getByRole("button", { name: /^2\s*80 × 8/ }).click();
+  await expect(sheet.getByText("Editing")).toBeVisible();
+  await shotAt(page, "allsets-desktop");
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toHaveCount(0);
+
+  await workToFinish(page);
+  await expect(page.getByRole("img", { name: /80 kg plate, won$/ })).toBeVisible();
+  await shotAt(page, "finish-desktop");
+  await page.context().close();
+});
+
+test("sounds", async ({ browser }) => {
+  for (const name of ["sounds-phone", "sounds-desktop"]) {
+    const page = await open(browser, name);
+    await signUp(page, "shots-sounds");
+    await page.goto("/settings/sounds");
+    await expect(page.getByRole("heading", { level: 1, name: "Sounds" })).toBeVisible();
+    // As in the picture: the last seconds' ticks off.
+    await page.getByRole("switch", { name: "Last 3 seconds of rest" }).click();
+    await shot(page, name);
+    await page.context().close();
+  }
+});
+
 // The approved picture on the left, the built screen on the right, both at the picture's size.
 test("side by side", async ({ browser }) => {
   const out = join(DIR!, "side-by-side");
@@ -262,7 +525,7 @@ test("side by side", async ({ browser }) => {
     .map((f) => f.slice(0, -4));
   for (const name of names) {
     const phone = name.endsWith("-phone");
-    const width = phone ? PHONE.width : DESKTOP.width;
+    const { width } = pictureSize(name);
     const page = await (
       await browser.newContext({
         viewport: { width: width * 2 + 72, height: 400 },
