@@ -290,7 +290,8 @@ async function expectSetDoneOnScreen(page: Page) {
 // Spec §9 on the desktop: Lift and Rest centred as in their pictures when the window has room,
 // and when it has not (a window 1100 to 1250 wide, a short one, text at 200%) the leave bar
 // drawn over the top still covers nothing and no text overlaps. "Not synced yet" is shown by
-// turning the sync request down in the browser only, so the bar holds its longest line.
+// turning the sync request down in the browser only, so the bar holds its longest line. The
+// Rest title's focus ring shows for a keyboard user.
 test.describe("the desktop when room is short", () => {
   test.use({ viewport: DESKTOP });
 
@@ -346,6 +347,18 @@ test.describe("the desktop when room is short", () => {
     expect(Math.abs((await top(".rest__title")) - 196)).toBeLessThanOrEqual(2);
     expect(Math.abs((await top(".rest__reward")) - 250)).toBeLessThanOrEqual(2);
     await check("Rest");
+
+    // The Rest title takes the focus for a moment (after a set is removed): its ring shows for
+    // a keyboard user (spec §2.1), and stays hidden after a click.
+    const ring = () =>
+      page.locator(".rest__title").evaluate((el) => {
+        (el as HTMLElement).focus();
+        return getComputedStyle(el).outlineStyle;
+      });
+    await page.locator(".rest__clock").click();
+    expect(await ring()).toBe("none");
+    await page.keyboard.press("Shift+Tab");
+    expect(await ring()).not.toBe("none");
   });
 });
 
