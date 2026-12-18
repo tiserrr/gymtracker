@@ -15,6 +15,7 @@ import {
   sessionIdOf,
   signUp,
   startFromOtherDay,
+  typeWeight,
 } from "./helpers";
 
 test.use({ ...devices["Pixel 7"] });
@@ -140,26 +141,21 @@ test("two workouts without signal: the second knows what the first won", async (
   await expect(
     page.getByRole("img", { name: "Barbell Squat, 70 kg plate, 10 kg to go" }),
   ).toBeVisible();
-  const weight = page.getByLabel("weight", { exact: true });
-  await weight.fill("70");
-  await weight.blur();
+  await typeWeight(page, "70");
   await page.getByRole("button", { name: "Set done" }).click();
   await expect(page.getByRole("img", { name: "Barbell Squat, 70 kg plate, won" })).toBeVisible();
   await page.getByRole("button", { name: "Skip rest" }).click();
 
   // 800 by mistake in the last set, fixed on Finish: the 70 is the plate won, and the first
   // workout's plate is not won twice.
-  await weight.fill("800");
-  await weight.blur();
+  await typeWeight(page, "800");
   await page.getByRole("button", { name: "Set done" }).click();
   await expect(page.getByRole("heading", { level: 1, name: `${DAY} done` })).toBeVisible();
   await expect(page.getByRole("img", { name: "Barbell Squat, 800 kg plate, won" })).toBeVisible();
   await page.getByRole("button", { name: "Fix a set" }).click();
   const sheet = page.getByRole("dialog", { name: "All sets" });
   await sheet.getByRole("button", { name: /^2\s*800 × 5/ }).click();
-  const fixed = sheet.getByLabel("weight", { exact: true });
-  await fixed.fill("70");
-  await fixed.blur();
+  await typeWeight(sheet, "70");
   await sheet.getByRole("button", { name: "Save" }).click();
   await sheet.getByRole("button", { name: "Close" }).click();
   const won = page.getByRole("img", { name: /plate, won$/ });
@@ -179,7 +175,9 @@ test("two workouts without signal: the second knows what the first won", async (
   await expect
     .poll(() => summary(second), { timeout: 15_000 })
     .toEqual([{ family: "weight", value: 70, slug: "barbell_squat" }]);
-  expect(await summary(first)).toEqual([{ family: "workouts", value: 1, slug: null }]);
+  await expect
+    .poll(() => summary(first))
+    .toEqual([{ family: "workouts", value: 1, slug: null }]);
   await expect(won).toHaveAccessibleName("Barbell Squat, 70 kg plate, won");
 });
 

@@ -159,7 +159,6 @@ for (const [size, screen] of [
       };
 
       await page.getByRole("button", { name: "Start workout" }).click();
-      await expect(page).toHaveURL(/\/workout\/[0-9a-f-]{36}$/);
       const sessionId = await sessionIdOf(page);
 
       // The squat: its warm-up, then two working sets, each followed by a rest.
@@ -177,7 +176,7 @@ for (const [size, screen] of [
 
       // The superset: no rest between its two exercises, a rest after each round.
       // All sets, for axe: a look, not part of the workout's taps.
-      await expect(setLine(page)).toHaveText(/^Set 1 of 2, superset with one-arm dumbbell row$/i);
+      await expect(setLine(page)).toHaveText("Set 1 of 2, superset with One-Arm Dumbbell Row");
       const beforeLooking = await taps(page);
       await page.getByRole("button", { name: "All sets" }).click();
       const sheet = page.getByRole("dialog", { name: "All sets" });
@@ -187,12 +186,12 @@ for (const [size, screen] of [
       await expect(sheet).toHaveCount(0);
       const looking = (await taps(page)) - beforeLooking;
       expect(looking).toBe(2);
-      await setDone(/^Set 1 of 2, superset with one-arm dumbbell row$/i);
+      await setDone("Set 1 of 2, superset with One-Arm Dumbbell Row");
       await expect(page.getByRole("heading", { level: 1, name: "One-Arm Dumbbell Row" })).toBeVisible();
-      await setDone(/^Set 1 of 2, superset with dumbbell bench press$/i);
+      await setDone("Set 1 of 2, superset with Dumbbell Bench Press");
       await skipRest();
-      await setDone(/^Set 2 of 2, superset with one-arm dumbbell row$/i);
-      await setDone(/^Set 2 of 2, superset with dumbbell bench press$/i);
+      await setDone("Set 2 of 2, superset with One-Arm Dumbbell Row");
+      await setDone("Set 2 of 2, superset with Dumbbell Bench Press");
       await skipRest();
 
       // One-sided: right, then left at once, then the rest.
@@ -219,62 +218,79 @@ for (const [size, screen] of [
   });
 }
 
-test.describe("the small phone", () => {
-  test.use({ viewport: SMALL_PHONE });
+// Review Focus 5 and spec §9: a long name, a side and a superset line on the small phone, in
+// English and in Ukrainian (names are data, so an invented Cyrillic name stands for them).
+for (const [language, name] of [
+  ["English", "Single-leg Romanian deadlift with dumbbells"],
+  ["Ukrainian", "Румунська тяга на одній нозі з гантелями"],
+] as const) {
+  test.describe(`the small phone, a name in ${language}`, () => {
+    test.use({ viewport: SMALL_PHONE });
 
-  test("a long name with a side and a superset line fits, Set done on screen", async ({
-    page,
-  }) => {
-    await signUp(page, "e2e-small-phone");
-    const slug = await createExercise(page, {
-      name: "Single-leg Romanian deadlift with dumbbells",
-      equipment: "dumbbell",
-      unilateral: true,
-    });
-    await followPlan(
+    test("a long name with a side and a superset line fits, Set done on screen", async ({
       page,
-      planOf("Invented legs", [
-        {
-          superset: [
-            { exercise: slug, reps: [8, 10], kg: "12", side: "each" },
-            { exercise: "dumbbell_bench_press", reps: [8, 10], kg: "20" },
-          ],
-          rounds: 2,
-          rest: 60,
-        },
-      ]),
-    );
-    await page.getByRole("button", { name: "Start workout" }).click();
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Single-leg Romanian deadlift with dumbbells" }),
-    ).toBeVisible();
-    await expect(setLine(page)).toHaveText(
-      /^Set 1 of 2, right side, superset with dumbbell bench press$/i,
-    );
-    await settle(page);
+    }) => {
+      await signUp(page, "e2e-small-phone");
+      const slug = await createExercise(page, {
+        name,
+        equipment: "dumbbell",
+        unilateral: true,
+      });
+      await followPlan(
+        page,
+        planOf("Invented legs", [
+          {
+            superset: [
+              { exercise: slug, reps: [8, 10], kg: "12", side: "each" },
+              { exercise: "dumbbell_bench_press", reps: [8, 10], kg: "20" },
+            ],
+            rounds: 2,
+            rest: 60,
+          },
+        ]),
+      );
+      await page.getByRole("button", { name: "Start workout" }).click();
+      await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+      await expect(setLine(page)).toHaveText(
+        "Set 1 of 2, right side, superset with Dumbbell Bench Press",
+      );
+      await settle(page);
 
-    // Without scrolling: the whole of Set done is inside the screen.
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    const done = await page.getByRole("button", { name: "Set done" }).boundingBox();
-    expect(done).not.toBeNull();
-    expect(done!.y).toBeGreaterThanOrEqual(0);
-    expect(done!.y + done!.height).toBeLessThanOrEqual(SMALL_PHONE.height);
-    expect(await overlappingText(page, "main")).toEqual([]);
+      // At the default size everything fits: Lift (its own scroller) has nothing to scroll, so
+      // nothing hides under the buttons, Set done is wholly on screen, and no text overlaps.
+      const lift = page.locator(".lift");
+      const fits = await lift.evaluate((el) => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      }));
+      expect(fits.scrollHeight).toBeLessThanOrEqual(fits.clientHeight);
+      await expectSetDoneOnScreen(page);
+      expect(await overlappingText(page, "main")).toEqual([]);
 
-    // Text at 200% (a browser's text size setting): it may scroll, nothing overlaps.
-    await page.evaluate(() =>
-      document.documentElement.style.setProperty("font-size", "200%", "important"),
-    );
-    await settle(page);
-    expect(await overlappingText(page, "main")).toEqual([]);
+      // Text at 200% (a browser's text size setting): the plate and figures may scroll under the
+      // buttons (workout.css), which stay on screen; nothing else overlaps.
+      await page.evaluate(() =>
+        document.documentElement.style.setProperty("font-size", "200%", "important"),
+      );
+      await settle(page);
+      await expectSetDoneOnScreen(page);
+      expect(await overlappingText(page, "main", { allowUnderStickyBar: true })).toEqual([]);
+    });
   });
-});
+}
+
+/** The whole of Set done inside the small phone's screen. */
+async function expectSetDoneOnScreen(page: Page) {
+  const done = await page.getByRole("button", { name: "Set done" }).boundingBox();
+  expect(done).not.toBeNull();
+  expect(done!.y).toBeGreaterThanOrEqual(0);
+  expect(done!.y + done!.height).toBeLessThanOrEqual(SMALL_PHONE.height);
+}
 
 test.describe("reduced motion", () => {
   test.use({ viewport: PHONE, reducedMotion: "reduce" });
 
   test("no animation runs on Lift, Rest or Finish", async ({ page }) => {
-    const running = () => page.evaluate(() => document.getAnimations().length);
     await signUp(page, "e2e-reduced-motion");
     await followPlan(
       page,
@@ -284,22 +300,42 @@ test.describe("reduced motion", () => {
     );
     await page.getByRole("button", { name: "Start workout" }).click();
     await expectLift(page);
-    expect(await running()).toBe(0);
+    expect(await animationsWhileRewarding(page)).toBe(0);
 
     // The rest's reward (a block lands) and the clock: still nothing moves.
     await page.getByRole("button", { name: "Set done" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Rest" })).toBeVisible();
-    expect(await running()).toBe(0);
-    await page.waitForTimeout(300);
-    expect(await running()).toBe(0);
+    expect(await animationsWhileRewarding(page)).toBe(0);
 
     // Finish with the first workout's plate: it is drawn won, not landing.
     await page.getByRole("button", { name: "Skip rest" }).click();
     await page.getByRole("button", { name: "Set done" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Invented quiet day done" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Invented quiet day done" }),
+    ).toBeVisible();
     await expect(page.getByRole("img", { name: "1 workout plate, won" })).toBeVisible();
-    expect(await running()).toBe(0);
-    await page.waitForTimeout(300);
-    expect(await running()).toBe(0);
+    expect(await animationsWhileRewarding(page)).toBe(0);
   });
 });
+
+/**
+ * The most animations seen in any frame over 1.2 s: longer than the 800 ms a landing may take
+ * (spec §2.8) and the 1 s the screens keep it (`LANDING_MS` in RestField and FinishSummary), so
+ * a reward that animated would be caught whenever it started. Read every frame, not once: an
+ * animation that starts after a single look would slip by.
+ */
+function animationsWhileRewarding(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const end = performance.now() + 1200;
+        let most = document.getAnimations().length;
+        const look = () => {
+          most = Math.max(most, document.getAnimations().length);
+          if (performance.now() < end) requestAnimationFrame(look);
+          else resolve(most);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+}

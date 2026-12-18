@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 const MAILPIT = "http://localhost:8025";
 
@@ -240,6 +240,14 @@ export interface ServerSession {
   sets: SessionSet[];
 }
 
+/** Types a figure as a person does: into the field, then away from it, which commits it. */
+export async function typeWeight(scope: Page | Locator, kg: string) {
+  const field = scope.getByLabel("weight", { exact: true });
+  await field.fill(kg);
+  await field.blur();
+  await expect(field).toHaveValue(kg);
+}
+
 /** The workout as the server has it now (sets removed left out), or null before it has it. */
 export async function readSession(page: Page, sessionId: string): Promise<ServerSession | null> {
   const response = await page.request.get(`/api/v1/sessions/${sessionId}`);
@@ -279,12 +287,17 @@ export async function expectStillAndAccessible(page: Page) {
  * Pairs of text that overlap on screen, by their words ("Set done" over "Last time 60 × 5").
  * Each text node's boxes are cut to its line height, as the eye reads a line: a glyph box of
  * tall display type with a tight line height reaches past its line by design. The figures in
- * the steppers are text fields and count as text too. Text that scrolls under a bar stuck to
- * the edge of the screen with its own background (Lift's buttons with large text) is hidden
- * there, not overlapped: such a pair is left out.
+ * the steppers are text fields and count as text too. With `allowUnderStickyBar`, text that
+ * scrolls under a bar stuck to the edge of the screen with its own background (Lift's buttons
+ * with large text, by design) is hidden there, not overlapped: such a pair is left out. Without
+ * it every pair counts.
  */
-export function overlappingText(page: Page, within: string): Promise<string[]> {
-  return page.evaluate((selector) => {
+export function overlappingText(
+  page: Page,
+  within: string,
+  options: { allowUnderStickyBar?: boolean } = {},
+): Promise<string[]> {
+  return page.evaluate(([selector, allowUnderStickyBar]) => {
     type Box = {
       text: string;
       owner: Element;
@@ -343,6 +356,7 @@ export function overlappingText(page: Page, within: string): Promise<string[]> {
     };
     /** Whichever of the two is drawn on top there sits in a stuck bar the other is not in. */
     const hiddenUnder = (a: Box, b: Box, x: number, y: number) => {
+      if (!allowUnderStickyBar) return false;
       const bar = stuckBar(document.elementFromPoint(x, y));
       return bar !== null && bar.contains(a.owner) !== bar.contains(b.owner);
     };
@@ -365,5 +379,5 @@ export function overlappingText(page: Page, within: string): Promise<string[]> {
       }
     }
     return found;
-  }, within);
+  }, [within, options.allowUnderStickyBar ?? false] as const);
 }

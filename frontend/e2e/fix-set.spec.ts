@@ -3,11 +3,19 @@
 // - 800 typed instead of 80 (Review Focus 4): the plates appear, then disappear when the set is
 //   corrected, on Rest during the workout and with Fix a set on Finish; the server has the
 //   corrected figures and its summary names no plate.
-// - Remove a set in All sets, Undo puts it back; a set removed for good is the next to do again
-//   and never reaches the server.
-import { expect, type Locator, type Page, test } from "@playwright/test";
+// - Remove a set in All sets, Undo puts it back; a set removed for good is the next to do again,
+//   is sent to the server as deleted, and the server's workout leaves it out.
+import { expect, type Page, test } from "@playwright/test";
 
-import { followPlan, planOf, readSession, serverSession, sessionIdOf, signUp } from "./helpers";
+import {
+  followPlan,
+  planOf,
+  readSession,
+  serverSession,
+  sessionIdOf,
+  signUp,
+  typeWeight,
+} from "./helpers";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -22,14 +30,6 @@ async function skipRest(page: Page) {
 /** The weights of the workout's sets on the server, in the order done. */
 async function weights(page: Page, sessionId: string): Promise<number[] | null> {
   return (await readSession(page, sessionId))?.sets.map((s) => Number(s.weight_kg)) ?? null;
-}
-
-/** Types a weight into a figure, as a person does: the field, then away from it. */
-async function typeWeight(scope: Page | Locator, kg: string) {
-  const field = scope.getByLabel("weight", { exact: true });
-  await field.fill(kg);
-  await field.blur();
-  await expect(field).toHaveValue(kg);
 }
 
 test("800 instead of 80: the plates come, and go when the set is fixed", async ({ page }) => {
@@ -60,7 +60,8 @@ test("800 instead of 80: the plates come, and go when the set is fixed", async (
   await expect(page.getByRole("heading", { level: 1, name: "Rest" })).toBeVisible();
   await expect(page.getByRole("img", { name: "Barbell Squat, 800 kg plate, won" })).toBeVisible();
 
-  // Fixed during the rest: no plate is left (the server hears of it with the next set).
+  // Fixed during the rest: no plate is left. The queue sends the edit later (with the next
+  // Set done, on focus or within 30 s), so the server's figures are read at the end.
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   const edit = page.getByRole("dialog", { name: "Edit set" });
   await typeWeight(edit, "80");
