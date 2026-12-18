@@ -59,9 +59,9 @@ test("log a workout from the reference plan and see the summary", async ({ page 
   await page.getByRole("button", { name: "All sets" }).click();
   await page.getByRole("button", { name: "Finish workout now" }).click();
   await page.getByRole("button", { name: "Finish", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Workout done" })).toBeVisible();
-  await expect(page.locator(".summary__item")).toHaveCount(1);
-  await expect(page.getByText(/\d+ min/).first()).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: `${DAY_A} done` })).toBeVisible();
+  await expect(page.getByText(/^\d+ minutes?, 1 set\b/)).toBeVisible(); // warm-ups do not count
+  await expect(page.getByRole("button", { name: "Fix a set" })).toBeVisible();
 
   // The skipped exercises can go into the plan.
   await expect(

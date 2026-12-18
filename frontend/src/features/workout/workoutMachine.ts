@@ -176,7 +176,8 @@ export interface WorkoutState {
   restSetId: string | null;
   /**
    * The set whose rest has played its reward (spec §4.2), so it plays once per rest: not again
-   * after a reload or an edit. Only this phone's memory; the server is not told.
+   * after a reload or an edit; on Finish `finishRewardKey` (spec §4.4). Only this phone's
+   * memory; the server is not told.
    */
   rewardedSetId: string | null;
   sets: Record<string, LoggedSet>;
@@ -847,8 +848,11 @@ const SET_EVENTS = new Set<WorkoutEvent["type"]>([
   "SET_REMOVE",
   "SET_RESTORE",
 ]);
-/** What a finished workout and an empty one also take, besides the set events. */
-const AFTER_FINISH = new Set<WorkoutEvent["type"]>(["ADD_SET", "UNSKIP_ITEM"]);
+/**
+ * What a finished workout and an empty one also take, besides the set events. A finished one
+ * remembers that Finish played its reward (spec §4.4), so a reload does not play it again.
+ */
+const AFTER_FINISH = new Set<WorkoutEvent["type"]>(["ADD_SET", "UNSKIP_ITEM", "REWARD_SHOWN"]);
 const WHEN_EMPTY = new Set<WorkoutEvent["type"]>(["UNSKIP_ITEM", "RESUME_EMPTY"]);
 
 function allowed(state: WorkoutState, type: WorkoutEvent["type"]): boolean {
@@ -978,6 +982,11 @@ export function stepAt(state: WorkoutState, cursor: Cursor): StepView {
     stepKg: preparedItemOf(state, exercise)?.step_kg ?? "2.500",
     group: block.group,
   };
+}
+
+/** What Finish remembers in `rewardedSetId` once it played the reward of this finish. */
+export function finishRewardKey(state: WorkoutState): string {
+  return `finish:${state.endedAt ?? 0}`;
 }
 
 /** The time Finish shows, in seconds: from start to end, at most 24 hours (Review Focus 3). */

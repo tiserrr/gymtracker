@@ -22,7 +22,9 @@ import {
   substitute,
 } from "../../test/workoutFixtures";
 import {
+  beatLastTime,
   beatsLast,
+  better,
   finishedStacks,
   foldOf,
   liftPlate,
@@ -439,6 +441,112 @@ test("beatsLast compares the same set number: estimated max, else reps, time or 
   expect(beats(figures("100.000", 1), figures("90.000", 3))).toBe(true); // 100 over 99
   expect(beats(figures("0.000", 12), figures(null, 10))).toBe(true);
   expect(beats(figures("50.000", 0), figures(null, 1))).toBe(false);
+});
+
+// ---- Finish: better than last time by the best sets (spec §4.4, §5.5)
+
+/** Last time's sets as the prepared workout carries them. */
+function lastSession(sets: [string | null, number | null, number | null][]) {
+  return {
+    date: "2026-12-04",
+    sets: sets.map(([kg, reps, duration_s], set_index) => ({
+      set_index,
+      kg,
+      reps,
+      duration_s,
+      distance_m: null,
+      side: null,
+      pain: null,
+    })),
+  };
+}
+
+test("Finish compares the best sets: only lifts better than last time, last and today", () => {
+  const workout = prepared(
+    [
+      exerciseItem("i-rdl", RDL, [repsSet("p1", 90), repsSet("p2", 90)]),
+      exerciseItem("i-fp", "face_pull", [repsSet("q1", 60), repsSet("q2", 60)]),
+    ],
+    [
+      // Last time 75 × 7 was the best (92.5); today 80 × 6 (96) beats it although set 2 is lower.
+      preparedItem("i-rdl", RDL, "Romanian deadlift", {
+        last: lastSession([["75.000", 7, null], ["70.000", 8, null]]),
+      }),
+      preparedItem("i-fp", "face_pull", "Face pull", {
+        last: lastSession([["20.000", 13, null], ["20.000", 13, null]]),
+      }),
+    ],
+  );
+  let state = lift(begin(workout), "a", "80.000", 6, T0 + MIN);
+  state = lift(skipRest(state, T0 + MIN), "b", "60.000", 8, T0 + 2 * MIN);
+  state = lift(skipRest(state, T0 + 2 * MIN), "c", "20.000", 13, T0 + 3 * MIN);
+  state = lift(skipRest(state, T0 + 3 * MIN), "d", "20.000", 12, T0 + 4 * MIN);
+  expect(state.status).toBe("finished");
+
+  // Face pull only equalled its best: it is left out.
+  expect(beatLastTime(state)).toEqual([
+    {
+      slug: RDL,
+      name: "Romanian deadlift",
+      last: { kg: "75.000", reps: 7, seconds: null, meters: null },
+      today: { kg: "80.000", reps: 6, seconds: null, meters: null },
+    },
+  ]);
+});
+
+test("Finish: a first time, a swap and a timed lift", () => {
+  const plank = { ...exerciseSummary("side_plank", "Side plank", "time") };
+  const workout = prepared(
+    [
+      exerciseItem("i-rdl", RDL, [repsSet("p1", 90)]),
+      exerciseItem("i-new", "hip_thrust", [repsSet("n1", 90)]),
+      exerciseItem("i-plank", "side_plank", [
+        repsSet("t1", 60, { target: { kind: "time", min_s: 30, max_s: 40 }, weight_kg: null }),
+      ]),
+    ],
+    [
+      preparedItem("i-rdl", RDL, "Romanian deadlift", {
+        last: lastSession([["75.000", 7, null]]),
+        substitutes: [substitute("good_morning", "Good morning")],
+      }),
+      preparedItem("i-new", "hip_thrust", "Hip thrust"), // never done: nothing to compare
+      preparedItem("i-plank", "side_plank", "Side plank", {
+        exercise: plank,
+        last: lastSession([[null, null, 35]]),
+      }),
+    ],
+  );
+  // Swapped: last time was another exercise, so there is no comparison.
+  let state = reduce(begin(workout), { type: "SWAP", itemId: "i-rdl", slug: "good_morning" }, T0);
+  state = lift(state, "a", "90.000", 8, T0 + MIN);
+  state = lift(skipRest(state, T0 + MIN), "b", "60.000", 8, T0 + 2 * MIN);
+  state = skipRest(state, T0 + 2 * MIN);
+  state = reduce(state, { type: "ADJUST", field: "duration_s", value: 40 }, T0 + 3 * MIN);
+  state = reduce(state, { type: "SET_DONE", setId: "c" }, T0 + 3 * MIN);
+  expect(state.status).toBe("finished");
+
+  expect(beatLastTime(state)).toEqual([
+    {
+      slug: "side_plank",
+      name: "Side plank",
+      last: { kg: null, reps: null, seconds: 35, meters: null },
+      today: { kg: null, reps: null, seconds: 40, meters: null },
+    },
+  ]);
+});
+
+test("better compares two best sets as the server's summary gives them", () => {
+  const set = (kg: string | null, reps: number | null, seconds: number | null = null) => ({
+    kg,
+    reps,
+    seconds,
+    meters: null,
+  });
+  expect(better(set("80.000", 6), set("75.000", 7))).toBe(true);
+  expect(better(set("75.000", 7), set("75.000", 7))).toBe(false);
+  expect(better(set("70.000", 8), set("75.000", 7))).toBe(false);
+  expect(better(set(null, 12), set(null, 10))).toBe(true);
+  expect(better(set(null, null, 40), set(null, null, 45))).toBe(false);
 });
 
 // ---- Stacks (spec §2.6, §4.4)

@@ -547,8 +547,7 @@ body:has(.workout) {
   padding: 0;
 }
 
-/* ---- Until plan 2 Task 11 rewrites them: the summary and the "Nothing logged yet" stand-in, inside the dark workout. The old field colours point at the
-   dark tokens. */
+/* The dark tokens for the older shared pieces (sheets, selected rows) inside the workout. */
 
 .workout.dark {
   --on-dusk: var(--ink);
@@ -557,27 +556,6 @@ body:has(.workout) {
   --on-rest-button: var(--fill);
   --on-field-track: var(--mark-2);
   --select-edge: var(--ink-2);
-}
-
-.workout .field {
-  background: var(--bg);
-  color: var(--ink);
-}
-
-.workout--fields {
-  display: flex;
-  flex-direction: column;
-}
-
-.workout__field {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 340px;
-}
-
-.workout__grow {
-  flex: 1;
 }
 
 /* "Saved on this phone, will sync" / "Offline": quiet text with a small sand dot. */
@@ -603,100 +581,285 @@ body:has(.workout) {
   display: none;
 }
 
-.workout__field > .sync-badge {
-  align-self: flex-end;
+/* ---- Finish (§4.4, pictures finish-*; values from source gym.js `finM`, `finM0`, `finD` and
+   more.js `finEnd`): the title and one line, the plate won, the wall, what beat last time, the
+   rows for pain and Fix a set, the plan question, and Done at the foot. */
+
+.finish {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  max-width: 600px;
+  margin-inline: auto;
+  padding: max(96px, calc(env(safe-area-inset-top) + 48px)) 24px 0;
 }
 
-.workout__sheet {
-  padding-top: 18px;
-  padding-bottom: 38px;
+.finish__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
 }
 
-
-/* The summary after finishing. */
-
-.summary__heading {
-  font-size: var(--text-xl);
-  font-weight: var(--weight-bold);
+.finish__main > * {
+  flex: none;
 }
 
-.summary__items,
-.summary__changes {
+/* Large title. */
+.finish__title {
+  font-size: 2.125rem;
+  font-weight: 600;
+  line-height: 2.5625rem;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.finish__line,
+.finish__so-far {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.finish__so-far {
+  color: var(--ink-2);
+}
+
+.finish__won {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin: 22px 0 26px;
+  text-align: center;
+}
+
+.finish__plates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.finish__more {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+/* Title 2. */
+.finish__caption {
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+}
+
+.finish__wall {
+  --wall-gap: 8px;
+}
+
+.finish--wall .finish__wall {
+  --wall-gap: 14px;
+  margin: 60px 0 14px;
+}
+
+/* Footnote under the wall; Title 2 when the wall leads. */
+.finish__added {
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.finish__added--lead {
+  margin-top: 0;
+  color: var(--ink);
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+}
+
+/* Title 3. */
+.finish__heading {
+  margin: 0 0 4px;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.625rem;
+}
+
+.finish__beat {
+  margin-top: 26px;
+}
+
+.finish__beaten,
+.finish__changes {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.summary__item {
-  display: grid;
-  gap: 2px;
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.summary__name {
-  font-weight: var(--weight-bold);
-}
-
-.summary__record {
-  justify-self: start;
-  margin-top: var(--space-1);
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--select);
-  box-shadow: inset 3px 0 0 var(--sand);
-  font-size: var(--text-sm);
-}
-
-.summary__offline,
-.summary__save {
-  display: grid;
-  gap: var(--space-2);
-  margin-top: var(--space-5);
-  padding: var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--soft);
-}
-
-.summary__changes li {
-  padding: 2px 0;
-}
-
-.summary__buttons {
+/* Rows of 44 with hairlines: the name, last time, and today in a column of 70. */
+.finish__lift {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3) var(--space-5);
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
 }
 
-.summary__error {
-  color: var(--error);
+.finish__lift + .finish__lift {
+  border-top: 0.5px solid var(--separator);
 }
 
-/* Desktop: the field on the left, the sets on the right. From 1100 px, where
-   the desktop layout starts (spec §2.3): from 900 the menu leaves too little room for both. */
+.finish__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.finish__last {
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.finish__today {
+  min-width: 70px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Pain and Fix a set: the grouped rows All sets uses (source `tail`). */
+.finish__rows {
+  margin-top: 22px;
+}
+
+.finish__save {
+  margin-top: 30px;
+}
+
+.finish__changes {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.finish__error {
+  margin-top: var(--space-2);
+  color: var(--danger);
+}
+
+.finish__buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+/* Done is the one primary (spec §2.4): Not now is plain text, so it does not look like Save. */
+.finish__buttons .finish__not-now {
+  background: transparent;
+}
+
+/* At the foot; the page scrolls under it. */
+.finish__done {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: var(--space-6) 0 max(20px, calc(env(safe-area-inset-bottom) + 16px));
+  background: var(--bg);
+}
+
+/* Desktop (picture finish-desktop): the plate at the left, everything else at the right, both
+   centred in the window. */
 @media (min-width: 1100px) {
-  .workout--fields {
+  .finish {
+    padding: 48px 40px;
+    justify-content: center;
+  }
+
+  .finish--plate {
     display: grid;
-    grid-template-columns: minmax(380px, 1fr) minmax(380px, 460px);
-    grid-template-rows: 1fr auto;
-    min-height: 100dvh;
+    /* The plate's column grows when smaller plates stand beside it. */
+    grid-template-columns: minmax(400px, auto) 580px;
+    column-gap: 120px;
+    align-items: center;
+    justify-content: center;
+    max-width: none;
   }
 
-  .workout__field {
-    grid-row: 1 / span 2;
-    padding: 48px 56px;
+  .finish--wall {
+    max-width: 660px;
   }
 
-  .workout--fields .sheet {
-    margin-top: 0;
-    border-radius: 0;
-    overflow-y: auto;
+  .finish__main {
+    flex: none;
+  }
+
+  .finish__aside .finish__won {
+    margin: 0;
+  }
+
+  .finish__aside .finish__plates {
+    flex-wrap: nowrap;
+  }
+
+  /* Desktop body, 15/20. */
+  .finish__line,
+  .finish__lift,
+  .finish__so-far {
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+  }
+
+  .finish--plate .finish__line {
+    margin-bottom: 24px;
+  }
+
+  .finish__wall {
+    --wall-gap: 14px;
+  }
+
+  .finish__done {
+    position: static;
+    margin-top: 22px;
+    padding: 0;
   }
 }
 
-.summary__save .button--secondary {
-  background: var(--paper);
+/* ---- "Nothing logged yet" (§4.4): the leave button and minutes left as on Lift, the title in
+   the middle, the two choices at the foot. */
+
+.nothing {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 600px;
+  margin-inline: auto;
+  padding: max(8px, env(safe-area-inset-top)) 20px
+    max(20px, calc(env(safe-area-inset-bottom) + 16px));
+}
+
+.nothing__title {
+  margin-top: auto;
+  font-size: 2.125rem;
+  font-weight: 600;
+  line-height: 2.5625rem;
+  letter-spacing: -0.02em;
+}
+
+.nothing__actions {
+  display: grid;
+  gap: 10px;
+  margin-top: auto;
+}
+
+@media (min-width: 1100px) {
+  .nothing {
+    max-width: 520px;
+  }
 }
 
 /* ---- All sets (spec §4.3, pictures allsets-*): every exercise with its sets, the changes for

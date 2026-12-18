@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { meQuery } from "../../api/queries";
-import { Button, buttonClass } from "../../components/Button";
+import { buttonClass } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
 import { Notices } from "../../components/Notices";
 import { Sheet } from "../../components/Sheet";
@@ -19,8 +19,8 @@ import { setThemeColor } from "../../lib/themeColor";
 import { formatClock } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { syncNow } from "../../offline/sync";
-import { FinishSummary } from "./FinishSummary";
-import { LiftField, WorkoutTop } from "./LiftField";
+import { FinishSummary, NothingLogged } from "./FinishSummary";
+import { LiftField } from "./LiftField";
 import { RestField, restClock, useSpokenRest } from "./RestField";
 import { SwapSheet } from "./SwapSheet";
 import { AllSets, type UiEvent } from "./AllSets";
@@ -106,27 +106,32 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
     </p>
   );
 
+  const healthConsent = me?.health_consent ?? false;
+  const onEvent = (event: UiEvent) => {
+    if (event.type === "SET_DONE") setRestOver(false);
+    dispatch(event);
+  };
+
   if (state.status === "finished") {
     return (
-      <main className="workout dark">
-        <FinishSummary state={state} units={units} />
+      // Taps here unlock sound too (see below); Finish's "win" plays as it opens.
+      <main className="workout dark" onClickCapture={unlock} onKeyDownCapture={unlock}>
+        <FinishSummary
+          state={state}
+          units={units}
+          healthConsent={healthConsent}
+          onEvent={onEvent}
+        />
       </main>
     );
   }
 
   const step = currentStep(state);
-  const skipped = state.blocks.find((b) => b.skipped !== null);
-  const healthConsent = me?.health_consent ?? false;
   const lifting = state.phase === "lift" && step !== null;
   // All sets belongs to the Lift it was opened from: when the workout moves on without it
   // (nothing left to log), it does not come back by itself.
   if (cover !== null && !lifting) setCover(null);
   const sheetOpen = lifting && cover !== null;
-
-  const onEvent = (event: UiEvent) => {
-    if (event.type === "SET_DONE") setRestOver(false);
-    dispatch(event);
-  };
 
   /**
    * Set done for the set on screen. A second tap that lands before React draws the next screen
@@ -148,11 +153,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
     // Any tap or key in the workout unlocks sound (browsers allow it only in a gesture: a click or
     // a key, not a finger going down), so the rest's ticks and end, which come from a timer, can
     // play. Capture: before the tap's own work, so its own sound can play too.
-    <main
-      className={state.phase === "empty" ? "workout workout--fields dark" : "workout dark"}
-      onClickCapture={unlock}
-      onKeyDownCapture={unlock}
-    >
+    <main className="workout dark" onClickCapture={unlock} onKeyDownCapture={unlock}>
       {live}
       {lifting && (
         <LiftField
@@ -203,40 +204,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           onEvent={onEvent}
         />
       )}
-      {state.phase === "empty" && (
-        // A stand-in until Finish gets its own "Nothing logged yet" screen (plan 2 Task 11).
-        <section className="field on-dusk workout__field" aria-labelledby="workout-phase">
-          {/* An installed app has no Back button: the way out is always on screen. */}
-          <WorkoutTop state={state} />
-          <div className="workout__grow" />
-          <h1 id="workout-phase" className="field__title">
-            {t("workout.nothing_logged")}
-          </h1>
-          {skipped ? (
-            <Button
-              variant="primary"
-              size="workout"
-              block
-              onClick={() => dispatch({ type: "UNSKIP_ITEM", itemId: skipped.id })}
-            >
-              {t("workout.bring_back")}
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              size="workout"
-              block
-              onClick={() => dispatch({ type: "RESUME_EMPTY" })}
-            >
-              {t("workout.go_on")}
-            </Button>
-          )}
-        </section>
-      )}
-      {state.phase === "empty" && (
-        // Until Finish gets its own "Nothing logged yet" (plan 2 Task 11): All sets beside it.
-        <section className="sheet workout__sheet">{allSets}</section>
-      )}
+      {state.phase === "empty" && <NothingLogged state={state} onEvent={onEvent} />}
       {cover !== "all-sets" && <Notices />}
     </main>
   );

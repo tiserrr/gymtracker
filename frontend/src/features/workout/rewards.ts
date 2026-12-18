@@ -320,7 +320,8 @@ export function liftPlate(state: WorkoutState, step: StepView, units: Units): Pl
 
 // --- Better than last time (spec §5.5) -------------------------------------------------------
 
-interface Figures {
+/** A set's figures as the server's `SetFigures` has them (the best of a session, spec §5.5). */
+export interface Figures {
   kg: string | null;
   reps: number | null;
   seconds: number | null;
@@ -343,23 +344,79 @@ function bestKey(figures: Figures): number[] {
   return [0, 0, figures.reps ?? 0, figures.seconds ?? 0, figures.meters ?? 0];
 }
 
+/** Whether `today` is better than `last` (spec §5.5); equal is not better. */
+export function better(today: Figures, last: Figures): boolean {
+  const a = bestKey(today);
+  const b = bestKey(last);
+  const differs = a.findIndex((value, i) => value !== b[i]);
+  return differs >= 0 && a[differs]! > b[differs]!;
+}
+
 /** Whether the figures on screen beat last time's set with the same number (and side). */
 export function beatsLast(step: StepView): boolean {
   if (!step.last) return false;
-  const today = bestKey({
-    kg: step.values.kg,
-    reps: step.values.reps,
-    seconds: step.values.duration_s,
-    meters: step.values.distance_m,
-  });
-  const last = bestKey({
-    kg: step.last.kg,
-    reps: step.last.reps,
-    seconds: step.last.duration_s,
-    meters: step.last.distance_m,
-  });
-  const differs = today.findIndex((value, i) => value !== last[i]);
-  return differs >= 0 && today[differs]! > last[differs]!;
+  return better(
+    {
+      kg: step.values.kg,
+      reps: step.values.reps,
+      seconds: step.values.duration_s,
+      meters: step.values.distance_m,
+    },
+    {
+      kg: step.last.kg,
+      reps: step.last.reps,
+      seconds: step.last.duration_s,
+      meters: step.last.distance_m,
+    },
+  );
+}
+
+/** The best of some sets; the first one wins a tie, as on the server. */
+function bestOf(sets: Figures[]): Figures | null {
+  let best: Figures | null = null;
+  for (const set of sets) if (best === null || better(set, best)) best = set;
+  return best;
+}
+
+const figuresOf = (set: {
+  kg: string | null;
+  reps: number | null;
+  duration_s: number | null;
+  distance_m: number | null;
+}): Figures => ({ kg: set.kg, reps: set.reps, seconds: set.duration_s, meters: set.distance_m });
+
+/** A lift that beat last time on Finish: its best set last time and today. */
+export interface Beaten {
+  slug: string;
+  name: string;
+  last: Figures;
+  today: Figures;
+}
+
+/**
+ * Finish's "Beat last time" (spec §4.4, §5.5): each exercise of the workout whose best working
+ * set today is better than the best set of its last session, in the order first done. An
+ * exercise swapped in has no last time here (the prepared workout has the planned one's).
+ */
+export function beatLastTime(state: WorkoutState): Beaten[] {
+  const byItem = new Map<string, LoggedSet[]>();
+  for (const set of workingSets(state)) {
+    const key = `${set.itemId}|${set.slug}`;
+    byItem.set(key, [...(byItem.get(key) ?? []), set]);
+  }
+  const beaten: Beaten[] = [];
+  for (const sets of byItem.values()) {
+    const { itemId, slug } = sets[0]!;
+    const member = state.blocks.flatMap((b) => b.members).find((m) => m.itemId === itemId);
+    const lastSets =
+      member?.plannedSlug === slug ? (state.prepared.items[member.preparedIndex]?.last?.sets ?? []) : [];
+    const last = bestOf(lastSets.map(figuresOf));
+    const today = bestOf(sets.map(figuresOf))!;
+    if (last && better(today, last)) {
+      beaten.push({ slug, name: liftOf(state, slug).name, last, today });
+    }
+  }
+  return beaten;
 }
 
 // --- Stacks and folding ---------------------------------------------------------------------

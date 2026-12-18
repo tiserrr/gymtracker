@@ -23,7 +23,7 @@ interface RewardStageProps {
 }
 
 /** How a plate's value is written: "80 kg"; "25 workouts"; "10 tonnes" (on the plate "10 t"). */
-function plateWords(
+export function plateWords(
   t: TFunction,
   family: Goal["family"],
   value: number,
@@ -39,8 +39,15 @@ function plateWords(
   return { said, lettered: units === "kg" ? t("reward.lifted_short_kg", { count: number }) : said };
 }
 
+/** A won plate's text equivalent: "Romanian deadlift, 80 kg plate, won", "25 workouts plate, won". */
+export function wonLabel(t: TFunction, plate: WonPlate, said: string): string {
+  return plate.name
+    ? t("plate.won_label", { name: plate.name, weight: said })
+    : t("reward.milestone_won_label", { name: said });
+}
+
 /** Where the ring stood before the round, if it is the same goal; else it grows from empty. */
-function before(goalBefore: Goal | null, next: number): number {
+export function before(goalBefore: Goal | null, next: number): number {
   return goalBefore !== null && goalBefore.next === next ? goalBefore.fraction : 0;
 }
 
@@ -59,11 +66,7 @@ function WonStage({ plate, reward, units, landing }: { plate: WonPlate } & Rewar
         name={name}
         value={words.lettered}
         from={landing ? before(reward.goalBefore, plate.value) : undefined}
-        label={
-          plate.name
-            ? t("plate.won_label", { name: plate.name, weight: words.said })
-            : t("reward.milestone_won_label", { name })
-        }
+        label={wonLabel(t, plate, words.said)}
       />
       <p className="rest__caption">{t("reward.won", { weight: words.said })}</p>
       {others.length > 0 && (
