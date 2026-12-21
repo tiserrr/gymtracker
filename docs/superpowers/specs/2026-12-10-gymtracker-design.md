@@ -166,6 +166,7 @@ Screens and rules in detail: `2026-12-16-redesign-design.md` §4.
 
 - Optional on any weighted exercise, toggled per exercise in the plan.
 - **Default:** one set of 10 reps at **40%** of the working weight, where working weight means last session's heaviest working set (or the planned target if there is no history).
+- **No weight yet** (no history and no planned weight, on an exercise measured in weight and reps): the warm-up sets still appear, with their reps and an empty weight. The lift screen says it is the first time for this lift and asks for the warm-up weight ("Type your warm-up weight."). They count towards the time like any warm-up. A bodyweight exercise (measured in reps only) has no warm-up sets. (Added 2026-12-21, owner's decision.)
 - **Optional second warm-up:** 6 reps at 80%, offered as "Add a heavier warm-up".
 - Percentages, reps and number of warm-up sets are editable per exercise.
 - Rounded to the user's available increments (set in settings: barbell plate pairs, dumbbell steps, machine steps; sensible defaults).
