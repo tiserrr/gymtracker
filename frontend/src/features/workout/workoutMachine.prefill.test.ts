@@ -96,6 +96,29 @@ test("the next set starts from the set logged before it", () => {
   expect(figures(state, 2)).toEqual(kgReps("60.000", 7));
 });
 
+test("with no history the next set follows the set before, not the server's plan echo", () => {
+  // With no last time the server still sends a suggestion: the plan's figures, reason
+  // "no_history". That is the plan (Prefill 4), not today's suggestion (Prefill 1).
+  const noWeight = (id: string) => repsSet(id, 90, { weight_kg: null });
+  const workout = prepared(
+    [exerciseItem("i-squat", "squat", [noWeight("p1"), noWeight("p2"), noWeight("p3")])],
+    [
+      preparedItem("i-squat", "squat", "Squat", {
+        suggestion: {
+          reason: "no_history",
+          sets: [0, 1, 2].map(() => ({ kg: null, reps: 8 })),
+        },
+      }),
+    ],
+  );
+  let state = start(workout);
+  expect(currentStep(state)?.values).toEqual(kgReps(null, 8));
+
+  state = log(state, { kg: "60.000", reps: 8 });
+  expect(currentStep(state)?.values).toEqual(kgReps("60.000", 8));
+  expect(figures(state, 2)).toEqual(kgReps("60.000", 8));
+});
+
 test("today's suggestion wins over the set logged before", () => {
   const workout = benchWorkout({ last: null });
   const state = log(start(workout), { kg: "60.000", reps: 6 });

@@ -643,11 +643,16 @@ function prefillFor(set: PlannedSet, item: PreparedItem | undefined, planned: bo
   return plannedValues(set.target, set.index, set.planWeightKg, item);
 }
 
-/** Today's suggestion or last time fills this set (Prefill 1 and 2): nothing here changes it. */
+/**
+ * Today's suggestion or last time fills this set (Prefill 1 and 2): nothing here changes it.
+ * With no history the server still sends a suggestion, reason "no_history": that is only the
+ * plan's figures again (Prefill 4), so the set before in this workout comes first.
+ */
 function fromHistory(set: PlannedSet, item: PreparedItem | undefined, planned: boolean): boolean {
   if (!planned || set.added || !item) return false;
   const last = item.last?.sets ?? [];
-  return item.suggestion.sets.length > 0 || last.some((s) => s.set_index === set.index);
+  const suggested = item.suggestion.reason !== "no_history" && item.suggestion.sets.length > 0;
+  return suggested || last.some((s) => s.set_index === set.index);
 }
 
 /**
