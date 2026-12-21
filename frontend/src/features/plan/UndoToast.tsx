@@ -1,7 +1,8 @@
-// "Removed Bench press. Undo": after a removal, a short note with a way back. Undo reverses
-// that revision on the server (only that change, spec §9.2), so it works even after other edits.
-// It joins the plan's change queue (usePlanMutation), so it runs after changes still being sent.
-// The live region is always in the page, so screen readers hear the note when it appears.
+// "Removed Bench press. Undo" (or "Copied to Day B. Undo"): after a removal or a copy, a short
+// note with a way back. Undo reverses that revision on the server (only that change, spec
+// §9.2), so it works even after other edits. It joins the plan's change queue
+// (usePlanMutation), so it runs after changes still being sent. The live region is always in
+// the page, so screen readers hear the note when it appears.
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -32,15 +33,24 @@ export function useRemoveWithUndo(
     return () => clearTimeout(timer);
   }, [note]);
 
-  const remove = useCallback(
-    async (intent: PlanIntent, name: string) => {
-      setNote({ text: t("plan.removed", { name }), revisionId: null, undoable: true });
+  /** Make the change and say `text`, with Undo once it is saved. */
+  const withUndo = useCallback(
+    async (intent: PlanIntent, text: string) => {
+      setNote({ text, revisionId: null, undoable: true });
       const saved = await change(intent);
-      if (saved)
-        setNote({ text: t("plan.removed", { name }), revisionId: saved.revision_id, undoable: true });
+      if (saved) setNote({ text, revisionId: saved.revision_id, undoable: true });
       else setNote(null);
     },
-    [change, t],
+    [change],
+  );
+  const remove = useCallback(
+    (intent: PlanIntent, name: string) => withUndo(intent, t("plan.removed", { name })),
+    [withUndo, t],
+  );
+  /** "Copied to Day B": a copy is undone like a removal, on its own revision. */
+  const copy = useCallback(
+    (intent: PlanIntent, workout: string) => withUndo(intent, t("plan.copied", { workout })),
+    [withUndo, t],
   );
 
   const toast = (
@@ -76,5 +86,5 @@ export function useRemoveWithUndo(
       )}
     </div>
   );
-  return { remove, toast };
+  return { remove, copy, toast };
 }

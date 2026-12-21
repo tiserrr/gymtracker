@@ -26,6 +26,7 @@ import {
   skipExercises,
   startFromOtherDay,
   taps,
+  typeWeight,
 } from "./helpers";
 
 const DAY_A = "Day A: squat and push";
@@ -490,3 +491,33 @@ function animationsWhileRewarding(page: Page): Promise<number> {
       }),
   );
 }
+
+// A lift done for the first time with no starting weight still warms up: the warm-up shows its
+// reps and an empty weight, says it is the first time, and asks for the weight (spec §9.4).
+test.describe("a first warm-up with no weight yet", () => {
+  test.use({ viewport: PHONE });
+
+  test("shows the warm-up and asks for its weight", async ({ page }) => {
+    await signUp(page, "e2e-first-warmup");
+    await followPlan(
+      page,
+      planOf("Invented first warm-up", [
+        { exercise: "barbell_squat", sets: 2, reps: [5, 5], rest: 60, warmup: true },
+      ]),
+    );
+    await page.getByRole("button", { name: "Start workout" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Barbell Squat" })).toBeVisible();
+
+    await expect(page.getByText("Warm-up 1 of 1")).toBeVisible();
+    await expect(page.getByText("First time for this lift")).toBeVisible();
+    await expect(page.getByText("Type your warm-up weight.")).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    await typeWeight(page, "20");
+    await page.getByRole("button", { name: "Set done" }).click();
+    await page.getByRole("button", { name: "Skip rest" }).click();
+    // The first working set: no note, and still the first time.
+    await expect(page.getByText("Set 1 of 2")).toBeVisible();
+    await expect(page.getByText("Type your warm-up weight.")).toHaveCount(0);
+  });
+});

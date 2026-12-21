@@ -498,11 +498,25 @@ select {
 }
 
 .item-editor__actions .button,
-.inspector__actions .button {
+.inspector__actions .button,
+.item-editor__actions .menu__button,
+.inspector__actions .menu__button {
   min-height: var(--target);
   padding: 0 var(--space-2);
   font-size: var(--text-md);
   white-space: nowrap;
+}
+
+/* "Copy to…" fills its cell like the buttons beside it. */
+.item-editor__actions .menu,
+.inspector__actions .menu {
+  display: block;
+}
+
+.item-editor__actions .menu__button,
+.inspector__actions .menu__button {
+  width: 100%;
+  line-height: 1.375rem;
 }
 
 /* Fields: small labelled inputs, in rows that wrap. */
@@ -1240,7 +1254,8 @@ select {
     font-size: var(--text-sm);
   }
 
-  .inspector__actions .button {
+  .inspector__actions .button,
+  .inspector__actions .menu__button {
     border-radius: 9px;
     font-size: var(--text-sm);
   }

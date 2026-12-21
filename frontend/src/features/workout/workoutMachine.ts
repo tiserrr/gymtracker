@@ -1078,6 +1078,10 @@ export interface StepView {
   target: Target;
   values: SetValues;
   last: LastSet | undefined;
+  /** No last time for this lift at all (a substitute's history is not known here). */
+  firstTime: boolean;
+  /** A warm-up the server sent without a weight (no history, no planned weight): type it. */
+  typeWeight: boolean;
   /** Why today's working set is prefilled as it is; undefined for warm-ups and swaps. */
   reason: SuggestionReason | undefined;
   stepKg: string;
@@ -1103,6 +1107,8 @@ export function stepAt(state: WorkoutState, cursor: Cursor): StepView {
     target: set.target,
     values: set.values,
     last: lastTimeFor(state, exercise, set, cursor.side),
+    firstTime: exercise.slug !== exercise.plannedSlug || !preparedItemOf(state, exercise)?.last,
+    typeWeight: set.kind === "warmup" && set.planWeightKg === null,
     reason:
       set.kind === "working" && exercise.slug === exercise.plannedSlug
         ? preparedItemOf(state, exercise)?.suggestion.reason
