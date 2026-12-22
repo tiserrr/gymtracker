@@ -35,10 +35,11 @@ import { roundedMinutes } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { currentSessionId, forgetIfSent, hasUnsynced } from "../../offline/queue";
-import { useSyncStatus } from "../../offline/useSyncStatus";
+import { useUnsaved } from "../../offline/useUnsaved";
 import { syncNow } from "../../offline/sync";
 import { AllSets, type UiEvent } from "./AllSets";
 import { joinNames, lastFigures } from "./format";
+import { inTime } from "./inTime";
 import { WorkoutTop } from "./LiftField";
 import { PainSheet } from "./PainSheet";
 import { type ExpressedChange, planOps } from "./planOps";
@@ -130,22 +131,6 @@ async function synced(state: WorkoutState): Promise<boolean> {
 }
 
 class NotSynced extends Error {}
-
-/** How long Done waits for the send before it goes to Today anyway. */
-const SEND_WAIT_MS = 1500;
-
-/** `synced`, but false after SEND_WAIT_MS or on any failure: then this phone keeps its copy. */
-async function sentInTime(state: WorkoutState): Promise<boolean> {
-  let timer = 0;
-  const late = new Promise<boolean>((resolve) => {
-    timer = window.setTimeout(() => resolve(false), SEND_WAIT_MS);
-  });
-  try {
-    return await Promise.race([synced(state).catch(() => false), late]);
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
 
 function namesBySlug(state: WorkoutState): Map<string, string> {
   const names = new Map<string, string>();
@@ -323,7 +308,7 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const desktop = useMediaQuery("(min-width: 1100px)");
-  const { unsaved } = useSyncStatus();
+  const unsaved = useUnsaved(state.sessionId);
   const summary = useQuery({
     queryKey: ["session-summary", state.sessionId, figuresKey(state)],
     queryFn: async () => {
@@ -380,12 +365,14 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
     if (leaving) return;
     setLeaving(true);
     try {
-      // On weak signal the tap waits SEND_WAIT_MS at most, then goes to Today anyway.
-      // Nothing is lost: the copy stays on this phone, and the queue sends it later.
-      if (await sentInTime(state)) await forgetIfSent(state.sessionId);
-      await navigate({ to: "/" });
+      // On weak signal the tap waits for the send a moment (`inTime`), then goes to Today anyway:
+      // the copy stays on this phone, and the queue sends it later. If this phone has no copy (the
+      // save failed), leaving would lose the changes: LeaveQuestion asks first.
+      if (await inTime(synced(state))) await forgetIfSent(state.sessionId);
+      // Not awaited: with the answer Stay it never ends.
+      void navigate({ to: "/" });
     } finally {
-      // Still here (a failure): Done works again.
+      // Still here (a failure, or Stay): Done works again.
       setLeaving(false);
     }
   };

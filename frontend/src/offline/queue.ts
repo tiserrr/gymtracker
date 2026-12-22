@@ -140,20 +140,21 @@ async function save(write: (tx: Saving) => Promise<void>, since = emptyings()): 
 }
 
 /**
- * Save a workout with the sets that changed since `before` (all of them if that is null, or if the
- * phone had let go of it). Refused if the user deleted it (marks.ts), or if the device was emptied
- * `since` the save was asked for: it may be another person's by now.
+ * Save a workout with the sets that changed since `from` (all of them if that is null, or if the
+ * phone had let go of it). `reopens`: it was finished here and is active again. Refused if the
+ * user deleted it (marks.ts), or if the device was emptied `since` the save was asked for: it may
+ * be another person's by now.
  */
 export function saveWorkout(
-  before: WorkoutState | null,
+  from: WorkoutState | null,
   after: WorkoutState,
+  reopens: boolean,
   since: number,
 ): Promise<void> {
   return save(async (tx) => {
-    // Reopened: this change makes it active again after it was finished here.
-    const mark = await putSession(tx, after, before?.status === "finished");
-    const all = before === null || mark === "sent";
-    for (const set of all ? Object.values(after.sets) : changedSets(before, after)) {
+    const mark = await putSession(tx, after, reopens);
+    const all = from === null || mark === "sent";
+    for (const set of all ? Object.values(after.sets) : changedSets(from, after)) {
       await putSet(tx, after.sessionId, set);
     }
   }, since);

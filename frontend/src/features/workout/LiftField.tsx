@@ -15,6 +15,7 @@ import { roundedMinutes } from "../../lib/time";
 import { fromDisplay, stepFor, toDisplay, type Units } from "../../lib/units";
 import { useSyncStatus } from "../../offline/useSyncStatus";
 import { useOnline } from "../../offline/useOnline";
+import { useUnsaved } from "../../offline/useUnsaved";
 import { lastFigures, liftLine } from "./format";
 import { beatsLast, liftPlate, type PlateView } from "./rewards";
 import { type AdjustField, type StepView, timeLeftS, type WorkoutState } from "./workoutMachine";
@@ -42,11 +43,12 @@ interface LiftFieldProps {
  * turned down, or sets waiting for a signal. Empty while all is well, so it does not flicker
  * after every Set done. Always in the page, so screen readers hear it change.
  */
-function SyncLine() {
+function SyncLine({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation();
   const status = useSyncStatus();
+  const unsaved = useUnsaved(sessionId);
   const online = useOnline();
-  const text = status.unsaved
+  const text = unsaved
     ? t("sync.unsaved")
     : status.failed > 0
       ? t("sync.failed")
@@ -75,7 +77,7 @@ export function WorkoutTop({ state, children }: { state: WorkoutState; children?
       <Link to="/" className="icon-button lift__leave" aria-label={t("workout.leave")}>
         <Icon name="chevron-down" />
       </Link>
-      <SyncLine />
+      <SyncLine sessionId={state.sessionId} />
       {minutes > 0 && (
         <p className="lift__left num">{t("workout.min_left", { count: minutes })}</p>
       )}

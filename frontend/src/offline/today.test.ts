@@ -25,7 +25,7 @@ import {
 } from "../features/workout/workoutStore";
 import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../test/workoutFixtures";
-import { db, getMeta, rememberUser, setMeta } from "./db";
+import { cachedPrepared, db, getMeta, rememberUser, setMeta } from "./db";
 import keptToday from "./kept/today.json";
 import { currentSessionId, forgetSession, inTurn, settleSession, settleSet } from "./queue";
 import { onSynced, syncNow } from "./sync";
@@ -920,4 +920,66 @@ test("a Today asked for before the delete does not undo it", async () => {
   await asking;
 
   await expect(saveChange(null, state)).rejects.toThrow();
+});
+
+describe("after a save of a finished workout failed", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const failed = async (saving: () => Promise<void>) => {
+    const full = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    await saving().catch(() => undefined);
+    full.mockRestore();
+  };
+  const counted = async () =>
+    (await cachedPrepared(PLAN, "w-a"))!.totals!.workouts - answer.totals!.workouts;
+  const add = (state: WorkoutState) =>
+    reduce(state, { type: "ADD_SET", setKey: "extra" }, NOW + 5 * MIN);
+
+  /** Finished here and on the server; then Finish saves it whole again, and that fails. */
+  async function finishedThenFailed() {
+    await openToday();
+    const done = await workOut("80.000");
+    await settleSession("s-1", done.sessionUpdatedAt, null);
+    await settleSet("s-1-set", { stamp: done.sets["s-1-set"]!.updatedAt, sessionId: "s-1" }, {
+      failed: null,
+      dropPain: false,
+    });
+    expect(await counted()).toBe(1);
+    await failed(() => saveChange(null, done));
+    return done;
+  }
+  const serverHasItFinished = () =>
+    stubFetch({ "GET /api/v1/sessions/s-1": () => json({ id: "s-1", status: "finished" }) });
+
+  test("reopened: Today offers it and does not count it", async () => {
+    const done = await finishedThenFailed();
+    await saveChange(done, add(done));
+
+    expect(await counted()).toBe(0);
+    serverHasItFinished();
+    expect(await findResumable()).toBe("s-1");
+  });
+
+  test("reopened, and that save fails too: the same once a later one works", async () => {
+    const done = await finishedThenFailed();
+    const reopened = add(done);
+    await failed(() => saveChange(done, reopened));
+    const later = reduce(reopened, { type: "ADJUST", field: "reps", value: 5 }, NOW + 6 * MIN);
+    await saveChange(reopened, later);
+
+    expect(await counted()).toBe(0);
+    serverHasItFinished();
+    expect(await findResumable()).toBe("s-1");
+  });
+
+  test("a set fixed: its new figures are the ones counted", async () => {
+    const done = await finishedThenFailed();
+    const values = { kg: "90.000", reps: 6, duration_s: null, distance_m: null };
+    await saveChange(done, reduce(done, { type: "SET_EDIT", setId: "s-1-set", values }, NOW + 5 * MIN));
+
+    expect(await counted()).toBe(1);
+    expect((await cachedPrepared(PLAN, "w-a"))!.totals!.volume_kg).toBe("5540.000");
+  });
 });

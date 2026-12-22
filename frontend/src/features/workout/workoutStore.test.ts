@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 
 import { setQueryClient } from "../../api/client";
-import { allPrepared, cachedPrepared, clearOfflineData, db, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
+import { allPrepared, cachedPrepared, clearOfflineData, db, LEGACY_WORKOUT_PREFIX, rememberUser } from "../../offline/db";
 import {
   counts,
   dropAllHealthData,
@@ -17,7 +17,7 @@ import {
   settleSession,
 } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
-import { json, onItsWay, stubFetch } from "../../test/render";
+import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
 import { benchWorkout } from "../../test/workoutFixtures";
 import { createWorkout, currentStep, reduce, type WorkoutState } from "./workoutMachine";
 import {
@@ -479,6 +479,11 @@ describe("a save is whole or not at all", () => {
     return () => go();
   }
 
+  const storageFull = () =>
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+
   test("the workout and its set are stored at once", async () => {
     const state = await sentWorkout();
     const stored = atNextChange(async () => {
@@ -524,12 +529,36 @@ describe("a save is whole or not at all", () => {
     expect(Object.keys((await loadSession(SESSION))!.sets)).toEqual(["set-1", "set-2"]);
   });
 
+  test("a failed save stays unsaved while another workout is saved, until its own is", async () => {
+    const state = await sentWorkout();
+    const next = second(state);
+    const full = storageFull();
+    await saveChange(state, next).catch(() => undefined);
+    full.mockRestore();
+
+    await saveChange(null, begun("s-other"));
+    expect(syncer.status().unsaved).toBe(true);
+    await saveChange(next, reduce(next, { type: "REST_ADD_30" }, T0 + 130_000));
+    expect(syncer.status().unsaved).toBe(false);
+  });
+
+  test("someone else signs in while a save waits: nothing is unsaved for them", async () => {
+    await rememberUser(fakeMe);
+    const go = busyTurn();
+    await Promise.resolve();
+    const saving = saveChange(null, begun()).catch(() => undefined);
+    await rememberUser({ ...fakeMe, id: "00000000-0000-4000-8000-000000000002" });
+    go();
+    await saving;
+
+    expect(syncer.status().unsaved).toBe(false);
+    expect(await (await db()).count("sessions")).toBe(0);
+  });
+
   test("a save that failed before the device was cleared does not come back after it", async () => {
     const state = await sentWorkout();
     const next = second(state);
-    const full = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
-      throw new DOMException("full", "QuotaExceededError");
-    });
+    const full = storageFull();
     await saveChange(state, next).catch(() => undefined);
     full.mockRestore();
     await clearOfflineData();

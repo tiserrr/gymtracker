@@ -20,6 +20,7 @@ import { formatClock } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { syncNow } from "../../offline/sync";
 import { FinishSummary, NothingLogged } from "./FinishSummary";
+import { LeaveQuestion } from "./LeaveQuestion";
 import { LiftField } from "./LiftField";
 import { RestField, restClock, useSpokenRest } from "./RestField";
 import { SwapSheet } from "./SwapSheet";
@@ -122,6 +123,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           healthConsent={healthConsent}
           onEvent={onEvent}
         />
+        <LeaveQuestion latest={latest} />
       </main>
     );
   }
@@ -206,6 +208,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
       )}
       {state.phase === "empty" && <NothingLogged state={state} onEvent={onEvent} />}
       {cover !== "all-sets" && <Notices />}
+      <LeaveQuestion latest={latest} />
     </main>
   );
 }

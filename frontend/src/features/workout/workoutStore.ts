@@ -31,6 +31,14 @@ import {
   upgradeToday,
 } from "../../offline/today";
 import {
+  anyUnsaved,
+  clearUnsaved,
+  isUnsaved,
+  onUnsavedChange,
+  setUnsaved,
+  unsavedOf,
+} from "../../offline/unsaved";
+import {
   blockSteps,
   carryForward,
   createWorkout,
@@ -48,40 +56,62 @@ type SetOut = components["schemas"]["SetOut"];
 
 // ---- Saving
 
-/**
- * Workouts whose last save failed, each as it was before that: the next save starts from there. So
- * a save that succeeds ("saved") never leaves out an earlier change that is not stored. Not once
- * the device was emptied `since`: what was here before is gone on purpose.
- */
-const notSaved = new Map<string, { from: WorkoutState | null; since: number }>();
+// The sync status says whether anything at all is unsaved; the workout screen asks for its own
+// workout (`useUnsaved`).
+onUnsavedChange(() => syncer.saved(!anyUnsaved()));
 
 /**
  * Save a change: the workout's state and each set that changed (all of them when `before` is
  * null), in one go and after the saves before it. A finished workout (or one reopened) is then
- * folded into the kept prepared workouts, Today and its board. If it cannot be saved this throws,
- * and the workout screen says so.
+ * folded into the kept prepared workouts, Today and its board.
+ *
+ * If it cannot be saved this throws, and the workout is listed as unsaved, so its screen says so.
+ * The next save then writes what this one could not: a save that works leaves nothing out.
  */
 export function saveChange(before: WorkoutState | null, after: WorkoutState): Promise<void> {
   const since = emptyings();
   const id = after.sessionId;
-  const saved = inTurn(async () => {
-    const failed = notSaved.get(id);
-    const from = before && failed?.since === since ? failed.from : before;
+  return inTurn(async () => {
+    const failed = unsavedOf(id);
+    const from = before && failed ? failed.from : before;
+    const reopened = before?.status === "finished" || failed?.reopened === true;
     try {
-      await saveWorkout(from, after, since);
+      await saveWorkout(from, after, reopened, since);
     } catch (error) {
-      notSaved.set(id, { from, since });
+      // Not once the device was emptied: the workout is gone on purpose.
+      if (since === emptyings()) setUnsaved(id, { from, reopened });
       throw error;
     }
-    notSaved.delete(id);
+    if (failed) clearUnsaved(id);
     // The workout is saved; a cache that could not be updated is not a failed save.
-    await foldIntoCache(from, after).catch(() => undefined);
+    await foldSaved(from, before, after, reopened).catch(() => undefined);
   });
-  void saved.then(
-    () => syncer.saved(true),
-    () => syncer.saved(false),
-  );
-  return saved;
+}
+
+/** As `foldIntoCache`, also after failed saves: what is folded so far is the workout `from`. */
+async function foldSaved(
+  from: WorkoutState | null,
+  before: WorkoutState | null,
+  after: WorkoutState,
+  reopened: boolean,
+): Promise<void> {
+  if (after.status !== "finished") {
+    if (reopened) await unfold(after.sessionId, "reopened");
+    return;
+  }
+  // Only a save of the whole failed before: the server having it says that it was folded.
+  const folded = from ?? ((await sessionSent(after.sessionId)) ? before : null);
+  await foldIntoCache(folded, after);
+}
+
+/**
+ * Whether the workout can be left without losing anything: every change to it is on this phone.
+ * Waits for the saves under way, and tries once more if the last one failed.
+ */
+export async function savedForLeaving(state: WorkoutState): Promise<boolean> {
+  await inTurn(async () => undefined);
+  if (isUnsaved(state.sessionId)) await saveChange(null, state);
+  return true;
 }
 
 /** A new workout, started now and saved on this device. */

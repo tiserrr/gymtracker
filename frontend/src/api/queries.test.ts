@@ -362,6 +362,22 @@ test("a save just behind the user's delete is neither stored nor counted, and no
   expect(syncer.status().unsaved).toBe(false); // the user deleted it
 });
 
+test("a workout with a failed save is not unsaved any more once the user deleted it", async () => {
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  const full = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  await saveChange(null, state).catch(() => undefined);
+  full.mockRestore();
+  expect(syncer.status().unsaved).toBe(true);
+  stubFetch({ "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }) });
+
+  await deleteSession("s-1");
+
+  expect(syncer.status().unsaved).toBe(false);
+});
+
 test("a save still waiting when the user signs out is dropped without a word", async () => {
   client.setQueryData(ME_KEY, fakeMe);
   let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
