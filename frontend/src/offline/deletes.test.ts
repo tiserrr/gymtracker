@@ -22,6 +22,7 @@ import {
 } from "../features/workout/workoutStore";
 import { clearNotices, useNotice } from "../lib/notices";
 import { fakeMe, json } from "../test/render";
+import { type SessionRow, syncRows } from "../test/syncServer";
 import { benchWorkout } from "../test/workoutFixtures";
 import { act, renderHook } from "@testing-library/react";
 import { ask } from "./asks";
@@ -37,7 +38,6 @@ const NOW = T0 + 30 * 60_000;
 const ID = "s-1";
 const OTHER = "s-2";
 
-type Row = { id: string; session_id?: string; status?: string; client_updated_at: string };
 type Answer = () => Response | Promise<Response>;
 
 const refused = (status: number) => json({ error: { code: "no", detail: null } }, status);
@@ -54,8 +54,7 @@ function gate() {
 
 function fakeServer() {
   const server = {
-    sessions: new Map<string, Row>(),
-    sets: new Map<string, Row>(),
+    ...syncRows(),
     me: fakeMe as typeof fakeMe | null,
     offline: false,
     /** "sync s-1" for each workout a sync carried, "delete s-1" for each DELETE, as they came. */
@@ -66,25 +65,9 @@ function fakeServer() {
     /** How many requests the phone has given up on. */
     givenUp: 0,
   };
-  const sync = (body: SyncIn) => {
-    const accepted_ids: string[] = [];
-    const rejected: { id: string; code: string }[] = [];
-    const keep = (rows: Map<string, Row>, row: Row) => {
-      const old = rows.get(row.id);
-      if (!old || old.client_updated_at < row.client_updated_at) rows.set(row.id, row);
-      accepted_ids.push(row.id);
-    };
-    for (const row of body.sessions ?? []) keep(server.sessions, row);
-    for (const row of body.sets ?? []) {
-      if (server.sessions.has(row.session_id)) keep(server.sets, row);
-      else rejected.push({ id: row.id, code: "unknown_session" });
-    }
-    return json({ accepted_ids, rejected });
-  };
-  const remove = (id: string) => {
-    for (const [key, row] of server.sets) if (row.session_id === id) server.sets.delete(key);
-    return server.sessions.delete(id) ? new Response(null, { status: 204 }) : refused(404);
-  };
+  const sync = (body: SyncIn) => json(server.sync(body));
+  const remove = (id: string) =>
+    server.remove(id) ? new Response(null, { status: 204 }) : refused(404);
   const today = () => {
     const rows = [...server.sessions.values()];
     const done = rows.filter((row) => row.status === "finished").map((row) => row.id);
@@ -550,7 +533,7 @@ describe("a definite refusal", () => {
       this: IDBObjectStore,
       ...args: Parameters<typeof put>
     ) {
-      if (full && this.name === "sessions" && (args[0] as Row).id === ID) {
+      if (full && this.name === "sessions" && (args[0] as SessionRow).id === ID) {
         throw new DOMException("full", "QuotaExceededError");
       }
       return put.apply(this, args);

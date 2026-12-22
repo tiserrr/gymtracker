@@ -895,21 +895,32 @@ function moveItem(state: WorkoutState, itemId: string, toIndex: number, now: num
 function finish(state: WorkoutState, now: number): WorkoutState {
   // Nothing logged: nothing to finish. The user brings an exercise back or deletes the workout.
   if (liveSets(state).length === 0) return { ...state, ...NO_REST, phase: "empty" };
+  return touchSession(ended(writeRest(state, now), now), now);
+}
+
+/** Finished with what is logged; an exercise without a set is left out of it. */
+function ended(state: WorkoutState, endedAt: number): WorkoutState {
   const blocks = state.blocks.map((b) =>
     b.skipped || isStarted(state, b) ? b : { ...b, skipped: "unlogged" as const },
   );
-  return touchSession(
-    {
-      ...writeRest(state, now),
-      blocks,
-      cursor: null,
-      phase: "done",
-      status: "finished",
-      endedAt: now,
-      ...NO_REST,
-    },
-    now,
-  );
+  return {
+    ...state,
+    blocks,
+    cursor: null,
+    phase: "done",
+    status: "finished",
+    endedAt,
+    ...NO_REST,
+  };
+}
+
+/**
+ * The workout was finished on another device, at `endedAt` (null: not known, so at its last set
+ * here). Its stamp stays: this phone has changed nothing, so there is nothing to send.
+ */
+export function endedElsewhere(state: WorkoutState, endedAt: number | null): WorkoutState {
+  if (state.status === "finished") return state;
+  return ended(state, endedAt ?? liveSets(state).at(-1)?.completedAt ?? state.sessionUpdatedAt);
 }
 
 /** "Go on" from "Nothing logged yet": back to the first open exercise. */

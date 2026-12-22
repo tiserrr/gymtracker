@@ -14,15 +14,23 @@ import {
   renameSession,
   renameSet,
   saveSession,
-  settleSession,
   settleSet,
 } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
 import { clearUnsaved, hold, isHeld, isUnsaved, saveEnded } from "../../offline/unsaved";
 import { userDeleted } from "../../test/deletes";
 import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
-import { benchWorkout } from "../../test/workoutFixtures";
-import { createWorkout, currentStep, reduce, type WorkoutState } from "./workoutMachine";
+import { serverHas } from "../../test/syncServer";
+import { benchWorkout, substitute } from "../../test/workoutFixtures";
+import { performedSnapshot, planOps } from "./planOps";
+import {
+  createWorkout,
+  currentStep,
+  type PreparedWorkout,
+  reduce,
+  type WorkoutEvent,
+  type WorkoutState,
+} from "./workoutMachine";
 import {
   findResumable,
   loadWorkout,
@@ -91,6 +99,7 @@ const detail = {
   id: SESSION,
   plan_id: "plan-1",
   workout_id: "w-a",
+  snapshot: benchWorkout().session_template.workout,
   status: "finished",
   started_at: new Date(T0).toISOString(),
   ended_at: new Date(T0 + 60_000).toISOString(),
@@ -198,7 +207,7 @@ describe("which unfinished workout Today offers to resume", () => {
   test("not one finished on another device, though a change here still waits to be sent", async () => {
     const started = begun();
     await saveChange(null, started);
-    await settleSession(SESSION, started.sessionUpdatedAt, null); // the server has it, active
+    await serverHas(started); // the server has it, active
     // A set added without signal; meanwhile a tablet finishes the workout.
     await saveChange(started, reduce(started, { type: "ADD_SET", setKey: "extra" }, T0 + 60_000));
     stubFetch({
@@ -726,7 +735,7 @@ describe("a change this phone could not store is held until it can", () => {
     // Also with Today kept, which is written again first: that fails too, and nothing else does.
     await vi.advanceTimersByTimeAsync(0);
     vi.restoreAllMocks();
-    await setMeta("today", { date: "2026-12-07", today: noPlan, finished: {}, gone: {} });
+    await setMeta("today", { date: "2026-12-07", today: noPlan, finished: {} });
     const full = storageFull();
     expect(await findResumable()).toBe(SESSION);
     expect(full).toHaveBeenCalled();
@@ -787,7 +796,7 @@ describe("a change this phone could not store is held until it can", () => {
     full.mockRestore();
     await pause();
 
-    expect(await listWorkouts()).toMatchObject([{ reopened: true, state: { status: "active" } }]);
+    expect(await listWorkouts()).toMatchObject([{ is: "reopened" }]);
   });
 
   test("the storage cannot even be read: the workout opens from what is held", async () => {
@@ -971,7 +980,7 @@ describe("a workout read back from the server", () => {
     plan_revision_id: null,
     workout_id: "w-a",
     workout_name: "Day A",
-    snapshot: {},
+    snapshot: { ...benchWorkout().session_template.workout },
     status,
     started_at: at(0),
     ended_at: null,
@@ -993,6 +1002,37 @@ describe("a workout read back from the server", () => {
     const state = restoreSession(detail("active", [serverSet(0, 2)]), benchWorkout());
     expect(state).toMatchObject({ status: "active", phase: "lift" });
     expect(state.cursor?.setIndex).toBe(1);
+  });
+
+  /** Read back on another device, after `events` on the phone that did the workout. */
+  function elsewhere(prepared: PreparedWorkout, ...events: WorkoutEvent[]) {
+    const start = createWorkout({ sessionId: SESSION, planId: "plan-1", prepared });
+    const there = events.reduce((state, event) => reduce(state, event, T0), start);
+    const sent = { ...detail("active", []), snapshot: { ...performedSnapshot(there) } };
+    return { there, here: restoreSession(sent, prepared) };
+  }
+
+  test("swapped, with a set added and one taken away: the same sets are to do", () => {
+    const swap = { type: "SWAP", itemId: "i-bench", slug: "dumbbell_bench" } as const;
+    const added = { type: "ADD_SET", setKey: "00000000-0000-4000-8000-0000000000aa" } as const;
+    const workout = benchWorkout({ substitutes: [substitute("dumbbell_bench", "Dumbbell bench")] });
+    const longer = elsewhere(workout, swap, added);
+    expect(longer.here.blocks).toEqual(longer.there.blocks);
+    expect(planOps(longer.here).ops).toEqual(planOps(longer.there).ops);
+
+    const shorter = elsewhere(workout, { type: "REMOVE_SET" });
+    expect(shorter.here.blocks).toEqual(shorter.there.blocks);
+    expect(planOps(shorter.here).ops).toEqual(planOps(shorter.there).ops);
+  });
+
+  test("swapped after a set was logged: that set stays, the rest go on with the swap", () => {
+    const workout = benchWorkout({ substitutes: [substitute("dumbbell_bench", "Dumbbell bench")] });
+    const swapped = createWorkout({ sessionId: SESSION, planId: "plan-1", prepared: workout });
+    const swap = { type: "SWAP", itemId: "i-bench", slug: "dumbbell_bench" } as const;
+    const snapshot = { ...performedSnapshot(reduce(swapped, swap, T0)) };
+    const state = restoreSession({ ...detail("active", [serverSet(0, 2)]), snapshot }, workout);
+    expect(currentStep(state)).toMatchObject({ slug: "dumbbell_bench", number: 2 });
+    expect(Object.values(state.sets)[0]!.slug).toBe("bench_press");
   });
 
   test("the next set starts from the set logged before it, as on the phone that logged it", () => {

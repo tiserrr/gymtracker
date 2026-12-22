@@ -9,11 +9,13 @@ import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } fr
 import { askedFor, prepareQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { ClearedMeanwhile, clearings } from "../../offline/clearings";
-import { cachedPrepared, cachePrepared, rememberedUser } from "../../offline/db";
+import { cachedPrepared, cachePrepared, rememberedUser, type ServerCopy } from "../../offline/db";
 import { beingDeleted, deletedHere, onServerAgain, WorkoutDeleted } from "../../offline/marks";
 import {
+  copyOf,
   currentSessionId,
   forgetIfSent,
+  type Here,
   inTurn,
   listWorkouts,
   loadSession,
@@ -26,6 +28,7 @@ import { syncer } from "../../offline/sync";
 import {
   finishedWorkouts,
   foldFinished,
+  hearOf,
   refreshShown,
   unfold,
   upgradeToday,
@@ -42,6 +45,8 @@ import {
   toRetry,
   type Unsaved,
 } from "../../offline/unsaved";
+import { type Known, stateOf } from "../../offline/workoutState";
+import type { Workout } from "../plan/ops";
 import {
   blockSteps,
   carryForward,
@@ -157,7 +162,7 @@ async function foldSaved(
   reopened: boolean,
 ): Promise<void> {
   if (after.status !== "finished") {
-    if (reopened) await unfold(after.sessionId, "reopened");
+    if (reopened) await unfold(after.sessionId);
     return;
   }
   // Only a save of the whole failed before: the server having it says that it was folded.
@@ -207,7 +212,7 @@ export async function foldIntoCache(
   after: WorkoutState,
 ): Promise<void> {
   if (after.status !== "finished") {
-    if (before?.status === "finished") await unfold(after.sessionId, "reopened");
+    if (before?.status === "finished") await unfold(after.sessionId);
   } else if (before?.status === "finished") {
     await foldFinished(after, "fixed");
   } else if (before || !(await sessionSent(after.sessionId))) {
@@ -279,9 +284,7 @@ async function onPhone(sessionId: string): Promise<WorkoutState | null> {
  * Every workout on this phone (`listWorkouts`), those with changes not stored yet as they are held.
  * If the storage cannot even be read, those alone.
  */
-async function workoutsHere(): Promise<
-  Pick<Awaited<ReturnType<typeof listWorkouts>>[number], "state" | "unsynced" | "reopened">[]
-> {
+async function workoutsHere(): Promise<Here[]> {
   const held = heldFor(await signedIn()); // before the storage is read: stored since, it is in both
   const stored = await listWorkouts().catch((error: unknown) => {
     if (held.length === 0) throw error;
@@ -291,13 +294,14 @@ async function workoutsHere(): Promise<
     held.map(async ({ before, after, reopened }) => {
       const id = await currentSessionId(after.sessionId).catch(() => after.sessionId);
       const copy = stored.find(({ state }) => state.sessionId === id);
-      return {
-        state: { ...after, sessionId: id },
-        unsynced: true,
-        reopened:
-          after.status === "active" &&
-          (reopened || before?.status === "finished" || copy?.reopened === true),
+      const known: Known = {
+        here: after.status,
+        unsent: true,
+        reopened: reopened || before?.status === "finished" || copy?.known.reopened === true,
+        server: copy?.known.server ?? null,
+        deleting: false,
       };
+      return { state: { ...after, sessionId: id }, known, is: stateOf(known) };
     }),
   );
   const ids = new Set(newest.map(({ state }) => state.sessionId));
@@ -312,24 +316,22 @@ async function fetchSession(sessionId: string): Promise<SessionDetail> {
   return detail;
 }
 
-type ServerStatus = "active" | "ended" | "unknown" | "unreachable";
-
-async function serverStatus(sessionId: string): Promise<ServerStatus> {
+/** The server's copy of a workout; null: it could not be asked. */
+async function onServer(sessionId: string): Promise<ServerCopy | null> {
   try {
-    const detail = await fetchSession(sessionId);
-    return detail.status === "active" ? "active" : "ended";
+    return copyOf(await fetchSession(sessionId));
   } catch (error) {
-    if (error instanceof ApiErrorClass && error.status === 404) return "unknown";
-    return "unreachable";
+    const none = error instanceof ApiErrorClass && error.status === 404;
+    return none ? { status: "none", endedAt: null } : null;
   }
 }
 
 /**
- * The unfinished workout Today offers to resume, if any. Tidies up on the way: a finished
- * workout the server has is forgotten here, and so is an unfinished one the server says was
- * finished or deleted, once nothing of it is left to send (asked again as it is forgotten: a set
- * may be logged while the server answers). One that only reads as finished (an older version's
- * "all done") is saved so, to be sent.
+ * The unfinished workout Today offers to resume, if any: the server is asked whether another
+ * device finished or deleted it. Tidies up on the way: one that is over is forgotten here once
+ * nothing of it is left to send (asked again as it is forgotten: a set may be logged while the
+ * server answers). One that only reads as finished (an older version's "all done") is saved so,
+ * to be sent.
  */
 export async function findResumable(): Promise<string | null> {
   // Tidying writes, which may fail (storage full): what is here can still be resumed.
@@ -338,22 +340,22 @@ export async function findResumable(): Promise<string | null> {
     () => false,
   );
   const local = await workoutsHere();
-  for (const { state, unsynced } of upgraded ? local : []) {
-    if (state.status !== "finished") continue;
-    const tidied = unsynced ? saveUpgraded(state.sessionId) : forgetIfSent(state.sessionId);
+  for (const { state, known, is } of upgraded ? local : []) {
+    if (is !== "finished") continue;
+    const tidied = known.unsent ? saveUpgraded(state.sessionId) : forgetIfSent(state.sessionId);
     await tidied.catch(() => undefined);
   }
-  const active = local
-    .filter(({ state }) => state.status === "active")
+  const open = local
+    .filter(({ is }) => is !== "finished")
     .sort((a, b) => (b.state.startedAt ?? 0) - (a.state.startedAt ?? 0));
-  for (const { state, unsynced, reopened } of active) {
-    const status = await serverStatus(state.sessionId);
-    if (status === "active" || status === "unreachable") return state.sessionId;
-    if (!unsynced) await forgetIfSent(state.sessionId).catch(() => undefined);
-    // Never reached the server yet (started offline), or reopened here, which it has not heard
-    // yet: still this device's to resume. Finished elsewhere: not, also with a change here still
-    // to send (a later one could make the finished workout active again).
-    else if (status === "unknown" || reopened) return state.sessionId;
+  for (const { state, known } of open) {
+    const id = state.sessionId;
+    const server = await onServer(id);
+    if (server) await inTurn(() => hearOf(id, server)).catch(() => undefined);
+    const is = stateOf({ ...known, server: server?.status ?? known.server });
+    if (is === "active" || is === "reopened") return id;
+    // A change that could not be stored yet keeps it here too.
+    if (!known.unsent) await forgetIfSent(id).catch(() => undefined);
   }
   return null;
 }
@@ -383,65 +385,65 @@ function fromServer(set: SetOut, stepKeyFound: string | null): LoggedSet {
   };
 }
 
-function swappedTo(prepared: PreparedWorkout, exercise: Member, slug: string): Member {
-  const substitute = prepared.items[exercise.preparedIndex]?.substitutes.find(
-    (s) => s.slug === slug,
-  );
-  return {
-    ...exercise,
-    slug,
-    name: substitute?.name ?? slug,
-    measure: substitute?.measure ?? exercise.measure,
+/**
+ * The workout as it was being done on the device that sent the session: its snapshot has the
+ * swaps, and the sets added and removed. What is not in the plan is marked as a change to it.
+ */
+function asPerformed(planned: WorkoutState, snapshot: Workout): WorkoutState {
+  const { prepared } = planned;
+  const session_template = { ...prepared.session_template, workout: snapshot };
+  const performed = createWorkout({ ...planned, prepared: { ...prepared, session_template } });
+  const inPlan = new Map(planned.blocks.flatMap((b) => b.members).map((m) => [m.itemId, m]));
+  const withSets = (done: Member): Member => {
+    const plan = inPlan.get(done.itemId);
+    if (!plan) return done;
+    const keys = new Set(plan.sets.map((set) => set.key));
+    const sets = done.sets.map((set) =>
+      keys.has(set.key)
+        ? set
+        : { ...set, key: set.prescriptionId ?? set.key, prescriptionId: null, added: true },
+    );
+    return { ...plan, sets };
   };
+  const blocks = performed.blocks.map((b) => ({ ...b, members: b.members.map(withSets) }));
+  return performed.blocks
+    .flatMap((block) => block.members)
+    .reduce<WorkoutState>(
+      (state, { itemId, slug }) => reduce(state, { type: "SWAP", itemId, slug }, 0),
+      { ...planned, blocks },
+    );
 }
 
-/** A freshly prepared workout with the session's logged sets put back onto its steps. */
+/** A freshly prepared workout as the session has it, its logged sets put back onto its steps. */
 export function restoreSession(
   detail: SessionDetail,
   prepared: PreparedWorkout,
   owner?: string,
 ): WorkoutState {
-  const base = createWorkout({ sessionId: detail.id, planId: detail.plan_id, prepared, owner });
-  // Where each (item, kind, position, side) is in the workout, and which exercise is there.
-  const steps = new Map<string, { key: string; blockIndex: number; memberIndex: number }>();
+  const base = asPerformed(
+    createWorkout({ sessionId: detail.id, planId: detail.plan_id, prepared, owner }),
+    detail.snapshot as unknown as Workout, // checked by the server when it was synced
+  );
+  // The key of each (item, kind, position, side) in the workout.
+  const steps = new Map<string, string>();
   base.blocks.forEach((block, itemIndex) => {
     for (const cursor of blockSteps(block, itemIndex)) {
       const exercise = block.members[cursor.memberIndex]!;
       const set = exercise.sets[cursor.setIndex]!;
-      steps.set(`${exercise.itemId}/${set.kind}/${set.index}/${cursor.side ?? ""}`, {
-        key: stepKey(set, cursor.side),
-        blockIndex: itemIndex,
-        memberIndex: cursor.memberIndex,
-      });
+      const place = `${exercise.itemId}/${set.kind}/${set.index}/${cursor.side ?? ""}`;
+      steps.set(place, stepKey(set, cursor.side));
     }
   });
-
-  let blocks = base.blocks;
   const sets: Record<string, LoggedSet> = {};
   for (const set of detail.sets) {
-    const step = steps.get(`${set.item_id}/${set.kind}/${set.set_index}/${set.side ?? ""}`);
-    sets[set.id] = fromServer(set, step?.key ?? null);
-    const exercise = step ? blocks[step.blockIndex]!.members[step.memberIndex]! : undefined;
-    if (step && exercise && exercise.slug !== set.exercise_slug) {
-      // Swapped during the session: the rest of the exercise continues with the swap.
-      blocks = blocks.map((block, i) =>
-        i !== step.blockIndex
-          ? block
-          : {
-              ...block,
-              members: block.members.map((m, mi) =>
-                mi === step.memberIndex ? swappedTo(prepared, m, set.exercise_slug) : m,
-              ),
-            },
-      );
-    }
+    const place = `${set.item_id}/${set.kind}/${set.set_index}/${set.side ?? ""}`;
+    sets[set.id] = fromServer(set, steps.get(place) ?? null);
   }
 
   const last = Object.values(sets).sort((a, b) => b.completedAt - a.completedAt)[0];
   const startedAt = new Date(detail.started_at).getTime();
   const restored: WorkoutState = {
     ...base,
-    blocks,
     sets,
     startedAt,
     liftStartedAt: Date.now(),
@@ -458,8 +460,8 @@ export function restoreSession(
       endedAt: ended,
     });
   }
-  // Plan edits made during the session (skips, added sets, moves) are only on the device that
-  // made them; a workout resumed on another device starts from the plan again for those.
+  // Exercises skipped or moved during the session are so only on the device where that was done; a
+  // workout resumed on another device starts from the plan again for those.
   // Recompute the cursor the same way every event does. With every set logged it is finished
   // (an older version left such a workout active), at its last set rather than now. The sets
   // still to do start from the sets logged before them, as on the phone that logged them.

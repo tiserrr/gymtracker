@@ -1,4 +1,5 @@
 import { fakeMe } from "../test/render";
+import { serverHas } from "../test/syncServer";
 import { benchWorkout } from "../test/workoutFixtures";
 import { createWorkout, reduce, type WorkoutState } from "../features/workout/workoutMachine";
 import { userDeleted } from "../test/deletes";
@@ -7,14 +8,12 @@ import {
   counts,
   dropAllHealthData,
   forgetIfSent,
-  isFinished,
   loadSession,
   pending,
   renameSession,
   renameSet,
   saveSession,
   saveSet,
-  settleSession,
   settleSet,
 } from "./queue";
 import { OWNERS_GIVEN } from "./upgrade";
@@ -94,7 +93,7 @@ test("a workout is let go of only once the server has all of it", async () => {
   await forgetIfSent("s-1"); // the workout itself still waits
   expect(await loadSession("s-1")).toEqual(state);
 
-  await settleSession("s-1", state.sessionUpdatedAt, null);
+  await serverHas(state);
   await settleSet("set-1", sent, { failed: "invalid", dropPain: false });
   await forgetIfSent("s-1"); // the server refused the set: only this phone has it
   expect(await loadSession("s-1")).toEqual(state);
@@ -170,10 +169,6 @@ test("the rewarded set id is kept with the workout and follows a renamed set", a
 test("a finished workout is still finished under its renamed id", async () => {
   const state: WorkoutState = { ...oneSetLogged(), status: "finished" };
   await saveSession(state);
-  expect(await isFinished("s-1")).toBe(true);
-
   await renameSession("s-1", "s-1b");
-
-  expect(await isFinished("s-1")).toBe(true);
-  expect(await isFinished("s-1b")).toBe(true);
+  for (const id of ["s-1", "s-1b"]) expect((await loadSession(id))?.status).toBe("finished");
 });

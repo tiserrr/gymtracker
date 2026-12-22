@@ -39,9 +39,10 @@ import {
   setMetaSince,
   staying,
 } from "./db";
-import { beingDeleted, deletedByUser, onServerAgain } from "./marks";
-import { currentSessionId, inTurn, listWorkouts } from "./queue";
+import { beingDeleted, onServerAgain } from "./marks";
+import { currentSessionId, hear, inTurn, listWorkouts, statesHere } from "./queue";
 import { readKeptToday } from "./upgrade";
+import type { State } from "./workoutState";
 
 const TODAY = "today";
 const BOARD = "board";
@@ -61,11 +62,7 @@ export interface KeptToday {
   today: Today;
   /** Workouts finished on this device that the answer does not count, by session id. */
   finished: Record<string, FinishedToday>;
-  /** Sessions the answer may count that no longer do, since they were reopened or deleted here. */
-  gone: Record<string, Gone>;
 }
-
-type Gone = "reopened" | "deleted";
 
 /** The `board` record. */
 export interface KeptBoard {
@@ -102,7 +99,7 @@ function finishedWorkout(state: WorkoutState): FinishedWorkout {
 /** Every finished workout still on this device. */
 export async function finishedWorkouts(): Promise<FinishedWorkout[]> {
   return (await listWorkouts())
-    .filter(({ state }) => state.status === "finished")
+    .filter(({ is }) => is === "finished")
     .map(({ state }) => finishedWorkout(state));
 }
 
@@ -148,18 +145,19 @@ export function upgradeToday(): Promise<void> {
 export function keepToday(asked: Ask, date: string, today: Today): Promise<Today> {
   return inTurn(async () => {
     if (asked.clearing !== clearings()) throw new ClearedMeanwhile();
-    const before = await readToday();
-    if (before && isOlder(TODAY, asked)) return shownToday(before, userDate());
+    const older = await readToday();
+    if (older && isOlder(TODAY, asked)) return shownToday(older, userDate());
     const { active_session_id: active, done_sessions, rotated_from } = today;
     const named = [active, ...done_sessions, rotated_from?.session_id].filter((id) => id != null);
     await onServerAgain(named, asked.deleted);
-    // Going on here although the answer has it finished: reopened here, which the server had not
-    // heard when it was asked. Any other was finished on another device, and is done. (Those the
-    // user deleted are left out by their marks, see `shownToday`.)
-    const reopened = (await listWorkouts())
-      .filter((w) => w.state.status === "active")
-      .filter((w) => w.reopened || asked.reopened.has(w.state.sessionId))
-      .map(({ state }) => state.sessionId);
+    // Going on here although the answer has it finished: another device finished it, unless it was
+    // reopened here, which the server had not heard when it was asked.
+    for (const { state, is } of await listWorkouts()) {
+      const id = state.sessionId;
+      if (is === "finished" || is === "reopened" || asked.done.has(id)) continue;
+      if (counts(today, id)) await hearOf(id, { status: "finished", endedAt: null });
+    }
+    const before = await readToday();
     const record: KeptToday = {
       date,
       today,
@@ -167,9 +165,6 @@ export function keepToday(asked: Ask, date: string, today: Today): Promise<Today
         before?.finished ?? {},
         byId(await finishedWorkouts(), finishedToday),
         (id) => asked.sent.has(id) || counts(today, id),
-      ),
-      gone: Object.fromEntries(
-        reopened.filter((id) => counts(today, id)).map((id) => [id, "reopened" as const]),
       ),
     };
     await setMetaSince(asked, TODAY, record);
@@ -179,17 +174,20 @@ export function keepToday(asked: Ask, date: string, today: Today): Promise<Today
 }
 
 async function shownToday(record: KeptToday, date: string): Promise<Today> {
-  // The answer may still have those the user deleted, also as the workout going on; confirmed or
-  // not, until an answer shows that another device created one again (marks.ts).
-  const leaving = await deletedByUser();
+  // What this phone knows of a workout is newer than the answer, which may still count one that is
+  // going on again or was deleted, or offer one to resume that is over.
+  const states = await statesHere();
+  const inState = (...some: State[]) =>
+    [...states].filter(([, state]) => some.includes(state)).map(([id]) => id);
   const active = record.today.active_session_id;
+  const over = active !== null && inState("finished", "deleted").includes(active);
   const today = withoutGone(
-    { ...record.today, active_session_id: active !== null && leaving.has(active) ? null : active },
-    [...new Set([...Object.keys(record.gone), ...leaving])],
+    { ...record.today, active_session_id: over ? null : active },
+    inState("active", "reopened", "deleted"),
   );
   return withFinished(
     offlineToday({ ...record, today }, date),
-    staying(record.finished, leaving),
+    staying(record.finished, new Set(inState("deleted"))),
     date,
     userSettings().timeZone,
   );
@@ -301,7 +299,6 @@ export async function foldFinished(
     today: (record) => ({
       ...record,
       finished: put(record.finished, finishedToday(workout), counts(record.today, id)),
-      gone: without(record.gone, id),
     }),
     board: (record) => ({
       ...record,
@@ -316,17 +313,24 @@ export async function foldFinished(
  * workout counts itself stays in its stacks, plates and totals until the next answer, also when it
  * is the newest listed: what they were without it the answer does not say.
  */
-export async function unfold(sessionId: string, why: Gone): Promise<void> {
+export async function unfold(sessionId: string): Promise<void> {
   const id = await currentSessionId(sessionId);
   await change({
     prepared: (folds) => without(folds, id),
-    today: (record) => ({
-      ...record,
-      finished: without(record.finished, id),
-      gone: { ...record.gone, [id]: why },
-    }),
+    today: (record) => ({ ...record, finished: without(record.finished, id) }),
     board: (record) => ({ ...record, folds: without(record.folds, id) }),
   });
+}
+
+/** Count a workout that just turned out to be finished (`hear`, `refuse` in queue.ts), if any.
+ * What is kept of it is right already: a cache that could not be updated stops nothing. */
+export async function countEnded(ended: WorkoutState | null): Promise<void> {
+  if (ended) await foldFinished(ended, "finished").catch(() => undefined);
+}
+
+/** `hear`, and count the workout if this is how it finished. */
+export async function hearOf(...heard: Parameters<typeof hear>): Promise<void> {
+  await countEnded(await hear(...heard));
 }
 
 /** After an `id_conflict`: what was counted under the old id is counted under the new one. */

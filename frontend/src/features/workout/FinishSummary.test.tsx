@@ -12,6 +12,7 @@ import { play } from "../../lib/sound/player";
 import { loadSession } from "../../offline/queue";
 import { rememberUser } from "../../offline/db";
 import { fakeMe, json, renderScreen, stubFetch } from "../../test/render";
+import { taken } from "../../test/syncServer";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
 import type { UiEvent } from "./AllSets";
 import { FinishSummary, NothingLogged } from "./FinishSummary";
@@ -223,7 +224,7 @@ function withSignal(state: WorkoutState, summary: Partial<SessionSummary>) {
   return stubFetch({
     "GET /api/v1/auth/me": () => json(fakeMe),
     "POST /api/v1/sync": () =>
-      json({ accepted_ids: [state.sessionId, ...Object.keys(state.sets)], rejected: [] }),
+      json(taken(state.sessionId, "finished", ...Object.keys(state.sets))),
     "GET /api/v1/sessions/s-9/summary": () =>
       json({
         duration_s: 3360,
@@ -631,7 +632,7 @@ test.each([
   stubFetch({
     "GET /api/v1/auth/me": () => json(fakeMe),
     "POST /api/v1/sync": () =>
-      json({ accepted_ids: ["s-9", ...Object.keys(state.sets)], rejected: [] }),
+      json(taken("s-9", "finished", ...Object.keys(state.sets))),
     "GET /api/v1/sessions/s-9/summary": offline,
   });
   const { user, router } = await renderFinish(state);

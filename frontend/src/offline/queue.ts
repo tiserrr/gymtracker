@@ -12,6 +12,7 @@
 // save and load goes through it.
 import {
   changedSets,
+  endedElsewhere,
   type LoggedSet,
   settleLoaded,
   type WorkoutState,
@@ -22,6 +23,7 @@ import {
   db,
   type OfflineDB,
   rememberedUser,
+  type ServerCopy,
   type SessionRecord,
   type SetRecord,
   type StoredWorkout,
@@ -31,6 +33,7 @@ import {
   byUser,
   clearMark,
   countDeletes,
+  deletedByUser,
   isDeleting,
   readMark,
   WorkoutDeleted,
@@ -39,6 +42,7 @@ import {
 import { belongsTo, onlyIfOf } from "./owner";
 import { changeHeld, heldFor } from "./unsaved";
 import { readSet, readWorkout } from "./upgrade";
+import { type Known, type State, stateOf } from "./workoutState";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -89,9 +93,12 @@ function withoutSets(state: WorkoutState): StoredWorkout {
   return stored as StoredWorkout;
 }
 
-/** Whether the server's copy is a finished workout (records of older versions: as last sent). */
-const finishedThere = (record: SessionRecord): boolean =>
-  record.finishedThere ?? (record.synced === 1 && record.state.status === "finished");
+/** What the server last said it has. Not noted (older versions, a workout read from the server):
+ * what was sent last, if it was. */
+function serverCopy({ server, synced, state }: SessionRecord): ServerCopy | undefined {
+  if (server) return server;
+  return synced === 1 ? { status: state.status, endedAt: state.endedAt } : undefined;
+}
 
 const saving = (database: OfflineDB) =>
   database.transaction(["sessions", "sets", "meta"], "readwrite");
@@ -119,8 +126,16 @@ async function unsent(): Promise<{ sessions: SessionRecord[]; sets: SetRecord[] 
   };
 }
 
-/** Write the workout's state, without its sets; returns why it had left this device, if it had. */
-async function putSession(tx: Saving, state: WorkoutState, reopens: boolean) {
+/**
+ * Write the workout's state, without its sets; returns why it had left this device, if it had.
+ * `ended`: the finished workout this is a change of. Let go of here, the server has that.
+ */
+async function putSession(
+  tx: Saving,
+  state: WorkoutState,
+  reopens: boolean,
+  ended: WorkoutState | null = null,
+) {
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, state.sessionId);
   const mark = await readMark(meta, id);
@@ -142,8 +157,12 @@ async function putSession(tx: Saving, state: WorkoutState, reopens: boolean) {
     id,
     state: stored,
     ...keepStatus(old, same),
-    finishedThere: old ? finishedThere(old) : false,
-    reopened: state.status === "active" && (reopens || old?.reopened === true),
+    server: old
+      ? serverCopy(old)
+      : mark && ended
+        ? { status: "finished", endedAt: ended.endedAt }
+        : undefined,
+    reopened: state.status === "active" && (reopens || (old ? old.reopened : false)),
   });
   return mark;
 }
@@ -197,7 +216,7 @@ export function saveWorkout(
 ): Promise<void> {
   return save(async (tx) => {
     await onlyIfOf(after.owner, tx.objectStore("meta"));
-    const mark = await putSession(tx, after, reopens);
+    const mark = await putSession(tx, after, reopens, from?.status === "finished" ? from : null);
     const all = from === null || mark === "sent";
     for (const set of all ? Object.values(after.sets) : changedSets(from, after)) {
       await putSet(tx, after.sessionId, set);
@@ -227,7 +246,7 @@ export async function saveUpgraded(sessionId: string): Promise<void> {
     id: sessionId,
     state: withoutSets(state),
     ...keepStatus(record, false),
-    finishedThere: finishedThere(record),
+    server: serverCopy(record),
     reopened: false,
   });
   await tx.done;
@@ -281,13 +300,27 @@ export async function counts(): Promise<{ pending: number; failed: number }> {
   return { pending: all.length - failed + (await countDeletes()), failed };
 }
 
-/** A kept workout with its sets, read as this version reads them (offline/upgrade.ts). */
+const knownOf = (record: SessionRecord, sets: SetRecord[]): Known => ({
+  here: record.state.status,
+  unsent: isUnsent(record, sets),
+  reopened: record.reopened === true,
+  server: serverCopy(record)?.status ?? null,
+  deleting: false, // that is not in the stores (marks.ts)
+});
+
+/**
+ * A kept workout with its sets, read as this version reads them (offline/upgrade.ts), and finished
+ * if that is its state although it was going on when it was last saved here.
+ */
 function joined(record: SessionRecord, sets: SetRecord[]): WorkoutState {
-  const state = readWorkout(record.state);
-  return settleLoaded({
-    ...state,
+  const state = {
+    ...readWorkout(record.state),
     sets: Object.fromEntries(sets.map((r) => [r.id, readSet(r.set)])),
-  });
+  };
+  const finished = stateOf(knownOf(record, sets)) === "finished";
+  return settleLoaded(
+    finished ? endedElsewhere(state, serverCopy(record)?.endedAt ?? null) : state,
+  );
 }
 
 /** The workout as this device last saved it, sets included; null if it has none. */
@@ -300,38 +333,36 @@ export async function loadSession(sessionId: string): Promise<WorkoutState | nul
   return joined(record, await database.getAllFromIndex("sets", "sessionId", id));
 }
 
-/**
- * Every workout on this device; whether any of it has not reached the server (`unsynced`), and
- * whether its session record has (`sent`: the server knows its status and times), and whether the
- * server's copy is finished (`finishedThere`: also while a later change here waits to be sent).
- *
- * `reopened` is the one rule for a workout still active here that the server calls finished: true
- * if that is its finish from this phone, reopened since, which the server has not heard yet (it
- * goes on here); false if it was finished on another device (it is done, whatever change of it
- * still waits here).
- */
-export async function listWorkouts(): Promise<
-  { state: WorkoutState; unsynced: boolean; sent: boolean; finishedThere: boolean; reopened: boolean }[]
-> {
+/** A workout on this phone, what is known about it, and the state it is in by that. */
+export interface Here {
+  state: WorkoutState;
+  known: Known;
+  is: State;
+}
+
+/** Every workout on this device. */
+export async function listWorkouts(): Promise<Here[]> {
   const database = await db();
   const sessions = await theirs(await database.getAll("sessions"));
   return Promise.all(
     sessions.map(async (record) => {
       const sets = await database.getAllFromIndex("sets", "sessionId", record.id);
       const state = joined(record, sets);
+      const known = knownOf(record, sets);
       // Read as finished although kept active (an older version's "all done"): not sent yet.
       const upgraded = state.sessionUpdatedAt !== record.state.sessionUpdatedAt;
-      const sent = !upgraded && record.synced === 1;
-      const unsynced = !sent || sets.some((s) => s.synced === 0);
-      return {
-        state,
-        unsynced,
-        sent,
-        finishedThere: finishedThere(record),
-        reopened: state.status === "active" && record.reopened === true,
-      };
+      if (upgraded) Object.assign(known, { here: state.status, unsent: true });
+      return { state, known, is: stateOf(known) };
     }),
   );
+}
+
+/** The state of every workout this phone knows of, also of those the user deleted here. */
+export async function statesHere(): Promise<ReadonlyMap<string, State>> {
+  const states = new Map((await listWorkouts()).map(({ state, is }) => [state.sessionId, is]));
+  const deleted = { here: null, unsent: false, reopened: false, server: null, deleting: true };
+  for (const id of await deletedByUser()) states.set(id, stateOf(deleted));
+  return states;
 }
 
 /** Whether anything of this workout has not reached the server yet. */
@@ -348,13 +379,6 @@ export async function sessionSent(sessionId: string): Promise<boolean> {
   const database = await db();
   const id = await currentId(database.transaction("meta").store, sessionId);
   return (await database.get("sessions", id))?.synced === 1;
-}
-
-/** Whether this device holds the session as finished (under its id now, after a rename). */
-export async function isFinished(sessionId: string): Promise<boolean> {
-  const database = await db();
-  const id = await currentId(database.transaction("meta").store, sessionId);
-  return (await database.get("sessions", id))?.state.status === "finished";
 }
 
 /** The id a session has now (after an `id_conflict` rename), or the id itself. */
@@ -556,23 +580,70 @@ export async function unsynced(): Promise<Unsynced> {
 // Each of these reads, compares and writes in one transaction, so a save made while the answer
 // is being recorded is either before it (and the stamps differ) or after it: never overwritten.
 
-/** The server has this version of the session (a newer save meanwhile stays pending). */
-export async function settleSession(id: string, stamp: number, failed: string | null) {
-  const tx = (await db()).transaction("sessions", "readwrite");
-  const record = await tx.store.get(id);
-  if (record && record.state.sessionUpdatedAt === stamp) {
-    const there = failed ? finishedThere(record) : record.state.status === "finished";
-    const reopened = failed ? record.reopened : false;
-    await tx.store.put({
-      ...record,
-      synced: failed ? 0 : 1,
-      failed,
-      finishedThere: there,
-      reopened,
-    });
-  }
+/** Change what is noted of a session; returns the workout if that is what finished it. */
+async function note(
+  id: string,
+  change: (record: SessionRecord) => SessionRecord | null,
+): Promise<WorkoutState | null> {
+  const tx = (await db()).transaction(["sessions", "sets"], "readwrite");
+  const record = await tx.objectStore("sessions").get(id);
+  const noted = record && change(record);
+  const sets = await tx.objectStore("sets").index("sessionId").getAll(id);
+  if (noted) await tx.objectStore("sessions").put(noted);
   await tx.done;
+  if (!noted || joined(record, sets).status === "finished") return null;
+  const now = joined(noted, sets);
+  if (now.status !== "finished") return null;
+  changed(); // the workout may be on screen
+  return now;
 }
+
+/** The server's copy as its answers describe it. One given up ("abandoned") is over as well. */
+export const copyOf = (session: { status: string; ended_at?: string | null }): ServerCopy => ({
+  status: session.status === "active" ? "active" : "finished",
+  endedAt: session.ended_at ? new Date(session.ended_at).getTime() : null,
+});
+
+/** The version of a session that was sent, to compare with what is here when the answer comes.
+ * `reopens`: it told the server of a reopening, or may have (a record of an older version). */
+export interface SentSession {
+  stamp: number;
+  reopens: boolean;
+}
+
+/**
+ * The server said what it has of a workout. `sent`: in its answer to this version of it, which it
+ * has then (a newer save meanwhile stays pending). Without it only a workout going on here has
+ * something to learn, and not one just reopened: the server had not heard of that.
+ * Returns the workout if this is how it finished: `countEnded` (today.ts) counts it.
+ */
+export function hear(
+  id: string,
+  server: ServerCopy,
+  sent?: SentSession,
+): Promise<WorkoutState | null> {
+  return note(id, (record) => {
+    if (!sent) {
+      const learns = record.state.status === "active" && !record.reopened;
+      return learns ? { ...record, server } : null;
+    }
+    const same = sent.stamp === record.state.sessionUpdatedAt;
+    // Otherwise it was reopened since that was sent: the server has yet to hear of it.
+    const reopened = same || sent.reopens ? false : record.reopened;
+    const status = same ? ({ synced: 1, failed: null } as const) : {};
+    return { ...record, ...status, server, reopened };
+  });
+}
+
+/** The server refused this version of the session for good, so also the reopening it carried. */
+export const refuse = (id: string, stamp: number, failed: string) =>
+  note(id, (record) =>
+    record.state.sessionUpdatedAt === stamp
+      ? { ...record, synced: 0, failed, reopened: false }
+      : null,
+  );
+
+const LOST: ServerCopy = { status: "none", endedAt: null };
 
 /**
  * A set was refused because the server has no such session (deleted there, or never arrived):
@@ -583,7 +654,7 @@ export async function resendSession(sessionId: string): Promise<boolean> {
   const record = await tx.store.get(sessionId);
   const again = !!record && !record.resent && record.failed === null;
   if (record && again) {
-    await tx.store.put({ ...record, synced: 0, resent: true, finishedThere: false });
+    await tx.store.put({ ...record, synced: 0, resent: true, server: LOST });
   }
   await tx.done;
   return again;
@@ -672,7 +743,7 @@ export async function renameSession(oldId: string, newId: string): Promise<boole
     synced: 0,
     failed: null,
     renamed: true,
-    finishedThere: false,
+    server: LOST,
   });
   const sets = tx.objectStore("sets");
   for (const set of await sets.index("sessionId").getAll(oldId)) {

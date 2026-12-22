@@ -13,7 +13,7 @@ import { userDeleted } from "../../test/deletes";
 import { fakeMe, json, stubFetch } from "../../test/render";
 import { benchWorkout, prepared, preparedItem, substitute } from "../../test/workoutFixtures";
 import { clearOfflineData, db } from "../../offline/db";
-import { inTurn, loadSession } from "../../offline/queue";
+import { hear, inTurn, listWorkouts, loadSession } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
 import { findResumable, loadWorkout, startWorkout } from "./workoutStore";
 
@@ -48,7 +48,7 @@ async function openWorkout(
   stubFetch({
     "GET /api/v1/auth/me": () => json(fakeMe),
     "GET /api/v1/today": noPlan,
-    "POST /api/v1/sync": () => json({ accepted_ids: [], rejected: [] }),
+    "POST /api/v1/sync": () => json({ accepted_ids: [], rejected: [], sessions: [] }),
   });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   setQueryClient(queryClient);
@@ -100,6 +100,57 @@ test("Set done plays the set sound, and a second tap in the same render logs onc
   await waitFor(async () =>
     expect(Object.keys((await loadWorkout(SESSION)).sets)).toHaveLength(1),
   );
+});
+
+describe("finished on another device while it is open here", () => {
+  const finishedThere = (...accepted_ids: string[]) =>
+    stubFetch({
+      "GET /api/v1/auth/me": () => json(fakeMe),
+      "GET /api/v1/today": noPlan,
+      "GET /api/v1/progress/board": noPlan,
+      [`GET /api/v1/sessions/${SESSION}/summary`]: () => json({ error: { code: "no" } }, 500),
+      "POST /api/v1/sync": () =>
+        json({
+          accepted_ids: [SESSION, ...accepted_ids],
+          rejected: [],
+          sessions: [{ id: SESSION, status: "finished", ended_at: new Date().toISOString() }],
+        }),
+    });
+
+  test("the next set's sync shows Finish; adding a set there reopens it", async () => {
+    const user = userEvent.setup();
+    await openWorkout();
+    await act(() => syncer.syncNow());
+    finishedThere();
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Day A done" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Set done" })).not.toBeInTheDocument();
+    expect(Object.keys((await loadWorkout(SESSION)).sets)).toHaveLength(1);
+
+    await act(() => syncer.syncNow());
+    stubFetch({}); // no signal: the server does not hear of the reopening
+    await user.click(screen.getByRole("button", { name: "Fix a set" }));
+    await user.click(await screen.findByRole("button", { name: "Add a set" }));
+    expect(await screen.findByRole("button", { name: "Set done" })).toBeVisible();
+    await inTurn(async () => undefined);
+    expect((await listWorkouts()).map(({ is }) => is)).toEqual(["reopened"]);
+  });
+
+  test("a set this phone could not store stays on screen until it is stored", async () => {
+    const user = userEvent.setup();
+    await openWorkout();
+    await act(() => syncer.syncNow());
+    storageFails("sets");
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+    await screen.findByRole("heading", { level: 1, name: "Rest" });
+    await waitFor(() => expect(syncer.status().unsaved).toBe(true));
+    await act(() =>
+      inTurn(async () => void (await hear(SESSION, { status: "finished", endedAt: Date.now() }))),
+    );
+    await act(() => inTurn(async () => undefined));
+    expect(screen.getByRole("heading", { level: 1, name: "Rest" })).toBeVisible();
+  });
 });
 
 test.each([
@@ -170,7 +221,7 @@ describe("someone signs in on the page someone else used", () => {
       "GET /api/v1/auth/me": SIGNED_OUT,
       "GET /api/v1/auth/providers": () => json({ google: false, demo: true }),
       "POST /api/v1/demo": () => json(demo),
-      "POST /api/v1/sync": () => json({ accepted_ids: [], rejected: [] }),
+      "POST /api/v1/sync": () => json({ accepted_ids: [], rejected: [], sessions: [] }),
       "GET /api/v1/today": never,
       "GET /api/v1/progress/board": never,
       [`GET /api/v1/sessions/${SESSION}`]: SIGNED_OUT,

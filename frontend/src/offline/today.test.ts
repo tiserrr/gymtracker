@@ -25,10 +25,11 @@ import {
 } from "../features/workout/workoutStore";
 import { userDeleted } from "../test/deletes";
 import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
+import { serverHas } from "../test/syncServer";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../test/workoutFixtures";
 import { cachedPrepared, db, getMeta, rememberUser, setMeta } from "./db";
 import keptToday from "./kept/today.json";
-import { currentSessionId, inTurn, settleSession, settleSet } from "./queue";
+import { currentSessionId, inTurn, settleSet } from "./queue";
 import { onSynced, syncNow } from "./sync";
 import { refreshShown } from "./today";
 import { OWNERS_GIVEN } from "./upgrade";
@@ -164,7 +165,7 @@ async function expectSameAsLift(shown: Board | undefined) {
 
 /** The server accepted the workout: every record of it on this phone is sent. */
 async function accepted(state: WorkoutState) {
-  await settleSession(state.sessionId, state.sessionUpdatedAt, null);
+  await serverHas(state);
   for (const set of Object.values(state.sets)) {
     const sent = { stamp: set.updatedAt, sessionId: state.sessionId };
     await settleSet(set.id, sent, { failed: null, dropPain: false });
@@ -772,7 +773,7 @@ test("a workout given a new id by the sync is counted once, also when fixed unde
     "GET /api/v1/sessions/s-1": offline,
     // The id is taken: the workout gets a new one, which is refused for now.
     "POST /api/v1/sync": () =>
-      json({ accepted_ids: [], rejected: [{ id: "s-1", code: "id_conflict", detail: null }] }),
+      json({ accepted_ids: [], rejected: [{ id: "s-1", code: "id_conflict", detail: null }], sessions: [] }),
   });
   await syncNow();
   noSignal();
@@ -979,7 +980,7 @@ describe("after a save of a finished workout failed", () => {
   async function finishedThenFailed() {
     await openToday();
     const done = await workOut("80.000");
-    await settleSession("s-1", done.sessionUpdatedAt, null);
+    await serverHas(done);
     await settleSet("s-1-set", { stamp: done.sets["s-1-set"]!.updatedAt, sessionId: "s-1" }, {
       failed: null,
       dropPain: false,

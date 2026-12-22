@@ -61,12 +61,13 @@ function fakeServer() {
     loseAnswer: false,
     /** Ids the server cannot validate: a request containing one is refused whole (422). */
     invalid: new Set<string>(),
+    statuses: new Map<string, SyncIn["sessions"][number]["status"]>(),
     bodies: [] as SyncIn[],
     async send(body: SyncIn): Promise<SyncResult> {
       server.bodies.push(body);
       if (server.offline) throw new Error("offline");
-      const ids = [...body.sessions.map((s) => s.id), ...body.sets.map((s) => s.id)];
-      if (ids.some((id) => server.invalid.has(id))) {
+      const sent = [...body.sessions, ...body.sets].map((s) => s.id);
+      if (sent.some((id) => server.invalid.has(id))) {
         throw new ApiErrorClass("validation_error", 422);
       }
       const accepted: string[] = [];
@@ -75,6 +76,7 @@ function fakeServer() {
         if (server.foreign.has(s.id)) rejected.push({ id: s.id, code: "id_conflict" });
         else {
           server.sessions.set(s.id, s.client_updated_at);
+          server.statuses.set(s.id, s.status);
           accepted.push(s.id);
         }
       }
@@ -101,7 +103,11 @@ function fakeServer() {
         server.loseAnswer = false;
         throw new Error("answer lost");
       }
-      return { accepted_ids: accepted, rejected, sessions: [] };
+      const ids = new Set([...body.sessions.map((s) => s.id), ...body.sets.map((s) => s.session_id)]);
+      const sessions = [...ids]
+        .filter((id) => server.statuses.has(id))
+        .map((id) => ({ id, status: server.statuses.get(id)!, ended_at: null }));
+      return { accepted_ids: accepted, rejected, sessions };
     },
   };
   return server;

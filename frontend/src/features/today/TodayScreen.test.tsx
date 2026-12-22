@@ -7,8 +7,8 @@ import { ask } from "../../offline/asks";
 import { allPrepared, cachedPrepared, cachePrepared, keepOnlyPrepared, rememberUser, setMeta } from "../../offline/db";
 import { userDate } from "../../offline/today";
 import { fakeMe, json, onItsWay, renderScreen, stubFetch } from "../../test/render";
+import { serverHas, taken } from "../../test/syncServer";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
-import { settleSession } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
 import { createWorkout, reduce, type WorkoutState } from "../workout/workoutMachine";
 import { saveChange } from "../workout/workoutStore";
@@ -386,7 +386,7 @@ describe("the count of the week never drops around a sync", () => {
         [`GET /api/v1/plans/${PLAN_ID}`]: () => json(planOut),
         [`GET /api/v1/sessions/${SESSION_ID}`]: () => json({ status: "finished" }),
         "GET /api/v1/auth/me": () => json(fakeMe),
-        "POST /api/v1/sync": () => json({ accepted_ids: [SESSION_ID, "set-1"], rejected: [] }),
+        "POST /api/v1/sync": () => json(taken(SESSION_ID, "finished", "set-1")),
       });
       await rememberUser(fakeMe);
       const { queryClient } = renderScreen(<TodayScreen />);
@@ -451,7 +451,7 @@ test("a counted workout reopened on this phone is resumed, not called done", asy
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, now + 60_000);
   const done = reduce(state, { type: "FINISH" }, now + 120_000);
   await saveChange(state, done);
-  await settleSession(SESSION_ID, done.sessionUpdatedAt, null); // the server has it, finished
+  await serverHas(done); // the server has it, finished
   await saveChange(done, reduce(done, { type: "ADD_SET", setKey: "extra" }, now + 180_000));
   // The server has not heard of the reopening: it still counts the finished workout.
   renderToday(
@@ -474,7 +474,7 @@ test("a workout finished on another device is done here, though a change still w
   let state = createWorkout({ owner: fakeMe.id, sessionId: SESSION_ID, planId: PLAN_ID, prepared: workout });
   state = reduce(state, { type: "START" }, now);
   await saveChange(null, state);
-  await settleSession(SESSION_ID, state.sessionUpdatedAt, null);
+  await serverHas(state);
   await saveChange(state, reduce(state, { type: "ADD_SET", setKey: "extra" }, now + 60_000));
   renderToday(
     answer({

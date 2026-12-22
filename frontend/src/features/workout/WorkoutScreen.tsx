@@ -19,7 +19,9 @@ import { setThemeColor } from "../../lib/themeColor";
 import { formatClock } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { belongsTo } from "../../offline/owner";
+import { inTurn, loadSession, onQueueChange } from "../../offline/queue";
 import { syncNow } from "../../offline/sync";
+import { isUnsaved } from "../../offline/unsaved";
 import { FinishSummary, NothingLogged } from "./FinishSummary";
 import { LiftField } from "./LiftField";
 import { RestField, restClock, useSpokenRest } from "./RestField";
@@ -29,6 +31,7 @@ import { useRestTimer } from "./useRestTimer";
 import { useWakeLock } from "./useWakeLock";
 import {
   currentStep,
+  endedElsewhere,
   reduce,
   type WorkoutEvent,
   type WorkoutState,
@@ -68,6 +71,27 @@ export function useWorkout(initial: WorkoutState) {
         if (ok) void syncNow();
       });
     }
+  }, []);
+
+  // Another device may finish it while it is open here; a sync then says so. The next change here
+  // is a person's answer to Finish on the screen, so adding a set reopens it.
+  useEffect(() => {
+    let left = false;
+    const look = async () => {
+      const shown = latest.current;
+      if (shown.status !== "active") return;
+      const kept = await inTurn(() => loadSession(shown.sessionId));
+      // Changed since, or not stored yet: that is newer than what is kept.
+      const newer = latest.current !== shown || isUnsaved(shown.sessionId);
+      if (left || newer || kept?.status !== "finished") return;
+      latest.current = endedElsewhere(shown, kept.endedAt);
+      setState(latest.current);
+    };
+    const stop = onQueueChange(() => void look().catch(() => undefined));
+    return () => {
+      left = true;
+      stop();
+    };
   }, []);
   return [state, dispatch, latest] as const;
 }

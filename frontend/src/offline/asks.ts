@@ -25,8 +25,9 @@ export interface Ask {
   user: string | undefined;
   /** Finished workouts, by session id, that the server had. */
   sent: ReadonlySet<string>;
-  /** Workouts reopened here that the server still had as finished (`listWorkouts`). */
-  reopened: ReadonlySet<string>;
+  /** Workouts that were finished here, or just reopened: one of them going on by the time the
+   * answer comes was reopened since, which the answer cannot know. */
+  done: ReadonlySet<string>;
   /** Workouts deleted here by then: an answer that has one shows it is there again (marks.ts). */
   deleted: ReadonlySet<string>;
 }
@@ -57,12 +58,13 @@ export async function ask(): Promise<Ask> {
   const ids = new Set(here.map(({ state }) => state.sessionId));
   const idsOf = (found: typeof here) => found.map(({ state }) => state.sessionId);
   // Finished again after a reopening the server has not heard of: it still has the workout.
-  const finished = here.filter((w) => w.state.status === "finished" && w.finishedThere);
+  const done = here.filter(({ is }) => is === "finished" || is === "reopened");
+  const finished = done.filter(({ is, known }) => is === "finished" && known.server === "finished");
   return {
     ...mine,
     user,
     sent: new Set([...idsOf(finished), ...counted.filter((id) => !ids.has(id))]),
-    reopened: new Set(idsOf(here.filter((w) => w.reopened))),
+    done: new Set(idsOf(done)),
     deleted,
   };
 }

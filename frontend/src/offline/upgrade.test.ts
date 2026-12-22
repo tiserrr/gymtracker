@@ -61,10 +61,9 @@ test("a Today record kept by the previous version names no sessions", () => {
     date: keptToday.date,
     today: { ...keptToday.today, ...NO_IDS },
     finished: null,
-    gone: {},
   });
   const finished = { "s-1": { sessionId: "s-1", planId: PLAN_ID, workoutId: "A", startedAt: T0 } };
-  const current = { ...readKeptToday(keptToday), finished, gone: { "s-2": "deleted" } };
+  const current = { ...readKeptToday(keptToday), finished };
   expect(readKeptToday(current)).toEqual(current);
 });
 

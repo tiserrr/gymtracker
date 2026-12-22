@@ -4,6 +4,8 @@
 // sets per request, the server's limit) and settles each item by the answer:
 //
 //   accepted                  -> synced (unless it was edited meanwhile: then it goes again)
+//   sessions                  -> what the server has now of each workout sent, also of one it was
+//                                sent only a set of: another device may have finished it
 //   health_consent_required   -> stored without its pain score: drop the pain score here too
 //   id_conflict               -> the id is someone else's: give it a new id and send it again,
 //                                once; a second conflict marks it failed (no loop)
@@ -39,21 +41,22 @@ import { rememberedUser, type SessionRecord, type SetRecord, type StoredWorkout 
 import { beingDeleted, deletedByUser, deletes } from "./marks";
 import { belongsTo } from "./owner";
 import {
+  copyOf,
   counts,
   endDelete,
   inTurn,
-  isFinished,
   onQueueChange,
   pending,
   queueChanged,
+  refuse,
   renameSession,
   renameSet,
   resendSession,
-  settleSession,
   settleSet,
+  type SentSession,
   undoDelete,
 } from "./queue";
-import { refreshShown, renameFinished, unfold } from "./today";
+import { countEnded, hearOf, refreshShown, renameFinished, unfold } from "./today";
 import { clearUnsaved, holdOn } from "./unsaved";
 
 type Schemas = components["schemas"];
@@ -84,7 +87,8 @@ const MAX_ROUNDS = 3;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-export function toSessionUpsert(state: StoredWorkout): SessionUpsert {
+/** `reopens`: a person reopened it, or not; undefined: kept by a version that did not note it. */
+export function toSessionUpsert(state: StoredWorkout, reopens?: boolean): SessionUpsert {
   const workout = state.prepared.session_template.workout;
   const started = state.startedAt ?? state.sessionUpdatedAt;
   return {
@@ -99,6 +103,7 @@ export function toSessionUpsert(state: StoredWorkout): SessionUpsert {
     ended_at: state.endedAt === null ? null : iso(state.endedAt),
     predicted_s: state.prepared.prediction.total_s,
     client_updated_at: iso(Math.max(state.sessionUpdatedAt, started)),
+    ...(state.status === "active" && reopens !== undefined && { reopens }),
   };
 }
 
@@ -209,6 +214,15 @@ function batches({ sessions, sets }: Batch): Batch[] {
   return out;
 }
 
+const versionOf = ({ state, reopened }: SessionRecord): SentSession => ({
+  stamp: state.sessionUpdatedAt,
+  reopens: state.status === "active" && reopened !== false,
+});
+
+/** Refused for good. If that was a reopening, the workout is finished again, and counted. */
+const refused = (id: string, stamp: number, code: string) =>
+  inTurn(async () => countEnded(await refuse(id, stamp, code)));
+
 export function createSyncer(deps: SyncDeps) {
   let failures = 0;
   let timer: unknown = null;
@@ -256,24 +270,27 @@ export function createSyncer(deps: SyncDeps) {
     const codes = new Map<string, string[]>();
     for (const r of answer.rejected) codes.set(r.id, [...(codes.get(r.id) ?? []), r.code]);
 
+    // The status is the server's word, not what was sent: finished elsewhere, it stays so.
+    for (const { id, status, ended_at } of answer.sessions) {
+      const sent = accepted.has(id) ? batch.sessions.find((r) => r.id === id) : undefined;
+      if (status !== "active") finishedAccepted = true;
+      await inTurn(() => hearOf(id, copyOf({ status, ended_at }), sent && versionOf(sent)));
+    }
     for (const { id, state } of batch.sessions) {
       const code = codes.get(id)?.[0] ?? null;
-      if (accepted.has(id) && state.status === "finished") finishedAccepted = true;
-      if (accepted.has(id)) await settleSession(id, state.sessionUpdatedAt, null);
-      else if (code === "id_conflict") {
+      if (accepted.has(id)) continue;
+      if (code === "id_conflict") {
         const newId = deps.newId();
         if (await renameSession(id, newId)) {
           // The workout has its new id; a cache that could not be updated is not a failed sync.
           await renameFinished(id, newId).catch(() => undefined);
         }
-      } else if (code) await settleSession(id, state.sessionUpdatedAt, code);
+      } else if (code) await refused(id, state.sessionUpdatedAt, code);
     }
     for (const { id, set, sessionId } of batch.sets) {
       const got = codes.get(id) ?? [];
       const sent = { stamp: set.updatedAt, sessionId };
       if (accepted.has(id)) {
-        // A set of a finished workout: the workout was fixed.
-        if (!finishedAccepted && (await isFinished(sessionId))) finishedAccepted = true;
         const dropPain = got.includes("health_consent_required");
         await settleSet(id, sent, { failed: null, dropPain });
       } else if (got.includes("id_conflict")) {
@@ -357,7 +374,7 @@ export function createSyncer(deps: SyncDeps) {
     const ids = await inTurn(async () => {
       const all = await endDelete(id, Date.now() + REPEAT_DELETE_MS);
       // It is deleted; a kept answer that could not be updated is not a failed delete.
-      if (all.length > 0) await unfold(id, "deleted").catch(() => undefined);
+      if (all.length > 0) await unfold(id).catch(() => undefined);
       return all;
     });
     // Nothing of it is "unsaved" any more, nor a change asked for meanwhile, refused just now.
@@ -415,7 +432,7 @@ export function createSyncer(deps: SyncDeps) {
     let answer: SyncAnswer;
     try {
       answer = await deps.send({
-        sessions: batch.sessions.map((r) => toSessionUpsert(r.state)),
+        sessions: batch.sessions.map((r) => toSessionUpsert(r.state, r.reopened)),
         sets: batch.sets.map((r) => toSetUpsert(r.set, r.sessionId)),
       });
     } catch (error) {
@@ -426,7 +443,7 @@ export function createSyncer(deps: SyncDeps) {
       }
       const invalid = "invalid";
       for (const { id, state } of batch.sessions) {
-        await settleSession(id, state.sessionUpdatedAt, invalid);
+        await refused(id, state.sessionUpdatedAt, invalid);
       }
       for (const { id, set, sessionId } of batch.sets) {
         const sent = { stamp: set.updatedAt, sessionId };

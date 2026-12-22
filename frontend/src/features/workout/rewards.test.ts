@@ -10,10 +10,10 @@ import { milestoneGoal, weightGoal } from "../../lib/plates";
 import { ask } from "../../offline/asks";
 import { cachedPrepared, cachePrepared, db, type PreparedRecord } from "../../offline/db";
 import keptPrepared from "../../offline/kept/prepared.json";
-import { settleSession } from "../../offline/queue";
 import { finishedWorkouts } from "../../offline/today";
 import { readPrepared } from "../../offline/upgrade";
 import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
+import { serverHas } from "../../test/syncServer";
 import {
   benchWorkout,
   exerciseItem,
@@ -816,7 +816,7 @@ describe("kept prepared workouts", () => {
     expect(sessionReward(done, "kg").plates).toEqual([weightPlate(80)]);
 
     // Once the server has it, its answer counts it, and the phone adds nothing.
-    await settleSession("s-1", done.sessionUpdatedAt, null);
+    await serverHas(done);
     const counted = {
       ...withFolds(answer, [foldOf(done)]),
       stacks: [{ ...foldOf(done).stack!, date: "2026-12-07" }],
@@ -836,7 +836,7 @@ describe("kept prepared workouts", () => {
     stubFetch({ "POST /api/v1/workouts/prepare": old.answer });
     const asked = preparedWorkout(PLAN, "w-a");
     await old.asked;
-    await settleSession("s-1", done.sessionUpdatedAt, null);
+    await serverHas(done);
     old.arrive();
 
     const fresh = await asked;
@@ -847,7 +847,7 @@ describe("kept prepared workouts", () => {
   test("an answer with five newer stacks counts an older workout it does not list", async () => {
     await keepAnswer();
     const done = await workOut("s-1", ["80.000", "80.000", "80.000"], T0);
-    await settleSession("s-1", done.sessionUpdatedAt, null);
+    await serverHas(done);
     // The server counts s-1, but five newer workouts fill its stacks.
     const newer: Stack[] = [8, 9, 10, 11, 12].map((day) => ({
       session_id: `new-${day}`,
@@ -917,7 +917,7 @@ describe("kept prepared workouts", () => {
     expect(after.stacks.map((s) => s.session_id)).toEqual(["s-old"]);
 
     // Sent; the server's answer brings what was won.
-    await settleSession("s-old", state.sessionUpdatedAt, null);
+    await serverHas(state);
     const server: PreparedWorkout = {
       ...readPrepared(keptPrepared.prepared),
       totals: { workouts: 12, sets: 150, volume_kg: "30000.000" },

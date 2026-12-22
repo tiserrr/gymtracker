@@ -54,8 +54,8 @@ export function readToday(kept: unknown): Today {
 export function readKeptToday(
   kept: unknown,
 ): Omit<KeptToday, "finished"> & { finished: KeptToday["finished"] | null } {
-  const record = kept as Kept<KeptToday, "finished" | "gone">;
-  return { finished: null, gone: {}, ...record, today: readToday(record.today) };
+  const record = kept as Kept<KeptToday, "finished">;
+  return { finished: null, ...record, today: readToday(record.today) };
 }
 
 /**

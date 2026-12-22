@@ -70,7 +70,8 @@ function fakeServer() {
       const { sessions = [], sets = [] } = body as SyncIn;
       const about = [...sessions, ...sets].map(({ id }) => id);
       server.got.push({ as, about });
-      return json({ accepted_ids: about, rejected: [] });
+      const has = sessions.map(({ id, status, ended_at }) => ({ id, status, ended_at }));
+      return json({ accepted_ids: about, rejected: [], sessions: has });
     }
     if (method === "DELETE") {
       server.got.push({ as, about: [path.split("/").pop()!] });

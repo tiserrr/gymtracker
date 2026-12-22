@@ -8,6 +8,7 @@ import { cachedPrepared, cachePrepared, db, rememberedUser, setMeta, rememberUse
 import { counts, inTurn, loadSession, saveSession, saveSet } from "../offline/queue";
 import { syncer } from "../offline/sync";
 import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
+import { taken } from "../test/syncServer";
 import { benchWorkout } from "../test/workoutFixtures";
 import { ApiErrorClass, ME_KEY, setQueryClient } from "./client";
 import { planQueue } from "./planQueues";
@@ -224,7 +225,7 @@ test("signing out sends what waits first, when it can", async () => {
   await workoutWithPain();
   const fetchMock = stubFetch({
     "GET /api/v1/auth/me": () => json(fakeMe),
-    "POST /api/v1/sync": () => json({ accepted_ids: ["s-1", "set-1"], rejected: [] }),
+    "POST /api/v1/sync": () => json(taken("s-1", "active", "set-1")),
     "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }),
   });
 
@@ -332,7 +333,7 @@ test("a deleted workout leaves this device too, so a later sync cannot bring it 
     "GET /api/v1/auth/me": () => json(fakeMe),
     "POST /api/v1/sync": () => {
       order.push("sync");
-      return json({ accepted_ids: ["s-1", "set-1"], rejected: [] });
+      return json(taken("s-1", "active", "set-1"));
     },
     "DELETE /api/v1/sessions/s-1": () => {
       order.push("delete");
@@ -355,7 +356,7 @@ test("a set logged while the server is asked to delete its workout is refused, n
   const late = onItsWay(null);
   stubFetch({
     "GET /api/v1/auth/me": () => json(fakeMe),
-    "POST /api/v1/sync": () => json({ accepted_ids: ["s-1"], rejected: [] }),
+    "POST /api/v1/sync": () => json(taken("s-1", "active")),
     "DELETE /api/v1/sessions/s-1": late.answer,
   });
 
@@ -389,7 +390,7 @@ test("a save just behind the user's delete is neither stored nor counted, and no
   await saveChange(null, state);
   stubFetch({
     "GET /api/v1/auth/me": () => json(fakeMe),
-    "POST /api/v1/sync": () => json({ accepted_ids: ["s-1", "set-1"], rejected: [] }),
+    "POST /api/v1/sync": () => json(taken("s-1", "active", "set-1")),
     "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
   });
 
@@ -474,7 +475,7 @@ test("a deleted workout no longer counts in the kept prepared workouts", async (
   expect((await cachedPrepared("plan-1", "w-a"))!.totals!.workouts).toBe(1);
   stubFetch({
     "GET /api/v1/auth/me": () => json(fakeMe),
-    "POST /api/v1/sync": () => json({ accepted_ids: ["s-1", "set-1"], rejected: [] }),
+    "POST /api/v1/sync": () => json(taken("s-1", "active", "set-1")),
     "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
   });
 

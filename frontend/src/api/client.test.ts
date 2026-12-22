@@ -33,7 +33,7 @@ test("a GET carries no CSRF token", async () => {
 });
 
 test("every other method carries the CSRF token from Me, and JSON goes as JSON", async () => {
-  const fetchMock = stubResponse(json({ accepted_ids: [], rejected: [] }));
+  const fetchMock = stubResponse(json({ accepted_ids: [], rejected: [], sessions: [] }));
   await api("/api/v1/sync", { method: "POST", json: { sets: [] } });
 
   const headers = sentHeaders(fetchMock);
@@ -99,7 +99,7 @@ test("204 has no body", async () => {
 test("a remembered Me without a CSRF token is fetched again before a write", async () => {
   queryClient.setQueryData(ME_KEY, { ...fakeMe, csrf_token: "" });
   const fetchMock = vi.fn(async (path: string) =>
-    path === "/api/v1/auth/me" ? json(fakeMe) : json({ accepted_ids: [], rejected: [] }),
+    path === "/api/v1/auth/me" ? json(fakeMe) : json({ accepted_ids: [], rejected: [], sessions: [] }),
   );
   vi.stubGlobal("fetch", fetchMock);
 
