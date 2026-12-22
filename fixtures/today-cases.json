@@ -1,0 +1,696 @@
+{
+ "about": "Today's figures (spec §3, ADR 0005 rows 15, 16 and 19). Weights in `won` are in `units`; `kg` is as logged.",
+ "choose_goals": [
+  {
+   "name": "the goal is today's closest lift, not the closest of all",
+   "lifts": [
+    {
+     "slug": "row",
+     "fraction": 0.2
+    },
+    {
+     "slug": "squat",
+     "fraction": 0.8
+    },
+    {
+     "slug": "curl",
+     "fraction": 0.9
+    }
+   ],
+   "today": [
+    "row",
+    "squat"
+   ],
+   "held": [],
+   "workouts": 3,
+   "goal": "squat",
+   "workouts_goal": null,
+   "nearly": [
+    "curl"
+   ]
+  },
+  {
+   "name": "a tie goes to the lift earlier in the workout",
+   "lifts": [
+    {
+     "slug": "row",
+     "fraction": 0.5
+    },
+    {
+     "slug": "squat",
+     "fraction": 0.5
+    }
+   ],
+   "today": [
+    "squat",
+    "row"
+   ],
+   "held": [],
+   "workouts": 3,
+   "goal": "squat",
+   "workouts_goal": null,
+   "nearly": [
+    "row"
+   ]
+  },
+  {
+   "name": "a lift at its last plate still has a goal",
+   "lifts": [
+    {
+     "slug": "row",
+     "fraction": 0
+    }
+   ],
+   "today": [
+    "row"
+   ],
+   "held": [],
+   "workouts": 3,
+   "goal": "row",
+   "workouts_goal": null,
+   "nearly": []
+  },
+  {
+   "name": "a held lift is neither the goal nor nearly",
+   "lifts": [
+    {
+     "slug": "squat",
+     "fraction": 0.9
+    },
+    {
+     "slug": "row",
+     "fraction": 0.1
+    }
+   ],
+   "today": [
+    "squat",
+    "row"
+   ],
+   "held": [
+    "squat"
+   ],
+   "workouts": 3,
+   "goal": "row",
+   "workouts_goal": null,
+   "nearly": []
+  },
+  {
+   "name": "no goal left among today's lifts: the next workouts plate",
+   "lifts": [
+    {
+     "slug": "squat",
+     "fraction": 0.9
+    },
+    {
+     "slug": "curl",
+     "fraction": 0.6
+    }
+   ],
+   "today": [
+    "squat"
+   ],
+   "held": [
+    "squat"
+   ],
+   "workouts": 7,
+   "goal": null,
+   "workouts_goal": {
+    "next": "10",
+    "now": "7",
+    "to_go": "3",
+    "fraction": 0.4
+   },
+   "nearly": [
+    "curl"
+   ]
+  },
+  {
+   "name": "nearly: the three highest from half way, without the goal",
+   "lifts": [
+    {
+     "slug": "squat",
+     "fraction": 0.9
+    },
+    {
+     "slug": "curl",
+     "fraction": 0.5
+    },
+    {
+     "slug": "press",
+     "fraction": 0.49
+    },
+    {
+     "slug": "row",
+     "fraction": 0.7
+    },
+    {
+     "slug": "dip",
+     "fraction": 0.6
+    },
+    {
+     "slug": "fly",
+     "fraction": 0.55
+    }
+   ],
+   "today": [
+    "squat"
+   ],
+   "held": [],
+   "workouts": 3,
+   "goal": "squat",
+   "workouts_goal": null,
+   "nearly": [
+    "row",
+    "dip",
+    "fly"
+   ]
+  },
+  {
+   "name": "nearly: exactly half counts, less does not",
+   "lifts": [
+    {
+     "slug": "squat",
+     "fraction": 0.9
+    },
+    {
+     "slug": "curl",
+     "fraction": 0.5
+    },
+    {
+     "slug": "press",
+     "fraction": 0.4999
+    }
+   ],
+   "today": [
+    "squat"
+   ],
+   "held": [],
+   "workouts": 3,
+   "goal": "squat",
+   "workouts_goal": null,
+   "nearly": [
+    "curl"
+   ]
+  },
+  {
+   "name": "the same lift twice in the workout appears once",
+   "lifts": [
+    {
+     "slug": "squat",
+     "fraction": 0.6
+    },
+    {
+     "slug": "row",
+     "fraction": 0.7
+    }
+   ],
+   "today": [
+    "squat",
+    "squat",
+    "row"
+   ],
+   "held": [],
+   "workouts": 3,
+   "goal": "row",
+   "workouts_goal": null,
+   "nearly": [
+    "squat"
+   ]
+  },
+  {
+   "name": "every lift held, as in a lighter week: quiet",
+   "lifts": [
+    {
+     "slug": "squat",
+     "fraction": 0.9
+    },
+    {
+     "slug": "row",
+     "fraction": 0.8
+    }
+   ],
+   "today": [
+    "squat"
+   ],
+   "held": [
+    "squat",
+    "row"
+   ],
+   "workouts": 12,
+   "goal": null,
+   "workouts_goal": {
+    "next": "25",
+    "now": "12",
+    "to_go": "13",
+    "fraction": 0.1333
+   },
+   "nearly": []
+  },
+  {
+   "name": "new account",
+   "lifts": [],
+   "today": [],
+   "held": [],
+   "workouts": 0,
+   "goal": null,
+   "workouts_goal": {
+    "next": "1",
+    "now": "0",
+    "to_go": "1",
+    "fraction": 0
+   },
+   "nearly": []
+  }
+ ],
+ "won_days": [
+  {
+   "name": "row 19: the day the best first reached it",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    {
+     "day": "2026-11-25",
+     "sets": [
+      {
+       "kg": "60",
+       "reps": 5,
+       "side": null
+      }
+     ]
+    },
+    {
+     "day": "2026-12-02",
+     "sets": [
+      {
+       "kg": "80",
+       "reps": 5,
+       "side": null
+      }
+     ]
+    },
+    {
+     "day": "2026-12-09",
+     "sets": [
+      {
+       "kg": "80",
+       "reps": 5,
+       "side": null
+      }
+     ]
+    }
+   ],
+   "won": [
+    [
+     "70",
+     "2026-12-02"
+    ],
+    [
+     "80",
+     "2026-12-02"
+    ]
+   ]
+  },
+  {
+   "name": "a plate a session, lowest first",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    {
+     "day": "2026-11-25",
+     "sets": [
+      {
+       "kg": "60",
+       "reps": 5,
+       "side": null
+      }
+     ]
+    },
+    {
+     "day": "2026-12-02",
+     "sets": [
+      {
+       "kg": "70",
+       "reps": 5,
+       "side": null
+      }
+     ]
+    },
+    {
+     "day": "2026-12-09",
+     "sets": [
+      {
+       "kg": "80",
+       "reps": 5,
+       "side": null
+      }
+     ]
+    }
+   ],
+   "won": [
+    [
+     "70",
+     "2026-12-02"
+    ],
+    [
+     "80",
+     "2026-12-09"
+    ]
+   ]
+  },
+  {
+   "name": "one-sided: the day the second side reaches it",
+   "equipment": "dumbbell",
+   "units": "kg",
+   "sessions": [
+    {
+     "day": "2026-11-25",
+     "sets": [
+      {
+       "kg": "10",
+       "reps": 8,
+       "side": "left"
+      },
+      {
+       "kg": "10",
+       "reps": 8,
+       "side": "right"
+      }
+     ]
+    },
+    {
+     "day": "2026-12-02",
+     "sets": [
+      {
+       "kg": "15",
+       "reps": 8,
+       "side": "left"
+      }
+     ]
+    },
+    {
+     "day": "2026-12-09",
+     "sets": [
+      {
+       "kg": "15",
+       "reps": 8,
+       "side": "right"
+      }
+     ]
+    }
+   ],
+   "won": [
+    [
+     "15",
+     "2026-12-09"
+    ]
+   ]
+  },
+  {
+   "name": "a start waits for both sides",
+   "equipment": "dumbbell",
+   "units": "kg",
+   "sessions": [
+    {
+     "day": "2026-11-25",
+     "sets": [
+      {
+       "kg": "20",
+       "reps": 8,
+       "side": "right"
+      }
+     ]
+    },
+    {
+     "day": "2026-12-02",
+     "sets": [
+      {
+       "kg": "20",
+       "reps": 8,
+       "side": "left"
+      }
+     ]
+    },
+    {
+     "day": "2026-12-09",
+     "sets": [
+      {
+       "kg": "25",
+       "reps": 8,
+       "side": null
+      }
+     ]
+    }
+   ],
+   "won": [
+    [
+     "25",
+     "2026-12-09"
+    ]
+   ]
+  },
+  {
+   "name": "a session without weight gives no start",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    {
+     "day": "2026-11-25",
+     "sets": [
+      {
+       "kg": null,
+       "reps": 8,
+       "side": null
+      }
+     ]
+    },
+    {
+     "day": "2026-12-02",
+     "sets": [
+      {
+       "kg": "60",
+       "reps": 5,
+       "side": null
+      }
+     ]
+    },
+    {
+     "day": "2026-12-09",
+     "sets": [
+      {
+       "kg": "70",
+       "reps": 5,
+       "side": null
+      }
+     ]
+    }
+   ],
+   "won": [
+    [
+     "70",
+     "2026-12-09"
+    ]
+   ]
+  },
+  {
+   "name": "pounds",
+   "equipment": "cable",
+   "units": "lb",
+   "sessions": [
+    {
+     "day": "2026-11-25",
+     "sets": [
+      {
+       "kg": "54.431",
+       "reps": 5,
+       "side": null
+      }
+     ]
+    },
+    {
+     "day": "2026-12-02",
+     "sets": [
+      {
+       "kg": "72.575",
+       "reps": 5,
+       "side": null
+      }
+     ]
+    }
+   ],
+   "won": [
+    [
+     "140",
+     "2026-12-02"
+    ],
+    [
+     "160",
+     "2026-12-02"
+    ]
+   ]
+  },
+  {
+   "name": "body only has no plates",
+   "equipment": "body only",
+   "units": "kg",
+   "sessions": [
+    {
+     "day": "2026-11-25",
+     "sets": [
+      {
+       "kg": "10",
+       "reps": 5,
+       "side": null
+      }
+     ]
+    },
+    {
+     "day": "2026-12-02",
+     "sets": [
+      {
+       "kg": "40",
+       "reps": 5,
+       "side": null
+      }
+     ]
+    }
+   ],
+   "won": []
+  },
+  {
+   "name": "nothing logged",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [],
+   "won": []
+  }
+ ],
+ "milestone_days": [
+  {
+   "name": "the first and the fifth workout; one without weight counts",
+   "family": "workouts",
+   "units": "kg",
+   "sessions": [
+    {
+     "day": "2026-12-01",
+     "kg": "500"
+    },
+    {
+     "day": "2026-12-02",
+     "kg": "500"
+    },
+    {
+     "day": "2026-12-03",
+     "kg": "0"
+    },
+    {
+     "day": "2026-12-04",
+     "kg": "500"
+    },
+    {
+     "day": "2026-12-05",
+     "kg": "0"
+    },
+    {
+     "day": "2026-12-06",
+     "kg": "500"
+    }
+   ],
+   "won": [
+    [
+     "1",
+     "2026-12-01"
+    ],
+    [
+     "5",
+     "2026-12-05"
+    ]
+   ]
+  },
+  {
+   "name": "10 tonnes on the day the sum passes it",
+   "family": "lifted",
+   "units": "kg",
+   "sessions": [
+    {
+     "day": "2026-12-01",
+     "kg": "4000"
+    },
+    {
+     "day": "2026-12-02",
+     "kg": "5999"
+    },
+    {
+     "day": "2026-12-03",
+     "kg": "1"
+    },
+    {
+     "day": "2026-12-04",
+     "kg": "16000"
+    }
+   ],
+   "won": [
+    [
+     "10",
+     "2026-12-03"
+    ],
+    [
+     "25",
+     "2026-12-04"
+    ]
+   ]
+  },
+  {
+   "name": "one session may win several",
+   "family": "lifted",
+   "units": "kg",
+   "sessions": [
+    {
+     "day": "2026-12-01",
+     "kg": "51000"
+    }
+   ],
+   "won": [
+    [
+     "10",
+     "2026-12-01"
+    ],
+    [
+     "25",
+     "2026-12-01"
+    ],
+    [
+     "50",
+     "2026-12-01"
+    ]
+   ]
+  },
+  {
+   "name": "pounds: tons of 2000 lb",
+   "family": "lifted",
+   "units": "lb",
+   "sessions": [
+    {
+     "day": "2026-12-01",
+     "kg": "9000"
+    },
+    {
+     "day": "2026-12-02",
+     "kg": "72"
+    }
+   ],
+   "won": [
+    [
+     "10",
+     "2026-12-02"
+    ]
+   ]
+  },
+  {
+   "name": "no workout yet",
+   "family": "workouts",
+   "units": "kg",
+   "sessions": [],
+   "won": []
+  }
+ ]
+}

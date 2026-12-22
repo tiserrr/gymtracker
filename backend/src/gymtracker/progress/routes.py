@@ -2,13 +2,16 @@
 
 from datetime import date
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Query
 
 from gymtracker.auth.deps import DbDep, NowDep
 from gymtracker.errors import ApiError
-from gymtracker.progress import queries
+from gymtracker.plans.document import Id
+from gymtracker.progress import queries, today_board
 from gymtracker.progress.queries import ExerciseProgress, Overview, TrainedExercise
+from gymtracker.progress.today_board import Board
 
 router = APIRouter(prefix="/progress", tags=["progress"])
 
@@ -48,3 +51,19 @@ async def overview(
 ) -> Overview:
     """Workouts done against planned per week (Monday to Sunday, user's zone), oldest first."""
     return await queries.overview(db, at, weeks)
+
+
+@router.get("/board")
+async def board(
+    db: DbDep, at: NowDep, plan_id: UUID | None = None, workout_id: Id | None = None
+) -> Board:
+    """Today's figures: the plate, nearly yours, the last workouts and the plates won.
+
+    `plan_id` and `workout_id` name the workout Today shows; give both, or neither when there is
+    none. One alone is 422 `invalid_input`; a plan or workout that is not the caller's is 404
+    `plan_not_found` or `workout_not_found`.
+    """
+    if (plan_id is None) != (workout_id is None):
+        raise ApiError("invalid_input", 422, {"fields": ["query.plan_id", "query.workout_id"]})
+    chosen = (plan_id, workout_id) if plan_id and workout_id else None
+    return await today_board.board(db, at, chosen)

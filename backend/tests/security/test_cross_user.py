@@ -216,6 +216,18 @@ async def test_prepare_with_another_users_plan_is_not_found(
     assert response.status_code == 404
 
 
+async def test_board_with_another_users_plan_is_not_found(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    """The ids are in the query, which the route inventory does not walk."""
+    response = await intruder.get(
+        "/api/v1/progress/board", params={"plan_id": owner.ids["plan_id"], "workout_id": "day-a"}
+    )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "plan_not_found"
+
+
 async def test_sync_cannot_touch_another_users_session_or_plan(
     owner: Owner, intruder: httpx2.AsyncClient
 ) -> None:

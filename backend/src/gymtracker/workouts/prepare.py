@@ -313,9 +313,16 @@ def _first_weight(values: Iterable[Decimal | None]) -> Decimal | None:
 
 
 async def prepare_workout(
-    db: AsyncSession, plan_id: UUID, workout_id: str, now: datetime
+    db: AsyncSession,
+    plan_id: UUID,
+    workout_id: str,
+    now: datetime,
+    facts: list[LoggedFact] | None = None,
 ) -> PreparedWorkout:
-    """Prepare one workout of the caller's plan (404 for a plan or workout that is not theirs)."""
+    """Prepare one workout of the caller's plan (404 for a plan or workout that is not theirs).
+
+    Pass `facts` already loaded (all lifts, the user's zone) to avoid reading them again.
+    """
     plan = await plans.get_plan(db, plan_id)
     revision = await plans.current_revision(db, plan)
     doc = plans.document_of(revision)
@@ -336,7 +343,7 @@ async def prepare_workout(
     exercises = await _summaries(db, slugs, settings.locale)
     substitutes = await _substitutes(db, doc, exercises, settings.locale)
     zone = ZoneInfo(settings.timezone)
-    facts = await load_facts(db, zone)
+    facts = await load_facts(db, zone) if facts is None else facts
     history = logged_by_lift(facts)
 
     items = []
