@@ -616,6 +616,103 @@ describe("a delete", () => {
   });
 });
 
+describe("deletes that get no answer", () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** Workouts being deleted, another one with a set to send, and how each DELETE is answered. */
+  async function waiting(ids: string[], remove: (id: string) => Promise<void>) {
+    vi.useFakeTimers({ toFake: ["Date"], now: T0 });
+    const [server, timers] = [fakeServer(), fakeTimers()];
+    const asked: string[] = [];
+    const deps: SyncDeps = {
+      send: (body) => server.send(body),
+      remove: (id) => {
+        asked.push(id);
+        return remove(id);
+      },
+      ready: async () => fakeMe.id,
+      setTimer: timers.set,
+      clearTimer: timers.clear,
+      random: () => 0.5,
+      newId: () => "new",
+    };
+    await rememberUser(fakeMe as never);
+    for (const id of ids) {
+      await saveSession({ ...workout(0), sessionId: id });
+      await startDelete(id);
+    }
+    await queueWorkout({ ...workout(1), sessionId: "other" });
+    /** Let the time for the DELETE under way run out, if there is any. */
+    const timeUp = () => {
+      if (timers.waiting() !== undefined) timers.fire();
+    };
+    return { server, timers, asked, timeUp, deps, syncer: createSyncer(deps) };
+  }
+  const never = () => new Promise<void>(() => undefined);
+
+  test.each([[["a"]], [["a", "b", "c"]]])("%j: another workout's set is sent all the same", async (ids) => {
+    const { server, asked, timeUp, syncer } = await waiting(ids, never);
+    void syncer.syncNow();
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    timeUp();
+
+    await vi.waitFor(() => expect([...server.sets.keys()]).toEqual(["set-1"]));
+    expect(asked).toHaveLength(1); // the others wait for the next run
+    await vi.waitFor(async () => expect(await countDeletes()).toBe(ids.length));
+  });
+
+  test("the one that got no answer goes last the next time, so the others get their turn", async () => {
+    const { asked, timeUp, syncer } = await waiting(["a", "b", "c"], (id) =>
+      id === "a" ? never() : Promise.resolve(),
+    );
+    const first = syncer.syncNow();
+    await vi.waitFor(() => expect(asked).toEqual(["a"]));
+    timeUp();
+    expect(await first).toMatchObject({ reached: false, pending: 3 });
+
+    void syncer.syncNow();
+    await vi.waitFor(() => expect(asked).toEqual(["a", "b", "c", "a"]));
+    expect(await countDeletes()).toBe(1);
+  });
+
+  test("slow answers count together: a run waits for its deletes once", async () => {
+    const { server, asked, syncer } = await waiting(["a", "b", "c"], async () => {
+      vi.setSystemTime(Date.now() + 5_000);
+      throw new ApiErrorClass("busy", 503);
+    });
+    await syncer.syncNow();
+    expect(asked).toHaveLength(2);
+    expect([...server.sets.keys()]).toEqual(["set-1"]);
+  });
+
+  test("a set logged as such a run ends is sent at once, not after the back-off", async () => {
+    const { server, asked, timeUp, deps } = await waiting(["a"], never);
+    const next = { ...workout(2), sessionId: "other" };
+    let logged = false;
+    const syncer = createSyncer({
+      ...deps,
+      send: async (body) => {
+        const answer = await server.send(body);
+        if (body.sets.length > 0) logged = true;
+        return answer;
+      },
+    });
+    // The counts are the last thing a run looks at; the set is saved just after that.
+    const stop = syncer.subscribe(() => {
+      if (!logged || !syncer.status().stalled) return;
+      stop();
+      void saveSet("other", next.sets["set-2"]!);
+      void syncer.syncNow();
+    });
+    void syncer.syncNow();
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    timeUp();
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    timeUp();
+    await vi.waitFor(() => expect([...server.sets.keys()]).toEqual(["set-1", "set-2"]));
+  });
+});
+
 // ---- After a sync (plan 2 Task 5)
 
 test("a sync that sent a finished or fixed workout calls synced; an active one not", async () => {

@@ -495,18 +495,23 @@ export async function dropAllHealthData(): Promise<void> {
   changed();
 }
 
-/**
- * What would be lost if this device were cleared now: logged sets not on the server (waiting or
- * refused), and workouts whose latest state (say, finished offline, or deleted) is still waiting
- * to go or could not even be stored.
- */
-export async function unsynced(): Promise<{ sets: number; workouts: number }> {
+/** What would be lost if this device were cleared now. */
+export interface Unsynced {
+  /** Logged sets not on the server (waiting or refused). */
+  sets: number;
+  /** Workouts whose latest state (say, finished offline) waits to go or could not be stored. */
+  workouts: number;
+  /** Deletes the server has not confirmed. */
+  deletes: number;
+}
+
+export async function unsynced(): Promise<Unsynced> {
   const database = await db();
   const sessions = await database.getAllFromIndex("sessions", "synced", 0);
   return {
     sets: await database.countFromIndex("sets", "synced", 0),
-    workouts:
-      sessions.filter((s) => s.failed === null).length + countUnsaved() + (await countDeletes()),
+    workouts: sessions.filter((s) => s.failed === null).length + countUnsaved(),
+    deletes: await countDeletes(),
   };
 }
 

@@ -38,7 +38,7 @@ import {
   setMetaSince,
   staying,
 } from "./db";
-import { beingDeleted, onServerAgain } from "./marks";
+import { beingDeleted, deletedByUser, onServerAgain } from "./marks";
 import { currentSessionId, inTurn, listWorkouts } from "./queue";
 import { readKeptToday } from "./upgrade";
 
@@ -178,8 +178,9 @@ export function keepToday(asked: Ask, date: string, today: Today): Promise<Today
 }
 
 async function shownToday(record: KeptToday, date: string): Promise<Today> {
-  // The server may still have those, also as the workout going on.
-  const leaving = await beingDeleted();
+  // The answer may still have those the user deleted, also as the workout going on; confirmed or
+  // not, until an answer shows that another device created one again (marks.ts).
+  const leaving = await deletedByUser();
   const active = record.today.active_session_id;
   const today = withoutGone(
     { ...record.today, active_session_id: active !== null && leaving.has(active) ? null : active },

@@ -25,8 +25,10 @@ import { fakeMe, json } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
 import { act, renderHook } from "@testing-library/react";
 import { ask } from "./asks";
+import { clearings } from "./clearings";
 import { clearOfflineData, db, rememberUser } from "./db";
-import { counts, forgetIfSent, inTurn, loadSession, renameSession } from "./queue";
+import { deletes } from "./marks";
+import { counts, forgetIfSent, inTurn, loadSession, renameSession, saveFetched } from "./queue";
 import { syncer, type SyncIn } from "./sync";
 
 const T0 = Date.UTC(2026, 11, 16, 17, 0, 0); // a Wednesday
@@ -60,6 +62,8 @@ function fakeServer() {
     /** Answers the next DELETEs and syncs in place of the usual; `store` does the usual. */
     onDelete: [] as ((store: Answer) => Response | Promise<Response>)[],
     onSync: [] as ((store: Answer) => Response | Promise<Response>)[],
+    /** How many requests the phone has given up on. */
+    givenUp: 0,
   };
   const sync = (body: SyncIn) => {
     const accepted_ids: string[] = [];
@@ -116,6 +120,7 @@ function fakeServer() {
     if (method === "DELETE" && path.startsWith("/api/v1/sessions/")) {
       server.log.push(`delete ${id}`);
       if (server.offline) return noAnswer();
+      init?.signal?.addEventListener("abort", () => (server.givenUp += 1));
       const answer = server.onDelete.shift();
       return answer ? answer(() => remove(id)) : remove(id);
     }
@@ -292,6 +297,7 @@ describe("nothing of it is sent from the tap on", () => {
     await deleteSession(ID);
     await handleLate();
     expect(server.sessions.has(ID)).toBe(true); // back on the server, not on the phone
+    expect(await deletes()).toMatchObject([{ session: null, sets: [] }]); // nor kept any longer
     expect(await findResumable()).toBeNull();
     const shown = await getQueryClient().fetchQuery(todayQuery);
     expect(shown.active_session_id).toBeNull();
@@ -404,6 +410,37 @@ describe("no answer is not a failure", () => {
   });
 });
 
+describe("confirmed, Resume does not come back", () => {
+  const activeNow = () => getQueryClient().getQueryData(todayQuery.queryKey)?.active_session_id;
+
+  test("while Today is on screen", async () => {
+    await sent();
+    await getQueryClient().fetchQuery(todayQuery);
+    expect(activeNow()).toBe(ID);
+    const seen: unknown[] = [];
+    getQueryClient().getQueryCache().subscribe(() => {
+      if (seen.at(-1) !== activeNow()) seen.push(activeNow());
+    });
+
+    await deleteSession(ID);
+    await vi.waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+    expect(seen.slice(seen.indexOf(null))).toEqual([null]);
+  });
+
+  test("nor when Today opens without signal afterwards", async () => {
+    await sent();
+    await getQueryClient().fetchQuery(todayQuery);
+    server.onDelete.push(async (store) => {
+      const answer = await store();
+      server.offline = true;
+      return answer;
+    });
+    await deleteSession(ID);
+    reopen();
+    expect((await getQueryClient().fetchQuery(todayQuery)).active_session_id).toBeNull();
+  });
+});
+
 describe("without signal", () => {
   test("it can be deleted, is offered and counted nowhere, and goes with the signal", async () => {
     const client = () => getQueryClient();
@@ -450,6 +487,8 @@ describe("without signal", () => {
     expect(shown).toMatchObject({ done_sessions: [], done_this_week: 0, active_session_id: null });
     expect((await getQueryClient().fetchQuery(overviewQuery())).recent_sessions).toEqual([]);
     await expect(loadWorkout(OTHER)).rejects.toThrow();
+    await saveFetched(clearings(), begun(OTHER)); // read from the server just before the tap
+    expect(await loadSession(OTHER)).toBeNull();
     expect(await findResumable()).toBeNull();
     expect((await counts()).pending).toBe(2); // both deletes still wait
   });
@@ -499,6 +538,34 @@ describe("a definite refusal", () => {
     expect(notice.current?.message).toMatch(/could not be deleted/);
     expect(await loadSession(ID)).toEqual(state);
     expect(await findResumable()).toBe(ID);
+  });
+
+  test("that cannot be put back, as the storage is full: not called deleted, and tried again", async () => {
+    const state = await sent();
+    await unsent(OTHER);
+    const put = IDBObjectStore.prototype.put;
+    let full = true;
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<typeof put>
+    ) {
+      if (full && this.name === "sessions" && (args[0] as Row).id === ID) {
+        throw new DOMException("full", "QuotaExceededError");
+      }
+      return put.apply(this, args);
+    });
+    server.onDelete.push(() => refused(409), () => refused(409));
+
+    await expect(deleteSession(ID)).rejects.toThrow();
+    await vi.waitFor(async () => expect((await counts()).pending).toBe(1)); // the delete alone
+    expect(server.sessions.has(OTHER)).toBe(true);
+    expect((await deletes())[0]?.session?.id).toBe(ID); // safe in the mark
+    expect(renderHook(useNotice).result.current).toBeNull();
+
+    full = false;
+    await syncer.retryNow();
+    expect(await loadSession(ID)).toEqual(state);
+    expect(await deletes()).toEqual([]);
   });
 
   test("a set logged meanwhile, say in another screen, is not lost", async () => {
@@ -606,7 +673,7 @@ describe("whose delete it is", () => {
 
     const asked = await signOut().catch((error: unknown) => error);
     expect(asked).toBeInstanceOf(UnsyncedWork);
-    expect(asked).toMatchObject({ sets: 0, workouts: 1 });
+    expect(asked).toMatchObject({ sets: 0, workouts: 0, deletes: 1 });
 
     server.offline = true;
     await signOut({ discardUnsynced: true });
@@ -615,6 +682,29 @@ describe("whose delete it is", () => {
     server.log.length = 0;
     await syncer.syncNow();
     expect(server.log).toEqual([]);
+  });
+
+  test("signed out during the first of two DELETEs: the second is not sent", async () => {
+    await sent();
+    await sent(OTHER);
+    server.offline = true;
+    await deleteSession(ID);
+    await deleteSession(OTHER);
+    server.offline = false;
+    server.log.length = 0;
+    server.onDelete.push(async (store) => {
+      await clearOfflineData();
+      return store();
+    });
+    await syncer.retryNow();
+    expect(deletesSent()).toEqual([`delete ${ID}`]);
+  });
+
+  test("someone else signed in on this phone in another tab: nothing is noted for them", async () => {
+    await sent();
+    await rememberUser({ ...fakeMe, id: "00000000-0000-4000-8000-000000000002" } as never);
+    await expect(deleteSession(ID)).rejects.toThrow();
+    expect(await deletes()).toEqual([]);
   });
 
   test("deleting the account clears it", async () => {
@@ -677,4 +767,28 @@ describe("whose delete it is", () => {
     await withdrawHealthConsent();
     expect(JSON.stringify(await (await db()).getAll("meta"))).not.toMatch(/"pain":\s*\d/);
   });
+});
+
+// Last: if it fails, the shared syncer hangs and takes the tests after it along.
+test("a DELETE that never ends is given up, others are sent, and it is sent again", async () => {
+  await sent();
+  await unsent(OTHER);
+  const asked = gate();
+  server.onDelete.push(() => {
+    asked.open();
+    return new Promise(() => undefined);
+  });
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const deleting = deleteSession(ID);
+  await asked.opened;
+  await vi.advanceTimersByTimeAsync(10_000);
+  vi.useRealTimers();
+  await deleting;
+
+  await vi.waitFor(() => expect([...server.sessions.keys()]).toEqual([ID, OTHER]));
+  expect(server.givenUp).toBe(1);
+  await syncer.retryNow();
+  expect([...server.sessions.keys()]).toEqual([OTHER]);
+  expect(server.log).not.toContain(`sync ${ID}`);
 });

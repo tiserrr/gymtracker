@@ -7,7 +7,7 @@ import {
   rememberedUser,
   rememberUser,
 } from "../offline/db";
-import { dropAllHealthData, inTurn, startDelete, unsynced } from "../offline/queue";
+import { dropAllHealthData, inTurn, startDelete, type Unsynced, unsynced } from "../offline/queue";
 import { type Ask, ask, outdateAsks } from "../offline/asks";
 import { beingDeleted } from "../offline/marks";
 import { sendDelete, syncer } from "../offline/sync";
@@ -93,16 +93,18 @@ async function forgetEverything(): Promise<void> {
   client.setQueryData(ME_KEY, null);
 }
 
-/** Signing out would delete logged sets, or workouts, that have not reached the server. */
-export class UnsyncedWork extends Error {
+/** Signing out would lose logged sets, workouts, or deletes that have not reached the server. */
+export class UnsyncedWork extends Error implements Unsynced {
   readonly sets: number;
   readonly workouts: number;
+  readonly deletes: number;
 
-  constructor({ sets, workouts }: { sets: number; workouts: number }) {
+  constructor({ sets, workouts, deletes }: Unsynced) {
     super("unsynced_work");
     this.name = "UnsyncedWork";
     this.sets = sets;
     this.workouts = workouts;
+    this.deletes = deletes;
   }
 }
 
@@ -114,7 +116,7 @@ export class UnsyncedWork extends Error {
 export async function signOut({ discardUnsynced = false } = {}): Promise<void> {
   await syncer.syncNow();
   const left = await unsynced();
-  if ((left.sets > 0 || left.workouts > 0) && !discardUnsynced) throw new UnsyncedWork(left);
+  if (left.sets + left.workouts + left.deletes > 0 && !discardUnsynced) throw new UnsyncedWork(left);
   try {
     await api<void>("/api/v1/auth/logout", { method: "POST", allowUnauthenticated: true });
   } catch (error) {
