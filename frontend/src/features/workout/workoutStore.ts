@@ -9,17 +9,17 @@ import { api, ApiErrorClass, getQueryClient, NETWORK_ERROR } from "../../api/cli
 import { askedFor, prepareQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { unknownAsk } from "../../offline/asks";
-import { clearings } from "../../offline/clearings";
+import { clearings, emptyings } from "../../offline/clearings";
 import { cachedPrepared, cachePrepared, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
+import { deletedHere, onServerAgain } from "../../offline/marks";
 import {
   forgetIfSent,
   inTurn,
   listWorkouts,
   loadSession,
   saveFetched,
-  saveSession,
-  saveSet,
   saveUpgraded,
+  saveWorkout,
   sessionSent,
 } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
@@ -33,7 +33,6 @@ import {
 import {
   blockSteps,
   carryForward,
-  changedSets,
   createWorkout,
   type LoggedSet,
   type Member,
@@ -50,25 +49,34 @@ type SetOut = components["schemas"]["SetOut"];
 // ---- Saving
 
 /**
- * Save a change: the workout's state, and each set that changed (all of them when `before` is
- * null), after the saves before it. A finished workout (or one reopened) is then folded into
- * the kept prepared workouts, Today and its board.
- *
- * The screen may outlive the phone's copy. Let go of once sent: every set is saved again, or a
- * reload would show the earlier ones as still to do (the server ignores those it has). Deleted by
- * the user: nothing is saved.
+ * Workouts whose last save failed, each as it was before that: the next save starts from there. So
+ * a save that succeeds ("saved") never leaves out an earlier change that is not stored. Not once
+ * the device was emptied `since`: what was here before is gone on purpose.
+ */
+const notSaved = new Map<string, { from: WorkoutState | null; since: number }>();
+
+/**
+ * Save a change: the workout's state and each set that changed (all of them when `before` is
+ * null), in one go and after the saves before it. A finished workout (or one reopened) is then
+ * folded into the kept prepared workouts, Today and its board. If it cannot be saved this throws,
+ * and the workout screen says so.
  */
 export function saveChange(before: WorkoutState | null, after: WorkoutState): Promise<void> {
+  const since = emptyings();
+  const id = after.sessionId;
   const saved = inTurn(async () => {
-    const left = await saveSession(after, before?.status === "finished");
-    if (left === "deleted") return;
-    const all = before === null || left === "sent";
-    const sets = all ? Object.values(after.sets) : changedSets(before, after);
-    for (const set of sets) await saveSet(after.sessionId, set);
+    const failed = notSaved.get(id);
+    const from = before && failed?.since === since ? failed.from : before;
+    try {
+      await saveWorkout(from, after, since);
+    } catch (error) {
+      notSaved.set(id, { from, since });
+      throw error;
+    }
+    notSaved.delete(id);
     // The workout is saved; a cache that could not be updated is not a failed save.
-    await foldIntoCache(before, after).catch(() => undefined);
+    await foldIntoCache(from, after).catch(() => undefined);
   });
-  // The badge says when saving on the phone failed.
   void saved.then(
     () => syncer.saved(true),
     () => syncer.saved(false),
@@ -178,11 +186,19 @@ export async function migrateLegacyWorkouts(): Promise<void> {
   }
 }
 
+/** The session as the server has it. That it has one also ends "deleted here" (marks.ts). */
+async function fetchSession(sessionId: string): Promise<SessionDetail> {
+  const deletedThen = await deletedHere();
+  const detail = await api<SessionDetail>(`/api/v1/sessions/${sessionId}`);
+  await onServerAgain([sessionId], deletedThen);
+  return detail;
+}
+
 type ServerStatus = "active" | "ended" | "unknown" | "unreachable";
 
 async function serverStatus(sessionId: string): Promise<ServerStatus> {
   try {
-    const detail = await api<{ status: string }>(`/api/v1/sessions/${sessionId}`);
+    const detail = await fetchSession(sessionId);
     return detail.status === "active" ? "active" : "ended";
   } catch (error) {
     if (error instanceof ApiErrorClass && error.status === 404) return "unknown";
@@ -329,7 +345,7 @@ export async function loadWorkout(sessionId: string): Promise<WorkoutState> {
   const local = await loadSession(sessionId);
   if (local) return local;
   const since = clearings();
-  const detail = await api<SessionDetail>(`/api/v1/sessions/${sessionId}`);
+  const detail = await fetchSession(sessionId);
   if (!detail.plan_id) throw new Error("session without a plan cannot be resumed");
   const state = restoreSession(detail, await preparedWorkout(detail.plan_id, detail.workout_id));
   // The server has it as it is: nothing to send, and nothing to count again.
@@ -344,6 +360,6 @@ export async function sessionWorkout(sessionId: string): Promise<{ id: string; n
     const { id, name } = local.prepared.session_template.workout;
     return { id, name };
   }
-  const detail = await api<SessionDetail>(`/api/v1/sessions/${sessionId}`);
+  const detail = await fetchSession(sessionId);
   return { id: detail.workout_id, name: detail.workout_name };
 }

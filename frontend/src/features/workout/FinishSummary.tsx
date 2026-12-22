@@ -35,6 +35,7 @@ import { roundedMinutes } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { currentSessionId, forgetIfSent, hasUnsynced } from "../../offline/queue";
+import { useSyncStatus } from "../../offline/useSyncStatus";
 import { syncNow } from "../../offline/sync";
 import { AllSets, type UiEvent } from "./AllSets";
 import { joinNames, lastFigures } from "./format";
@@ -322,6 +323,7 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const desktop = useMediaQuery("(min-width: 1100px)");
+  const { unsaved } = useSyncStatus();
   const summary = useQuery({
     queryKey: ["session-summary", state.sessionId, figuresKey(state)],
     queryFn: async () => {
@@ -485,6 +487,11 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
           </button>
         </div>
         <SaveChanges state={state} />
+        {unsaved && (
+          <p className="finish__line" role="alert">
+            {t("sync.unsaved")}
+          </p>
+        )}
         <div className="finish__done">
           <Button variant="primary" size="workout" block busy={leaving} onClick={() => void done()}>
             {t("summary.done")}

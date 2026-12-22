@@ -37,6 +37,7 @@ import {
   preparedIds,
   setMetaSince,
 } from "./db";
+import { onServerAgain } from "./marks";
 import { currentSessionId, inTurn, listWorkouts } from "./queue";
 import { readKeptToday } from "./upgrade";
 
@@ -146,6 +147,8 @@ export function keepToday(asked: Ask, date: string, today: Today): Promise<Today
     if (asked.clearing !== clearings()) throw new ClearedMeanwhile();
     const before = await readToday();
     if (before && isOlder(TODAY, asked)) return shownToday(before, userDate());
+    const named = [today.active_session_id, ...today.done_sessions].filter((id) => id !== null);
+    await onServerAgain(named, asked.deleted);
     // Going on here although the answer has it finished: reopened here, which the server had not
     // heard when it was asked. Any other was finished on another device, and is done.
     const reopened = (await listWorkouts())

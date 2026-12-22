@@ -5,7 +5,7 @@
 //   sessions  by id: a workout's state (reducer state without its sets) plus its sync status
 //   sets      by id: each logged set plus its sync status; indexes `synced` and `sessionId`
 //   meta      key-value: the signed-in user (no tokens), renamed ids, why a workout left
-//             this device (`left:<id>`, so an open screen saves it right), and the last answers of
+//             this device (`left:<id>`, offline/marks.ts), and the last answers of
 //             Today and its board with the finished workouts they cannot count (offline/today.ts)
 //
 // `synced` is 0 or 1 rather than a boolean because IndexedDB cannot index booleans. An item the
@@ -23,7 +23,7 @@ import type {
   WorkoutState,
 } from "../features/workout/workoutMachine";
 import { type Ask, isOlder, nowKept, unknownAsk } from "./asks";
-import { ClearedMeanwhile, clearings, deviceCleared } from "./clearings";
+import { ClearedMeanwhile, clearings, deviceEmptied } from "./clearings";
 import { readPrepared } from "./upgrade";
 
 type Me = components["schemas"]["Me"];
@@ -284,7 +284,7 @@ async function forgetAnswers(): Promise<void> {
 
 /** Forget every workout, set and cached answer on this device (sign-out, demo, deletion). */
 export async function clearOfflineData(): Promise<void> {
-  deviceCleared(); // first: an answer or a fold still under way is not written behind this
+  deviceEmptied(); // first: an answer, a save or a fold still under way is not written behind this
   const database = await db();
   const tx = database.transaction(["prepared", "sessions", "sets", "meta"], "readwrite");
   await Promise.all([

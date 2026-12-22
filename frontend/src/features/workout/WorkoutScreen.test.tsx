@@ -11,20 +11,22 @@ import { play } from "../../lib/sound/player";
 import { createAppRouter } from "../../router";
 import { fakeMe, json, stubFetch } from "../../test/render";
 import { benchWorkout, prepared, preparedItem, substitute } from "../../test/workoutFixtures";
+import { forgetSession, inTurn } from "../../offline/queue";
 import { findResumable, loadWorkout, startWorkout } from "./workoutStore";
 
 vi.mock("../../lib/sound/player", () => ({ play: vi.fn(), unlock: vi.fn() }));
 
-// A save on this phone that fails (storage full or blocked), switched on per test.
-const failing = vi.hoisted(() => ({ saves: false }));
-vi.mock("../../offline/queue", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../offline/queue")>();
-  return {
-    ...real,
-    saveSession: (...args: Parameters<typeof real.saveSession>) =>
-      failing.saves ? Promise.reject(new Error("QuotaExceededError")) : real.saveSession(...args),
-  };
-});
+/** From now on nothing can be written to these stores of this phone (storage full or blocked). */
+function storageFails(...stores: string[]) {
+  const put = IDBObjectStore.prototype.put;
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    if (stores.includes(this.name)) throw new DOMException("full", "QuotaExceededError");
+    return put.apply(this, args);
+  });
+}
 
 const SESSION = "00000000-0000-4000-8000-00000000c001";
 
@@ -54,9 +56,9 @@ async function openWorkout(workout = benchWorkout(), first = "Bench press") {
 }
 
 beforeEach(() => {
-  failing.saves = false;
   vi.mocked(play).mockClear();
 });
+afterEach(() => vi.restoreAllMocks());
 
 test("the workout is full screen and dark, with no navigation around it", async () => {
   const { container } = await openWorkout();
@@ -91,8 +93,9 @@ test("Set done plays the set sound, and a second tap in the same render logs onc
 
   expect(play).toHaveBeenCalledTimes(1);
   expect(play).toHaveBeenCalledWith("set");
-  const saved = await loadWorkout(SESSION);
-  expect(Object.keys(saved.sets)).toHaveLength(1);
+  await waitFor(async () =>
+    expect(Object.keys((await loadWorkout(SESSION)).sets)).toHaveLength(1),
+  );
 });
 
 test("Enter on the desktop is Set done", async () => {
@@ -222,12 +225,46 @@ test("Swap exercise opens the swap sheet; Cancel goes back to All sets", async (
 test("a failed save shows its message and keeps the figures", async () => {
   const user = userEvent.setup();
   await openWorkout();
-  failing.saves = true;
+  storageFails("sessions");
 
   await user.click(screen.getByRole("button", { name: "More weight" }));
 
   expect(await screen.findByText("Could not save on this phone")).toBeVisible();
   expect(screen.getByLabelText("weight")).toHaveValue("55");
+});
+
+test("a set that could not be saved says so during its rest", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+  storageFails("sets");
+
+  await user.click(screen.getByRole("button", { name: "Set done" }));
+
+  expect(await screen.findByRole("heading", { name: "Rest" })).toBeVisible();
+  expect(await screen.findByText("Could not save on this phone")).toBeVisible();
+});
+
+test("a workout that could not be saved as it finished says so on Finish", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+  await user.click(screen.getByRole("button", { name: "Set done" }));
+  await user.click(await screen.findByRole("button", { name: "Skip rest" }));
+  await user.click(await screen.findByRole("button", { name: "All sets" }));
+  storageFails("sessions");
+  await user.click(screen.getByRole("button", { name: "Skip exercise" }));
+
+  expect(await screen.findByRole("button", { name: "Done" })).toBeVisible();
+  expect(await screen.findByText("Could not save on this phone")).toBeVisible();
+});
+
+test("a workout deleted in another tab while it is open here says its sets are not saved", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+  await inTurn(() => forgetSession(SESSION)); // the other tab: the same storage
+
+  await user.click(screen.getByRole("button", { name: "Set done" }));
+
+  expect(await screen.findByText("Could not save on this phone")).toBeVisible();
 });
 
 /** The phone shows the page again `ms` after now (it slept, or the page was in the back). */

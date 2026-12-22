@@ -7,6 +7,7 @@ import {
   dropAllHealthData,
   forgetIfSent,
   forgetSession,
+  inTurn,
   loadSession,
   onQueueChange,
   pending,
@@ -15,6 +16,7 @@ import {
   saveSession,
   settleSession,
 } from "../../offline/queue";
+import { syncer } from "../../offline/sync";
 import { json, onItsWay, stubFetch } from "../../test/render";
 import { benchWorkout } from "../../test/workoutFixtures";
 import { createWorkout, currentStep, reduce, type WorkoutState } from "./workoutMachine";
@@ -308,17 +310,6 @@ describe("a set logged while a workout is let go of", () => {
     expect((await pending()).sets.map((r) => r.id)).toEqual(["set-2"]);
   });
 
-  test("between saving the workout and saving its set: both are kept", async () => {
-    const state = await sentWorkout();
-    // The first change a save makes is the workout's own record; its set comes after.
-    const forgetting = atNextChange(() => forgetIfSent(SESSION));
-    await saveChange(state, second(state));
-    await forgetting;
-
-    expect(Object.keys((await loadSession(SESSION))?.sets ?? {})).toEqual(["set-1", "set-2"]);
-    expect((await pending()).sets.map((r) => r.id)).toEqual(["set-2"]);
-  });
-
   test("just after it: the set is stored with its workout and the sets before it", async () => {
     const state = await sentWorkout();
     await Promise.all([forgetIfSent(SESSION), saveChange(state, second(state))]);
@@ -369,8 +360,9 @@ describe("a workout let go of while its screen is open", () => {
     const state = await sentWorkout();
     await forgetSession(SESSION);
     await forgetIfSent(SESSION); // Today had listed it before, and tidies up after
-    await saveChange(state, second(state));
+    await expect(saveChange(state, second(state))).rejects.toThrow(); // and it is not called saved
 
+    expect(syncer.status().unsaved).toBe(true);
     expect(await loadSession(SESSION)).toBeNull();
     expect(await counts()).toEqual({ pending: 0, failed: 0 });
   });
@@ -379,7 +371,7 @@ describe("a workout let go of while its screen is open", () => {
     const state = await sentWorkout();
     await renameSession(SESSION, "s-new");
     await forgetSession("s-new");
-    await saveChange(state, second(state)); // the screen still says SESSION
+    await expect(saveChange(state, second(state))).rejects.toThrow(); // it still says SESSION
 
     expect(await (await db()).count("sessions")).toBe(0);
     expect(await (await db()).count("sets")).toBe(0);
@@ -391,6 +383,183 @@ describe("a workout let go of while its screen is open", () => {
     await saveChange(state, second(state));
 
     expect(await (await db()).getAllKeys("sets")).toEqual(["set-2"]);
+  });
+});
+
+describe("a workout deleted here that another device created again", () => {
+  /** As GET /sessions/{id} has it: these sets of the bench press logged. */
+  const onServer = (state: WorkoutState, count: number) => ({
+    ...detail,
+    status: "active",
+    ended_at: null,
+    client_updated_at: new Date(state.sessionUpdatedAt).toISOString(),
+    sets: Array.from({ length: count }, (_, i) => ({
+      id: `set-${i + 1}`,
+      session_id: SESSION,
+      item_id: "i-bench",
+      section_id: "s-main",
+      exercise_slug: "bench_press",
+      set_index: i,
+      kind: "working",
+      side: null,
+      weight_kg: "52.500",
+      reps: 8,
+      duration_s: null,
+      distance_m: null,
+      pain: null,
+      note: null,
+      rest_taken_s: 60,
+      started_at: new Date(T0 + (i + 1) * 60_000).toISOString(),
+      completed_at: new Date(T0 + (i + 1) * 60_000).toISOString(),
+      deleted: false,
+      client_updated_at: new Date(T0 + (i + 1) * 60_000).toISOString(),
+    })),
+  });
+
+  test("resumed here, the next set is saved and waits to be sent", async () => {
+    const state = await sentWorkout();
+    await forgetSession(SESSION);
+    stubFetch({
+      [`GET /api/v1/sessions/${SESSION}`]: () => json(onServer(state, 1)),
+      "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+    });
+
+    const opened = await loadWorkout(SESSION);
+    await saveChange(null, opened); // as the screen does when it opens
+    await saveChange(opened, second(opened));
+
+    expect(Object.keys((await loadSession(SESSION))!.sets)).toEqual(["set-1", "set-2"]);
+    expect((await pending()).sets.map((r) => r.id)).toContain("set-2");
+  });
+
+  test("also when it opens as finished, which the server does not have yet", async () => {
+    const state = await sentWorkout();
+    await forgetSession(SESSION);
+    await saveChange(state, second(state)).catch(() => undefined); // refused: it was deleted
+    stubFetch({
+      [`GET /api/v1/sessions/${SESSION}`]: () => json(onServer(state, 3)), // every set of the plan
+      "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+    });
+
+    const opened = await loadWorkout(SESSION);
+    expect(opened.status).toBe("finished");
+    await saveChange(null, opened);
+
+    expect((await loadSession(SESSION))?.sets).toEqual(opened.sets);
+  });
+
+  test("an answer asked for before the delete does not bring it back", async () => {
+    const state = await sentWorkout();
+    const store = await db();
+    await store.clear("sessions"); // it is only on the server, and on its way here
+    await store.clear("sets");
+    const late = onItsWay(onServer(state, 1));
+    stubFetch({
+      [`GET /api/v1/sessions/${SESSION}`]: late.answer,
+      "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+    });
+    const loading = loadWorkout(SESSION).catch(() => null);
+    await late.asked;
+    await forgetSession(SESSION);
+    late.arrive();
+    await loading;
+
+    expect(await loadSession(SESSION)).toBeNull();
+    await expect(saveChange(state, second(state))).rejects.toThrow();
+  });
+});
+
+describe("a save is whole or not at all", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A job the saves asked for from now on wait behind; `go` ends it. */
+  function busyTurn() {
+    let go!: () => void;
+    void inTurn(() => new Promise<void>((resolve) => (go = resolve)));
+    return () => go();
+  }
+
+  test("the workout and its set are stored at once", async () => {
+    const state = await sentWorkout();
+    const stored = atNextChange(async () => {
+      expect(await (await db()).getAllKeys("sets")).toEqual(["set-1", "set-2"]);
+    });
+    await saveChange(state, second(state));
+    await stored;
+  });
+
+  test("the device cleared during a save: nothing of it stays", async () => {
+    const state = await sentWorkout();
+    const clearing = atNextChange(() => clearOfflineData());
+    await saveChange(state, second(state)).catch(() => undefined);
+    await clearing;
+
+    expect(await (await db()).count("sessions")).toBe(0);
+    expect(await (await db()).count("sets")).toBe(0);
+  });
+
+  test("the device cleared while a save waits its turn: it is refused", async () => {
+    const state = await sentWorkout();
+    await vi.waitFor(() => expect(syncer.status().unsaved).toBe(false));
+    const go = busyTurn();
+    await Promise.resolve();
+    const saving = saveChange(state, second(state));
+    await clearOfflineData();
+    go();
+
+    await expect(saving).rejects.toThrow();
+    expect(await (await db()).count("sessions")).toBe(0);
+    expect(await (await db()).count("sets")).toBe(0);
+  });
+
+  test("health consent withdrawn while a save waits its turn: the set is saved", async () => {
+    const state = await sentWorkout();
+    const go = busyTurn();
+    await Promise.resolve();
+    const saving = saveChange(state, second(state));
+    await dropAllHealthData();
+    go();
+    await saving;
+
+    expect(Object.keys((await loadSession(SESSION))!.sets)).toEqual(["set-1", "set-2"]);
+  });
+
+  test("a save that failed before the device was cleared does not come back after it", async () => {
+    const state = await sentWorkout();
+    const next = second(state);
+    const full = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    await saveChange(state, next).catch(() => undefined);
+    full.mockRestore();
+    await clearOfflineData();
+    await saveChange(next, reduce(next, { type: "REST_ADD_30" }, T0 + 130_000));
+
+    expect(await (await db()).count("sets")).toBe(0);
+  });
+
+  test("a set that cannot be stored leaves the workout as it was, and goes with the next save", async () => {
+    const state = await sentWorkout();
+    const before = await loadSession(SESSION);
+    const skipped = reduce(state, { type: "SKIP_ITEM", itemId: "i-none" }, T0 + 90_000);
+    const logged = reduce(skipped, { type: "ADD_SET", setKey: "extra" }, T0 + 100_000);
+    const failing = second(logged);
+    const put = IDBObjectStore.prototype.put;
+    const full = vi.spyOn(IDBObjectStore.prototype, "put");
+    full.mockImplementation(function (this: IDBObjectStore, ...args) {
+      if (this.name === "sets") throw new DOMException("full", "QuotaExceededError");
+      return put.apply(this, args);
+    });
+
+    await expect(saveChange(state, failing)).rejects.toThrow("full");
+    expect(await loadSession(SESSION)).toEqual(before);
+    expect(syncer.status().unsaved).toBe(true);
+
+    full.mockRestore();
+    // Not one of its own changes, but saying "saved" now would hide that the set is missing.
+    await saveChange(failing, reduce(failing, { type: "REST_ADD_30" }, T0 + 130_000));
+    expect(Object.keys((await loadSession(SESSION))!.sets)).toEqual(["set-1", "set-2"]);
+    expect(syncer.status().unsaved).toBe(false);
   });
 });
 

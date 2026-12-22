@@ -11,12 +11,14 @@
 // screen still holds the old id, so `renamed:<old>` in `meta` points to the new one and every
 // save and load goes through it.
 import {
+  changedSets,
   type LoggedSet,
   settleLoaded,
   type WorkoutState,
 } from "../features/workout/workoutMachine";
-import { ClearedMeanwhile, clearings, deviceCleared } from "./clearings";
-import { db, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
+import { ClearedMeanwhile, clearings, deviceCleared, emptyings } from "./clearings";
+import { db, type OfflineDB, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
+import { clearMark, type Mark, readMark, WorkoutDeleted, writeMark } from "./marks";
 import { readSet, readWorkout } from "./upgrade";
 
 type Listener = () => void;
@@ -48,10 +50,6 @@ export function inTurn<T>(job: () => Promise<T>): Promise<T> {
 
 const aliasKey = (id: string) => `renamed:${id}`;
 
-/** Why a workout is no longer on this device: the server has it, or the user deleted it. */
-type Left = "sent" | "deleted";
-const leftKey = (id: string) => `left:${id}`;
-
 type MetaStore = { get(key: string): Promise<unknown> };
 
 async function currentId(meta: MetaStore, id: string): Promise<string> {
@@ -76,17 +74,17 @@ function withoutSets(state: WorkoutState): StoredWorkout {
 const finishedThere = (record: SessionRecord): boolean =>
   record.finishedThere ?? (record.synced === 1 && record.state.status === "finished");
 
-/**
- * Save the workout's state (not its sets: see `saveSet`). `reopens`: this change reopens it after
- * it was finished here. Returns why the workout had left this device, null if it had not (or that
- * is not known). One the user deleted is not saved.
- */
-export async function saveSession(state: WorkoutState, reopens = false): Promise<Left | null> {
-  const tx = (await db()).transaction(["sessions", "meta"], "readwrite");
+const saving = (database: OfflineDB) =>
+  database.transaction(["sessions", "sets", "meta"], "readwrite");
+type Saving = ReturnType<typeof saving>;
+
+/** Write the workout's state, without its sets; returns why it had left this device, if it had. */
+async function putSession(tx: Saving, state: WorkoutState, reopens: boolean) {
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, state.sessionId);
-  const left = ((await meta.get(leftKey(id))) as Left | undefined) ?? null;
-  if (left === "deleted") return left;
+  const mark = await readMark(meta, id);
+  if (mark === "deleted") throw new WorkoutDeleted();
+  if (mark) await clearMark(meta, id);
   const lastSetId = state.lastSetId && (await currentId(meta, state.lastSetId));
   const restSetId = state.restSetId && (await currentId(meta, state.restSetId));
   const rewardedSetId = state.rewardedSetId && (await currentId(meta, state.rewardedSetId));
@@ -106,10 +104,67 @@ export async function saveSession(state: WorkoutState, reopens = false): Promise
     finishedThere: old ? finishedThere(old) : false,
     reopened: state.status === "active" && (reopens || old?.reopened === true),
   });
-  await tx.done;
-  changed();
-  return old ? null : left;
+  return mark;
 }
+
+/** Write one logged set; pending until the server has this version. */
+async function putSet(tx: Saving, sessionId: string, set: LoggedSet): Promise<void> {
+  const meta = tx.objectStore("meta");
+  const id = await currentId(meta, set.id);
+  const session = await currentId(meta, sessionId);
+  const old = await tx.objectStore("sets").get(id);
+  const same = old?.set.updatedAt === set.updatedAt && old.sessionId === session;
+  await tx
+    .objectStore("sets")
+    .put({ id, sessionId: session, set: { ...set, id }, ...keepStatus(old, same) });
+}
+
+/** Run `write` in one transaction: all of it is stored, or none and this throws. */
+async function save(write: (tx: Saving) => Promise<void>, since = emptyings()): Promise<void> {
+  const database = await db();
+  if (since !== emptyings()) throw new ClearedMeanwhile();
+  const tx = saving(database);
+  try {
+    await write(tx);
+    await tx.done;
+  } catch (error) {
+    tx.done.catch(() => undefined); // the error itself is thrown below
+    try {
+      tx.abort();
+    } catch {
+      // The browser has undone it already.
+    }
+    throw error;
+  }
+  changed();
+}
+
+/**
+ * Save a workout with the sets that changed since `before` (all of them if that is null, or if the
+ * phone had let go of it). Refused if the user deleted it (marks.ts), or if the device was emptied
+ * `since` the save was asked for: it may be another person's by now.
+ */
+export function saveWorkout(
+  before: WorkoutState | null,
+  after: WorkoutState,
+  since: number,
+): Promise<void> {
+  return save(async (tx) => {
+    // Reopened: this change makes it active again after it was finished here.
+    const mark = await putSession(tx, after, before?.status === "finished");
+    const all = before === null || mark === "sent";
+    for (const set of all ? Object.values(after.sets) : changedSets(before, after)) {
+      await putSet(tx, after.sessionId, set);
+    }
+  }, since);
+}
+
+/** The workout's state alone, or one set alone. The app saves both at once (`saveWorkout`); the
+ * tests of the queue and the sync put single records in place with these. */
+export const saveSession = (state: WorkoutState): Promise<void> =>
+  save(async (tx) => void (await putSession(tx, state, false)));
+export const saveSet = (sessionId: string, set: LoggedSet): Promise<void> =>
+  save((tx) => putSet(tx, sessionId, set));
 
 /**
  * Save a workout that only reads as finished (an older version's "all done", `settleLoaded`) as
@@ -133,32 +188,20 @@ export async function saveUpgraded(sessionId: string): Promise<void> {
   changed();
 }
 
-/** Save one logged set of a session; pending until the server has this version. */
-export async function saveSet(sessionId: string, set: LoggedSet): Promise<void> {
-  const tx = (await db()).transaction(["sets", "meta"], "readwrite");
-  const meta = tx.objectStore("meta");
-  const id = await currentId(meta, set.id);
-  const session = await currentId(meta, sessionId);
-  const old = await tx.objectStore("sets").get(id);
-  const same = old?.set.updatedAt === set.updatedAt && old.sessionId === session;
-  await tx
-    .objectStore("sets")
-    .put({ id, sessionId: session, set: { ...set, id }, ...keepStatus(old, same) });
-  await tx.done;
-  changed();
-}
-
 /**
  * Keep a workout just read from the server: it is synced. One already here is left alone. Not if
- * the device was cleared `since` it was asked for: it may be the previous person's.
+ * the device was cleared `since` it was asked for (it may be the previous person's), nor if the
+ * user deleted the workout meanwhile.
  */
 export async function saveFetched(since: number, state: WorkoutState): Promise<void> {
   const database = await db();
   if (since !== clearings()) throw new ClearedMeanwhile();
-  const tx = database.transaction(["sessions", "sets"], "readwrite");
-  if (!(await tx.objectStore("sessions").get(state.sessionId))) {
+  const tx = saving(database);
+  const { sessionId } = state;
+  const mark = await readMark(tx.objectStore("meta"), sessionId);
+  if (mark !== "deleted" && !(await tx.objectStore("sessions").get(sessionId))) {
     const status = { synced: 1, failed: null, renamed: false } as const;
-    const { sessionId } = state;
+    if (mark) await clearMark(tx.objectStore("meta"), sessionId);
     await tx.objectStore("sessions").put({ id: sessionId, state: withoutSets(state), ...status });
     for (const set of Object.values(state.sets)) {
       await tx.objectStore("sets").put({ id: set.id, sessionId, set, ...status });
@@ -279,12 +322,11 @@ export async function currentSessionId(sessionId: string): Promise<string> {
 }
 
 /**
- * Drop a workout and its sets from this device, and note why: its screen may still be open and
- * save again (`saveSession`). "sent": not if any of it is unsent. That is read in the transaction
- * that deletes, so nothing can be saved in between; it waits for nothing but its own requests, or
- * it would close early.
+ * Drop a workout and its sets from this device, and mark why (marks.ts). "sent": not if any of it
+ * is unsent. That is read in the transaction that deletes, so nothing can be saved in between; it
+ * waits for nothing but its own requests, or it would close early.
  */
-async function drop(sessionId: string, why: Left): Promise<void> {
+async function drop(sessionId: string, why: Mark): Promise<void> {
   const tx = (await db()).transaction(["sessions", "sets", "meta"], "readwrite");
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, sessionId);
@@ -293,15 +335,15 @@ async function drop(sessionId: string, why: Left): Promise<void> {
   if (why === "sent" && (session?.synced === 0 || sets.some((s) => s.synced === 0))) return;
   await tx.objectStore("sessions").delete(id);
   for (const set of sets) await tx.objectStore("sets").delete(set.id);
-  // Not here any more: what was noted when it left stands.
-  if (session || why === "deleted") await meta.put(why, leftKey(id));
+  // Not here any more: the mark from when it left stands.
+  if (session || why === "deleted") await writeMark(meta, id, why);
   // The `renamed:` pointers to a sent workout stay: saved again under an old id, it would be
   // another workout. To a deleted one there is nothing left to point at.
   if (why === "deleted") {
     const gone = new Set<unknown>([id, ...sets.map((s) => s.id)]);
     for await (const cursor of meta.iterate(IDBKeyRange.bound("renamed:", "renamed:\uffff"))) {
       if (!gone.has(cursor.value)) continue;
-      if (cursor.value === id) await meta.put(why, leftKey(cursor.key.slice("renamed:".length)));
+      if (cursor.value === id) await writeMark(meta, cursor.key.slice("renamed:".length), why);
       await cursor.delete();
     }
   }
@@ -311,14 +353,14 @@ async function drop(sessionId: string, why: Left): Promise<void> {
 
 /**
  * The user deleted this workout: drop it, whatever of it was not sent. Call it in turn (it does
- * not wait for one itself), so that it never lands inside a save.
+ * not wait for one itself), together with taking it out of the kept answers.
  */
 export const forgetSession = (sessionId: string): Promise<void> => drop(sessionId, "deleted");
 
 /**
  * Tidy a workout away once the server has it, or deleted it. With anything unsent (waiting or
  * refused) it stays, whatever the caller read before: a set may have been logged since. In turn,
- * as a change is saved in steps, the workout first and then its sets.
+ * so that it sees every change asked for before it.
  */
 export const forgetIfSent = (sessionId: string): Promise<void> =>
   inTurn(() => drop(sessionId, "sent"));

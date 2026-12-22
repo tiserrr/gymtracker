@@ -27,7 +27,7 @@ import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../test/workoutFixtures";
 import { db, getMeta, rememberUser, setMeta } from "./db";
 import keptToday from "./kept/today.json";
-import { currentSessionId, inTurn, settleSession, settleSet } from "./queue";
+import { currentSessionId, forgetSession, inTurn, settleSession, settleSet } from "./queue";
 import { onSynced, syncNow } from "./sync";
 import { refreshShown } from "./today";
 
@@ -889,4 +889,35 @@ test("a prepared workout asked before a newer one, but received after it, is not
   noSignal();
   reopen();
   expect((await preparedWorkout(PLAN, "w-a")).totals!.workouts).toBe(44);
+});
+
+test("a workout deleted here that Today names as active again can be saved again", async () => {
+  await openToday();
+  let state = createWorkout({ sessionId: "s-1", planId: PLAN, prepared: answer });
+  state = reduce(state, { type: "START" }, NOW);
+  await saveChange(null, state);
+  await inTurn(() => forgetSession("s-1"));
+  await expect(saveChange(null, state)).rejects.toThrow();
+
+  server({ today: { ...today, active_session_id: "s-1" } }); // the tablet created it again
+  await askToday();
+
+  await saveChange(null, state);
+  expect(await (await db()).getAllKeys("sessions")).toEqual(["s-1"]);
+});
+
+test("a Today asked for before the delete does not undo it", async () => {
+  await openToday();
+  let state = createWorkout({ sessionId: "s-1", planId: PLAN, prepared: answer });
+  state = reduce(state, { type: "START" }, NOW);
+  await saveChange(null, state);
+  const late = onItsWay({ ...today, active_session_id: "s-1" });
+  stubFetch({ "GET /api/v1/today": late.answer });
+  const asking = askToday();
+  await late.asked;
+  await inTurn(() => forgetSession("s-1"));
+  late.arrive();
+  await asking;
+
+  await expect(saveChange(null, state)).rejects.toThrow();
 });

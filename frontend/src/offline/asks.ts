@@ -10,6 +10,7 @@
 //             withdrawn): the answer may be another person's, or carry pain, and is dropped.
 import { foldedIds, getMeta } from "./db";
 import { clearings } from "./clearings";
+import { deletedHere } from "./marks";
 import { listWorkouts } from "./queue";
 import type { KeptBoard, KeptToday } from "./today";
 
@@ -23,6 +24,8 @@ export interface Ask {
   sent: ReadonlySet<string>;
   /** Workouts reopened here that the server still had as finished (`listWorkouts`). */
   reopened: ReadonlySet<string>;
+  /** Workouts deleted here by then: an answer that has one shows it is there again (marks.ts). */
+  deleted: ReadonlySet<string>;
 }
 
 let asked = 0;
@@ -32,10 +35,11 @@ export async function ask(): Promise<Ask> {
   const mine = { order: ++asked, at: Date.now(), clearing: clearings() };
   // The kept answers first: a workout sent and let go of between the two reads is then still
   // known here, never the other way round.
-  const [today, board, inPrepared] = await Promise.all([
+  const [today, board, inPrepared, deleted] = await Promise.all([
     getMeta<Partial<KeptToday>>("today"),
     getMeta<KeptBoard>("board"),
     foldedIds(),
+    deletedHere(),
   ]);
   const here = await listWorkouts();
   // Counted here in a kept answer, but no longer on this phone: it was let go of once sent.
@@ -52,6 +56,7 @@ export async function ask(): Promise<Ask> {
     ...mine,
     sent: new Set([...idsOf(finished), ...counted.filter((id) => !ids.has(id))]),
     reopened: new Set(idsOf(here.filter((w) => w.reopened))),
+    deleted,
   };
 }
 
@@ -64,6 +69,7 @@ export function unknownAsk(): Ask {
     clearing: clearings(),
     sent: nothing,
     reopened: nothing,
+    deleted: nothing,
   };
 }
 

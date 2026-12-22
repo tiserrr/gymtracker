@@ -92,6 +92,8 @@ export async function startDemo(): Promise<Me> {
 async function forgetEverything(): Promise<void> {
   syncer.reset();
   await clearOfflineData();
+  // A save still waiting was refused just now: nothing of the next person's is unsaved.
+  await inTurn(async () => syncer.saved(true));
   const client = getQueryClient();
   client.clear();
   forgetPlanQueues(client);
@@ -418,11 +420,14 @@ export async function deleteSession(sessionId: string): Promise<void> {
   const id = await currentSessionId(sessionId); // the sync may have given it a new one
   await deleteOnServer(`/api/v1/sessions/${id}`);
   outdateAsks();
-  // In one turn, so that no save lands in between or is cut in two.
+  const { unsaved } = syncer.status();
+  // In one turn: a save in between would count it again.
   await inTurn(async () => {
     await unfold(id, "deleted"); // stop counting it, as far as they can
     await forgetSession(id);
   });
+  // A change to it asked for meanwhile was refused: not "unsaved", the user deleted it.
+  await inTurn(async () => syncer.saved(!unsaved));
   const client = getQueryClient();
   // Today cannot say what this day is without the workout: ask now, not when Today opens. Nobody
   // has to wait for it here.

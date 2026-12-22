@@ -10,6 +10,17 @@ export function deviceCleared(): void {
   count += 1;
 }
 
+let emptied = 0;
+
+/** How often everything went, workouts too (withdrawn health consent keeps those). */
+export const emptyings = () => emptied;
+
+/** As `deviceCleared`, before the workouts go as well. */
+export function deviceEmptied(): void {
+  emptied += 1;
+  deviceCleared();
+}
+
 export class ClearedMeanwhile extends Error {
   constructor() {
     super("cleared_meanwhile");

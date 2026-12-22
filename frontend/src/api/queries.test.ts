@@ -5,6 +5,7 @@ import { createWorkout, reduce } from "../features/workout/workoutMachine";
 import { saveChange } from "../features/workout/workoutStore";
 import { cachedPrepared, cachePrepared, db, rememberedUser, setMeta, rememberUser } from "../offline/db";
 import { counts, inTurn, loadSession, saveSession, saveSet } from "../offline/queue";
+import { syncer } from "../offline/sync";
 import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
 import { ApiErrorClass, ME_KEY, setQueryClient } from "./client";
@@ -325,27 +326,57 @@ test("a workout the user deletes goes with a set logged while the server is aske
   expect(await counts()).toEqual({ pending: 0, failed: 0 });
 });
 
-test("a set saved just as the user's delete ends leaves nothing behind", async () => {
+/** A job the storage is busy with; `go` ends it. What is asked for meanwhile waits behind it. */
+async function busyTurn() {
+  let go!: () => void;
+  const busy = new Promise<void>((resolve) => (go = resolve));
+  void inTurn(() => busy);
+  return go;
+}
+const aMoment = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+test("a save just behind the user's delete is neither stored nor counted, and not called unsaved", async () => {
+  await rememberUser(fakeMe);
+  await cachePrepared("plan-1", "w-a", benchWorkout());
   let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
+  state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
   await saveChange(null, state);
   stubFetch({
     "GET /api/v1/auth/me": () => json(fakeMe),
-    "POST /api/v1/sync": () => json({ accepted_ids: ["s-1"], rejected: [] }),
+    "POST /api/v1/sync": () => json({ accepted_ids: ["s-1", "set-1"], rejected: [] }),
     "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
   });
 
-  // The delete reaches this phone's storage behind another job, and the save behind the delete.
-  let go!: () => void;
-  const busy = inTurn(() => new Promise<void>((resolve) => (go = resolve)));
+  const go = await busyTurn();
   const deleting = deleteSession("s-1");
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  const saving = saveChange(state, reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000));
+  await aMoment(); // the delete now waits for its turn
+  const finished = reduce(state, { type: "FINISH" }, T0 + 60_000);
+  const saving = saveChange(state, finished).catch(() => undefined);
   go();
-  await Promise.all([busy, deleting, saving]);
+  await Promise.all([deleting, saving]);
 
   expect(await (await db()).getAllKeys("sessions")).toEqual([]);
   expect(await (await db()).getAllKeys("sets")).toEqual([]);
+  expect((await cachedPrepared("plan-1", "w-a"))!.totals!.workouts).toBe(0);
+  expect(syncer.status().unsaved).toBe(false); // the user deleted it
+});
+
+test("a save still waiting when the user signs out is dropped without a word", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  stubFetch({ "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }) });
+
+  const go = await busyTurn();
+  const saving = saveChange(null, state).catch(() => undefined);
+  const leaving = signOut();
+  await aMoment();
+  go();
+  await Promise.all([saving, leaving]);
+
+  expect(await everythingStored()).toBe("[[],[],[],[]]");
+  expect(syncer.status().unsaved).toBe(false); // the next person has nothing unsaved
 });
 
 test("a deleted workout no longer counts in the kept prepared workouts", async () => {
