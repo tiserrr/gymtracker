@@ -7,17 +7,11 @@ import {
   rememberedUser,
   rememberUser,
 } from "../offline/db";
-import {
-  currentSessionId,
-  dropAllHealthData,
-  forgetSession,
-  hasUnsynced,
-  inTurn,
-  unsynced,
-} from "../offline/queue";
+import { dropAllHealthData, inTurn, startDelete, unsynced } from "../offline/queue";
 import { type Ask, ask, outdateAsks } from "../offline/asks";
-import { syncer, TRAINING_KEYS } from "../offline/sync";
-import { clearUnsaved } from "../offline/unsaved";
+import { beingDeleted } from "../offline/marks";
+import { sendDelete, syncer } from "../offline/sync";
+import { holdBack } from "../offline/unsaved";
 import {
   BOARD_KEY,
   type Chosen,
@@ -25,7 +19,7 @@ import {
   keepToday,
   keptBoard,
   keptToday,
-  unfold,
+  refreshShown,
   userDate,
 } from "../offline/today";
 import { forgetPlanQueues } from "./planQueues";
@@ -397,9 +391,18 @@ export const trainedExercisesQuery = queryOptions({
 export const overviewQuery = (weeks = 8) =>
   queryOptions({
     queryKey: ["progress", "overview", weeks],
-    queryFn: () => api<Overview>(`/api/v1/progress/overview?weeks=${weeks}`),
+    queryFn: async () => {
+      const overview = await api<Overview>(`/api/v1/progress/overview?weeks=${weeks}`);
+      return withoutRecent(overview, await beingDeleted());
+    },
     staleTime: 60_000,
   });
+
+/** The latest workouts without those being deleted, which the server may still list. */
+const withoutRecent = (overview: Overview, leaving: ReadonlySet<string>): Overview => ({
+  ...overview,
+  recent_sessions: overview.recent_sessions.filter(({ id }) => !leaving.has(id)),
+});
 
 /** A DELETE where "not found" is fine: it was already deleted, say on another device. */
 async function deleteOnServer(path: string): Promise<void> {
@@ -410,32 +413,31 @@ async function deleteOnServer(path: string): Promise<void> {
   }
 }
 
+/** How long the user waits for the server's answer to a delete, on weak signal. */
+const DELETE_PATIENCE_MS = 5_000;
+
 /**
- * Delete a workout and its sets, on the server and on this device. Anything of it still waiting
- * is sent first: a late sync would otherwise create the workout again.
+ * Delete a workout and its sets, on the server and on this device; also without signal. From here
+ * on it is on this phone no more, and the DELETE is sent until the server answers it (the states
+ * are in offline/marks.ts). Throws only if the server refuses, and then the workout is as it was,
+ * or if this phone could not note the delete.
  */
 export async function deleteSession(sessionId: string): Promise<void> {
-  if (await hasUnsynced(sessionId)) await syncer.syncNow();
-  const id = await currentSessionId(sessionId); // the sync may have given it a new one
-  await deleteOnServer(`/api/v1/sessions/${id}`);
-  outdateAsks();
-  // In one turn: a save in between would count it again.
-  await inTurn(async () => {
-    await unfold(id, "deleted"); // stop counting it, as far as they can
-    await forgetSession(id);
-  });
-  // Nothing of it is "unsaved" any more, nor a change asked for meanwhile, refused just now.
-  await inTurn(async () => clearUnsaved(sessionId, id));
   const client = getQueryClient();
-  // Today cannot say what this day is without the workout: ask now, not when Today opens. Nobody
-  // has to wait for it here.
-  void client.invalidateQueries({ queryKey: todayQuery.queryKey, refetchType: "all" });
-  // "Last time", suggestions, and progress are all computed from it as well.
-  await Promise.all(
-    [...TRAINING_KEYS, ["local-workout"]]
-      .filter(([key]) => key !== todayQuery.queryKey[0])
-      .map((queryKey) => client.invalidateQueries({ queryKey })),
+  const ids = await inTurn(async () => {
+    const all = await startDelete(sessionId, client.getQueryData<Me | null>(ME_KEY)?.id);
+    holdBack(all);
+    outdateAsks(); // an answer on its way may still count it
+    return all;
+  });
+  // It is deleted; what is on screen catching up is not part of that.
+  await refreshShown().catch(() => undefined);
+  void client.invalidateQueries({ queryKey: ["local-workout"] });
+  client.setQueriesData<Overview>({ queryKey: ["progress", "overview"] }, (overview) =>
+    overview && withoutRecent(overview, new Set(ids)),
   );
+  const answer = await sendDelete(ids[0]!, DELETE_PATIENCE_MS);
+  if (answer === "refused") throw new Error("delete_refused");
 }
 
 // ---- Settings

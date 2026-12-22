@@ -9,10 +9,11 @@ import { App } from "../../App";
 import { setQueryClient } from "../../api/client";
 import { play } from "../../lib/sound/player";
 import { createAppRouter } from "../../router";
+import { userDeleted } from "../../test/deletes";
 import { fakeMe, json, stubFetch } from "../../test/render";
 import { benchWorkout, prepared, preparedItem, substitute } from "../../test/workoutFixtures";
 import { db } from "../../offline/db";
-import { forgetSession, inTurn, loadSession } from "../../offline/queue";
+import { inTurn, loadSession } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
 import { findResumable, loadWorkout, startWorkout } from "./workoutStore";
 
@@ -263,7 +264,7 @@ test("a workout that could not be saved as it finished says so on Finish", async
 test("a workout deleted in another tab while it is open here says its sets are not saved", async () => {
   const user = userEvent.setup();
   await openWorkout();
-  await inTurn(() => forgetSession(SESSION)); // the other tab: the same storage
+  await inTurn(() => userDeleted(SESSION)); // the other tab: the same storage
 
   await user.click(screen.getByRole("button", { name: "Set done" }));
 
@@ -410,7 +411,7 @@ describe("leaving with changes this phone could not store", () => {
   test("deleted in another tab: it can be left, and nothing asks for it afterwards", async () => {
     const user = userEvent.setup();
     const { router } = await openWorkout();
-    await inTurn(() => forgetSession(SESSION));
+    await inTurn(() => userDeleted(SESSION));
     await user.click(screen.getByRole("button", { name: "Set done" }));
     expect(await screen.findByText(NOT_SAVED)).toBeVisible();
 

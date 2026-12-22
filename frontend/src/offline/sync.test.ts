@@ -9,10 +9,11 @@ import {
   type WorkoutState,
 } from "../features/workout/workoutMachine";
 import { findResumable, saveChange } from "../features/workout/workoutStore";
-import { json, onItsWay, stubFetch } from "../test/render";
+import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
-import { db } from "./db";
-import { counts, loadSession, pending, saveSession, saveSet } from "./queue";
+import { db, rememberUser } from "./db";
+import { countDeletes } from "./marks";
+import { counts, loadSession, pending, saveSession, saveSet, startDelete } from "./queue";
 import {
   BACKOFF_MAX_MS,
   createSyncer,
@@ -135,6 +136,7 @@ function syncerFor(server: ReturnType<typeof fakeServer>, timers = fakeTimers())
   let n = 0;
   const deps: SyncDeps = {
     send: (body) => server.send(body),
+    remove: async () => undefined,
     setTimer: timers.set,
     clearTimer: timers.clear,
     random: () => 0.5, // the middle of the jitter range: exactly the nominal delay
@@ -500,6 +502,7 @@ test("a sync asked for while a run is finishing is not lost", async () => {
   const timers = fakeTimers();
   const syncer = createSyncer({
     send: (body) => server.send(body),
+    remove: async () => undefined,
     setTimer: timers.set,
     clearTimer: timers.clear,
     random: () => 0.5,
@@ -541,6 +544,78 @@ test("the network back while a send is failing: it tries again at once, not afte
   expect(timers.waiting()).toBeUndefined();
 });
 
+// ---- Deletes (all of what the user sees of them: deletes.test.ts)
+
+describe("a delete", () => {
+  afterEach(() => vi.useRealTimers());
+
+  async function deleting(remove: () => Promise<void>) {
+    vi.useFakeTimers({ toFake: ["Date"], now: T0 });
+    const timers = fakeTimers();
+    const asked: string[] = [];
+    const syncer = createSyncer({
+      send: (body) => fakeServer().send(body),
+      remove: (id) => {
+        asked.push(id);
+        return remove();
+      },
+      ready: async () => fakeMe.id,
+      setTimer: timers.set,
+      clearTimer: timers.clear,
+      random: () => 0.5,
+      newId: () => "new",
+    });
+    await rememberUser(fakeMe as never);
+    await queueWorkout(workout(1));
+    await startDelete("s-1");
+    return { syncer, timers, asked };
+  }
+
+  test("without a definite answer waits as long as a sync that failed", async () => {
+    const { syncer, timers, asked } = await deleting(async () => {
+      throw new ApiErrorClass("busy", 429);
+    });
+    const delays: (number | undefined)[] = [];
+    for (let i = 0; i < 4; i++) {
+      expect(await syncer.syncNow()).toEqual({ reached: false, pending: 1, failed: 0 });
+      delays.push(timers.waiting());
+    }
+    expect(delays).toEqual([2_000, 4_000, 8_000, 16_000]);
+    expect(asked).toHaveLength(4);
+  });
+
+  test("of something unsent is sent once more after a minute, without being asked", async () => {
+    const { syncer, timers, asked } = await deleting(async () => undefined);
+    expect(await syncer.syncNow()).toEqual({ reached: true, pending: 0, failed: 0 });
+    expect(timers.waiting()).toBe(POLL_MS);
+
+    await syncer.syncNow();
+    expect(asked).toHaveLength(1); // not yet
+    vi.setSystemTime(T0 + 61_000);
+    await syncer.syncNow();
+    expect(asked).toHaveLength(2);
+    expect(timers.waiting()).toBeUndefined();
+  });
+
+  test.each([undefined, "someone-else"])("is not sent while %s is signed in", async (user) => {
+    const { syncer, asked } = await deleting(async () => undefined);
+    const theirs = createSyncer({
+      send: (body) => fakeServer().send(body),
+      remove: async (id) => void asked.push(id),
+      ...(user && { ready: async () => user }),
+      setTimer: () => 0,
+      clearTimer: () => undefined,
+      random: () => 0.5,
+      newId: () => "new",
+    });
+    await theirs.syncNow();
+    expect(asked).toEqual([]);
+    expect(await countDeletes()).toBe(1);
+    await syncer.syncNow();
+    expect(asked).toEqual(["s-1"]);
+  });
+});
+
 // ---- After a sync (plan 2 Task 5)
 
 test("a sync that sent a finished or fixed workout calls synced; an active one not", async () => {
@@ -549,6 +624,7 @@ test("a sync that sent a finished or fixed workout calls synced; an active one n
   const timers = fakeTimers();
   const syncer = createSyncer({
     send: (body) => server.send(body),
+    remove: async () => undefined,
     setTimer: timers.set,
     clearTimer: timers.clear,
     random: () => 0.5,

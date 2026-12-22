@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 
 import { ME_KEY } from "../../api/client";
 import type { Overview } from "../../api/queries";
+import { rememberUser } from "../../offline/db";
 import { fakeMe, json, renderScreen, stubFetch } from "../../test/render";
 import { ProgressScreen } from "./ProgressScreen";
 
@@ -38,6 +39,7 @@ test("before the first workout it says so instead of listing empty weeks", async
 
 test("a workout is deleted only after confirming, and progress is asked for again", async () => {
   const user = userEvent.setup();
+  await rememberUser(fakeMe);
   let deleted = false;
   const { fetchMock } = renderProgress(
     () => ({ weeks: [week(deleted ? 0 : 1)], recent_sessions: deleted ? [] : [SESSION] }),
@@ -61,15 +63,16 @@ test("a workout is deleted only after confirming, and progress is asked for agai
   await user.click(screen.getByRole("button", { name: "Delete workout" }));
 
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Deleted Day A"));
-  expect(screen.getByRole("status")).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole("status")).toHaveFocus());
   expect(screen.queryByRole("button", { name: "Delete Day A, Dec 14" })).not.toBeInTheDocument();
   expect(
     fetchMock.mock.calls.filter(([url]) => String(url).includes("/progress/overview")),
   ).toHaveLength(2);
 });
 
-test("a delete that fails says so and keeps the workout", async () => {
+test("without signal a workout can be deleted, and leaves the list", async () => {
   const user = userEvent.setup();
+  await rememberUser(fakeMe);
   renderProgress(() => ({ weeks: [week(1)], recent_sessions: [SESSION] }), {
     [`DELETE /api/v1/sessions/${SESSION.id}`]: () => {
       throw new TypeError("Failed to fetch");
@@ -79,7 +82,21 @@ test("a delete that fails says so and keeps the workout", async () => {
   await user.click(await screen.findByRole("button", { name: "Delete Day A, Dec 14" }));
   await user.click(screen.getByRole("button", { name: "Delete workout" }));
 
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Deleted Day A"));
+  expect(screen.queryByRole("button", { name: "Delete Day A, Dec 14" })).not.toBeInTheDocument();
+});
+
+test("a delete the server refuses says so and keeps the workout", async () => {
+  const user = userEvent.setup();
+  await rememberUser(fakeMe);
+  renderProgress(() => ({ weeks: [week(1)], recent_sessions: [SESSION] }), {
+    [`DELETE /api/v1/sessions/${SESSION.id}`]: () => json({ error: { code: "no" } }, 409),
+  });
+
+  await user.click(await screen.findByRole("button", { name: "Delete Day A, Dec 14" }));
+  await user.click(screen.getByRole("button", { name: "Delete workout" }));
+
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not delete");
   await user.click(screen.getByRole("button", { name: "Keep" }));
-  expect(screen.getByRole("button", { name: "Delete Day A, Dec 14" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Delete Day A, Dec 14" })).toBeVisible();
 });

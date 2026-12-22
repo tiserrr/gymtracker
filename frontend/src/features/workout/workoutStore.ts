@@ -16,7 +16,7 @@ import {
   LEGACY_WORKOUT_PREFIX,
   rememberedUser,
 } from "../../offline/db";
-import { deletedHere, onServerAgain, WorkoutDeleted } from "../../offline/marks";
+import { beingDeleted, deletedHere, onServerAgain, WorkoutDeleted } from "../../offline/marks";
 import {
   currentSessionId,
   forgetIfSent,
@@ -70,6 +70,7 @@ type SetOut = components["schemas"]["SetOut"];
 onUnsavedChange(() => {
   syncer.saved(countUnsaved() === 0);
   if (countUnsaved() === 0) stopRetrying();
+  else retryLater(); // also what was held back for a delete the server then refused
 });
 
 const signedIn = () => getQueryClient().getQueryData<Me | null>(ME_KEY)?.id;
@@ -482,8 +483,11 @@ export function restoreSession(detail: SessionDetail, prepared: PreparedWorkout)
   return carryForward(settle(restored, last?.completedAt ?? Date.now()));
 }
 
-/** This device's copy, else the server's. */
+/** This device's copy, else the server's. Not one the user is deleting: the server may have it. */
 export async function loadWorkout(sessionId: string): Promise<WorkoutState> {
+  const id = await currentSessionId(sessionId).catch(() => sessionId);
+  const leaving = await beingDeleted().catch(() => new Set<string>());
+  if (leaving.has(id)) throw new WorkoutDeleted();
   const local = await onPhone(sessionId);
   if (local) return local;
   const since = clearings();

@@ -10,7 +10,7 @@
 //             withdrawn): the answer may be another person's, or carry pain, and is dropped.
 import { foldedIds, getMeta } from "./db";
 import { clearings } from "./clearings";
-import { deletedHere } from "./marks";
+import { beingDeleted, deletedHere } from "./marks";
 import { listWorkouts } from "./queue";
 import type { KeptBoard, KeptToday } from "./today";
 
@@ -42,12 +42,14 @@ export async function ask(): Promise<Ask> {
     deletedHere(),
   ]);
   const here = await listWorkouts();
-  // Counted here in a kept answer, but no longer on this phone: it was let go of once sent.
+  const leaving = await beingDeleted();
+  // Counted here in a kept answer, but no longer on this phone: it was let go of once sent. One
+  // being deleted left for another reason, and may never have been sent.
   const counted = [
     ...Object.keys(today?.finished ?? {}),
     ...Object.keys(board?.folds ?? {}),
     ...inPrepared,
-  ];
+  ].filter((id) => !leaving.has(id));
   const ids = new Set(here.map(({ state }) => state.sessionId));
   const idsOf = (found: typeof here) => found.map(({ state }) => state.sessionId);
   // Finished again after a reopening the server has not heard of: it still has the workout.

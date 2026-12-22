@@ -5,7 +5,8 @@
 //   sessions  by id: a workout's state (reducer state without its sets) plus its sync status
 //   sets      by id: each logged set plus its sync status; indexes `synced` and `sessionId`
 //   meta      key-value: the signed-in user (no tokens), renamed ids, why a workout left
-//             this device (`left:<id>`, offline/marks.ts), and the last answers of
+//             this device (`left:<id>`, offline/marks.ts; one being deleted is kept in there
+//             until the server confirms), and the last answers of
 //             Today and its board with the finished workouts they cannot count (offline/today.ts)
 //
 // `synced` is 0 or 1 rather than a boolean because IndexedDB cannot index booleans. An item the
@@ -24,6 +25,7 @@ import type {
 } from "../features/workout/workoutMachine";
 import { type Ask, isOlder, nowKept, unknownAsk } from "./asks";
 import { ClearedMeanwhile, clearings, deviceEmptied } from "./clearings";
+import { beingDeleted } from "./marks";
 import { clearAllUnsaved } from "./unsaved";
 import { readPrepared } from "./upgrade";
 
@@ -140,8 +142,15 @@ export function carried<T>(
   return Object.fromEntries(all.filter(([id, entry]) => !counts(id, entry)));
 }
 
-function folded(record: PreparedRecord): PreparedWorkout {
-  return withFolds(readPrepared(record.prepared), Object.values(record.folds ?? {}));
+/** The folds of the workouts that are not being deleted (`leaving`: `beingDeleted`). */
+export function staying<T>(folds: Record<string, T>, leaving: ReadonlySet<string>): T[] {
+  return Object.entries(folds)
+    .filter(([id]) => !leaving.has(id))
+    .map(([, fold]) => fold);
+}
+
+function folded(record: PreparedRecord, leaving: ReadonlySet<string>): PreparedWorkout {
+  return withFolds(readPrepared(record.prepared), staying(record.folds ?? {}, leaving));
 }
 
 /**
@@ -160,7 +169,7 @@ export async function cachePrepared(
   const database = await db();
   const before = await database.get("prepared", key);
   if (asked.clearing !== clearings()) throw new ClearedMeanwhile();
-  if (before && isOlder(key, asked)) return folded(before);
+  if (before && isOlder(key, asked)) return folded(before, await beingDeleted());
   const { stacks } = readPrepared(prepared);
   const record: PreparedRecord = {
     key,
@@ -175,7 +184,7 @@ export async function cachePrepared(
   nowKept(key, asked);
   // No await since the check: a clearing from here on comes after this write.
   await database.put("prepared", record);
-  return folded(record);
+  return folded(record, await beingDeleted());
 }
 
 /** The workouts folded into any kept prepared workout, by session id. */
@@ -189,16 +198,17 @@ export async function cachedPrepared(
   workoutId: string,
 ): Promise<PreparedWorkout | null> {
   const record = await (await db()).get("prepared", preparedKey(planId, workoutId));
-  return record ? folded(record) : null;
+  return record ? folded(record, await beingDeleted()) : null;
 }
 
 /** Every kept prepared workout (of one plan, if given), the oldest answer first. */
 export async function allPrepared(planId: string | null): Promise<PreparedWorkout[]> {
   const records = await (await db()).getAll("prepared");
+  const leaving = await beingDeleted();
   return records
     .filter((r) => planId === null || r.key.startsWith(preparedKey(planId, "")))
     .sort((a, b) => a.savedAt - b.savedAt)
-    .map(folded);
+    .map((record) => folded(record, leaving));
 }
 
 /** The workouts of a plan that can start without signal. */

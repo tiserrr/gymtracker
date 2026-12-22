@@ -10,6 +10,7 @@ import type { components } from "../../api/schema";
 import { clearNotices } from "../../lib/notices";
 import { play } from "../../lib/sound/player";
 import { loadSession } from "../../offline/queue";
+import { rememberUser } from "../../offline/db";
 import { fakeMe, json, renderScreen, stubFetch } from "../../test/render";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
 import type { UiEvent } from "./AllSets";
@@ -687,7 +688,11 @@ test("nothing logged and nothing skipped: Go on goes to the first exercise", asy
 });
 
 test("Delete this workout asks first, deletes it and goes to Today", async () => {
-  const fetchMock = noSignal({ "DELETE /api/v1/sessions/s-9": () => new Response(null, { status: 204 }) });
+  await rememberUser(fakeMe);
+  const fetchMock = noSignal({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "DELETE /api/v1/sessions/s-9": () => new Response(null, { status: 204 }),
+  });
   const { user, router } = await renderFinish(nothingLogged(["i-rdl"]));
 
   await user.click(screen.getByRole("button", { name: "Delete this workout" }));

@@ -279,6 +279,7 @@ test("a server error on sign-out is reported, and this device is still cleared",
 });
 
 test("a deleted workout leaves this device too, so a later sync cannot bring it back", async () => {
+  await rememberUser(fakeMe);
   let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
@@ -299,12 +300,13 @@ test("a deleted workout leaves this device too, so a later sync cannot bring it 
 
   await deleteSession("s-1");
 
-  expect(order).toEqual(["sync", "delete"]); // nothing left waiting that could recreate it
+  expect(order).toEqual(["delete"]); // what waited is not sent any more
   expect(await loadSession("s-1")).toBeNull();
   expect(await counts()).toEqual({ pending: 0, failed: 0 });
 });
 
-test("a workout the user deletes goes with a set logged while the server is asked", async () => {
+test("a set logged while the server is asked to delete its workout is refused, not sent", async () => {
+  await rememberUser(fakeMe);
   let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   await saveChange(null, state);
@@ -317,8 +319,9 @@ test("a workout the user deletes goes with a set logged while the server is aske
 
   const deleting = deleteSession("s-1");
   await late.asked;
-  await saveChange(state, reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000));
-  expect((await counts()).pending).toBe(1);
+  const next = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
+  await expect(saveChange(state, next)).rejects.toThrow();
+  expect((await counts()).pending).toBe(1); // the delete itself
   late.arrive();
   await deleting;
 
@@ -363,6 +366,7 @@ test("a save just behind the user's delete is neither stored nor counted, and no
 });
 
 test("a workout with a failed save is not unsaved any more once the user deleted it", async () => {
+  await rememberUser(fakeMe);
   let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   const full = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
@@ -371,7 +375,10 @@ test("a workout with a failed save is not unsaved any more once the user deleted
   await saveChange(null, state).catch(() => undefined);
   full.mockRestore();
   expect(syncer.status().unsaved).toBe(true);
-  stubFetch({ "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }) });
+  stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
+  });
 
   await deleteSession("s-1");
 
@@ -437,7 +444,9 @@ test("a deleted workout no longer counts in the kept prepared workouts", async (
 });
 
 test("a workout already deleted elsewhere counts as deleted", async () => {
+  await rememberUser(fakeMe);
   stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
     "DELETE /api/v1/sessions/s-9": () => json({ error: { code: "session_not_found" } }, 404),
   });
 

@@ -19,7 +19,16 @@ import {
 import type { Me } from "../api/client";
 import { ClearedMeanwhile, clearings, deviceCleared, emptyings } from "./clearings";
 import { db, type OfflineDB, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
-import { clearMark, type Mark, readMark, WorkoutDeleted, writeMark } from "./marks";
+import {
+  ALL_MARKS,
+  byUser,
+  clearMark,
+  countDeletes,
+  isDeleting,
+  readMark,
+  WorkoutDeleted,
+  writeMark,
+} from "./marks";
 import { changeHeld, countUnsaved } from "./unsaved";
 import { readSet, readWorkout } from "./upgrade";
 
@@ -85,7 +94,7 @@ async function putSession(tx: Saving, state: WorkoutState, reopens: boolean) {
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, state.sessionId);
   const mark = await readMark(meta, id);
-  if (mark === "deleted") throw new WorkoutDeleted();
+  if (byUser(mark)) throw new WorkoutDeleted();
   if (mark) await clearMark(meta, id);
   const lastSetId = state.lastSetId && (await currentId(meta, state.lastSetId));
   const restSetId = state.restSetId && (await currentId(meta, state.restSetId));
@@ -207,7 +216,7 @@ export async function saveFetched(since: number, state: WorkoutState): Promise<v
   const tx = saving(database);
   const { sessionId } = state;
   const mark = await readMark(tx.objectStore("meta"), sessionId);
-  if (mark !== "deleted" && !(await tx.objectStore("sessions").get(sessionId))) {
+  if (!byUser(mark) && !(await tx.objectStore("sessions").get(sessionId))) {
     const status = { synced: 1, failed: null, renamed: false } as const;
     if (mark) await clearMark(tx.objectStore("meta"), sessionId);
     await tx.objectStore("sessions").put({ id: sessionId, state: withoutSets(state), ...status });
@@ -238,7 +247,7 @@ export async function pending(): Promise<{ sessions: SessionRecord[]; sets: SetR
   };
 }
 
-/** How many items wait to be sent, and how many the server refused for good. */
+/** How many items wait to be sent (deletes too), and how many the server refused for good. */
 export async function counts(): Promise<{ pending: number; failed: number }> {
   const database = await db();
   const unsent = [
@@ -246,7 +255,7 @@ export async function counts(): Promise<{ pending: number; failed: number }> {
     ...(await database.getAllFromIndex("sets", "synced", 0)),
   ];
   const failed = unsent.filter((r) => r.failed !== null).length;
-  return { pending: unsent.length - failed, failed };
+  return { pending: unsent.length - failed + (await countDeletes()), failed };
 }
 
 /** A kept workout with its sets, read as this version reads them (offline/upgrade.ts). */
@@ -329,49 +338,119 @@ export async function currentSessionId(sessionId: string): Promise<string> {
   return currentId((await db()).transaction("meta").store, sessionId);
 }
 
+/** Take a workout and its sets out of the stores; returns what was there. */
+async function takeOut(tx: Saving, id: string) {
+  const session = (await tx.objectStore("sessions").get(id)) ?? null;
+  const sets = await tx.objectStore("sets").index("sessionId").getAll(id);
+  await tx.objectStore("sessions").delete(id);
+  for (const set of sets) await tx.objectStore("sets").delete(set.id);
+  return { session, sets };
+}
+
+const isUnsent = (session: SessionRecord | null | undefined, sets: SetRecord[]) =>
+  session?.synced === 0 || sets.some((s) => s.synced === 0);
+
 /**
- * Drop a workout and its sets from this device, and mark why (marks.ts). "sent": not if any of it
- * is unsent. That is read in the transaction that deletes, so nothing can be saved in between; it
+ * Drop a sent workout and its sets from this device, and mark it (marks.ts). Not if any of it is
+ * unsent. That is read in the transaction that deletes, so nothing can be saved in between; it
  * waits for nothing but its own requests, or it would close early.
  */
-async function drop(sessionId: string, why: Mark): Promise<void> {
-  const tx = (await db()).transaction(["sessions", "sets", "meta"], "readwrite");
+async function drop(sessionId: string): Promise<void> {
+  const tx = saving(await db());
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, sessionId);
   const session = await tx.objectStore("sessions").get(id);
-  const sets = await tx.objectStore("sets").index("sessionId").getAll(id);
-  if (why === "sent" && (session?.synced === 0 || sets.some((s) => s.synced === 0))) return;
-  await tx.objectStore("sessions").delete(id);
-  for (const set of sets) await tx.objectStore("sets").delete(set.id);
-  // Not here any more: the mark from when it left stands.
-  if (session || why === "deleted") await writeMark(meta, id, why);
-  // The `renamed:` pointers to a sent workout stay: saved again under an old id, it would be
-  // another workout. To a deleted one there is nothing left to point at.
-  if (why === "deleted") {
-    const gone = new Set<unknown>([id, ...sets.map((s) => s.id)]);
-    for await (const cursor of meta.iterate(IDBKeyRange.bound("renamed:", "renamed:\uffff"))) {
-      if (!gone.has(cursor.value)) continue;
-      if (cursor.value === id) await writeMark(meta, cursor.key.slice("renamed:".length), why);
-      await cursor.delete();
-    }
-  }
+  if (isUnsent(session, await tx.objectStore("sets").index("sessionId").getAll(id))) return;
+  await takeOut(tx, id);
+  // Not here any more: the mark from when it left stands. The `renamed:` pointers stay: saved
+  // again under an old id, it would be another workout.
+  if (session) await writeMark(meta, id, "sent");
   await tx.done;
   changed();
 }
-
-/**
- * The user deleted this workout: drop it, whatever of it was not sent. Call it in turn (it does
- * not wait for one itself), together with taking it out of the kept answers.
- */
-export const forgetSession = (sessionId: string): Promise<void> => drop(sessionId, "deleted");
 
 /**
  * Tidy a workout away once the server has it, or deleted it. With anything unsent (waiting or
  * refused) it stays, whatever the caller read before: a set may have been logged since. In turn,
  * so that it sees every change asked for before it.
  */
-export const forgetIfSent = (sessionId: string): Promise<void> =>
-  inTurn(() => drop(sessionId, "sent"));
+export const forgetIfSent = (sessionId: string): Promise<void> => inTurn(() => drop(sessionId));
+
+// ---- The user deletes a workout (the states are in marks.ts). Call these in turn: they do not
+// wait for one themselves. Each returns every id the workout has had here, the current one first,
+// as a screen may still hold an old one.
+
+const RENAMED = () => IDBKeyRange.bound("renamed:", "renamed:\uffff");
+
+async function idsOf(tx: Saving, id: string): Promise<string[]> {
+  const ids = [id];
+  for await (const cursor of tx.objectStore("meta").iterate(RENAMED())) {
+    if (cursor.value === id) ids.push(cursor.key.slice("renamed:".length));
+  }
+  return ids;
+}
+
+/**
+ * From now on it is not on this phone, and its DELETE waits to be sent. `user` is who the caller
+ * takes to be signed in, if they know. Refused if this phone is not theirs, or nobody's: the
+ * delete would never be sent.
+ */
+export async function startDelete(sessionId: string, user?: string): Promise<string[]> {
+  let ids: string[] = [];
+  await save(async (tx) => {
+    const meta = tx.objectStore("meta");
+    const me = (await meta.get("me")) as Me | undefined;
+    if (!me || (user && me.id !== user)) throw new ClearedMeanwhile();
+    const id = await currentId(meta, sessionId);
+    ids = await idsOf(tx, id);
+    const was = await readMark(meta, id);
+    if (isDeleting(was)) return; // asked for already
+    const { session, sets } = await takeOut(tx, id);
+    const unsure = isUnsent(session, sets);
+    const kept = { session, sets, was, unsure, repeatAt: null };
+    await writeMark(meta, id, { why: "deleting", id, owner: me.id, ...kept });
+  });
+  return ids;
+}
+
+/**
+ * The server has deleted it, or never had it. `repeatAt`: when to send the DELETE once more, if
+ * that is needed and was not done yet. Nothing if it is not being deleted any more (signed out).
+ */
+export async function endDelete(id: string, repeatAt: number): Promise<string[]> {
+  let ids: string[] = [];
+  await save(async (tx) => {
+    const meta = tx.objectStore("meta");
+    const mark = await readMark(meta, id);
+    if (!isDeleting(mark)) return;
+    ids = await idsOf(tx, id);
+    const again = mark.unsure && mark.repeatAt === null;
+    await writeMark(meta, id, again ? { ...mark, session: null, sets: [], repeatAt } : "deleted");
+    // Its old ids are deleted too, and there is nothing left for a pointer to point at.
+    const gone = new Set<unknown>([id, ...mark.sets.map((s) => s.id)]);
+    for await (const cursor of meta.iterate(RENAMED())) {
+      if (gone.has(cursor.value)) await cursor.delete();
+    }
+    for (const old of ids.slice(1)) await writeMark(meta, old, "deleted");
+  });
+  return ids;
+}
+
+/** The server refused to delete it: it is on this phone again, exactly as it was. */
+export async function undoDelete(id: string): Promise<string[]> {
+  let ids: string[] = [];
+  await save(async (tx) => {
+    const meta = tx.objectStore("meta");
+    const mark = await readMark(meta, id);
+    if (!isDeleting(mark)) return;
+    ids = await idsOf(tx, id);
+    if (mark.session) await tx.objectStore("sessions").put(mark.session);
+    for (const set of mark.sets) await tx.objectStore("sets").put(set);
+    if (mark.was) await writeMark(meta, id, mark.was);
+    else await clearMark(meta, id);
+  });
+  return ids;
+}
 
 const PAIN_KEYS = new Set(["pain", "max_pain", "last_max_pain"]);
 
@@ -400,11 +479,15 @@ function withoutPain<T>(value: T): T {
 export async function dropAllHealthData(): Promise<void> {
   deviceCleared(); // a prepared workout still on its way may carry pain: it is not kept
   changeHeld(withoutPain);
-  const tx = (await db()).transaction(["sets", "sessions", "prepared"], "readwrite");
+  const tx = (await db()).transaction(["sets", "sessions", "prepared", "meta"], "readwrite");
   for await (const cursor of tx.objectStore("sets")) {
     await cursor.update(withoutPain(cursor.value));
   }
   for await (const cursor of tx.objectStore("sessions")) {
+    await cursor.update(withoutPain(cursor.value));
+  }
+  // A workout being deleted is kept in its mark, for when the server refuses.
+  for await (const cursor of tx.objectStore("meta").iterate(ALL_MARKS())) {
     await cursor.update(withoutPain(cursor.value));
   }
   await tx.objectStore("prepared").clear();
@@ -414,15 +497,16 @@ export async function dropAllHealthData(): Promise<void> {
 
 /**
  * What would be lost if this device were cleared now: logged sets not on the server (waiting or
- * refused), and workouts whose latest state (say, finished offline) is still waiting to go or
- * could not even be stored.
+ * refused), and workouts whose latest state (say, finished offline, or deleted) is still waiting
+ * to go or could not even be stored.
  */
 export async function unsynced(): Promise<{ sets: number; workouts: number }> {
   const database = await db();
   const sessions = await database.getAllFromIndex("sessions", "synced", 0);
   return {
     sets: await database.countFromIndex("sets", "synced", 0),
-    workouts: sessions.filter((s) => s.failed === null).length + countUnsaved(),
+    workouts:
+      sessions.filter((s) => s.failed === null).length + countUnsaved() + (await countDeletes()),
   };
 }
 

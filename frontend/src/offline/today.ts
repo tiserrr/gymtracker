@@ -36,8 +36,9 @@ import {
   listed,
   preparedIds,
   setMetaSince,
+  staying,
 } from "./db";
-import { onServerAgain } from "./marks";
+import { beingDeleted, onServerAgain } from "./marks";
 import { currentSessionId, inTurn, listWorkouts } from "./queue";
 import { readKeptToday } from "./upgrade";
 
@@ -176,13 +177,21 @@ export function keepToday(asked: Ask, date: string, today: Today): Promise<Today
   });
 }
 
-const shownToday = (record: KeptToday, date: string) =>
-  withFinished(
-    offlineToday({ ...record, today: withoutGone(record.today, Object.keys(record.gone)) }, date),
-    Object.values(record.finished),
+async function shownToday(record: KeptToday, date: string): Promise<Today> {
+  // The server may still have those, also as the workout going on.
+  const leaving = await beingDeleted();
+  const active = record.today.active_session_id;
+  const today = withoutGone(
+    { ...record.today, active_session_id: active !== null && leaving.has(active) ? null : active },
+    [...new Set([...Object.keys(record.gone), ...leaving])],
+  );
+  return withFinished(
+    offlineToday({ ...record, today }, date),
+    staying(record.finished, leaving),
     date,
     userSettings().timeZone,
   );
+}
 
 /**
  * Today on `date` from the kept answer; null if nothing kept can be shown. When it can only list
@@ -191,7 +200,7 @@ const shownToday = (record: KeptToday, date: string) =>
 export async function keptToday(date: string): Promise<Today | null> {
   const record = await readToday();
   if (!record) return null;
-  const today = shownToday(record, date);
+  const today = await shownToday(record, date);
   if (today.plan_id === null || today.workouts.length > 0 || today.next) return today;
   if (record.date === date && record.today.week.length === 0) return today; // an empty plan
   const ids = await preparedIds(today.plan_id);
@@ -228,7 +237,8 @@ export function keepBoard(asked: Ask, chosen: Chosen | null, board: Board): Prom
 async function shownBoard({ board, folds }: KeptBoard, chosen: Chosen | null): Promise<Board> {
   const prepared = await allPrepared(chosen?.planId ?? null);
   const workoutId = chosen?.workoutId ?? null;
-  return foldIntoBoard(board, Object.values(folds), prepared, { ...userSettings(), workoutId });
+  const counted = staying(folds, await beingDeleted());
+  return foldIntoBoard(board, counted, prepared, { ...userSettings(), workoutId });
 }
 
 /**

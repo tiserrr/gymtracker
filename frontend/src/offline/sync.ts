@@ -15,6 +15,11 @@
 // halves and sent again, down to the single item at fault, which is marked failed "invalid";
 // everything else still goes. Only a network failure or a 5xx makes the syncer back off.
 //
+// Workouts the user deleted (marks.ts) go first in a run, each with its own DELETE, and never in a
+// sync. A run does one request at a time, so the DELETE leaves only once a sync that was under way
+// has ended. 2xx or 404: done. A refusal: the workout is back, and goes with the rest. Anything
+// else: it is sent again, after the same back-off.
+//
 // Sending twice is safe: the server keeps one row per id and the newest `client_updated_at`.
 //
 // When it runs: when the browser comes online, when the app gets focus, after each "Set done",
@@ -23,12 +28,18 @@
 // all retry in the same second. Timers, randomness and ids are injected, so tests drive them.
 import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me } from "../api/client";
 import type { components } from "../api/schema";
+import i18n from "../i18n";
 import { performedSnapshot } from "../features/workout/planOps";
 import type { LoggedSet } from "../features/workout/workoutMachine";
+import { showNotice } from "../lib/notices";
 import { kgString } from "../lib/units";
+import { outdateAsks } from "./asks";
 import { rememberUser, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
+import { beingDeleted, deletedByUser, deletes } from "./marks";
 import {
   counts,
+  endDelete,
+  inTurn,
   isFinished,
   onQueueChange,
   pending,
@@ -38,8 +49,10 @@ import {
   resendSession,
   settleSession,
   settleSet,
+  undoDelete,
 } from "./queue";
-import { renameFinished } from "./today";
+import { refreshShown, renameFinished, unfold } from "./today";
+import { clearUnsaved, holdOn } from "./unsaved";
 
 type Schemas = components["schemas"];
 export type SessionUpsert = Schemas["SessionUpsert"];
@@ -52,6 +65,11 @@ export const BATCH_SESSIONS = 100;
 export const POLL_MS = 30_000;
 export const BACKOFF_MIN_MS = 2_000;
 export const BACKOFF_MAX_MS = 5 * 60_000;
+/**
+ * A DELETE that has to be the last word is sent once more this long after the first answer: time
+ * enough for the server to handle a sync this phone gave up on.
+ */
+export const REPEAT_DELETE_MS = 60_000;
 /** Rounds per run: a renamed or meanwhile-edited item goes again in the next round. */
 const MAX_ROUNDS = 3;
 
@@ -105,8 +123,11 @@ export function toSetUpsert(set: LoggedSet, sessionId: string): SetUpsert {
 
 export interface SyncDeps {
   send(body: SyncIn): Promise<SyncAnswer>;
-  /** Runs before sending, once per run with something pending (the app: confirm the user). */
-  ready?(): Promise<void>;
+  /** Delete this workout; any answer but 2xx throws. */
+  remove(sessionId: string): Promise<void>;
+  /** Runs before sending, once per run with something pending (the app: confirm the user).
+   * Returns the id of who is signed in; without it no delete is sent. */
+  ready?(): Promise<string>;
   setTimer(run: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
   /** 0 <= x < 1, for the jitter. */
@@ -114,6 +135,8 @@ export interface SyncDeps {
   newId(): string;
   /** After a run in which the server accepted a finished or fixed workout (`onSynced`). */
   synced?(): void;
+  /** The server has deleted this workout, or refused to and it is on this phone again. */
+  deleted?(sessionId: string, refused: boolean): void;
 }
 
 /** What the badge shows: counts, whether the last attempt failed to reach the server, and
@@ -249,24 +272,85 @@ export function createSyncer(deps: SyncDeps) {
     }
   }
 
+  /** The deletes to send now: not answered yet, or due to be sent once more. */
+  const deletesDue = async () =>
+    (await deletes()).filter(({ repeatAt }) => repeatAt === null || repeatAt <= Date.now());
+
+  /** Send the deletes `user` asked for; returns whether each got a definite answer. */
+  async function sendDeletes(user: string | undefined): Promise<boolean> {
+    let answered = true;
+    for (const { id } of await deletesDue()) {
+      // Looked at again before each: signing out may have cleared it, or another tab ended it.
+      const due = (await deletesDue()).find((d) => d.id === id);
+      if (!due || due.owner !== user) continue;
+      let refused = false;
+      try {
+        await deps.remove(id);
+      } catch (error) {
+        const gone = error instanceof ApiErrorClass && error.status === 404;
+        // Once the server has confirmed it there is nothing here to put back.
+        refused = !gone && isRefusal(error) && due.repeatAt === null;
+        if (!gone && !isRefusal(error)) {
+          answered = false;
+          continue;
+        }
+      }
+      await (refused ? putBack(id) : forget(id));
+      deps.deleted?.(id, refused);
+      queueChanged();
+    }
+    return answered;
+  }
+
+  async function forget(id: string) {
+    outdateAsks();
+    // In one turn: a save in between would count it again.
+    const ids = await inTurn(async () => {
+      const all = await endDelete(id, Date.now() + REPEAT_DELETE_MS);
+      // It is deleted; a kept answer that could not be updated is not a failed delete.
+      if (all.length > 0) await unfold(id, "deleted").catch(() => undefined);
+      return all;
+    });
+    // Nothing of it is "unsaved" any more, nor a change asked for meanwhile, refused just now.
+    await inTurn(async () => clearUnsaved(...ids));
+  }
+
+  async function putBack(id: string) {
+    const ids = await inTurn(() => undoDelete(id));
+    await inTurn(async () => holdOn(ids));
+    await refreshShown().catch(() => undefined);
+  }
+
   /** Send everything pending; throws if the server could not be reached. */
   async function sendAll() {
+    let answered = true;
     for (let round = 0; round < MAX_ROUNDS; round++) {
       let waiting = await pending();
-      if (waiting.sessions.length === 0 && waiting.sets.length === 0) return;
-      if (round === 0 && deps.ready) {
-        await deps.ready();
-        waiting = await pending(); // `ready` may have cleared another user's data
+      const leaving = round === 0 ? await deletesDue() : [];
+      if (waiting.sessions.length + waiting.sets.length + leaving.length === 0) break;
+      if (round === 0) {
+        const user = await deps.ready?.();
+        answered = await sendDeletes(user);
+        // `ready` may have cleared another user's data, and a refused delete is back.
+        waiting = await pending();
       }
       for (const batch of batches(waiting)) {
         await sendBatch(batch);
         queueChanged();
       }
     }
+    if (!answered) throw new Error("a delete got no definite answer");
   }
 
   /** Send one batch; if the server refuses it as invalid, find the item at fault by halving. */
-  async function sendBatch(batch: Batch): Promise<void> {
+  async function sendBatch(read: Batch): Promise<void> {
+    // The user may have deleted a workout since this was read.
+    const gone = await deletedByUser();
+    const batch: Batch = {
+      sessions: read.sessions.filter((r) => !gone.has(r.id)),
+      sets: read.sets.filter((r) => !gone.has(r.sessionId)),
+    };
+    if (batch.sessions.length + batch.sets.length === 0) return;
     let answer: SyncAnswer;
     try {
       answer = await deps.send({
@@ -310,7 +394,7 @@ export function createSyncer(deps: SyncDeps) {
     const left = await counts();
     publish({ ...left, stalled: !reached, unsaved: current.unsaved });
     if (!reached) wakeIn(backoffMs(failures, deps.random()));
-    else if (left.pending > 0) wakeIn(POLL_MS);
+    else if (left.pending > 0 || (await beingDeleted()).size > 0) wakeIn(POLL_MS);
     else cancelTimer();
     return { reached, ...left };
   }
@@ -379,10 +463,11 @@ export type Syncer = ReturnType<typeof createSyncer>;
  * signed in on this device, clears the previous user's data first (`rememberUser`). Signed out
  * (401) or offline: this throws, and the syncer waits as for any network failure.
  */
-async function confirmUser(): Promise<void> {
+async function confirmUser(): Promise<string> {
   const me = await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true });
   await rememberUser(me);
   getQueryClient().setQueryData(ME_KEY, me);
+  return me.id;
 }
 
 /**
@@ -397,16 +482,59 @@ export async function onSynced(): Promise<void> {
   await Promise.all(TRAINING_KEYS.map((queryKey) => client.invalidateQueries({ queryKey })));
 }
 
+/**
+ * A deleted workout is gone from the server, or refused. Today cannot say what this day is without
+ * it: that is asked now, not when Today opens. "Last time", suggestions and progress are all
+ * computed from it as well, and it may be the one Today offers to resume.
+ */
+function onDeleted(): void {
+  const client = getQueryClient();
+  for (const queryKey of [...TRAINING_KEYS, ["local-workout"]]) {
+    const refetchType = queryKey[0] === "today" ? "all" : "active";
+    void client.invalidateQueries({ queryKey, refetchType });
+  }
+}
+
+export type DeleteAnswer = "deleted" | "refused" | "waiting";
+/** Those still waiting for the answer to their delete, by session id: they say a refusal. */
+const asking = new Map<string, (answer: DeleteAnswer) => void>();
+
+/**
+ * Send a delete just asked for (`startDelete`), now. "waiting": no definite answer within
+ * `patience`; it is sent until there is one, and a note then says if it was refused.
+ */
+export async function sendDelete(id: string, patience: number): Promise<DeleteAnswer> {
+  let timer: number | undefined;
+  const answer = await new Promise<DeleteAnswer>((resolve) => {
+    asking.set(id, resolve);
+    timer = window.setTimeout(() => resolve("waiting"), patience);
+    // The user asked for it: not held up by the back-off of an earlier failure.
+    const ended = () => resolve("waiting");
+    syncer.retryNow().then(ended, ended);
+  });
+  window.clearTimeout(timer);
+  asking.delete(id);
+  return answer;
+}
+
 export const syncer = createSyncer({
   // No redirect to sign-in from a background request: a 401 just waits like a network failure.
   send: (body) =>
     api<SyncAnswer>("/api/v1/sync", { method: "POST", json: body, allowUnauthenticated: true }),
+  remove: (id) =>
+    api<void>(`/api/v1/sessions/${id}`, { method: "DELETE", allowUnauthenticated: true }),
   ready: confirmUser,
   setTimer: (run, ms) => window.setTimeout(run, ms),
   clearTimer: (handle) => window.clearTimeout(handle as number),
   random: Math.random,
   newId: () => crypto.randomUUID(),
   synced: () => void onSynced(),
+  deleted: (id, refused) => {
+    onDeleted();
+    const answer = asking.get(id);
+    if (answer) answer(refused ? "refused" : "deleted");
+    else if (refused) showNotice({ message: i18n.t("delete.workout_refused") });
+  },
 });
 
 export const syncNow = () => syncer.syncNow();

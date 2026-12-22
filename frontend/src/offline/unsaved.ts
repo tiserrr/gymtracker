@@ -2,8 +2,8 @@
 // moment a save is asked for until it works. Most stay for some milliseconds. When a save fails
 // (storage full or blocked), what is held here is nowhere else, so it is shown when the workout
 // is opened again and tried again after a pause (workoutStore.ts), also once its screen is gone.
-// Dropped when the user deletes the workout or the device is emptied. In memory only: closing or
-// reloading the tab loses it.
+// Dropped when the server has deleted the workout for the user, or the device is emptied. In
+// memory only: closing or reloading the tab loses it.
 import type { WorkoutState } from "../features/workout/workoutMachine";
 
 export interface Unsaved {
@@ -82,6 +82,20 @@ export function changeHeld(change: (state: WorkoutState) => WorkoutState): void 
     entry.after = change(entry.after);
     entry.from = entry.from && change(entry.from);
   }
+}
+
+/** The user deleted the workout, which has these ids: what is held is not tried or shown again. */
+export const holdBack = (ids: string[]) => refail(ids, "storage", "deleted");
+
+/** The server refused to delete it: what was held back is worth another try. */
+export const holdOn = (ids: string[]) => refail(ids, "deleted", "storage");
+
+function refail(ids: string[], from: Unsaved["failed"], to: Unsaved["failed"]): void {
+  for (const id of ids) {
+    const entry = list.get(id);
+    if (entry && entry.failed === from) entry.failed = to;
+  }
+  changed();
 }
 
 export function clearUnsaved(...sessionIds: string[]): void {

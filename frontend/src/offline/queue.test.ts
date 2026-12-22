@@ -1,11 +1,11 @@
 import { benchWorkout } from "../test/workoutFixtures";
 import { createWorkout, reduce, type WorkoutState } from "../features/workout/workoutMachine";
+import { userDeleted } from "../test/deletes";
 import { clearOfflineData, db, LEGACY_WORKOUT_PREFIX } from "./db";
 import {
   counts,
   dropAllHealthData,
   forgetIfSent,
-  forgetSession,
   isFinished,
   loadSession,
   pending,
@@ -74,7 +74,7 @@ test("forgetting a session drops its sets too", async () => {
   await saveSession(state);
   await saveSet("s-1", state.sets["set-1"]!);
 
-  await forgetSession("s-1");
+  await userDeleted("s-1");
   expect(await loadSession("s-1")).toBeNull();
   expect(await counts()).toEqual({ pending: 0, failed: 0 });
 });
@@ -144,7 +144,7 @@ test("a renamed id's pointer goes when its workout is forgotten", async () => {
   await saveSet("s-1", state.sets["set-1"]!);
   await renameSet("set-1", "set-1b");
 
-  await forgetSession("s-1");
+  await userDeleted("s-1");
   const keys = await (await db()).getAllKeys("meta");
   expect(keys.filter((k) => String(k).startsWith("renamed:"))).toEqual([]);
 });

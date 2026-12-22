@@ -23,11 +23,12 @@ import {
   preparedWorkout,
   saveChange,
 } from "../features/workout/workoutStore";
+import { userDeleted } from "../test/deletes";
 import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../test/workoutFixtures";
 import { cachedPrepared, db, getMeta, rememberUser, setMeta } from "./db";
 import keptToday from "./kept/today.json";
-import { currentSessionId, forgetSession, inTurn, settleSession, settleSet } from "./queue";
+import { currentSessionId, inTurn, settleSession, settleSet } from "./queue";
 import { onSynced, syncNow } from "./sync";
 import { refreshShown } from "./today";
 
@@ -351,6 +352,7 @@ test("figures asked while the finished workout is still being saved count it", a
 });
 
 test("a workout fixed, reopened or deleted is no longer counted as it was", async () => {
+  await rememberUser(fakeMe);
   await openToday();
   noSignal();
   const done = await workOut("80.000");
@@ -368,7 +370,7 @@ test("a workout fixed, reopened or deleted is no longer counted as it was", asyn
   await saveChange(reopened, done);
   await expectSameAsLift(inMemory());
   stubFetch({
-    "GET /api/v1/auth/me": offline,
+    "GET /api/v1/auth/me": () => json(fakeMe),
     "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
   });
   await deleteSession("s-1");
@@ -719,6 +721,7 @@ describe.each(Object.entries(plans))("the ids of a Today answer, %s", (_, { befo
   });
 
   test("deleted after it was counted: out at once, and the fresh answer is asked for", async () => {
+    await rememberUser(fakeMe);
     await countedAnswer();
     const old = onItsWay(counted); // asked before the delete, received after it
     stubFetch({ "GET /api/v1/today": old.answer });
@@ -726,7 +729,7 @@ describe.each(Object.entries(plans))("the ids of a Today answer, %s", (_, { befo
     await old.asked;
     const fresh = onItsWay(before);
     stubFetch({
-      "GET /api/v1/auth/me": offline,
+      "GET /api/v1/auth/me": () => json(fakeMe),
       "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
       "GET /api/v1/today": fresh.answer,
       "GET /api/v1/progress/board": offline,
@@ -848,7 +851,7 @@ test("figures asked before a delete and received after it are not kept", async (
   const old = onItsWay(listed);
   stubFetch({
     "GET /api/v1/progress/board": old.answer,
-    "GET /api/v1/auth/me": offline,
+    "GET /api/v1/auth/me": () => json(fakeMe),
     "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
     "GET /api/v1/today": offline,
     "POST /api/v1/workouts/prepare": offline,
@@ -862,6 +865,20 @@ test("figures asked before a delete and received after it are not kept", async (
   noSignal();
   reopen();
   expect((await askBoard()).plates_total).toBe(5);
+});
+
+test("figures asked before a delete that waits for the server are not kept either", async () => {
+  await rememberUser(fakeMe);
+  await openToday();
+  await accepted(await workOut("80.000"));
+  const old = onItsWay({ ...board, plates_total: 6 });
+  stubFetch({ "GET /api/v1/progress/board": old.answer, "GET /api/v1/auth/me": offline });
+  reopen();
+  const asked = askBoard();
+  await old.asked;
+  await deleteSession("s-1");
+  old.arrive();
+  expect((await asked).plates_total).toBe(5);
 });
 
 test("figures shown again wait for what is being kept, so older ones never cover newer", async () => {
@@ -896,7 +913,7 @@ test("a workout deleted here that Today names as active again can be saved again
   let state = createWorkout({ sessionId: "s-1", planId: PLAN, prepared: answer });
   state = reduce(state, { type: "START" }, NOW);
   await saveChange(null, state);
-  await inTurn(() => forgetSession("s-1"));
+  await inTurn(() => userDeleted("s-1"));
   await expect(saveChange(null, state)).rejects.toThrow();
 
   server({ today: { ...today, active_session_id: "s-1" } }); // the tablet created it again
@@ -915,7 +932,7 @@ test("a Today asked for before the delete does not undo it", async () => {
   stubFetch({ "GET /api/v1/today": late.answer });
   const asking = askToday();
   await late.asked;
-  await inTurn(() => forgetSession("s-1"));
+  await inTurn(() => userDeleted("s-1"));
   late.arrive();
   await asking;
 

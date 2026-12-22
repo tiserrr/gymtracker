@@ -6,7 +6,6 @@ import {
   counts,
   dropAllHealthData,
   forgetIfSent,
-  forgetSession,
   inTurn,
   loadSession,
   onQueueChange,
@@ -18,6 +17,7 @@ import {
 } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
 import { isUnsaved } from "../../offline/unsaved";
+import { userDeleted } from "../../test/deletes";
 import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
 import { benchWorkout } from "../../test/workoutFixtures";
 import { createWorkout, currentStep, reduce, type WorkoutState } from "./workoutMachine";
@@ -359,7 +359,7 @@ describe("a workout let go of while its screen is open", () => {
 
   test("once the user deleted it, a late save does not bring it back", async () => {
     const state = await sentWorkout();
-    await forgetSession(SESSION);
+    await userDeleted(SESSION);
     await forgetIfSent(SESSION); // Today had listed it before, and tidies up after
     await expect(saveChange(state, second(state))).rejects.toThrow(); // and it is not called saved
 
@@ -372,7 +372,7 @@ describe("a workout let go of while its screen is open", () => {
   test("nor under the id it had before the sync gave it a new one", async () => {
     const state = await sentWorkout();
     await renameSession(SESSION, "s-new");
-    await forgetSession("s-new");
+    await userDeleted("s-new");
     await expect(saveChange(state, second(state))).rejects.toThrow(); // it still says SESSION
 
     expect(await (await db()).count("sessions")).toBe(0);
@@ -420,7 +420,7 @@ describe("a workout deleted here that another device created again", () => {
 
   test("resumed here, the next set is saved and waits to be sent", async () => {
     const state = await sentWorkout();
-    await forgetSession(SESSION);
+    await userDeleted(SESSION);
     stubFetch({
       [`GET /api/v1/sessions/${SESSION}`]: () => json(onServer(state, 1)),
       "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
@@ -436,7 +436,7 @@ describe("a workout deleted here that another device created again", () => {
 
   test("also when it opens as finished, which the server does not have yet", async () => {
     const state = await sentWorkout();
-    await forgetSession(SESSION);
+    await userDeleted(SESSION);
     await saveChange(state, second(state)).catch(() => undefined); // refused: it was deleted
     stubFetch({
       [`GET /api/v1/sessions/${SESSION}`]: () => json(onServer(state, 3)), // every set of the plan
@@ -462,7 +462,7 @@ describe("a workout deleted here that another device created again", () => {
     });
     const loading = loadWorkout(SESSION).catch(() => null);
     await late.asked;
-    await forgetSession(SESSION);
+    await userDeleted(SESSION);
     late.arrive();
     await loading;
 
@@ -743,7 +743,7 @@ describe("a change this phone could not store is held until it can", () => {
   test("deleted by the user meanwhile: no try brings it back, and nothing is unsaved", async () => {
     const { full } = await heldSet();
     full.mockRestore();
-    await inTurn(() => forgetSession(SESSION)); // say, in another tab
+    await inTurn(() => userDeleted(SESSION)); // say, in another tab
     await pause();
     await pause();
 
@@ -851,7 +851,7 @@ describe("a finished workout still to send, while Today lets go of those before 
   });
 
   test("deleted by the user: it does not come back", async () => {
-    await during(() => forgetSession("s-3"));
+    await during(() => userDeleted("s-3"));
     expect(await loadSession("s-3")).toBeNull();
   });
 

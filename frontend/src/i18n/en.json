@@ -374,7 +374,8 @@
     "button": "Delete",
     "keep": "Keep",
     "done": "Deleted {{name}}.",
-    "failed": "Could not delete it. Check your connection and try again."
+    "failed": "Could not delete it. Check your connection and try again.",
+    "workout_refused": "A workout could not be deleted. It is still here."
   },
   "sign_out": {
     "unsynced_one": "{{count}} set has not reached the server yet. Signing out deletes it from this phone.",
