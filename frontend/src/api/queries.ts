@@ -114,9 +114,11 @@ export class UnsyncedWork extends Error implements Unsynced {
  * the server, this throws `UnsyncedWork` unless the user chose `discardUnsynced`.
  */
 export async function signOut({ discardUnsynced = false } = {}): Promise<void> {
-  await syncer.syncNow();
-  const left = await unsynced();
-  if (left.sets + left.workouts + left.deletes > 0 && !discardUnsynced) throw new UnsyncedWork(left);
+  if (!discardUnsynced) {
+    await syncer.syncNow();
+    const left = await unsynced();
+    if (left.sets + left.workouts + left.deletes > 0) throw new UnsyncedWork(left);
+  }
   try {
     await api<void>("/api/v1/auth/logout", { method: "POST", allowUnauthenticated: true });
   } catch (error) {

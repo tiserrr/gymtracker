@@ -429,6 +429,9 @@ export function createSyncer(deps: SyncDeps) {
   /** One pass: send what waits, then settle the counts, the badge and the next wake-up. */
   async function pass(): Promise<SyncOutcome> {
     let reached: boolean;
+    // This is the try it was waiting for; the next one is set at the end. Going off during a slow
+    // pass, it would ask for one more.
+    cancelTimer();
     onlyDeletesLeft = false;
     try {
       await sendAll();

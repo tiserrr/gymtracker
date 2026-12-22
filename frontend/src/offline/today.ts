@@ -148,19 +148,16 @@ export function keepToday(asked: Ask, date: string, today: Today): Promise<Today
     if (asked.clearing !== clearings()) throw new ClearedMeanwhile();
     const before = await readToday();
     if (before && isOlder(TODAY, asked)) return shownToday(before, userDate());
-    const named = [today.active_session_id, ...today.done_sessions].filter((id) => id !== null);
+    const { active_session_id: active, done_sessions, rotated_from } = today;
+    const named = [active, ...done_sessions, rotated_from?.session_id].filter((id) => id != null);
     await onServerAgain(named, asked.deleted);
     // Going on here although the answer has it finished: reopened here, which the server had not
-    // heard when it was asked. Any other was finished on another device, and is done.
+    // heard when it was asked. Any other was finished on another device, and is done. (Those the
+    // user deleted are left out by their marks, see `shownToday`.)
     const reopened = (await listWorkouts())
       .filter((w) => w.state.status === "active")
       .filter((w) => w.reopened || asked.reopened.has(w.state.sessionId))
       .map(({ state }) => state.sessionId);
-    const deleted = Object.entries(before?.gone ?? {}).filter(([, why]) => why === "deleted");
-    const gone: Record<string, Gone> = {
-      ...Object.fromEntries(reopened.map((id) => [id, "reopened" as const])),
-      ...Object.fromEntries(deleted),
-    };
     const record: KeptToday = {
       date,
       today,
@@ -169,7 +166,9 @@ export function keepToday(asked: Ask, date: string, today: Today): Promise<Today
         byId(await finishedWorkouts(), finishedToday),
         (id) => asked.sent.has(id) || counts(today, id),
       ),
-      gone: Object.fromEntries(Object.entries(gone).filter(([id]) => counts(today, id))),
+      gone: Object.fromEntries(
+        reopened.filter((id) => counts(today, id)).map((id) => [id, "reopened" as const]),
+      ),
     };
     await setMetaSince(asked.clearing, TODAY, record);
     nowKept(TODAY, asked);

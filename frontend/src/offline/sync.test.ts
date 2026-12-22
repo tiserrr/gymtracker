@@ -591,6 +591,7 @@ describe("a delete", () => {
 
     await syncer.syncNow();
     expect(asked).toHaveLength(1); // not yet
+    expect(timers.waiting()).toBe(POLL_MS);
     vi.setSystemTime(T0 + 61_000);
     await syncer.syncNow();
     expect(asked).toHaveLength(2);
@@ -673,6 +674,27 @@ describe("deletes that get no answer", () => {
     void syncer.syncNow();
     await vi.waitFor(() => expect(asked).toEqual(["a", "b", "c", "a"]));
     expect(await countDeletes()).toBe(1);
+  });
+
+  test("the back-off of the run before does not ask for one more run", async () => {
+    const { timers, asked, timeUp, syncer } = await waiting(["a"], never);
+    const first = syncer.syncNow();
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    timeUp();
+    await first;
+    expect(timers.waiting()).toBe(2_000);
+
+    let ended = false;
+    void syncer.syncNow().then(() => (ended = true)); // say, signing out
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    // Eight seconds go by: every timer set by now goes off, the shortest first.
+    for (const timer of timers.scheduled.filter((t) => !t.cleared).sort((a, b) => a.ms - b.ms)) {
+      timer.cleared = true;
+      timer.run();
+    }
+    await vi.waitFor(() => expect(ended).toBe(true));
+    expect(asked).toHaveLength(2);
+    expect(timers.waiting()).toBe(4_000); // the delete still has its next try
   });
 
   test("slow answers count together: a run waits for its deletes once", async () => {

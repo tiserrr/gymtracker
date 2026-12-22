@@ -923,6 +923,28 @@ test("a workout deleted here that Today names as active again can be saved again
   expect(await (await db()).getAllKeys("sessions")).toEqual(["s-1"]);
 });
 
+test.each(["heard of", "not heard of"])(
+  "a workout deleted here, back on the server, and only named as the last of the rotation: Today offers the next (the delete was %s)",
+  async (heard) => {
+    await rememberUser(fakeMe);
+    await openToday();
+    await accepted(await workOut("80.000"));
+    stubFetch({
+      "GET /api/v1/auth/me": () => json(fakeMe),
+      "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
+      "GET /api/v1/today": heard === "heard of" ? () => json(today) : offline,
+    });
+    await deleteSession("s-1");
+    await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+
+    vi.setSystemTime(NOW + 7 * DAY); // no other answer until next week
+    reopen();
+    const rotated_from = { session_id: "s-1", started_at: "2026-12-16T18:00:00Z" };
+    server({ today: { ...today, rotated_from } });
+    expect((await askToday()).workouts.map((w) => w.workout_id)).toEqual(["w-a"]);
+  },
+);
+
 test("a Today asked for before the delete does not undo it", async () => {
   await openToday();
   let state = createWorkout({ sessionId: "s-1", planId: PLAN, prepared: answer });

@@ -193,6 +193,18 @@ test("signing out anyway clears everything this device holds", async () => {
   expect(await rememberedUser()).toBeUndefined();
 });
 
+test("signing out anyway does not try to send once more", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  await workoutWithPain();
+  const fetchMock = stubFetch({
+    "GET /api/v1/auth/me": offline,
+    "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }),
+  });
+
+  await signOut({ discardUnsynced: true });
+  expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(["/api/v1/auth/logout"]);
+});
+
 test("signing out sends what waits first, when it can", async () => {
   client.setQueryData(ME_KEY, fakeMe);
   await workoutWithPain();
