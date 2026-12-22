@@ -508,7 +508,8 @@ export function dropAllHealthData(): Promise<void> {
 
 async function dropPain(): Promise<void> {
   changeHeld(withoutPain);
-  const tx = (await db()).transaction(["sets", "sessions", "prepared", "meta"], "readwrite");
+  const database = await db();
+  const tx = database.transaction(["sets", "sessions", "prepared", "meta"], "readwrite");
   for await (const cursor of tx.objectStore("sets")) {
     await cursor.update(withoutPain(cursor.value));
   }
@@ -519,11 +520,15 @@ async function dropPain(): Promise<void> {
   for await (const cursor of tx.objectStore("meta").iterate(ALL_MARKS())) {
     await cursor.update(withoutPain(cursor.value));
   }
-  const me = (await tx.objectStore("meta").get("me")) as Me | undefined;
-  if (me) await tx.objectStore("meta").put({ ...me, health_consent: false }, "me");
   await tx.objectStore("prepared").clear();
   await tx.done;
   changed();
+  // On its own: with the storage full this fails, and must not undo the clearing.
+  const after = database.transaction("meta", "readwrite");
+  after.done.catch(() => undefined); // what failed is thrown below
+  const me = (await after.store.get("me")) as Me | undefined;
+  if (me) await after.store.put({ ...me, health_consent: false }, "me");
+  await after.done;
 }
 
 /** What would be lost if this device were cleared now. */

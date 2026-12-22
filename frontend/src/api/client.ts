@@ -66,14 +66,15 @@ let shownTo: string | undefined;
  * screen is asked again. Not an open workout, which leaves the screen by its owner.
  */
 export function showTo(me: Me): void {
-  if (shownTo !== undefined && shownTo !== me.id) {
+  const before = shownTo;
+  shownTo = me.id;
+  queryClient.setQueryData(ME_KEY, me); // first: what is asked again goes by their settings
+  if (before !== undefined && before !== me.id) {
     forgetPlanQueues(queryClient);
     const theirs = ({ queryKey: [key] }: { queryKey: readonly unknown[] }) =>
       key !== ME_KEY[0] && key !== "workout";
     void queryClient.resetQueries({ predicate: theirs });
   }
-  shownTo = me.id;
-  queryClient.setQueryData(ME_KEY, me);
 }
 
 /** `me` is signed in here now: on this phone (`rememberUser`), then in this tab. */

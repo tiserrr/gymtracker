@@ -1,7 +1,7 @@
 // A workout belongs to the person who made it, and reaches nobody else (offline/owner.ts). Each
 // tab here is the app's real code with a memory of its own; the tabs share this phone's storage
 // and the session cookie, as in a browser. Invented data.
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 
 import { reduce, type WorkoutState } from "../features/workout/workoutMachine";
 import { fakeMe, json } from "../test/render";
@@ -27,6 +27,14 @@ const todayOf = (id: string) => ({
   rotated_from: null,
   active_session_id: null,
 });
+
+const noFigures = {
+  goal: { family: "workouts", slug: null, name: null, next: "10", now: "0", to_go: "10", fraction: 0 },
+  nearly: [],
+  stacks: [],
+  plates: [],
+  plates_total: 0,
+};
 
 /** Something a test ends by hand. */
 function gate() {
@@ -70,6 +78,7 @@ function fakeServer() {
     }
     if (path === "/api/v1/workouts/prepare") return json(benchWorkout());
     if (path === "/api/v1/today") return json(todayOf(as));
+    if (path === "/api/v1/progress/board") return json(noFigures);
     if (path === "/api/v1/me/settings") return json({ ...A.settings, units: "lb" });
     return refused(404);
   };
@@ -234,7 +243,8 @@ describe("signed out in another tab, with a workout still open in this one", () 
     const [plan, workout] = ["plan-1", benchWorkout().session_template.workout.id];
     const kept = async () => {
       const store = await db();
-      return [await store.count("prepared"), (await store.getAllKeys("meta")).includes("today")];
+      const answers = (await store.getAllKeys("meta")).filter((key) => /^(today|board)$/.test(key));
+      return [await store.count("prepared"), answers];
     };
 
     test("Start does not make their workout the next person's", async () => {
@@ -254,16 +264,21 @@ describe("signed out in another tab, with a workout still open in this one", () 
         const today = slowly("/api/v1/today");
         const askingToday = one.getQueryClient().fetchQuery(one.todayQuery);
         await today.asked;
+        const board = slowly("/api/v1/progress/board");
+        const askingBoard = one.getQueryClient().fetchQuery(one.boardQuery(null));
+        await board.asked;
         const prepare = slowly("/api/v1/workouts/prepare");
-        const asking = Promise.allSettled([askingToday, one.preparedWorkout(plan, workout)]);
+        const preparing = one.preparedWorkout(plan, workout);
+        const asking = Promise.allSettled([askingToday, askingBoard, preparing]);
         await prepare.asked;
         await two.signOut();
         if (then !== "only signed out") await two.startDemo();
         today.leave();
+        board.leave();
         prepare.leave();
         await asking;
 
-        expect(await kept()).toEqual([0, false]);
+        expect(await kept()).toEqual([0, []]);
       },
     );
 
@@ -686,7 +701,34 @@ describe("after an update from a version that did not note whose a workout is", 
   }
 });
 
+test("someone found to be signed in is asked Today for their own date", async () => {
+  const inZone = (person: Person, timezone: string) =>
+    ({ ...person, settings: { ...person.settings, timezone } }) as Person;
+  server.cookie = inZone(A, "Pacific/Pago_Pago");
+  const tab = await openTab();
+  const onScreen = new QueryObserver(tab.getQueryClient(), tab.todayQuery).subscribe(() => {});
+  await settled();
+  server.cookie = inZone(B, "Pacific/Kiritimati"); // 25 hours ahead: never the same date
+  await tab.whoIsIn();
+  await settled();
+  onScreen();
+
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Kiritimati" }).format();
+  expect(await tab.getMeta("today")).toMatchObject({ date });
+});
+
 describe("with the phone's storage full", () => {
+  test("withdrawing consent still removes last time's pain", async () => {
+    const tab = await openTab();
+    const { id } = benchWorkout().session_template.workout;
+    await tab.preparedWorkout("plan-1", id);
+    const full = storageFull();
+    await tab.withdrawHealthConsent().catch(() => undefined);
+    full.mockRestore();
+
+    expect(await (await db()).count("prepared")).toBe(0);
+  });
+
   test.each(["signing out", "deleting the account"])("%s still empties it", async (how) => {
     const tab = await openTab();
     await begin(tab);
