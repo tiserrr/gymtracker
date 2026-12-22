@@ -1,12 +1,13 @@
 import { QueryClient } from "@tanstack/react-query";
 
 import { getQueryClient, ME_KEY, setQueryClient } from "../../api/client";
-import { allPrepared, cachedPrepared, clearOfflineData, db, LEGACY_WORKOUT_PREFIX, rememberUser, setMeta } from "../../offline/db";
+import { allPrepared, cachedPrepared, clearOfflineData, db, rememberUser, setMeta } from "../../offline/db";
 import {
   counts,
   dropAllHealthData,
   forgetIfSent,
   inTurn,
+  listWorkouts,
   loadSession,
   onQueueChange,
   pending,
@@ -14,9 +15,10 @@ import {
   renameSet,
   saveSession,
   settleSession,
+  settleSet,
 } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
-import { isUnsaved } from "../../offline/unsaved";
+import { clearUnsaved, hold, isHeld, isUnsaved, saveEnded } from "../../offline/unsaved";
 import { userDeleted } from "../../test/deletes";
 import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
 import { benchWorkout } from "../../test/workoutFixtures";
@@ -24,7 +26,6 @@ import { createWorkout, currentStep, reduce, type WorkoutState } from "./workout
 import {
   findResumable,
   loadWorkout,
-  migrateLegacyWorkouts,
   preparedWorkout,
   restoreSession,
   saveChange,
@@ -40,7 +41,7 @@ beforeEach(() => {
 });
 
 function begun(sessionId = SESSION): WorkoutState {
-  const state = createWorkout({ sessionId, planId: "plan-1", prepared: benchWorkout() });
+  const state = createWorkout({ owner: fakeMe.id, sessionId, planId: "plan-1", prepared: benchWorkout() });
   return reduce(state, { type: "START" }, T0);
 }
 
@@ -122,6 +123,21 @@ test("a workout on its way when the device is cleared is not kept", async () => 
   expect(await loadSession(SESSION)).toBeNull();
 });
 
+test("a workout on its way when another tab signs someone else in is not kept for them", async () => {
+  const late = onItsWay(detail);
+  stubFetch({
+    [`GET /api/v1/sessions/${SESSION}`]: late.answer,
+    "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+  });
+  const loading = loadWorkout(SESSION);
+  await late.asked;
+  await setMeta("me", { ...fakeMe, id: "00000000-0000-4000-8000-000000000002" });
+  late.arrive();
+
+  await expect(loading).rejects.toThrow();
+  expect(await (await db()).count("sessions")).toBe(0);
+});
+
 test("a workout prepared before health consent was withdrawn, and received after, is not kept", async () => {
   const late = onItsWay(benchWorkout()); // it may carry last time's pain
   stubFetch({ "POST /api/v1/workouts/prepare": late.answer });
@@ -157,18 +173,6 @@ test("a copy kept again from memory is as old as its answer, not the newest", as
   } finally {
     vi.useRealTimers();
   }
-});
-
-test("workouts kept in localStorage by the previous version move to IndexedDB once", async () => {
-  const state = reduce(begun(), { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
-  localStorage.setItem(LEGACY_WORKOUT_PREFIX + SESSION, JSON.stringify({ version: 1, state }));
-  localStorage.setItem(LEGACY_WORKOUT_PREFIX + "broken", "{not json");
-
-  await migrateLegacyWorkouts();
-
-  expect(await loadSession(SESSION)).toEqual(state);
-  expect(await counts()).toEqual({ pending: 2, failed: 0 });
-  expect(localStorage.length).toBe(0);
 });
 
 describe("which unfinished workout Today offers to resume", () => {
@@ -381,7 +385,8 @@ describe("a workout let go of while its screen is open", () => {
 
   test("once the device was cleared, the sets before do not come back", async () => {
     const state = await sentWorkout();
-    await clearOfflineData(); // say, another person signed in
+    await clearOfflineData();
+    await rememberUser(fakeMe); // signed in again
     await saveChange(state, second(state));
 
     expect(await (await db()).getAllKeys("sets")).toEqual(["set-2"]);
@@ -512,6 +517,7 @@ describe("a save is whole or not at all", () => {
     await Promise.resolve();
     const saving = saveChange(state, second(state));
     await clearOfflineData();
+    await rememberUser(fakeMe); // also if they sign in again before its turn
     go();
 
     await expect(saving).rejects.toThrow();
@@ -524,11 +530,38 @@ describe("a save is whole or not at all", () => {
     const go = busyTurn();
     await Promise.resolve();
     const saving = saveChange(state, second(state));
-    await dropAllHealthData();
+    const withdrawing = dropAllHealthData();
     go();
-    await saving;
+    await Promise.all([saving, withdrawing]);
 
     expect(Object.keys((await loadSession(SESSION))!.sets)).toEqual(["set-1", "set-2"]);
+  });
+
+  test("health consent withdrawn while a save waits its turn: it writes no pain back", async () => {
+    const state = await sentWorkout();
+    const go = busyTurn();
+    await Promise.resolve();
+    const next = second(state);
+    const hurt = reduce(next, { type: "SET_PAIN", setId: "set-2", value: 5 }, T0 + 125_000);
+    const saving = saveChange(state, hurt);
+    const withdrawing = dropAllHealthData();
+    go();
+    await Promise.all([saving, withdrawing]);
+
+    expect((await loadSession(SESSION))!.sets["set-2"]!.pain).toBeNull();
+  });
+
+  test("the server dropped the pain of a set: saving the screen again does not bring it back", async () => {
+    const state = await sentWorkout();
+    const hurt = reduce(state, { type: "SET_PAIN", setId: "set-1", value: 5 }, T0 + 60_000);
+    await saveChange(state, hurt);
+    const stamp = hurt.sets["set-1"]!.updatedAt;
+    const answer = { failed: null, dropPain: true }; // consent withdrawn on another device
+    await settleSet("set-1", { stamp, sessionId: SESSION }, answer);
+    await saveChange(null, hurt); // Done, on a screen that still shows it
+
+    expect((await loadSession(SESSION))!.sets["set-1"]!.pain).toBeNull();
+    expect((await pending()).sets).toEqual([]);
   });
 
   test("a failed save stays unsaved while another workout is saved, until its own is", async () => {
@@ -564,6 +597,7 @@ describe("a save is whole or not at all", () => {
     await saveChange(state, next).catch(() => undefined);
     full.mockRestore();
     await clearOfflineData();
+    await rememberUser(fakeMe); // signed in again
     await saveChange(next, reduce(next, { type: "REST_ADD_30" }, T0 + 130_000));
 
     expect(await (await db()).count("sets")).toBe(0);
@@ -738,6 +772,43 @@ describe("a change this phone could not store is held until it can", () => {
     stubFetch({ [`GET /api/v1/sessions/${SESSION}`]: () => json(detail) });
     expect(reopened.status).toBe("active");
     expect(await findResumable()).toBe(SESSION);
+  });
+
+  test("reopening failed, and a change after it too: the try stores it as reopened", async () => {
+    const state = await sentWorkout();
+    const finished = reduce(state, { type: "FINISH" }, T0 + 90_000);
+    await saveChange(state, finished);
+    await markAllSynced();
+    const full = storageFull();
+    const reopened = reduce(finished, { type: "ADD_SET", setKey: "extra" }, T0 + 100_000);
+    await saveChange(finished, reopened).catch(() => undefined);
+    const adjust = { type: "ADJUST", field: "reps", value: 3 } as const;
+    await saveChange(reopened, reduce(reopened, adjust, T0 + 110_000)).catch(() => undefined);
+    full.mockRestore();
+    await pause();
+
+    expect(await listWorkouts()).toMatchObject([{ reopened: true, state: { status: "active" } }]);
+  });
+
+  test("the storage cannot even be read: the workout opens from what is held", async () => {
+    getQueryClient().setQueryData(ME_KEY, fakeMe);
+    const { next } = await heldSet();
+    vi.spyOn(await db(), "transaction").mockImplementation(() => {
+      throw new Error("closed");
+    });
+    vi.spyOn(await db(), "get").mockRejectedValue(new Error("closed"));
+    expect(await loadWorkout(SESSION)).toEqual(next);
+  });
+
+  test("dropped while its save was under way, held again since: that save ending leaves it", async () => {
+    const { state, next, full } = await heldSet();
+    full.mockRestore();
+    const old = hold(state, next);
+    clearUnsaved(SESSION);
+    const newer = hold(state, next);
+    saveEnded(old, null);
+    expect(isHeld(newer)).toBe(true);
+    clearUnsaved(SESSION);
   });
 
   test("deleted by the user meanwhile: no try brings it back, and nothing is unsaved", async () => {

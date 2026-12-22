@@ -6,7 +6,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 
 import { App } from "../../App";
-import { setQueryClient } from "../../api/client";
+import { getQueryClient, ME_KEY, setQueryClient } from "../../api/client";
 import { play } from "../../lib/sound/player";
 import { createAppRouter } from "../../router";
 import { userDeleted } from "../../test/deletes";
@@ -99,6 +99,26 @@ test("Set done plays the set sound, and a second tap in the same render logs onc
   expect(play).toHaveBeenCalledWith("set");
   await waitFor(async () =>
     expect(Object.keys((await loadWorkout(SESSION)).sets)).toHaveLength(1),
+  );
+});
+
+test.each([
+  ["nobody is signed in any more", null, "/sign-in"],
+  ["someone else is signed in", { ...fakeMe, id: "00000000-0000-4000-8000-000000000002" }, "/"],
+])("%s: the open workout leaves the screen", async (_, me, path) => {
+  const { router } = await openWorkout();
+  stubFetch({
+    "GET /api/v1/auth/me": () => (me ? json(me) : json({ error: { code: "no" } }, 401)),
+    "GET /api/v1/auth/providers": () => json({ google: false, demo: false }),
+    "GET /api/v1/today": noPlan,
+    "GET /api/v1/progress/board": noPlan,
+    "GET /api/v1/progress/overview": noPlan,
+  });
+  act(() => getQueryClient().setQueryData(ME_KEY, me)); // say, asked as the tab got the focus
+
+  await waitFor(() => expect(router.state.location.pathname).toBe(path));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Set done" })).not.toBeInTheDocument(),
   );
 });
 

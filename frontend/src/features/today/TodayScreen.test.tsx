@@ -393,6 +393,7 @@ describe("the count of the week never drops around a sync", () => {
       expect(await screen.findByText("1 workout this week")).toBeVisible();
 
       let state: WorkoutState = createWorkout({
+        owner: fakeMe.id,
         sessionId: SESSION_ID,
         planId: PLAN_ID,
         prepared: dayBOnly,
@@ -444,7 +445,7 @@ test("a counted workout reopened on this phone is resumed, not called done", asy
   workout.session_template.workout.id = "w-b";
   workout.session_template.workout.name = "Day B";
   const now = Date.now();
-  let state = createWorkout({ sessionId: SESSION_ID, planId: PLAN_ID, prepared: workout });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: SESSION_ID, planId: PLAN_ID, prepared: workout });
   state = reduce(state, { type: "START" }, now);
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, now + 60_000);
   const done = reduce(state, { type: "FINISH" }, now + 120_000);
@@ -469,7 +470,7 @@ test("a workout finished on another device is done here, though a change still w
   const workout = structuredClone(benchOnly);
   workout.session_template.workout.id = "w-b";
   const now = Date.now();
-  let state = createWorkout({ sessionId: SESSION_ID, planId: PLAN_ID, prepared: workout });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: SESSION_ID, planId: PLAN_ID, prepared: workout });
   state = reduce(state, { type: "START" }, now);
   await saveChange(null, state);
   await settleSession(SESSION_ID, state.sessionUpdatedAt, null);

@@ -1,3 +1,4 @@
+import { fakeMe } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
 import { createWorkout, reduce, type WorkoutState } from "../features/workout/workoutMachine";
 import { userDeleted } from "../test/deletes";
@@ -16,11 +17,12 @@ import {
   settleSession,
   settleSet,
 } from "./queue";
+import { OWNERS_GIVEN } from "./upgrade";
 
 const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
 
 function oneSetLogged(): WorkoutState {
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   return reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
 }
@@ -110,9 +112,10 @@ test("clearing offline data empties every store and the old localStorage copies"
 
   await clearOfflineData();
   const store = await db();
-  for (const name of ["prepared", "sessions", "sets", "meta"] as const) {
+  for (const name of ["prepared", "sessions", "sets"] as const) {
     expect(await store.count(name)).toBe(0);
   }
+  expect(await store.getAllKeys("meta")).toEqual([OWNERS_GIVEN]); // or an update would do it again
   expect(localStorage.getItem(`${LEGACY_WORKOUT_PREFIX}s-1`)).toBeNull();
   // Not workout data: a device preference stays.
   expect(localStorage.getItem("gt.sounds")).toBe("{}");

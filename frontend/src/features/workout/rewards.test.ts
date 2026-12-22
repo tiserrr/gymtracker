@@ -13,7 +13,7 @@ import keptPrepared from "../../offline/kept/prepared.json";
 import { settleSession } from "../../offline/queue";
 import { finishedWorkouts } from "../../offline/today";
 import { readPrepared } from "../../offline/upgrade";
-import { json, onItsWay, stubFetch } from "../../test/render";
+import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
 import {
   benchWorkout,
   exerciseItem,
@@ -90,7 +90,7 @@ function rdlWorkout(
 }
 
 function begin(workout: PreparedWorkout, sessionId = "s-1", at = T0): WorkoutState {
-  const state = createWorkout({ sessionId, planId: "plan-1", prepared: workout });
+  const state = createWorkout({ owner: fakeMe.id, sessionId, planId: "plan-1", prepared: workout });
   return reduce(state, { type: "START" }, at);
 }
 
@@ -657,7 +657,7 @@ test("folding keeps the last five stacks and updates substitutes and group membe
 test("sets without weight or reps count as sets, not as weight lifted, as on the server", () => {
   // Never started (no START): the workout's time is taken from its record instead.
   const two = rdlWorkout(null, {}, {}, 2);
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: two });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: two });
   state = lift(state, "a", null, 8, T0 + MIN);
   state = lift(skipRest(state, T0 + 2 * MIN), "b", "60.000", 0, T0 + 3 * MIN);
   expect(state.status).toBe("finished");

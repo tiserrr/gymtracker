@@ -7,7 +7,8 @@
 //   meta      key-value: the signed-in user (no tokens), renamed ids, why a workout left
 //             this device (`left:<id>`, offline/marks.ts; one being deleted is kept in there
 //             until the server confirms), and the last answers of
-//             Today and its board with the finished workouts they cannot count (offline/today.ts)
+//             Today and its board with the finished workouts they cannot count (offline/today.ts);
+//             and that older records were given their owner (`OWNERS_GIVEN`, offline/upgrade.ts)
 //
 // `synced` is 0 or 1 rather than a boolean because IndexedDB cannot index booleans. An item the
 // server refused for good keeps `synced: 0` and gets a `failed` code; it is not sent again.
@@ -24,10 +25,11 @@ import type {
   WorkoutState,
 } from "../features/workout/workoutMachine";
 import { type Ask, isOlder, nowKept, unknownAsk } from "./asks";
-import { ClearedMeanwhile, clearings, deviceEmptied } from "./clearings";
+import { ClearedMeanwhile, clearings, deviceEmptied, emptyings } from "./clearings";
 import { beingDeleted } from "./marks";
-import { clearAllUnsaved } from "./unsaved";
-import { readPrepared } from "./upgrade";
+import { ownerOf } from "./owner";
+import { clearAllUnsaved, keepUnsavedOf } from "./unsaved";
+import { giveOwners, OWNERS_GIVEN, readPrepared } from "./upgrade";
 
 type Me = components["schemas"]["Me"];
 
@@ -56,6 +58,8 @@ export interface SessionRecord extends SyncFields {
 export interface SetRecord extends SyncFields {
   id: string;
   sessionId: string;
+  /** As its workout's `owner`. */
+  owner?: string;
   set: LoggedSet;
 }
 
@@ -80,13 +84,18 @@ export type OfflineDB = IDBPDatabase<OfflineSchema>;
 
 const DB_NAME = "gymtracker";
 const DB_VERSION = 1;
-/** Where Task 15 kept workouts before IndexedDB; read once by the migration, then removed. */
+/** Where Task 15 kept workouts before IndexedDB; read once by `giveOwners`, then removed. */
 export const LEGACY_WORKOUT_PREFIX = "gt.workout.";
 
 let opening: Promise<OfflineDB> | null = null;
 
 export function db(): Promise<OfflineDB> {
-  opening ??= openDB<OfflineSchema>(DB_NAME, DB_VERSION, {
+  opening ??= openUpgraded();
+  return opening;
+}
+
+async function openUpgraded(): Promise<OfflineDB> {
+  const database = await openDB<OfflineSchema>(DB_NAME, DB_VERSION, {
     upgrade(database) {
       database.createObjectStore("prepared", { keyPath: "key" });
       database.createObjectStore("sessions", { keyPath: "id" }).createIndex("synced", "synced");
@@ -96,7 +105,9 @@ export function db(): Promise<OfflineDB> {
       database.createObjectStore("meta");
     },
   });
-  return opening;
+  // Failed (storage full): what has no owner is not shown until the next start tries again.
+  await giveOwners(database).catch(() => undefined);
+  return database;
 }
 
 export const preparedKey = (planId: string, workoutId: string) => `${planId}:${workoutId}`;
@@ -256,55 +267,70 @@ export async function setMetaSince(since: number, key: string, value: unknown): 
   await database.put("meta", value, key);
 }
 
+const everything = (database: OfflineDB) =>
+  database.transaction(["prepared", "sessions", "sets", "meta"], "readwrite");
+
+/** What this phone knew when it asked the server who is signed in. */
+export interface AskedWho {
+  emptied: number;
+  user: string | undefined;
+}
+export const askedWho = async (): Promise<AskedWho> => ({
+  emptied: emptyings(),
+  user: (await rememberedUser())?.id,
+});
+
 /**
  * Remember who is signed in, so the app opens without signal. Kept without the CSRF token: no
  * token is stored on the device, and a fresh one is fetched before anything is sent.
- * If someone else signed in on this device, the previous user's offline data goes first, so it
- * can never be synced into the wrong account. Answers kept with nobody remembered have no known
- * owner and go too; workouts then stay (an older version's, moved here on start, are this user's).
+ * If someone else signed in on this device, the previous user's offline data goes first. Answers
+ * kept with nobody remembered have no known owner and go too. Workouts without a known owner stay,
+ * and stay nobody's.
+ *
+ * `asked`: for an answer that was waited for. If it names someone new although the device was
+ * emptied since, or already remembers another (say, from another tab), it is about the person
+ * before, and is refused.
  */
-export async function rememberUser(me: Me): Promise<void> {
-  const previous = await getMeta<Me>("me");
-  if (previous && previous.id !== me.id) await clearOfflineData();
-  else if (!previous) await forgetAnswers();
-  await setMeta("me", { ...me, csrf_token: "" });
+export async function rememberUser(me: Me, asked?: AskedWho): Promise<void> {
+  const tx = everything(await db());
+  const meta = tx.objectStore("meta");
+  const previous = ((await meta.get("me")) as Me | undefined)?.id;
+  if (previous !== me.id) {
+    const late = asked && (asked.emptied !== emptyings() || asked.user !== previous);
+    if (late) throw new ClearedMeanwhile();
+    if (previous) deviceEmptied();
+    keepUnsavedOf(me.id);
+    await empty(tx, "owned");
+  }
+  await meta.put({ ...me, csrf_token: "" }, "me");
+  await tx.done;
 }
 
 /** Who was signed in when the app last reached the server (without the CSRF token). */
 export const rememberedUser = () => getMeta<Me>("me");
 
-function removeLegacyCopies(): void {
-  const keys: string[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key?.startsWith(LEGACY_WORKOUT_PREFIX)) keys.push(key);
-  }
-  for (const key of keys) localStorage.removeItem(key);
-}
+export const legacyKeys = (): string[] =>
+  Object.keys(localStorage).filter((key) => key.startsWith(LEGACY_WORKOUT_PREFIX));
 
-/** The kept answers alone: prepared workouts, Today and its board. */
-async function forgetAnswers(): Promise<void> {
-  const tx = (await db()).transaction(["prepared", "meta"], "readwrite");
-  await Promise.all([
-    tx.objectStore("prepared").clear(),
-    tx.objectStore("meta").delete("today"),
-    tx.objectStore("meta").delete("board"),
-    tx.done,
-  ]);
+/** Take everything out of the stores; "owned": but for the workouts whose owner is not known. */
+async function empty(tx: ReturnType<typeof everything>, what: "all" | "owned"): Promise<void> {
+  await tx.objectStore("prepared").clear();
+  for await (const cursor of tx.objectStore("sessions")) {
+    if (what === "all" || ownerOf(cursor.value)) await cursor.delete();
+  }
+  for await (const cursor of tx.objectStore("sets")) {
+    if (what === "all" || ownerOf(cursor.value)) await cursor.delete();
+  }
+  await tx.objectStore("meta").clear();
+  await tx.objectStore("meta").put(true, OWNERS_GIVEN);
 }
 
 /** Forget every workout, set and cached answer on this device (sign-out, demo, deletion). */
 export async function clearOfflineData(): Promise<void> {
   deviceEmptied(); // first: an answer, a save or a fold still under way is not written behind this
   clearAllUnsaved();
-  const database = await db();
-  const tx = database.transaction(["prepared", "sessions", "sets", "meta"], "readwrite");
-  await Promise.all([
-    tx.objectStore("prepared").clear(),
-    tx.objectStore("sessions").clear(),
-    tx.objectStore("sets").clear(),
-    tx.objectStore("meta").clear(),
-    tx.done,
-  ]);
-  removeLegacyCopies();
+  const tx = everything(await db());
+  await empty(tx, "all");
+  await tx.done;
+  for (const key of legacyKeys()) localStorage.removeItem(key);
 }

@@ -9,6 +9,7 @@
 //   app keeps kg as strings end to end (see lib/units.ts `kgString`), so no float ever drifts.
 import { QueryClient } from "@tanstack/react-query";
 
+import { askedWho, rememberUser } from "../offline/db";
 import type { components } from "./schema";
 
 export type Me = components["schemas"]["Me"];
@@ -89,17 +90,29 @@ async function readError(response: Response): Promise<ApiErrorClass> {
 }
 
 /**
+ * Ask who is signed in, and store the answer on this phone and in the cache: the one way to do so.
+ * Throws if the answer comes too late, when someone signed out or in meanwhile (`rememberUser`).
+ */
+export async function fetchMe(): Promise<Me> {
+  const asked = await askedWho();
+  const me = await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true });
+  await rememberUser(me, asked);
+  queryClient.setQueryData(ME_KEY, me);
+  return me;
+}
+
+/**
  * The CSRF token from the cached `Me`. A `Me` remembered offline has none (no token is stored on
- * the device): ask the server again before the write, so it does not fail with a 403.
+ * the device): ask the server again before the write, so it does not fail with a 403. None if it
+ * is someone else by now: the write is not theirs.
  */
 async function csrfToken(): Promise<string | null> {
   const me = queryClient.getQueryData<Me | null>(ME_KEY);
   if (!me) return null;
   if (me.csrf_token) return me.csrf_token;
   try {
-    const fresh = await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true });
-    queryClient.setQueryData(ME_KEY, fresh);
-    return fresh.csrf_token;
+    const fresh = await fetchMe();
+    return fresh.id === me.id ? fresh.csrf_token : null;
   } catch {
     return null; // still offline or signed out: the write fails on its own terms
   }

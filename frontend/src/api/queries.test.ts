@@ -88,7 +88,7 @@ function progressWithPain(): ExerciseProgress {
 }
 
 async function workoutWithPain() {
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: preparedWithPain() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: preparedWithPain() });
   state = reduce(state, { type: "START" }, T0);
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
   state = reduce(state, { type: "SET_PAIN", setId: "set-1", value: 4 }, T0 + 40_000);
@@ -253,7 +253,7 @@ test("deleting the account clears everything this device holds", async () => {
 
 test("a workout finished offline, with no set waiting, still asks before signing out", async () => {
   client.setQueryData(ME_KEY, fakeMe);
-  let state = createWorkout({ sessionId: "s-2", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-2", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   state = reduce(state, { type: "FINISH" }, T0 + 60_000);
   await saveSession(state);
@@ -270,7 +270,7 @@ test("offline with nothing waiting, signing out still signs this device out", as
   stubFetch({ "POST /api/v1/auth/logout": offline });
 
   await signOut();
-  expect(await everythingStored()).toBe("[[],[],[],[]]");
+  expect(await everythingStored()).toBe("[[],[],[],[true]]");
   expect(client.getQueryData(ME_KEY)).toBeNull();
 });
 
@@ -287,12 +287,12 @@ test("a server error on sign-out is reported, and this device is still cleared",
 
   const failed = await signOut().catch((error: unknown) => error);
   expect(failed).toBeInstanceOf(ApiErrorClass);
-  expect(await everythingStored()).toBe("[[],[],[],[]]");
+  expect(await everythingStored()).toBe("[[],[],[],[true]]");
 });
 
 test("a deleted workout leaves this device too, so a later sync cannot bring it back", async () => {
   await rememberUser(fakeMe);
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
   await saveSession(state);
@@ -319,7 +319,7 @@ test("a deleted workout leaves this device too, so a later sync cannot bring it 
 
 test("a set logged while the server is asked to delete its workout is refused, not sent", async () => {
   await rememberUser(fakeMe);
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   await saveChange(null, state);
   const late = onItsWay(null);
@@ -353,7 +353,7 @@ const aMoment = () => new Promise((resolve) => setTimeout(resolve, 50));
 test("a save just behind the user's delete is neither stored nor counted, and not called unsaved", async () => {
   await rememberUser(fakeMe);
   await cachePrepared("plan-1", "w-a", benchWorkout());
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
   await saveChange(null, state);
@@ -379,7 +379,7 @@ test("a save just behind the user's delete is neither stored nor counted, and no
 
 test("a workout with a failed save is not unsaved any more once the user deleted it", async () => {
   await rememberUser(fakeMe);
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   const full = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
     throw new DOMException("full", "QuotaExceededError");
@@ -399,7 +399,7 @@ test("a workout with a failed save is not unsaved any more once the user deleted
 
 test("signing out asks first while a change could not be stored on this phone", async () => {
   client.setQueryData(ME_KEY, fakeMe);
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   const full = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
     throw new DOMException("full", "QuotaExceededError");
@@ -418,7 +418,7 @@ test("signing out asks first while a change could not be stored on this phone", 
 
 test("a save still waiting when the user signs out is dropped without a word", async () => {
   client.setQueryData(ME_KEY, fakeMe);
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   stubFetch({ "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }) });
 
@@ -429,14 +429,14 @@ test("a save still waiting when the user signs out is dropped without a word", a
   go();
   await Promise.all([saving, leaving]);
 
-  expect(await everythingStored()).toBe("[[],[],[],[]]");
+  expect(await everythingStored()).toBe("[[],[],[],[true]]");
   expect(syncer.status().unsaved).toBe(false); // the next person has nothing unsaved
 });
 
 test("a deleted workout no longer counts in the kept prepared workouts", async () => {
   await rememberUser(fakeMe);
   await cachePrepared("plan-1", "w-a", benchWorkout());
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
   state = reduce(state, { type: "FINISH" }, T0 + 60_000);

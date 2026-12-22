@@ -30,6 +30,7 @@ import { clearOfflineData, db, rememberUser } from "./db";
 import { deletes } from "./marks";
 import { counts, forgetIfSent, inTurn, loadSession, renameSession, saveFetched } from "./queue";
 import { syncer, type SyncIn } from "./sync";
+import { OWNERS_GIVEN } from "./upgrade";
 
 const T0 = Date.UTC(2026, 11, 16, 17, 0, 0); // a Wednesday
 const NOW = T0 + 30 * 60_000;
@@ -169,7 +170,7 @@ afterEach(() => {
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
 function begun(id = ID): WorkoutState {
-  const state = createWorkout({ sessionId: id, planId: "plan-1", prepared: benchWorkout() });
+  const state = createWorkout({ owner: fakeMe.id, sessionId: id, planId: "plan-1", prepared: benchWorkout() });
   return reduce(state, { type: "START" }, T0);
 }
 function withSet(state: WorkoutState, setId: string, minute: number): WorkoutState {
@@ -677,7 +678,7 @@ describe("whose delete it is", () => {
 
     server.offline = true;
     await signOut({ discardUnsynced: true });
-    expect(await (await db()).count("meta")).toBe(0);
+    expect(await (await db()).getAllKeys("meta")).toEqual([OWNERS_GIVEN]);
     server.offline = false;
     server.log.length = 0;
     await syncer.syncNow();
@@ -712,7 +713,7 @@ describe("whose delete it is", () => {
     server.onDelete.push(noAnswer);
     await deleteSession(ID);
     await deleteAccount(fakeMe.email);
-    expect(await (await db()).count("meta")).toBe(0);
+    expect(await (await db()).getAllKeys("meta")).toEqual([OWNERS_GIVEN]);
   });
 
   test("another person signs in while it waits: it is never sent for them", async () => {
@@ -742,7 +743,7 @@ describe("whose delete it is", () => {
     await sent();
     await clearOfflineData();
     await expect(deleteSession(ID)).rejects.toThrow();
-    expect(await (await db()).count("meta")).toBe(0);
+    expect(await (await db()).getAllKeys("meta")).toEqual([OWNERS_GIVEN]);
     expect(deletesSent()).toEqual([]);
   });
 

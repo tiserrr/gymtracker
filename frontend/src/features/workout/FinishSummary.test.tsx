@@ -151,7 +151,7 @@ function finished(
 ): WorkoutState {
   const end = Date.now();
   const start = end - lengthMs;
-  let state = createWorkout({ sessionId: "s-9", planId: "plan-1", prepared: workout });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-9", planId: "plan-1", prepared: workout });
   state = reduce(state, { type: "START" }, start);
   if (change) state = change(state, start);
   sets.forEach(([kg, reps], i) => {
@@ -650,7 +650,7 @@ test.each([
 
 function nothingLogged(skip: string[]): WorkoutState {
   const now = Date.now();
-  let state = createWorkout({ sessionId: "s-9", planId: "plan-1", prepared: dayB() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-9", planId: "plan-1", prepared: dayB() });
   state = reduce(state, { type: "START" }, now - 5 * MIN);
   for (const itemId of skip) state = reduce(state, { type: "SKIP_ITEM", itemId }, now);
   return reduce(state, { type: "FINISH" }, now);

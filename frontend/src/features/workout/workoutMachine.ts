@@ -176,6 +176,8 @@ export type PlannedChange =
 
 export interface WorkoutState {
   sessionId: string;
+  /** The user whose workout it is (offline/owner.ts); absent: not known. */
+  owner?: string;
   planId: string | null;
   prepared: PreparedWorkout;
   blocks: Block[];
@@ -357,10 +359,12 @@ export function createWorkout(args: {
   sessionId: string;
   planId: string | null;
   prepared: PreparedWorkout;
+  owner?: string;
 }): WorkoutState {
   const blocks = buildBlocks(args.prepared);
   return {
     sessionId: args.sessionId,
+    owner: args.owner,
     planId: args.planId,
     prepared: args.prepared,
     blocks,

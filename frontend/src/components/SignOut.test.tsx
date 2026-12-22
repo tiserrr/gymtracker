@@ -15,7 +15,7 @@ const offline = () => {
 const loggedOut = () => new Response(null, { status: 204 });
 
 async function oneSetOffline() {
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, Date.now());
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, Date.now());
   await saveSession(state);

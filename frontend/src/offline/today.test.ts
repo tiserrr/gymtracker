@@ -31,6 +31,7 @@ import keptToday from "./kept/today.json";
 import { currentSessionId, inTurn, settleSession, settleSet } from "./queue";
 import { onSynced, syncNow } from "./sync";
 import { refreshShown } from "./today";
+import { OWNERS_GIVEN } from "./upgrade";
 
 const PLAN = "00000000-0000-4000-8000-0000000000b1";
 const RDL = "romanian_deadlift";
@@ -127,7 +128,7 @@ async function openToday() {
 /** The one-set workout, started from the prepared copy and finished with this weight × 6. */
 async function workOut(kg: string, sessionId = "s-1", at = Date.now()): Promise<WorkoutState> {
   const workout = await preparedWorkout(PLAN, "w-a");
-  let state = createWorkout({ sessionId, planId: PLAN, prepared: workout });
+  let state = createWorkout({ owner: fakeMe.id, sessionId, planId: PLAN, prepared: workout });
   state = reduce(state, { type: "START" }, at);
   await saveChange(null, state);
   const before = state;
@@ -142,7 +143,7 @@ async function workOut(kg: string, sessionId = "s-1", at = Date.now()): Promise<
 /** The goal on Lift, if the workout were started now. */
 async function liftGoal() {
   const workout = await preparedWorkout(PLAN, "w-a");
-  let state = createWorkout({ sessionId: "s-look", planId: PLAN, prepared: workout });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-look", planId: PLAN, prepared: workout });
   state = reduce(state, { type: "START" }, Date.now());
   const plate = liftPlate(state, currentStep(state)!, "kg");
   if (plate.kind !== "next") throw new Error(`Lift shows ${plate.kind}`);
@@ -338,7 +339,7 @@ test("an answer asked before a newer one, but received after it, is not kept", a
 test("figures asked while the finished workout is still being saved count it", async () => {
   await openToday();
   const workout = await preparedWorkout(PLAN, "w-a");
-  let state = createWorkout({ sessionId: "s-1", planId: PLAN, prepared: workout });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: PLAN, prepared: workout });
   state = reduce(state, { type: "START" }, NOW);
   await saveChange(null, state);
   const before = state;
@@ -522,7 +523,7 @@ test("someone else signing in clears Today, its figures and the prepared workout
   stubFetch({ "GET /api/v1/auth/me": () => json({ ...fakeMe, id: "someone-else" }) });
   await client.fetchQuery({ ...meQuery, staleTime: 0 });
   const store = await db();
-  expect(await store.getAllKeys("meta")).toEqual(["me"]);
+  expect(await store.getAllKeys("meta")).toEqual(["me", OWNERS_GIVEN]);
   for (const name of ["prepared", "sessions", "sets"] as const) {
     expect(await store.count(name)).toBe(0);
   }
@@ -659,7 +660,7 @@ describe.each(Object.entries(plans))("the ids of a Today answer, %s", (_, { befo
   /** Started and sent from here, then changed here without signal: still active on this phone. */
   async function unsentChange(): Promise<WorkoutState> {
     await keepAnswer(before);
-    let state = createWorkout({ sessionId: "s-1", planId: PLAN, prepared: answer });
+    let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: PLAN, prepared: answer });
     state = reduce(state, { type: "START" }, NOW);
     await saveChange(null, state);
     await accepted(state);
@@ -814,7 +815,7 @@ describe("answers on their way when the device is cleared", () => {
     for (const one of late) one.arrive();
     await asked;
     await tick();
-    expect(await empty()).toEqual([[], 0]);
+    expect(await empty()).toEqual([[OWNERS_GIVEN], 0]);
   });
 
   test("a finished workout being counted when the device is cleared leaves nothing", async () => {
@@ -831,14 +832,12 @@ describe("answers on their way when the device is cleared", () => {
     expect((await empty())[0]).not.toContain("today");
   });
 
-  test("answers of nobody known go when someone signs in; workouts still to send stay", async () => {
-    await openToday(); // no `me` remembered here
-    noSignal();
-    await workOut("80.000");
+  test("answers of nobody known go when someone signs in", async () => {
+    await openToday();
+    await (await db()).delete("meta", "me");
     stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe) });
     await client.fetchQuery({ ...meQuery, staleTime: 0 });
-    expect(await empty()).toEqual([["me"], 0]);
-    expect(await (await db()).count("sessions")).toBe(1);
+    expect(await empty()).toEqual([["me", OWNERS_GIVEN], 0]);
   });
 });
 
@@ -910,7 +909,7 @@ test("a prepared workout asked before a newer one, but received after it, is not
 
 test("a workout deleted here that Today names as active again can be saved again", async () => {
   await openToday();
-  let state = createWorkout({ sessionId: "s-1", planId: PLAN, prepared: answer });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: PLAN, prepared: answer });
   state = reduce(state, { type: "START" }, NOW);
   await saveChange(null, state);
   await inTurn(() => userDeleted("s-1"));
@@ -947,7 +946,7 @@ test.each(["heard of", "not heard of"])(
 
 test("a Today asked for before the delete does not undo it", async () => {
   await openToday();
-  let state = createWorkout({ sessionId: "s-1", planId: PLAN, prepared: answer });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: PLAN, prepared: answer });
   state = reduce(state, { type: "START" }, NOW);
   await saveChange(null, state);
   const late = onItsWay({ ...today, active_session_id: "s-1" });

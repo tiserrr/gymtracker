@@ -1,16 +1,17 @@
 import type { Today } from "../api/queries";
 import { createWorkout, reduce } from "../features/workout/workoutMachine";
 import { saveChange } from "../features/workout/workoutStore";
+import { fakeMe } from "../test/render";
 import { benchWorkout, exerciseSummary } from "../test/workoutFixtures";
-import { cachedPrepared, db, type PreparedRecord, type SessionRecord, type SetRecord } from "./db";
+import { cachedPrepared, db, LEGACY_WORKOUT_PREFIX, type PreparedRecord, type SessionRecord, type SetRecord } from "./db";
 import keptPrepared from "./kept/prepared.json";
 import keptToday from "./kept/today.json";
 import keptSets from "./kept/sets.json";
 import keptWorkout from "./kept/workout.json";
 import keptBeforePrefill from "./kept/workout-before-prefill.json";
-import { listWorkouts, loadSession, pending } from "./queue";
+import { counts, listWorkouts, loadSession, pending } from "./queue";
 import { toSessionUpsert, toSetUpsert } from "./sync";
-import { readKeptToday, readPrepared, readSet, readToday, readWorkout } from "./upgrade";
+import { giveOwners, OWNERS_GIVEN, readKeptToday, readPrepared, readSet, readToday, readWorkout } from "./upgrade";
 
 const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
 
@@ -116,6 +117,9 @@ async function keepOldRecords() {
   await store.put("prepared", keptPrepared as unknown as PreparedRecord);
   await store.put("sessions", keptWorkout as unknown as SessionRecord);
   for (const record of keptSets) await store.put("sets", record as unknown as SetRecord);
+  // As on the first start of this version.
+  await store.delete("meta", OWNERS_GIVEN);
+  await giveOwners(store);
 }
 
 test("an unfinished workout kept by an older version loads, goes on and finishes", async () => {
@@ -150,7 +154,7 @@ test("a prepared workout kept by an older version starts offline and finishes", 
   const prepared = (await cachedPrepared("00000000-0000-4000-8000-0000000000b1", "w-a"))!;
   expect(prepared.totals).toBeNull();
 
-  let state = createWorkout({ sessionId: "s-new", planId: "plan-1", prepared });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-new", planId: "plan-1", prepared });
   state = reduce(state, { type: "START" }, T0);
   for (const [i, id] of ["x1", "x2", "x3"].entries()) {
     state = reduce(state, { type: "SET_DONE", setId: id }, T0 + (i + 1) * 60_000);
@@ -191,6 +195,27 @@ test("fixing a set of a workout kept before the marks leaves the user's figures 
 });
 
 test("a planned set kept by this version is read as it is", () => {
-  const current = createWorkout({ sessionId: SESSION, planId: PLAN_ID, prepared: benchWorkout() });
+  const current = createWorkout({ owner: fakeMe.id, sessionId: SESSION, planId: PLAN_ID, prepared: benchWorkout() });
   expect(readWorkout(current)).toEqual({ ...current });
+});
+
+test("workouts the first version kept in localStorage move to IndexedDB once", async () => {
+  const store = await db();
+  await store.delete("meta", OWNERS_GIVEN);
+  const begun = reduce(
+    createWorkout({ sessionId: SESSION, planId: PLAN_ID, prepared: benchWorkout() }),
+    { type: "START" },
+    T0,
+  );
+  const state = reduce(begun, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
+  localStorage.setItem(LEGACY_WORKOUT_PREFIX + SESSION, JSON.stringify({ version: 1, state }));
+  localStorage.setItem(LEGACY_WORKOUT_PREFIX + "broken", "{not json");
+  localStorage.setItem(LEGACY_WORKOUT_PREFIX + "unknown", '{"version":9}');
+
+  await giveOwners(store);
+  await giveOwners(store); // nothing the second time
+
+  expect(await loadSession(SESSION)).toEqual({ ...state, owner: fakeMe.id });
+  expect(await counts()).toEqual({ pending: 2, failed: 0 });
+  expect(localStorage.length).toBe(0);
 });

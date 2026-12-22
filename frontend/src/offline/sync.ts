@@ -26,7 +26,7 @@
 // every 30 s while something is pending, and on start. If the network fails, it backs off
 // exponentially from 2 s to 5 min, with jitter so phones that regain signal together do not
 // all retry in the same second. Timers, randomness and ids are injected, so tests drive them.
-import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me } from "../api/client";
+import { api, ApiErrorClass, fetchMe, getQueryClient, ME_KEY } from "../api/client";
 import type { components } from "../api/schema";
 import i18n from "../i18n";
 import { performedSnapshot } from "../features/workout/planOps";
@@ -34,8 +34,10 @@ import type { LoggedSet } from "../features/workout/workoutMachine";
 import { showNotice } from "../lib/notices";
 import { kgString } from "../lib/units";
 import { outdateAsks } from "./asks";
-import { rememberUser, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
+import { ClearedMeanwhile, emptyings } from "./clearings";
+import { rememberedUser, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
 import { beingDeleted, deletedByUser, deletes } from "./marks";
+import { belongsTo } from "./owner";
 import {
   counts,
   endDelete,
@@ -131,8 +133,8 @@ export interface SyncDeps {
   /** Delete this workout; any answer but 2xx throws. `giveUp`: nobody waits for it any more. */
   remove(sessionId: string, giveUp: AbortSignal): Promise<void>;
   /** Runs before sending, once per run with something pending (the app: confirm the user).
-   * Returns the id of who is signed in; without it no delete is sent. */
-  ready?(): Promise<string>;
+   * Returns the id of who is signed in: the run is theirs, and stops once they are not. */
+  ready(): Promise<string>;
   setTimer(run: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
   /** 0 <= x < 1, for the jitter. */
@@ -310,14 +312,14 @@ export function createSyncer(deps: SyncDeps) {
    * wait for this, so it takes `DELETES_MS` at most, and ends at the first that gets no answer:
    * the next would hardly fare better. Those left go in the next run, the unanswered one last.
    */
-  async function sendDeletes(user: string | undefined): Promise<boolean> {
+  async function sendDeletes(user: string): Promise<boolean> {
     let settled = true;
     const until = Date.now() + DELETES_MS;
     const turn = ({ id }: { id: string }) => [...unanswered].indexOf(id);
     for (const { id } of (await deletesDue()).sort((a, b) => turn(a) - turn(b))) {
       // Looked at again before each: signing out may have cleared it, or another tab ended it.
       const due = (await deletesDue()).find((d) => d.id === id);
-      if (!due || due.owner !== user) continue;
+      if (!due || !belongsTo(due.owner, user)) continue;
       const left = until - Date.now();
       if (left <= 0) return false;
       unanswered.delete(id);
@@ -371,18 +373,26 @@ export function createSyncer(deps: SyncDeps) {
   /** Send everything pending; throws if the server could not be reached. */
   async function sendAll() {
     let settled = true;
+    let user = "";
+    let since = 0;
+    /** What was read is of who the run started for: not to be sent once they are not signed in. */
+    const stillTheirs = async () => {
+      const now = (await rememberedUser())?.id;
+      if (!belongsTo(user, now) || since !== emptyings()) throw new ClearedMeanwhile();
+    };
     for (let round = 0; round < MAX_ROUNDS; round++) {
       let waiting = await pending();
       const leaving = round === 0 ? await deletesDue() : [];
       if (waiting.sessions.length + waiting.sets.length + leaving.length === 0) break;
       if (round === 0) {
-        const user = await deps.ready?.();
+        user = await deps.ready();
+        since = emptyings();
         settled = await sendDeletes(user);
         // `ready` may have cleared another user's data, and a refused delete is back.
         waiting = await pending();
       }
       for (const batch of batches(waiting)) {
-        await sendBatch(batch);
+        await sendBatch(batch, stillTheirs);
         queueChanged();
       }
     }
@@ -393,7 +403,7 @@ export function createSyncer(deps: SyncDeps) {
   }
 
   /** Send one batch; if the server refuses it as invalid, find the item at fault by halving. */
-  async function sendBatch(read: Batch): Promise<void> {
+  async function sendBatch(read: Batch, stillTheirs: () => Promise<void>): Promise<void> {
     // The user may have deleted a workout since this was read.
     const gone = await deletedByUser();
     const batch: Batch = {
@@ -401,6 +411,7 @@ export function createSyncer(deps: SyncDeps) {
       sets: read.sets.filter((r) => !gone.has(r.sessionId)),
     };
     if (batch.sessions.length + batch.sets.length === 0) return;
+    await stillTheirs();
     let answer: SyncAnswer;
     try {
       answer = await deps.send({
@@ -410,7 +421,7 @@ export function createSyncer(deps: SyncDeps) {
     } catch (error) {
       if (!isRefusal(error)) throw error;
       if (batch.sessions.length + batch.sets.length > 1) {
-        for (const half of halves(batch)) await sendBatch(half);
+        for (const half of halves(batch)) await sendBatch(half, stillTheirs);
         return;
       }
       const invalid = "invalid";
@@ -437,9 +448,10 @@ export function createSyncer(deps: SyncDeps) {
       await sendAll();
       failures = 0;
       reached = true;
-    } catch {
-      failures += 1;
-      reached = false;
+    } catch (error) {
+      // The person changed: nothing more goes for the one before, and that is no failure.
+      reached = error instanceof ClearedMeanwhile;
+      failures = reached ? 0 : failures + 1;
     }
     if (finishedAccepted) {
       finishedAccepted = false;
@@ -514,18 +526,6 @@ export function createSyncer(deps: SyncDeps) {
 export type Syncer = ReturnType<typeof createSyncer>;
 
 /**
- * Before sending: ask who is signed in. That refreshes the CSRF token and, if another user has
- * signed in on this device, clears the previous user's data first (`rememberUser`). Signed out
- * (401) or offline: this throws, and the syncer waits as for any network failure.
- */
-async function confirmUser(): Promise<string> {
-  const me = await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true });
-  await rememberUser(me);
-  getQueryClient().setQueryData(ME_KEY, me);
-  return me.id;
-}
-
-/**
  * The queries worked out from finished workouts on the server. Plans 3 and 4 add theirs here, so
  * one list says what a new, fixed or deleted workout makes stale.
  */
@@ -578,7 +578,10 @@ export const syncer = createSyncer({
     api<SyncAnswer>("/api/v1/sync", { method: "POST", json: body, allowUnauthenticated: true }),
   remove: (id, signal) =>
     api<void>(`/api/v1/sessions/${id}`, { method: "DELETE", allowUnauthenticated: true, signal }),
-  ready: confirmUser,
+  // This refreshes the CSRF token and, if another user has signed in on this device, clears the
+  // previous user's data first (`rememberUser`). Signed out (401) or offline: it throws, and the
+  // syncer waits as for any network failure.
+  ready: async () => (await fetchMe()).id,
   setTimer: (run, ms) => window.setTimeout(run, ms),
   clearTimer: (handle) => window.clearTimeout(handle as number),
   random: Math.random,

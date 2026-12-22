@@ -5,7 +5,7 @@
 // events with the current time and fresh ids, and saves each change to the offline queue, which
 // sends it to the server when it can (offline/sync.ts; right away after each "Set done").
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, Navigate, useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -18,6 +18,7 @@ import { play, unlock } from "../../lib/sound/player";
 import { setThemeColor } from "../../lib/themeColor";
 import { formatClock } from "../../lib/time";
 import type { Units } from "../../lib/units";
+import { belongsTo } from "../../offline/owner";
 import { syncNow } from "../../offline/sync";
 import { FinishSummary, NothingLogged } from "./FinishSummary";
 import { LiftField } from "./LiftField";
@@ -230,6 +231,8 @@ export function WorkoutScreen() {
     retry: false,
   });
 
+  const me = useQuery(meQuery).data;
+
   if (workout.isPending) {
     return (
       <main className="workout dark route-message">
@@ -252,6 +255,10 @@ export function WorkoutScreen() {
         />
       </main>
     );
+  }
+  // Signed out, or someone else signed in, say in another tab: it is not theirs to see.
+  if (me !== undefined && !belongsTo(workout.data.owner, me?.id)) {
+    return <Navigate to={me ? "/" : "/sign-in"} replace />;
   }
   return <WorkoutRunner key={sessionId} initial={workout.data} />;
 }

@@ -2,11 +2,8 @@
 // `Me` (who is signed in, their settings and CSRF token) is cached under ME_KEY.
 import { queryOptions } from "@tanstack/react-query";
 
-import {
-  clearOfflineData,
-  rememberedUser,
-  rememberUser,
-} from "../offline/db";
+import { emptyings } from "../offline/clearings";
+import { clearOfflineData, rememberedUser, rememberUser } from "../offline/db";
 import { dropAllHealthData, inTurn, startDelete, type Unsynced, unsynced } from "../offline/queue";
 import { type Ask, ask, outdateAsks } from "../offline/asks";
 import { beingDeleted } from "../offline/marks";
@@ -23,7 +20,7 @@ import {
   userDate,
 } from "../offline/today";
 import { forgetPlanQueues } from "./planQueues";
-import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
+import { api, ApiErrorClass, fetchMe, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
 import type { components } from "./schema";
 
 export type Settings = components["schemas"]["SettingsOut"];
@@ -45,9 +42,7 @@ export const meQuery = queryOptions({
   queryKey: ME_KEY,
   queryFn: async (): Promise<Me | null> => {
     try {
-      const me = await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true });
-      await rememberUser(me);
-      return me;
+      return await fetchMe();
     } catch (error) {
       if (error instanceof ApiErrorClass && error.status === 401) return null;
       const remembered = isNetworkError(error) ? await rememberedUser() : undefined;
@@ -464,13 +459,15 @@ export function saveSettings(settings: SettingsIn): Promise<void> {
 let settingsSaves: Promise<void> = Promise.resolve();
 
 async function putSettings(settings: SettingsIn): Promise<void> {
-  const saved = await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
   const client = getQueryClient();
-  const me = client.getQueryData<Me | null>(ME_KEY);
-  if (me) {
+  const cached = () => client.getQueryData<Me | null>(ME_KEY);
+  const asked = { emptied: emptyings(), user: cached()?.id };
+  const saved = await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
+  const me = cached();
+  if (me && me.id === asked.user) {
     const updated = { ...me, settings: saved };
+    await rememberUser(updated, asked);
     client.setQueryData(ME_KEY, updated);
-    await rememberUser(updated);
   }
   for (const key of [["today"], ["prepare"], ["plans"], ["progress"]]) {
     await client.invalidateQueries({ queryKey: key });

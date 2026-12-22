@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 
 import type { components } from "../../api/schema";
 import { syncNow } from "../../offline/sync";
-import { renderScreen } from "../../test/render";
+import { fakeMe, renderScreen } from "../../test/render";
 import {
   exerciseItem,
   exerciseSummary,
@@ -69,7 +69,7 @@ function rdl(item: Partial<PreparedItem> = {}) {
 }
 
 function begin(workout: PreparedWorkout): WorkoutState {
-  return reduce(createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: workout }), { type: "START" }, T0);
+  return reduce(createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: workout }), { type: "START" }, T0);
 }
 
 interface Options {

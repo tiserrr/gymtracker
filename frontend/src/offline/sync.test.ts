@@ -32,7 +32,7 @@ type Rejected = SyncResult["rejected"][number];
 const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
 
 function workout(sets = 1): WorkoutState {
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   for (let i = 1; i <= sets; i++) {
     state = reduce(state, { type: "SET_DONE", setId: `set-${i}` }, T0 + i * 30_000);
@@ -137,6 +137,7 @@ function syncerFor(server: ReturnType<typeof fakeServer>, timers = fakeTimers())
   const deps: SyncDeps = {
     send: (body) => server.send(body),
     remove: async () => undefined,
+    ready: async () => fakeMe.id,
     setTimer: timers.set,
     clearTimer: timers.clear,
     random: () => 0.5, // the middle of the jitter range: exactly the nominal delay
@@ -503,6 +504,7 @@ test("a sync asked for while a run is finishing is not lost", async () => {
   const syncer = createSyncer({
     send: (body) => server.send(body),
     remove: async () => undefined,
+    ready: async () => fakeMe.id,
     setTimer: timers.set,
     clearTimer: timers.clear,
     random: () => 0.5,
@@ -598,12 +600,12 @@ describe("a delete", () => {
     expect(timers.waiting()).toBeUndefined();
   });
 
-  test.each([undefined, "someone-else"])("is not sent while %s is signed in", async (user) => {
+  test("is not sent while someone else is signed in", async () => {
     const { syncer, asked } = await deleting(async () => undefined);
     const theirs = createSyncer({
       send: (body) => fakeServer().send(body),
       remove: async (id) => void asked.push(id),
-      ...(user && { ready: async () => user }),
+      ready: async () => "someone-else",
       setTimer: () => 0,
       clearTimer: () => undefined,
       random: () => 0.5,
@@ -744,6 +746,7 @@ test("a sync that sent a finished or fixed workout calls synced; an active one n
   const syncer = createSyncer({
     send: (body) => server.send(body),
     remove: async () => undefined,
+    ready: async () => fakeMe.id,
     setTimer: timers.set,
     clearTimer: timers.clear,
     random: () => 0.5,

@@ -17,8 +17,15 @@ import {
   type WorkoutState,
 } from "../features/workout/workoutMachine";
 import type { Me } from "../api/client";
-import { ClearedMeanwhile, clearings, deviceCleared, emptyings } from "./clearings";
-import { db, type OfflineDB, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
+import { ClearedMeanwhile, clearings, deviceCleared } from "./clearings";
+import {
+  db,
+  type OfflineDB,
+  rememberedUser,
+  type SessionRecord,
+  type SetRecord,
+  type StoredWorkout,
+} from "./db";
 import {
   ALL_MARKS,
   byUser,
@@ -29,7 +36,8 @@ import {
   WorkoutDeleted,
   writeMark,
 } from "./marks";
-import { changeHeld, countUnsaved } from "./unsaved";
+import { belongsTo, ownerOf } from "./owner";
+import { changeHeld, heldFor } from "./unsaved";
 import { readSet, readWorkout } from "./upgrade";
 
 type Listener = () => void;
@@ -89,6 +97,16 @@ const saving = (database: OfflineDB) =>
   database.transaction(["sessions", "sets", "meta"], "readwrite");
 type Saving = ReturnType<typeof saving>;
 
+/** Who is signed in, read in the transaction that writes: another tab may change it any moment. */
+const userIn = async (tx: Saving) =>
+  ((await tx.objectStore("meta").get("me")) as Me | undefined)?.id;
+
+/** Those of who is signed in (owner.ts). Read before that is asked: never the next person's. */
+async function theirs<T extends SessionRecord | SetRecord>(records: T[]): Promise<T[]> {
+  const user = (await rememberedUser())?.id;
+  return records.filter((record) => belongsTo(ownerOf(record), user));
+}
+
 /** Write the workout's state, without its sets; returns why it had left this device, if it had. */
 async function putSession(tx: Saving, state: WorkoutState, reopens: boolean) {
   const meta = tx.objectStore("meta");
@@ -118,23 +136,29 @@ async function putSession(tx: Saving, state: WorkoutState, reopens: boolean) {
   return mark;
 }
 
-/** Write one logged set; pending until the server has this version. */
-async function putSet(tx: Saving, sessionId: string, set: LoggedSet): Promise<void> {
+/**
+ * Write one logged set; pending until the server has this version. The same version is left as it
+ * is: a sync may have taken its pain score out, which the screen still has.
+ */
+async function putSet(
+  tx: Saving,
+  sessionId: string,
+  set: LoggedSet,
+  owner: string | undefined,
+): Promise<void> {
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, set.id);
   const session = await currentId(meta, sessionId);
   const old = await tx.objectStore("sets").get(id);
-  const same = old?.set.updatedAt === set.updatedAt && old.sessionId === session;
+  if (old?.set.updatedAt === set.updatedAt && old.sessionId === session) return;
   await tx
     .objectStore("sets")
-    .put({ id, sessionId: session, set: { ...set, id }, ...keepStatus(old, same) });
+    .put({ id, sessionId: session, owner, set: { ...set, id }, ...keepStatus(old, false) });
 }
 
 /** Run `write` in one transaction: all of it is stored, or none and this throws. */
-async function save(write: (tx: Saving) => Promise<void>, since = emptyings()): Promise<void> {
-  const database = await db();
-  if (since !== emptyings()) throw new ClearedMeanwhile();
-  const tx = saving(database);
+async function save(write: (tx: Saving) => Promise<void>): Promise<void> {
+  const tx = saving(await db());
   try {
     await write(tx);
     await tx.done;
@@ -153,35 +177,29 @@ async function save(write: (tx: Saving) => Promise<void>, since = emptyings()): 
 /**
  * Save a workout with the sets that changed since `from` (all of them if that is null, or if the
  * phone had let go of it). `reopens`: it was finished here and is active again. Refused if the
- * user deleted it (marks.ts), or if the device was emptied `since` the save was asked for: it may
- * be another person's by now. With `owner`, also if anyone else, or nobody, is signed in on this
- * phone (a save tried again later: another tab may have changed that).
+ * user deleted it (marks.ts), or if it is not of who is signed in on this phone (owner.ts).
  */
 export function saveWorkout(
   from: WorkoutState | null,
   after: WorkoutState,
   reopens: boolean,
-  since: number,
-  owner?: string,
 ): Promise<void> {
   return save(async (tx) => {
-    // Read in the same transaction: another tab may sign someone else in at any moment.
-    const user = owner && ((await tx.objectStore("meta").get("me")) as Me | undefined);
-    if (owner && (!user || user.id !== owner)) throw new ClearedMeanwhile();
+    if (!belongsTo(after.owner, await userIn(tx))) throw new ClearedMeanwhile();
     const mark = await putSession(tx, after, reopens);
     const all = from === null || mark === "sent";
     for (const set of all ? Object.values(after.sets) : changedSets(from, after)) {
-      await putSet(tx, after.sessionId, set);
+      await putSet(tx, after.sessionId, set, after.owner);
     }
-  }, since);
+  });
 }
 
-/** The workout's state alone, or one set alone. The app saves both at once (`saveWorkout`); the
- * tests of the queue and the sync put single records in place with these. */
+/** The workout's state alone, or one set alone, of who is signed in. The app saves both at once
+ * (`saveWorkout`); the tests of the queue and the sync put single records in place with these. */
 export const saveSession = (state: WorkoutState): Promise<void> =>
-  save(async (tx) => void (await putSession(tx, state, false)));
+  save(async (tx) => void (await putSession(tx, { ...state, owner: await userIn(tx) }, false)));
 export const saveSet = (sessionId: string, set: LoggedSet): Promise<void> =>
-  save((tx) => putSet(tx, sessionId, set));
+  save(async (tx) => putSet(tx, sessionId, set, await userIn(tx)));
 
 /**
  * Save a workout that only reads as finished (an older version's "all done", `settleLoaded`) as
@@ -207,21 +225,22 @@ export async function saveUpgraded(sessionId: string): Promise<void> {
 
 /**
  * Keep a workout just read from the server: it is synced. One already here is left alone. Not if
- * the device was cleared `since` it was asked for (it may be the previous person's), nor if the
- * user deleted the workout meanwhile.
+ * the device was cleared `since` it was asked for (it may carry pain withdrawn since) or it is not
+ * of who is signed in, nor if the user deleted the workout meanwhile.
  */
 export async function saveFetched(since: number, state: WorkoutState): Promise<void> {
   const database = await db();
   if (since !== clearings()) throw new ClearedMeanwhile();
   const tx = saving(database);
-  const { sessionId } = state;
+  const { sessionId, owner } = state;
+  if (!belongsTo(owner, await userIn(tx))) throw new ClearedMeanwhile();
   const mark = await readMark(tx.objectStore("meta"), sessionId);
   if (!byUser(mark) && !(await tx.objectStore("sessions").get(sessionId))) {
     const status = { synced: 1, failed: null, renamed: false } as const;
     if (mark) await clearMark(tx.objectStore("meta"), sessionId);
     await tx.objectStore("sessions").put({ id: sessionId, state: withoutSets(state), ...status });
     for (const set of Object.values(state.sets)) {
-      await tx.objectStore("sets").put({ id: set.id, sessionId, set, ...status });
+      await tx.objectStore("sets").put({ id: set.id, sessionId, owner, set, ...status });
     }
   }
   await tx.done;
@@ -236,11 +255,11 @@ export async function pending(): Promise<{ sessions: SessionRecord[]; sets: SetR
     database.getAllFromIndex("sets", "synced", 0),
   ]);
   return {
-    sessions: sessions
+    sessions: (await theirs(sessions))
       .filter((r) => r.failed === null)
       .map((r) => ({ ...r, state: readWorkout(r.state) }))
       .sort((a, b) => (a.state.startedAt ?? 0) - (b.state.startedAt ?? 0)),
-    sets: sets
+    sets: (await theirs(sets))
       .filter((r) => r.failed === null)
       .map((r) => ({ ...r, set: readSet(r.set) }))
       .sort((a, b) => a.set.completedAt - b.set.completedAt || a.id.localeCompare(b.id)),
@@ -250,10 +269,10 @@ export async function pending(): Promise<{ sessions: SessionRecord[]; sets: SetR
 /** How many items wait to be sent (deletes too), and how many the server refused for good. */
 export async function counts(): Promise<{ pending: number; failed: number }> {
   const database = await db();
-  const unsent = [
+  const unsent = await theirs([
     ...(await database.getAllFromIndex("sessions", "synced", 0)),
     ...(await database.getAllFromIndex("sets", "synced", 0)),
-  ];
+  ]);
   const failed = unsent.filter((r) => r.failed !== null).length;
   return { pending: unsent.length - failed + (await countDeletes()), failed };
 }
@@ -271,7 +290,8 @@ function joined(record: SessionRecord, sets: SetRecord[]): WorkoutState {
 export async function loadSession(sessionId: string): Promise<WorkoutState | null> {
   const database = await db();
   const id = await currentId(database.transaction("meta").store, sessionId);
-  const record = await database.get("sessions", id);
+  const kept = await database.get("sessions", id);
+  const [record] = await theirs(kept ? [kept] : []);
   if (!record) return null;
   return joined(record, await database.getAllFromIndex("sets", "sessionId", id));
 }
@@ -290,7 +310,7 @@ export async function listWorkouts(): Promise<
   { state: WorkoutState; unsynced: boolean; sent: boolean; finishedThere: boolean; reopened: boolean }[]
 > {
   const database = await db();
-  const sessions = await database.getAll("sessions");
+  const sessions = await theirs(await database.getAll("sessions"));
   return Promise.all(
     sessions.map(async (record) => {
       const sets = await database.getAllFromIndex("sets", "sessionId", record.id);
@@ -399,8 +419,8 @@ export async function startDelete(sessionId: string, user?: string): Promise<str
   let ids: string[] = [];
   await save(async (tx) => {
     const meta = tx.objectStore("meta");
-    const me = (await meta.get("me")) as Me | undefined;
-    if (!me || (user && me.id !== user)) throw new ClearedMeanwhile();
+    const me = await userIn(tx);
+    if (!me || (user && me !== user)) throw new ClearedMeanwhile();
     const id = await currentId(meta, sessionId);
     ids = await idsOf(tx, id);
     const was = await readMark(meta, id);
@@ -408,7 +428,7 @@ export async function startDelete(sessionId: string, user?: string): Promise<str
     const { session, sets } = await takeOut(tx, id);
     const unsure = isUnsent(session, sets);
     const kept = { session, sets, was, unsure, repeatAt: null };
-    await writeMark(meta, id, { why: "deleting", id, owner: me.id, ...kept });
+    await writeMark(meta, id, { why: "deleting", id, owner: me, ...kept });
   });
   return ids;
 }
@@ -476,8 +496,12 @@ function withoutPain<T>(value: T): T {
  * sets nor in last time's sets inside prepared workouts. Cached prepared workouts are dropped
  * (Today prepares them again); stored workouts keep theirs, with pain removed.
  */
-export async function dropAllHealthData(): Promise<void> {
+export function dropAllHealthData(): Promise<void> {
   deviceCleared(); // a prepared workout still on its way may carry pain: it is not kept
+  return inTurn(dropPain); // after the saves that wait, which may carry pain as well
+}
+
+async function dropPain(): Promise<void> {
   changeHeld(withoutPain);
   const tx = (await db()).transaction(["sets", "sessions", "prepared", "meta"], "readwrite");
   for await (const cursor of tx.objectStore("sets")) {
@@ -507,10 +531,12 @@ export interface Unsynced {
 
 export async function unsynced(): Promise<Unsynced> {
   const database = await db();
-  const sessions = await database.getAllFromIndex("sessions", "synced", 0);
+  const sessions = await theirs(await database.getAllFromIndex("sessions", "synced", 0));
+  const sets = await theirs(await database.getAllFromIndex("sets", "synced", 0));
+  const unsaved = heldFor((await rememberedUser())?.id).filter((held) => held.failed);
   return {
-    sets: await database.countFromIndex("sets", "synced", 0),
-    workouts: sessions.filter((s) => s.failed === null).length + countUnsaved(),
+    sets: sets.length,
+    workouts: sessions.filter((s) => s.failed === null).length + unsaved.length,
     deletes: await countDeletes(),
   };
 }

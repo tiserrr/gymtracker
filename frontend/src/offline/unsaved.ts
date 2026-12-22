@@ -5,13 +5,12 @@
 // Dropped when the server has deleted the workout for the user, or the device is emptied. In
 // memory only: closing or reloading the tab loses it.
 import type { WorkoutState } from "../features/workout/workoutMachine";
+import { belongsTo } from "./owner";
 
 export interface Unsaved {
   /** The last change asked for: `after` is the newest state of the workout. */
   before: WorkoutState | null;
   after: WorkoutState;
-  /** Who was signed in when it was first held, if known: it is never shown to, or stored for, anyone else. */
-  owner: string | undefined;
   /** Saves asked for and not ended yet. */
   waiting: number;
   /**
@@ -34,13 +33,9 @@ function changed(): void {
 }
 
 /** A save of this change is asked for: hold it until `saveEnded`. */
-export function hold(
-  before: WorkoutState | null,
-  after: WorkoutState,
-  owner: string | undefined,
-): Unsaved {
+export function hold(before: WorkoutState | null, after: WorkoutState): Unsaved {
   const id = after.sessionId;
-  const old = list.get(id) ?? { owner, waiting: 0, failed: null, from: null, reopened: false };
+  const old = list.get(id) ?? { waiting: 0, failed: null, from: null, reopened: false };
   const entry: Unsaved = Object.assign(old, { before, after });
   entry.waiting += 1;
   list.set(id, entry);
@@ -58,10 +53,10 @@ export function saveEnded(entry: Unsaved, failed: Unsaved["failed"]): void {
 /** False once it was dropped. */
 export const isHeld = (entry: Unsaved) => list.get(entry.after.sessionId) === entry;
 
-/** What can still be saved, so what opening a workout shows; without any that is not `user`'s. */
+/** What of `user`'s can still be saved, so what opening a workout shows. */
 export const heldFor = (user: string | undefined): Unsaved[] =>
   [...list.values()].filter(
-    ({ failed, owner }) => failed !== "deleted" && (!owner || !user || owner === user),
+    ({ failed, after }) => failed !== "deleted" && belongsTo(after.owner, user),
   );
 
 /** Those worth another try: the last save failed, and no newer one waits. */
@@ -102,6 +97,14 @@ export function clearUnsaved(...sessionIds: string[]): void {
   for (const id of sessionIds) list.delete(id);
   changed();
 }
+
+/** This user is signed in here now: what was not saved of anyone else goes. */
+export const keepUnsavedOf = (user: string): void =>
+  clearUnsaved(
+    ...[...list.values()]
+      .filter(({ after }) => !belongsTo(after.owner, user))
+      .map(({ after }) => after.sessionId),
+  );
 
 /** The device was emptied: what was not saved belongs to nobody here any more. */
 export function clearAllUnsaved(): void {
