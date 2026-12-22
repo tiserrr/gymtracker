@@ -44,7 +44,8 @@ def choose_goals(lifts: Sequence[LiftGoal], today: Collection[str], held: Collec
                  workouts: int) -> tuple[LiftGoal, list[LiftGoal]]: ...
 def won_days(facts: Sequence[LoggedFact], equipment: str, units: Units) -> list[tuple[Decimal, date]]
 def milestone_days(sessions: Sequence[tuple[date, Decimal]], family: Literal["workouts", "lifted"], units: Units) -> list[tuple[Decimal, date]]
-    # (day, kg lifted) of every finished session, oldest first, also those without a working set
+    # (day, kg lifted) of every finished session with a working set, oldest first, as totals_of
+    # counts them (Ruling T1a, spec §1: one count of workouts done on every screen)
 GET /api/v1/progress/board?plan_id&workout_id -> Board     # both or neither
 ```
 

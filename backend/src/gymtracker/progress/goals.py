@@ -45,9 +45,11 @@ def choose_goals(
     """The goal and the "nearly yours" list.
 
     `lifts` are the weight goals of the user's lifts, `today` the slugs of today's workout in its
-    order, `held` the slugs whose weight is not to go up today, `workouts` those finished. The
-    goal is today's lift closest to its plate (the earlier one wins a tie), else the next
-    workouts plate. A held lift is neither the goal nor nearly; a lift appears once.
+    order, `held` the slugs whose weight is not to go up today, `workouts` those finished with a
+    working set. The goal is today's lift closest to its plate (the earlier one wins a tie),
+    else the next workouts plate. A held lift is neither the goal nor nearly; a lift appears
+    once. Nearly is highest fraction first; a tie keeps the order of `lifts` (the board gives
+    them in the order first logged), also when it decides which lift is left out of the three.
     """
     open_lifts = {lift.slug: lift for lift in lifts if lift.slug not in held}
     todays = [open_lifts[slug] for slug in today if slug in open_lifts]

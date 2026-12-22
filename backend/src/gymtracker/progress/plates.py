@@ -156,8 +156,8 @@ def milestone_days(
 ) -> list[tuple[Decimal, date]]:
     """The workouts or weight-lifted milestones, lowest first, each with the day it was passed.
 
-    `sessions` holds (day, kg lifted) of every finished session, oldest first, also those
-    without a working set.
+    `sessions` holds (day, kg lifted) of every finished session with a working set, oldest
+    first (a mobility-only session counts: timed sets are working sets).
     """
     volume_kg = Decimal(0)
     found: list[tuple[Decimal, date]] = []

@@ -193,6 +193,43 @@
    ]
   },
   {
+   "name": "nearly: a tie keeps the order of the lifts given, also for which is left out",
+   "lifts": [
+    {
+     "slug": "squat",
+     "fraction": 0.9
+    },
+    {
+     "slug": "press",
+     "fraction": 0.6
+    },
+    {
+     "slug": "curl",
+     "fraction": 0.8
+    },
+    {
+     "slug": "bench",
+     "fraction": 0.6
+    },
+    {
+     "slug": "row",
+     "fraction": 0.6
+    }
+   ],
+   "today": [
+    "squat"
+   ],
+   "held": [],
+   "workouts": 3,
+   "goal": "squat",
+   "workouts_goal": null,
+   "nearly": [
+    "curl",
+    "press",
+    "bench"
+   ]
+  },
+  {
    "name": "the same lift twice in the workout appears once",
    "lifts": [
     {

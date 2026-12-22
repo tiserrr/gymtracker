@@ -24,6 +24,7 @@ from workouts_support import (
     counted_queries,
     create_plan,
     plan_document,
+    prepare,
     reps_set,
     session_payload,
     set_payload,
@@ -224,6 +225,26 @@ async def test_new_account(signed_in_client: SignedInClient) -> None:
         [],
         0,
     )
+
+
+async def test_workouts_are_counted_as_finish_counts_them(
+    signed_in_client: SignedInClient,
+) -> None:
+    """A finished session with only warm-ups is not a workout done, here as in Finish."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    await _log(http, plan, 0, [("60", 8)])
+    await _log(http, plan, 1, [("60", 8)])
+    session = session_payload(plan, started_at=MONDAY + timedelta(days=2))
+    warmup = set_payload(session["id"], kind="warmup", kg="20", reps=10, started_at=MONDAY)
+    assert (await sync(http, [session], [warmup]))["rejected"] == []
+
+    board = await _board(http)
+    prepared = await prepare(http, plan["id"], "day-a")
+
+    assert _figures(board["goal"]) == (None, "workouts", 5, 2, 3, 0.25)
+    assert Decimal(board["goal"]["now"]) == prepared["totals"]["workouts"] == 2
+    assert ("workouts", 1, None, "2026-12-07") in _plates(board)
 
 
 async def test_only_mobility(signed_in_client: SignedInClient) -> None:

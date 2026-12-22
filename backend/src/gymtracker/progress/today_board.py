@@ -29,7 +29,6 @@ from gymtracker.progress.plates import (
 )
 from gymtracker.progress.queries import exercise_names
 from gymtracker.users.models import UserSettings
-from gymtracker.workouts.models import WorkoutSession
 from gymtracker.workouts.prepare import planned_items, prepare_workout
 
 STACKS = 6  # "last two weeks"
@@ -72,22 +71,15 @@ async def _todays_lifts(
     return today, held
 
 
-async def _finished_sessions(
-    db: AsyncSession, zone: ZoneInfo, facts: Sequence[LoggedFact]
-) -> list[tuple[date, Decimal]]:
-    """(day, kg lifted) of every finished session, oldest first, also without a working set."""
-    volume = {
-        session_id: totals_of(list(sets)).volume_kg
-        for session_id, sets in groupby(facts, key=lambda logged: logged.session_id)
-    }
-    rows = await db.execute(
-        select(WorkoutSession.id, WorkoutSession.started_at)
-        .where(WorkoutSession.status == "finished")
-        .order_by(WorkoutSession.started_at, WorkoutSession.id)
-    )
+def _finished_sessions(facts: Sequence[LoggedFact]) -> list[tuple[date, Decimal]]:
+    """(day, kg lifted) of every finished session with a working set, oldest first.
+
+    Built from the working sets, so a session counts here exactly as `totals_of` counts it for
+    the workout and Finish (Ruling T1a): one with only warm-ups is not a workout done.
+    """
     return [
-        (started.astimezone(zone).date(), volume.get(session_id, Decimal(0)))
-        for session_id, started in rows
+        (sets[0].day, totals_of(sets).volume_kg)
+        for sets in (list(group) for _, group in groupby(facts, key=lambda f: f.session_id))
     ]
 
 
@@ -138,8 +130,8 @@ async def board(db: AsyncSession, now: datetime, chosen: tuple[UUID, str] | None
         lift = marks([logged.fact for logged in sets])
         if goal := weight_goal(lift, equipment.get(slug, ""), units):
             goals.append(LiftGoal.of(goal, slug, names.get(slug)))
-    sessions = await _finished_sessions(db, zone, facts)
-    goal_today, nearly = choose_goals(goals, today, held, len(sessions))
+    sessions = _finished_sessions(facts)
+    goal_today, nearly = choose_goals(goals, today, held, totals_of(facts).workouts)
     plates = _plates_won(lifts, equipment, names, sessions, units)
     return Board(
         goal=goal_today,
