@@ -2,9 +2,17 @@
 // `Me` (who is signed in, their settings and CSRF token) is cached under ME_KEY.
 import { queryOptions } from "@tanstack/react-query";
 
-import { clearOfflineData, getMeta, rememberedUser, rememberUser, setMeta } from "../offline/db";
-import { dropAllHealthData, unsynced } from "../offline/queue";
-import { syncer } from "../offline/sync";
+import {
+  clearOfflineData,
+  foldPrepared,
+  getMeta,
+  rememberedUser,
+  rememberUser,
+  setMeta,
+} from "../offline/db";
+import { dropAllHealthData, forgetSession, hasUnsynced, unsynced } from "../offline/queue";
+import { syncer, TRAINING_KEYS } from "../offline/sync";
+import { readToday } from "../offline/upgrade";
 import { forgetPlanQueues } from "./planQueues";
 import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
 import type { components } from "./schema";
@@ -171,9 +179,10 @@ export const todayQuery = queryOptions({
       return today;
     } catch (error) {
       const kept = isNetworkError(error)
-        ? await getMeta<{ date: string; today: Today }>("today")
+        ? await getMeta<{ date: string; today: unknown }>("today")
         : undefined;
-      if (kept?.date === date) return kept.today;
+      // Kept perhaps by an older version of the app, without the fields added since.
+      if (kept?.date === date) return readToday(kept.today);
       throw error;
     }
   },
@@ -279,6 +288,19 @@ export async function activatePlan(planId: string): Promise<PlanOut> {
   return plan;
 }
 
+/** Delete a plan. The server keeps the workouts logged with it, so progress is unchanged. */
+export async function deletePlan(planId: string): Promise<void> {
+  await deleteOnServer(`/api/v1/plans/${planId}`);
+  const client = getQueryClient();
+  client.removeQueries({ queryKey: planQuery(planId).queryKey });
+  client.removeQueries({ queryKey: ["prepare", planId] });
+  await Promise.all([
+    client.invalidateQueries({ queryKey: plansQuery.queryKey, exact: true }),
+    client.invalidateQueries({ queryKey: todayQuery.queryKey }),
+    client.invalidateQueries({ queryKey: ["progress", "overview"] }), // "planned" per week
+  ]);
+}
+
 /** Conflicts of undoing one revision: ids a later revision changed again (spec §9.2). */
 export function revisionConflicts(planId: string, revisionId: string): Promise<string[]> {
   return api<string[]>(`/api/v1/plans/${planId}/revisions/${revisionId}/conflicts`);
@@ -336,6 +358,31 @@ export const overviewQuery = (weeks = 8) =>
     staleTime: 60_000,
   });
 
+/** A DELETE where "not found" is fine: it was already deleted, say on another device. */
+async function deleteOnServer(path: string): Promise<void> {
+  try {
+    await api<void>(path, { method: "DELETE" });
+  } catch (error) {
+    if (!(error instanceof ApiErrorClass && error.status === 404)) throw error;
+  }
+}
+
+/**
+ * Delete a workout and its sets, on the server and on this device. Anything of it still waiting
+ * is sent first: a late sync would otherwise create the workout again.
+ */
+export async function deleteSession(sessionId: string): Promise<void> {
+  if (await hasUnsynced(sessionId)) await syncer.syncNow();
+  await deleteOnServer(`/api/v1/sessions/${sessionId}`);
+  await forgetSession(sessionId);
+  await foldPrepared(sessionId, null); // the kept prepared workouts stop counting it
+  const client = getQueryClient();
+  // Today's next workout, "last time" and suggestions, and progress are all computed from it.
+  await Promise.all(
+    [...TRAINING_KEYS, ["local-workout"]].map((queryKey) => client.invalidateQueries({ queryKey })),
+  );
+}
+
 // ---- Settings
 
 /** "Download my data": a plain link, so the browser saves the file the server names. */
@@ -345,7 +392,17 @@ export const EXPORT_URL = "/api/v1/me/export";
  * Save the settings and put them in the cached `Me`. Everything computed from them on the
  * server (today's workout from the time zone, predictions from the timings) is asked again.
  */
-export async function saveSettings(settings: SettingsIn): Promise<void> {
+export function saveSettings(settings: SettingsIn): Promise<void> {
+  // One save at a time, in the order asked: a slow answer to an older save cannot land after
+  // a newer one and put old settings back in the cache.
+  const run = settingsSaves.then(() => putSettings(settings));
+  settingsSaves = run.catch(() => {});
+  return run;
+}
+
+let settingsSaves: Promise<void> = Promise.resolve();
+
+async function putSettings(settings: SettingsIn): Promise<void> {
   const saved = await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
   const client = getQueryClient();
   const me = client.getQueryData<Me | null>(ME_KEY);

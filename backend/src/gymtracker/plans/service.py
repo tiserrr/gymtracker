@@ -204,8 +204,10 @@ async def undo_revision(
     return revision
 
 
-async def activate(db: AsyncSession, plan_id: UUID) -> Plan:
-    """Make this the user's one active plan. The partial unique index backs this up."""
+async def activate(db: AsyncSession, plan_id: UUID, at: datetime) -> Plan:
+    """Make this the user's one active plan. The partial unique index backs this up.
+
+    Starting a plan stamps `followed_since`; activating one that already is active keeps it."""
     # Lock all of the user's plans (row-level security limits this to theirs), always in the
     # same order, so two activations at once queue up instead of both clearing and both setting.
     await db.execute(select(Plan.id).order_by(Plan.id).with_for_update())
@@ -216,6 +218,8 @@ async def activate(db: AsyncSession, plan_id: UUID) -> Plan:
         .where(Plan.user_id == plan.user_id, Plan.id != plan.id, Plan.is_active)
         .values(is_active=False)
     )
+    if not plan.is_active:
+        plan.followed_since = at
     plan.is_active = True
     await db.flush()
     return plan

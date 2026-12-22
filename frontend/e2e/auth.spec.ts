@@ -23,8 +23,8 @@ test("sign in by email, accept the terms, reach Today", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Before you start" })).toBeVisible();
   await expectNoAxeViolations(page);
 
-  await page.getByRole("radio", { name: "lb" }).check();
-  await page.getByRole("checkbox", { name: /I accept the terms/ }).check();
+  await page.getByRole("radio", { name: "lb" }).click();
+  await page.getByRole("switch", { name: /I accept the terms/ }).click();
   await page.getByRole("button", { name: "Continue" }).click();
 
   await expect(page).toHaveURL(/\/$/);

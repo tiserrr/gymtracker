@@ -35,8 +35,14 @@ def test_disabled_gives_nothing() -> None:
     assert compute_warmups(cfg, working_kg=D("60"), first_working_kg=None, step=STEP) == []
 
 
-def test_no_weight_gives_nothing() -> None:
-    assert compute_warmups(ONE, working_kg=None, first_working_kg=None, step=STEP) == []
+def test_no_working_weight_yet_keeps_the_reps_without_a_weight() -> None:
+    # First time on a lift with no starting weight: the warm-up is still done, the user types
+    # its weight (spec §9.4).
+    result = compute_warmups(TWO, working_kg=None, first_working_kg=None, step=STEP)
+    assert result == [WarmupSet(None, 10), WarmupSet(None, 6)]
+
+
+def test_unweighted_gives_nothing() -> None:
     assert compute_warmups(ONE, working_kg=D("0"), first_working_kg=None, step=STEP) == []
     assert compute_warmups(ONE, working_kg=D("-5"), first_working_kg=None, step=STEP) == []
 

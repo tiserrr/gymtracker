@@ -42,13 +42,13 @@ export function UndoConflict({ conflicts, onChoose, onCancel, busy = false }: Un
           <dd className="mute">{t("history.restore_before_body")}</dd>
         </dl>
         <div className="undo-conflict__actions">
-          <Button variant="main" busy={busy} onClick={() => onChoose("only_this")}>
+          <Button variant="primary" busy={busy} onClick={() => onChoose("only_this")}>
             {t("history.only_this")}
           </Button>
           <Button busy={busy} onClick={() => onChoose("restore_before")}>
             {t("history.restore_before")}
           </Button>
-          <Button variant="quiet" onClick={onCancel}>
+          <Button variant="secondary" onClick={onCancel}>
             {t("history.cancel")}
           </Button>
         </div>

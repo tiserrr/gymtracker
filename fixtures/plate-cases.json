@@ -1,0 +1,1785 @@
+{
+ "weight": [
+  {
+   "name": "row 1: barbell kg, a plate every 10",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "60",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "80",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "60",
+   "best": "80",
+   "won": [
+    "70",
+    "80"
+   ],
+   "next": "90",
+   "base": "80",
+   "fraction": "0",
+   "to_go": "10"
+  },
+  {
+   "name": "row 1: e-z curl bar kg",
+   "equipment": "e-z curl bar",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "40",
+      "reps": 8,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "55",
+      "reps": 8,
+      "side": null
+     }
+    ]
+   ],
+   "start": "40",
+   "best": "55",
+   "won": [
+    "50"
+   ],
+   "next": "60",
+   "base": "50",
+   "fraction": "0.5",
+   "to_go": "5"
+  },
+  {
+   "name": "row 1: machine kg",
+   "equipment": "machine",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "60",
+      "reps": 8,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "70",
+      "reps": 8,
+      "side": null
+     }
+    ]
+   ],
+   "start": "60",
+   "best": "70",
+   "won": [
+    "70"
+   ],
+   "next": "80",
+   "base": "70",
+   "fraction": "0",
+   "to_go": "10"
+  },
+  {
+   "name": "row 1: cable kg",
+   "equipment": "cable",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "25",
+      "reps": 12,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "42.5",
+      "reps": 12,
+      "side": null
+     }
+    ]
+   ],
+   "start": "25",
+   "best": "42.5",
+   "won": [
+    "30",
+    "40"
+   ],
+   "next": "50",
+   "base": "40",
+   "fraction": "0.25",
+   "to_go": "7.5"
+  },
+  {
+   "name": "row 1: other kg",
+   "equipment": "other",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "20",
+      "reps": 10,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "31",
+      "reps": 10,
+      "side": null
+     }
+    ]
+   ],
+   "start": "20",
+   "best": "31",
+   "won": [
+    "30"
+   ],
+   "next": "40",
+   "base": "30",
+   "fraction": "0.1",
+   "to_go": "9"
+  },
+  {
+   "name": "row 1: cable lb, a plate every 20",
+   "equipment": "cable",
+   "units": "lb",
+   "sessions": [
+    [
+     {
+      "kg": "54.431",
+      "reps": 10,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "72.575",
+      "reps": 10,
+      "side": null
+     }
+    ]
+   ],
+   "start": "120",
+   "best": "160",
+   "won": [
+    "140",
+    "160"
+   ],
+   "next": "180",
+   "base": "160",
+   "fraction": "0",
+   "to_go": "20"
+  },
+  {
+   "name": "row 2: dumbbell 8 to 10 kg",
+   "equipment": "dumbbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "8",
+      "reps": 10,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "10",
+      "reps": 10,
+      "side": null
+     }
+    ]
+   ],
+   "start": "8",
+   "best": "10",
+   "won": [
+    "10"
+   ],
+   "next": "15",
+   "base": "10",
+   "fraction": "0",
+   "to_go": "5"
+  },
+  {
+   "name": "row 2: kettlebell 4 to 20 kg, every 2 up to 10 then every 5",
+   "equipment": "kettlebells",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "4",
+      "reps": 10,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "20",
+      "reps": 10,
+      "side": null
+     }
+    ]
+   ],
+   "start": "4",
+   "best": "20",
+   "won": [
+    "6",
+    "8",
+    "10",
+    "15",
+    "20"
+   ],
+   "next": "25",
+   "base": "20",
+   "fraction": "0",
+   "to_go": "5"
+  },
+  {
+   "name": "row 2: dumbbell lb 20 to 45",
+   "equipment": "dumbbell",
+   "units": "lb",
+   "sessions": [
+    [
+     {
+      "kg": "9.072",
+      "reps": 10,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "20.412",
+      "reps": 10,
+      "side": null
+     }
+    ]
+   ],
+   "start": "20",
+   "best": "45",
+   "won": [
+    "25",
+    "35",
+    "45"
+   ],
+   "next": "55",
+   "base": "45",
+   "fraction": "0",
+   "to_go": "10"
+  },
+  {
+   "name": "row 2: dumbbell lb start 22.5, best 25",
+   "equipment": "dumbbell",
+   "units": "lb",
+   "sessions": [
+    [
+     {
+      "kg": "10.206",
+      "reps": 10,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "11.340",
+      "reps": 10,
+      "side": null
+     }
+    ]
+   ],
+   "start": "22.5",
+   "best": "25",
+   "won": [
+    "25"
+   ],
+   "next": "35",
+   "base": "25",
+   "fraction": "0",
+   "to_go": "10"
+  },
+  {
+   "name": "row 3: body only with 10 kg has no plates",
+   "equipment": "body only",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "10",
+      "reps": 8,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "20",
+      "reps": 8,
+      "side": null
+     }
+    ]
+   ],
+   "start": "10",
+   "best": "20",
+   "won": [],
+   "next": null,
+   "base": null,
+   "fraction": null,
+   "to_go": null
+  },
+  {
+   "name": "row 3: bands have no plates",
+   "equipment": "bands",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "5",
+      "reps": 8,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "10",
+      "reps": 8,
+      "side": null
+     }
+    ]
+   ],
+   "start": "5",
+   "best": "10",
+   "won": [],
+   "next": null,
+   "base": null,
+   "fraction": null,
+   "to_go": null
+  },
+  {
+   "name": "row 3: foam roll has no plates",
+   "equipment": "foam roll",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "5",
+      "reps": 8,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "10",
+      "reps": 8,
+      "side": null
+     }
+    ]
+   ],
+   "start": "5",
+   "best": "10",
+   "won": [],
+   "next": null,
+   "base": null,
+   "fraction": null,
+   "to_go": null
+  },
+  {
+   "name": "row 3: medicine ball has no plates",
+   "equipment": "medicine ball",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "4",
+      "reps": 8,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "6",
+      "reps": 8,
+      "side": null
+     }
+    ]
+   ],
+   "start": "4",
+   "best": "6",
+   "won": [],
+   "next": null,
+   "base": null,
+   "fraction": null,
+   "to_go": null
+  },
+  {
+   "name": "row 3: exercise ball has no plates",
+   "equipment": "exercise ball",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "4",
+      "reps": 8,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "6",
+      "reps": 8,
+      "side": null
+     }
+    ]
+   ],
+   "start": "4",
+   "best": "6",
+   "won": [],
+   "next": null,
+   "base": null,
+   "fraction": null,
+   "to_go": null
+  },
+  {
+   "name": "row 4: start 62.5, best 75, the 60 is not shown",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "62.5",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "75",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "62.5",
+   "best": "75",
+   "won": [
+    "70"
+   ],
+   "next": "80",
+   "base": "70",
+   "fraction": "0.5",
+   "to_go": "5"
+  },
+  {
+   "name": "row 5: a start exactly on a plate does not win it",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "60",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "60",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "60",
+   "best": "60",
+   "won": [],
+   "next": "70",
+   "base": "60",
+   "fraction": "0",
+   "to_go": "10"
+  },
+  {
+   "name": "row 6: best 79.5 is not the 80",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "60",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "79.5",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "60",
+   "best": "79.5",
+   "won": [
+    "70"
+   ],
+   "next": "80",
+   "base": "70",
+   "fraction": "0.95",
+   "to_go": "0.5"
+  },
+  {
+   "name": "row 6: best 80 is the 80",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "60",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "80",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "60",
+   "best": "80",
+   "won": [
+    "70",
+    "80"
+   ],
+   "next": "90",
+   "base": "80",
+   "fraction": "0",
+   "to_go": "10"
+  },
+  {
+   "name": "row 6: best exactly 79.999 kg shows 79.999 and does not win the 80",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "60",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "79.999",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "60",
+   "best": "79.999",
+   "won": [
+    "70"
+   ],
+   "next": "80",
+   "base": "70",
+   "fraction": "0.9999",
+   "to_go": "0.001"
+  },
+  {
+   "name": "row 7: one set wins several, 62.5 to 85",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "62.5",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "85",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "62.5",
+   "best": "85",
+   "won": [
+    "70",
+    "80"
+   ],
+   "next": "90",
+   "base": "80",
+   "fraction": "0.5",
+   "to_go": "5"
+  },
+  {
+   "name": "row 9: before the first plate the base is the start",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "62.5",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "65",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "62.5",
+   "best": "65",
+   "won": [],
+   "next": "70",
+   "base": "62.5",
+   "fraction": "0.3333",
+   "to_go": "5"
+  },
+  {
+   "name": "row 10: right 22, left 20 gives best 20",
+   "equipment": "dumbbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "20",
+      "reps": 8,
+      "side": "left"
+     },
+     {
+      "kg": "22",
+      "reps": 8,
+      "side": "right"
+     }
+    ]
+   ],
+   "start": "20",
+   "best": "20",
+   "won": [],
+   "next": "25",
+   "base": "20",
+   "fraction": "0",
+   "to_go": "5"
+  },
+  {
+   "name": "row 10: the plate comes when the left reaches it",
+   "equipment": "dumbbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "20",
+      "reps": 8,
+      "side": "left"
+     },
+     {
+      "kg": "20",
+      "reps": 8,
+      "side": "right"
+     }
+    ],
+    [
+     {
+      "kg": "25",
+      "reps": 8,
+      "side": "left"
+     },
+     {
+      "kg": "22",
+      "reps": 8,
+      "side": "right"
+     }
+    ]
+   ],
+   "start": "20",
+   "best": "22",
+   "won": [],
+   "next": "25",
+   "base": "20",
+   "fraction": "0.4",
+   "to_go": "3"
+  },
+  {
+   "name": "row 10: both sides at 25 wins the 25",
+   "equipment": "dumbbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "20",
+      "reps": 8,
+      "side": "left"
+     },
+     {
+      "kg": "20",
+      "reps": 8,
+      "side": "right"
+     }
+    ],
+    [
+     {
+      "kg": "25",
+      "reps": 8,
+      "side": "left"
+     },
+     {
+      "kg": "25",
+      "reps": 8,
+      "side": "right"
+     }
+    ]
+   ],
+   "start": "20",
+   "best": "25",
+   "won": [
+    "25"
+   ],
+   "next": "30",
+   "base": "25",
+   "fraction": "0",
+   "to_go": "5"
+  },
+  {
+   "name": "row 10: a set without a side counts for both",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "60",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "70",
+      "reps": 5,
+      "side": "left"
+     }
+    ],
+    [
+     {
+      "kg": "70",
+      "reps": 5,
+      "side": "right"
+     }
+    ]
+   ],
+   "start": "60",
+   "best": "70",
+   "won": [
+    "70"
+   ],
+   "next": "80",
+   "base": "70",
+   "fraction": "0",
+   "to_go": "10"
+  },
+  {
+   "name": "row 10: a set without a side, the other side not yet there",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "60",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "70",
+      "reps": 5,
+      "side": "left"
+     }
+    ]
+   ],
+   "start": "60",
+   "best": "60",
+   "won": [],
+   "next": "70",
+   "base": "60",
+   "fraction": "0",
+   "to_go": "10"
+  },
+  {
+   "name": "row 11: only one side in the first workout has no start",
+   "equipment": "dumbbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "20",
+      "reps": 8,
+      "side": "right"
+     }
+    ]
+   ],
+   "start": null,
+   "best": null,
+   "won": [],
+   "next": null,
+   "base": null,
+   "fraction": null,
+   "to_go": null
+  },
+  {
+   "name": "row 11: the start waits for both sides",
+   "equipment": "dumbbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "20",
+      "reps": 8,
+      "side": "right"
+     }
+    ],
+    [
+     {
+      "kg": "22",
+      "reps": 8,
+      "side": "left"
+     }
+    ]
+   ],
+   "start": "20",
+   "best": "20",
+   "won": [],
+   "next": "25",
+   "base": "20",
+   "fraction": "0",
+   "to_go": "5"
+  },
+  {
+   "name": "row 13: a set with 0 reps is ignored",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "60",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "100",
+      "reps": 0,
+      "side": null
+     }
+    ]
+   ],
+   "start": "60",
+   "best": "60",
+   "won": [],
+   "next": "70",
+   "base": "60",
+   "fraction": "0",
+   "to_go": "10"
+  },
+  {
+   "name": "row 18: barbell lb, 135 to 160",
+   "equipment": "barbell",
+   "units": "lb",
+   "sessions": [
+    [
+     {
+      "kg": "61.235",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "72.575",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "135",
+   "best": "160",
+   "won": [
+    "140",
+    "160"
+   ],
+   "next": "180",
+   "base": "160",
+   "fraction": "0",
+   "to_go": "20"
+  },
+  {
+   "name": "row 18: 100 kg is 220.5 lb, shown in kg",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "54.431",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "100",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "54.431",
+   "best": "100",
+   "won": [
+    "60",
+    "70",
+    "80",
+    "90",
+    "100"
+   ],
+   "next": "110",
+   "base": "100",
+   "fraction": "0",
+   "to_go": "10"
+  },
+  {
+   "name": "row 18: 100 kg is 220.5 lb, shown in lb",
+   "equipment": "barbell",
+   "units": "lb",
+   "sessions": [
+    [
+     {
+      "kg": "54.431",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "100",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "120",
+   "best": "220.5",
+   "won": [
+    "140",
+    "160",
+    "180",
+    "200",
+    "220"
+   ],
+   "next": "240",
+   "base": "220",
+   "fraction": "0.025",
+   "to_go": "19.5"
+  },
+  {
+   "name": "only 62.5 x 5 once",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "62.5",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "62.5",
+   "best": "62.5",
+   "won": [],
+   "next": "70",
+   "base": "62.5",
+   "fraction": "0",
+   "to_go": "7.5"
+  },
+  {
+   "name": "no finished session",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [],
+   "start": null,
+   "best": null,
+   "won": [],
+   "next": null,
+   "base": null,
+   "fraction": null,
+   "to_go": null
+  },
+  {
+   "name": "first session without weight, second 60",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": null,
+      "reps": 10,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "60",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "60",
+   "best": "60",
+   "won": [],
+   "next": "70",
+   "base": "60",
+   "fraction": "0",
+   "to_go": "10"
+  },
+  {
+   "name": "best drops later, 80 then 70",
+   "equipment": "barbell",
+   "units": "kg",
+   "sessions": [
+    [
+     {
+      "kg": "60",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "80",
+      "reps": 5,
+      "side": null
+     }
+    ],
+    [
+     {
+      "kg": "70",
+      "reps": 5,
+      "side": null
+     }
+    ]
+   ],
+   "start": "60",
+   "best": "80",
+   "won": [
+    "70",
+    "80"
+   ],
+   "next": "90",
+   "base": "80",
+   "fraction": "0",
+   "to_go": "10"
+  }
+ ],
+ "milestones": [
+  {
+   "name": "row 15: 32 workouts",
+   "family": "workouts",
+   "value": "32",
+   "won": [
+    "1",
+    "5",
+    "10",
+    "25"
+   ],
+   "next": "50",
+   "fraction": "0.28",
+   "to_go": "18"
+  },
+  {
+   "name": "workouts 0",
+   "family": "workouts",
+   "value": "0",
+   "won": [],
+   "next": "1",
+   "fraction": "0",
+   "to_go": "1"
+  },
+  {
+   "name": "workouts 4",
+   "family": "workouts",
+   "value": "4",
+   "won": [
+    "1"
+   ],
+   "next": "5",
+   "fraction": "0.75",
+   "to_go": "1"
+  },
+  {
+   "name": "workouts 100",
+   "family": "workouts",
+   "value": "100",
+   "won": [
+    "1",
+    "5",
+    "10",
+    "25",
+    "50",
+    "100"
+   ],
+   "next": "150",
+   "fraction": "0",
+   "to_go": "50"
+  },
+  {
+   "name": "workouts 149",
+   "family": "workouts",
+   "value": "149",
+   "won": [
+    "1",
+    "5",
+    "10",
+    "25",
+    "50",
+    "100"
+   ],
+   "next": "150",
+   "fraction": "0.98",
+   "to_go": "1"
+  },
+  {
+   "name": "workouts 150",
+   "family": "workouts",
+   "value": "150",
+   "won": [
+    "1",
+    "5",
+    "10",
+    "25",
+    "50",
+    "100",
+    "150"
+   ],
+   "next": "200",
+   "fraction": "0",
+   "to_go": "50"
+  },
+  {
+   "name": "row 16: 163 tonnes",
+   "family": "lifted",
+   "value": "163",
+   "won": [
+    "10",
+    "25",
+    "50",
+    "100"
+   ],
+   "next": "200",
+   "fraction": "0.63",
+   "to_go": "37"
+  },
+  {
+   "name": "lifted 9.99",
+   "family": "lifted",
+   "value": "9.99",
+   "won": [],
+   "next": "10",
+   "fraction": "0.999",
+   "to_go": "0.01"
+  },
+  {
+   "name": "lifted 10",
+   "family": "lifted",
+   "value": "10",
+   "won": [
+    "10"
+   ],
+   "next": "25",
+   "fraction": "0",
+   "to_go": "15"
+  },
+  {
+   "name": "lifted 199.999",
+   "family": "lifted",
+   "value": "199.999",
+   "won": [
+    "10",
+    "25",
+    "50",
+    "100"
+   ],
+   "next": "200",
+   "fraction": "0.9999",
+   "to_go": "0.001"
+  },
+  {
+   "name": "lifted 200",
+   "family": "lifted",
+   "value": "200",
+   "won": [
+    "10",
+    "25",
+    "50",
+    "100",
+    "200"
+   ],
+   "next": "300",
+   "fraction": "0",
+   "to_go": "100"
+  }
+ ],
+ "bests": [
+  {
+   "name": "60, then 62.5 twice in session 2: the first 62.5 only",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": "60",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": "62.5",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     },
+     {
+      "id": "c",
+      "kg": "62.5",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": [
+    "b"
+   ]
+  },
+  {
+   "name": "80 then 82.5 in one session, before 75: the 82.5 only",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": "75",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": "80",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     },
+     {
+      "id": "c",
+      "kg": "82.5",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": [
+    "c"
+   ]
+  },
+  {
+   "name": "the first session sets no best",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": "60",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     },
+     {
+      "id": "b",
+      "kg": "70",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": []
+  },
+  {
+   "name": "the same weight again is no record",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": "60",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": "60",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": []
+  },
+  {
+   "name": "a record, a lower session, a record again",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": "60",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": "70",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "c",
+      "kg": "65",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "d",
+      "kg": "72.5",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": [
+    "b",
+    "d"
+   ]
+  },
+  {
+   "name": "one-sided: right 22 in session 2, left 22 in session 3, before 20 and 20",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": "20",
+      "reps": 8,
+      "side": "left",
+      "seconds": null,
+      "meters": null
+     },
+     {
+      "id": "b",
+      "kg": "20",
+      "reps": 8,
+      "side": "right",
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "c",
+      "kg": "22",
+      "reps": 8,
+      "side": "right",
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "d",
+      "kg": "22",
+      "reps": 8,
+      "side": "left",
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": [
+    "d"
+   ]
+  },
+  {
+   "name": "one-sided: the first time both sides are logged is no record",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": "20",
+      "reps": 8,
+      "side": "right",
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": "22",
+      "reps": 8,
+      "side": "left",
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": []
+  },
+  {
+   "name": "plank 40 s, 35 s, 45 s: the 45 s",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": null,
+      "reps": null,
+      "side": null,
+      "seconds": 40,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": null,
+      "reps": null,
+      "side": null,
+      "seconds": 35,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "c",
+      "kg": null,
+      "reps": null,
+      "side": null,
+      "seconds": 45,
+      "meters": null
+     }
+    ]
+   ],
+   "records": [
+    "c"
+   ]
+  },
+  {
+   "name": "push-ups 12, 15 without weight: the 15",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": null,
+      "reps": 12,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": null,
+      "reps": 15,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": [
+    "b"
+   ]
+  },
+  {
+   "name": "rowing 500 m, then 600 m: the 600 m",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": null,
+      "reps": null,
+      "side": null,
+      "seconds": null,
+      "meters": 500
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": null,
+      "reps": null,
+      "side": null,
+      "seconds": null,
+      "meters": 600
+     }
+    ]
+   ],
+   "records": [
+    "b"
+   ]
+  },
+  {
+   "name": "weight first logged in session 2 on a lift without weight: none",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": null,
+      "reps": 12,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": "5",
+      "reps": 10,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": []
+  },
+  {
+   "name": "12 reps, 15 reps, then 5 kg x 10: one record, the 15",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": null,
+      "reps": 12,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": null,
+      "reps": 15,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "c",
+      "kg": "5",
+      "reps": 10,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": [
+    "b"
+   ]
+  },
+  {
+   "name": "after weight, sets without weight set no best",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": "5",
+      "reps": 10,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": null,
+      "reps": 30,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": []
+  },
+  {
+   "name": "a weighted lift records again after its first weighted session",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": null,
+      "reps": 12,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": "5",
+      "reps": 10,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "c",
+      "kg": "7.5",
+      "reps": 10,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": [
+    "c"
+   ]
+  },
+  {
+   "name": "a set with 0 reps is ignored",
+   "sessions": [
+    [
+     {
+      "id": "a",
+      "kg": "60",
+      "reps": 5,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ],
+    [
+     {
+      "id": "b",
+      "kg": "100",
+      "reps": 0,
+      "side": null,
+      "seconds": null,
+      "meters": null
+     }
+    ]
+   ],
+   "records": []
+  }
+ ],
+ "lifted": [
+  {
+   "name": "just under 10 tonnes rounds up at the 3rd decimal",
+   "volume_kg": "9999.5",
+   "units": "kg",
+   "value": "10"
+  },
+  {
+   "name": "163 tonnes",
+   "volume_kg": "163000",
+   "units": "kg",
+   "value": "163"
+  },
+  {
+   "name": "rounds half up at the 3rd decimal",
+   "volume_kg": "1234.5678",
+   "units": "kg",
+   "value": "1.235"
+  },
+  {
+   "name": "nothing lifted",
+   "volume_kg": "0",
+   "units": "kg",
+   "value": "0"
+  },
+  {
+   "name": "2000 lb is one ton",
+   "volume_kg": "907.18474",
+   "units": "lb",
+   "value": "1"
+  },
+  {
+   "name": "lb tons, rounded at the 3rd decimal",
+   "volume_kg": "12345.678",
+   "units": "lb",
+   "value": "13.609"
+  }
+ ]
+}

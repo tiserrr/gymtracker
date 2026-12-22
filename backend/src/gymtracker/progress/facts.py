@@ -1,0 +1,288 @@
+"""The one place that reads working sets for plates, blocks and totals (ADR 0005, spec §5).
+
+`load_facts` reads the caller's logged working sets in ONE query; everything else here works on
+that list in memory: a lift's sets for the rules in `bests.py`, the totals, and the stacks of
+blocks. Nothing is stored, so a corrected, removed or late-synced set changes every figure.
+
+Only working sets that were not removed, of finished sessions, are read (warm-ups never count).
+A set done on both sides (same session, item and `set_index`) is one set and one block, and
+both halves add to the weight lifted.
+"""
+
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from datetime import date
+from decimal import Decimal
+from itertools import groupby
+from typing import Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel
+from sqlalchemy import select, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from gymtracker.progress.bests import LoggedFact, Marks, SetFact, personal_bests
+from gymtracker.training.e1rm import epley
+from gymtracker.workouts.models import PerformedSet, WorkoutSession
+
+
+class MarksOut(BaseModel):
+    """A lift's marks as the phone gets them (`Marks` in `bests.py`; weights as kg decimals)."""
+
+    start_kg: Decimal | None
+    left_kg: Decimal | None
+    right_kg: Decimal | None
+    reps: int | None
+    seconds: int | None
+    meters: int | None
+    sessions: int
+
+    @classmethod
+    def of(cls, found: Marks) -> "MarksOut":
+        return cls.model_validate(found, from_attributes=True)
+
+
+class Stack(BaseModel):
+    """One finished workout as a stack of blocks, one block per set."""
+
+    session_id: UUID
+    date: date  # in the user's time zone
+    workout_name: str
+    blocks: list[bool]  # in the order done; True: a personal best
+
+
+class Totals(BaseModel):
+    workouts: int
+    sets: int
+    volume_kg: Decimal  # weight x reps as typed, over every weighted set
+
+
+class SetFigures(BaseModel):
+    kg: Decimal | None
+    reps: int | None
+    seconds: int | None
+    meters: int | None
+
+
+class LastSetOut(BaseModel):
+    """One set of a lift's session as shown for "last time"."""
+
+    set_index: int  # position in the item; both halves of a one-sided set share it
+    kg: Decimal | None
+    reps: int | None
+    side: str | None
+    duration_s: int | None
+    distance_m: int | None
+    pain: int | None
+
+
+# --- Reading ------------------------------------------------------------------------------
+
+
+def _side(stored: str | None) -> Literal["left", "right"] | None:
+    return "left" if stored == "left" else "right" if stored == "right" else None
+
+
+async def load_facts(
+    db: AsyncSession,
+    zone: ZoneInfo,
+    slugs: Collection[str] | None = None,
+    *,
+    through: WorkoutSession | None = None,
+) -> list[LoggedFact]:
+    """The caller's logged working sets, oldest session first, then in the order done.
+
+    `slugs` limits the lifts. `through` ends the history at that session (itself included, if it
+    is finished), which is how an old session is seen with its own past only. Each fact's
+    `session` numbers the finished sessions of its own lift, from 0.
+    """
+    query = (
+        select(PerformedSet, WorkoutSession.started_at)
+        .join(WorkoutSession, WorkoutSession.id == PerformedSet.session_id)
+        .where(
+            WorkoutSession.status == "finished",
+            PerformedSet.kind == "working",
+            PerformedSet.deleted.is_(False),
+        )
+        .order_by(
+            WorkoutSession.started_at,
+            WorkoutSession.id,
+            PerformedSet.started_at,
+            PerformedSet.set_index,
+            PerformedSet.id,
+        )
+    )
+    if slugs is not None:
+        query = query.where(PerformedSet.exercise_slug.in_(set(slugs)))
+    if through is not None:
+        query = query.where(
+            tuple_(WorkoutSession.started_at, WorkoutSession.id)
+            <= tuple_(through.started_at, through.id)
+        )
+    last_session: dict[str, UUID] = {}  # per lift: the session of its latest fact
+    number: dict[str, int] = {}  # per lift: how many sessions so far
+    facts = []
+    for performed, session_started in await db.execute(query):
+        slug = performed.exercise_slug
+        if last_session.get(slug) != performed.session_id:
+            last_session[slug] = performed.session_id
+            number[slug] = number.get(slug, -1) + 1
+        fact = SetFact(
+            id=str(performed.id),
+            session=number[slug],
+            slug=slug,
+            side=_side(performed.side),
+            kg=performed.weight_kg,
+            reps=performed.reps,
+            seconds=performed.duration_s,
+            meters=performed.distance_m,
+        )
+        facts.append(
+            LoggedFact(
+                fact=fact,
+                session_id=performed.session_id,
+                day=session_started.astimezone(zone).date(),
+                item_id=performed.item_id,
+                set_index=performed.set_index,
+                completed_at=performed.completed_at,
+                section_id=performed.section_id,
+                started_at=performed.started_at,
+                pain=performed.pain,
+            )
+        )
+    return facts
+
+
+def logged_by_lift(facts: Iterable[LoggedFact]) -> dict[str, list[LoggedFact]]:
+    """The facts of each lift (what was done, so a swapped set counts for the lift done)."""
+    found: dict[str, list[LoggedFact]] = {}
+    for logged in facts:
+        found.setdefault(logged.fact.slug, []).append(logged)
+    return found
+
+
+def by_lift(facts: Sequence[LoggedFact]) -> dict[str, list[SetFact]]:
+    return {slug: [x.fact for x in sets] for slug, sets in logged_by_lift(facts).items()}
+
+
+def sessions_of(lift: Sequence[LoggedFact]) -> list[list[LoggedFact]]:
+    """One lift's facts split into its sessions, oldest first."""
+    return [list(group) for _, group in groupby(lift, key=lambda logged: logged.session_id)]
+
+
+def records_of(facts: Sequence[LoggedFact]) -> set[str]:
+    """Ids of the personal-best sets of every lift (`personal_bests` in `bests.py`)."""
+    records: set[str] = set()
+    for sets in by_lift(facts).values():
+        records |= personal_bests(sets)
+    return records
+
+
+# --- Totals and stacks --------------------------------------------------------------------
+
+
+def _set_key(logged: LoggedFact) -> tuple[UUID, str, int]:
+    """Both halves of a one-sided set share this key: they are one set."""
+    return logged.session_id, logged.item_id, logged.set_index
+
+
+def totals_of(facts: Sequence[LoggedFact]) -> Totals:
+    volume = Decimal(0)
+    for logged in facts:
+        fact = logged.fact
+        if fact.kg is not None and fact.kg > 0 and fact.reps is not None and fact.reps >= 1:
+            volume += fact.kg * fact.reps
+    return Totals(
+        workouts=len({logged.session_id for logged in facts}),
+        sets=len({_set_key(logged) for logged in facts}),
+        volume_kg=volume,
+    )
+
+
+def stacks_of(
+    facts: Sequence[LoggedFact], names: Mapping[UUID, str], limit: int, records: set[str]
+) -> list[Stack]:
+    """The newest `limit` workouts as stacks, oldest first. `names` must hold their names."""
+    blocks: dict[UUID, dict[tuple[UUID, str, int], bool]] = {}
+    days: dict[UUID, date] = {}
+    for logged in facts:
+        sets = blocks.setdefault(logged.session_id, {})
+        key = _set_key(logged)
+        sets[key] = sets.get(key, False) or logged.fact.id in records
+        days[logged.session_id] = logged.day
+    return [
+        Stack(
+            session_id=session_id,
+            date=days[session_id],
+            workout_name=names[session_id],
+            blocks=list(blocks[session_id].values()),
+        )
+        for session_id in newest_sessions(facts, limit)
+    ]
+
+
+def newest_sessions(facts: Sequence[LoggedFact], limit: int) -> list[UUID]:
+    """The ids of the newest `limit` sessions in `facts`, oldest first."""
+    return list(dict.fromkeys(logged.session_id for logged in facts))[-limit:]
+
+
+async def recent_stacks(
+    db: AsyncSession,
+    zone: ZoneInfo,
+    limit: int,
+    facts: Sequence[LoggedFact] | None = None,
+) -> list[Stack]:
+    """The newest `limit` finished workouts as stacks, oldest first.
+
+    Pass `facts` already loaded (all lifts) to avoid reading them again.
+    """
+    facts = await load_facts(db, zone) if facts is None else facts
+    wanted = newest_sessions(facts, limit)
+    rows = await db.execute(
+        select(WorkoutSession.id, WorkoutSession.workout_name).where(WorkoutSession.id.in_(wanted))
+    )
+    return stacks_of(
+        facts, {session_id: name for session_id, name in rows}, limit, records_of(facts)
+    )
+
+
+# --- Best set -----------------------------------------------------------------------------
+
+
+def figures_of(fact: SetFact) -> SetFigures:
+    return SetFigures(kg=fact.kg, reps=fact.reps, seconds=fact.seconds, meters=fact.meters)
+
+
+def best_figures(sets: Iterable[SetFigures]) -> SetFigures | None:
+    """The best set (spec §5.5): the highest estimated max for weighted sets, else the most
+    reps, the longest time or the longest distance. The first one wins a tie."""
+
+    def key(figures: SetFigures) -> tuple[int, Decimal, int, int, int]:
+        if figures.kg is not None and figures.reps is not None:
+            estimate = epley(figures.kg, figures.reps)
+            if estimate is not None:
+                return 1, estimate, 0, 0, 0
+        return 0, Decimal(0), figures.reps or 0, figures.seconds or 0, figures.meters or 0
+
+    return max(sets, key=key, default=None)
+
+
+def last_sets_of(lift: Sequence[LoggedFact]) -> list[LoggedFact]:
+    """The sets of the lift's latest session, by position and then in the order done."""
+    sessions = sessions_of(lift)
+    if not sessions:
+        return []
+    return sorted(sessions[-1], key=lambda logged: (logged.set_index, logged.started_at))
+
+
+def last_set_out(logged: LoggedFact) -> LastSetOut:
+    fact = logged.fact
+    return LastSetOut(
+        set_index=logged.set_index,
+        kg=fact.kg,
+        reps=fact.reps,
+        side=fact.side,
+        duration_s=fact.seconds,
+        distance_m=fact.meters,
+        pain=logged.pain,
+    )

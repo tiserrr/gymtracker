@@ -24,13 +24,47 @@
 // That makes skipping, adding, removing and moving safe, and a resumed workout lands right.
 //
 // Rest: after a set, its own `rest_s`; between the two sides of a set, none; inside a group,
-// none between members and `rest_after_round_s` after the round's last member. After the last
-// step of the whole workout there is no rest: the phase is "done" and the user finishes.
+// none between members and `rest_after_round_s` after the round's last member.
+//
+// How a workout ends (spec §4.4): whatever leaves nothing to do finishes it, so the last set
+// logged, the last open exercise skipped or the last open set taken out all give "finished"
+// with no Finish to press. If no set is logged at all it does not finish: the phase is "empty"
+// (status still active) until an exercise is brought back. Finish (FINISH) stays for ending
+// early. Adding a set or bringing back an exercise reopens a finished workout.
+//
+// Fixing a set (spec §4.3, §4.6): a logged set can be edited, removed and restored, also after
+// the workout. A removed set stays in `sets` with `removed: true` (the server is told to delete
+// it), so its step is free again and the cursor goes back to it. `liveSets` is what counts.
+//
+// Prefill: where a working set's starting figures come from, first match wins:
+//
+//   1. today's suggestion for it;
+//   2. else last time's set at the same position (`set_index`);
+//   3. else the previous set of the same exercise and side logged in this workout, as logged
+//      (a later fix to it included): the one with the highest position before this set's;
+//   4. else the plan (its weight; the target's reps, seconds or metres);
+//   5. else nothing (no weight).
+//
+// 1, 2 and 4 are fixed when the workout is built (`prefillFor`). 3 changes as sets are logged,
+// fixed and removed, so after every event `carryForward` refills the working sets not started
+// yet: none of their halves logged, and not changed by the user (`adjusted`), whose figures are
+// never overwritten. Warm-ups neither take nor give figures. A substitute has no suggestion or
+// last time, and sets logged before a swap were another exercise: they never seed it. An added
+// set has no suggestion or last time either; with nothing logged before it, it keeps the figures
+// of the set before it, which it was copied from.
 import type { components } from "../../api/schema";
 import { MAX_GROUP_ROUNDS } from "../plan/ops";
 
 type Schemas = components["schemas"];
-export type PreparedWorkout = Schemas["PreparedWorkout"];
+export type Totals = Schemas["Totals"];
+/**
+ * A prepared workout as the phone holds it. `totals` is null when not known: kept by a version
+ * that had no totals (offline/upgrade.ts). Null is never read as zero, which would hand out
+ * the first plates again; while it is null there is no goal, plate or record.
+ */
+export type PreparedWorkout = Omit<Schemas["PreparedWorkout"], "totals"> & {
+  totals: Totals | null;
+};
 export type PreparedItem = Schemas["PreparedItem"];
 export type LastSet = Schemas["LastSetOut"];
 export type SuggestionReason = Schemas["Suggestion"]["reason"];
@@ -38,7 +72,7 @@ export type Target = Schemas["SetPrescription-Output"]["target"];
 export type PlanSide = "each" | "left" | "right" | null;
 export type Side = "left" | "right";
 export type SetKind = "warmup" | "working";
-export type Phase = "lift" | "rest" | "done";
+export type Phase = "lift" | "rest" | "done" | "empty";
 
 /** Spec §9.4 and the time prediction (WARMUP_REST_S): the pause after a warm-up set. */
 export const WARMUP_REST_S = 60;
@@ -47,6 +81,8 @@ const REST_ADD_MS = 30_000;
 export { MAX_GROUP_ROUNDS };
 /** The API's upper bound for `rest_taken_s` (two hours). */
 const MAX_REST_S = 7200;
+/** The longest time Finish shows: a workout left open overnight is not a 14-hour workout. */
+export const MAX_WORKOUT_S = 24 * 60 * 60;
 
 /** The figures of a set, with the API's field names. `kg` is a decimal string (lib/units.ts). */
 export interface SetValues {
@@ -76,6 +112,8 @@ export interface PlannedSet {
   target: Target;
   planWeightKg: string | null;
   values: SetValues;
+  /** The user changed its figures (ADJUST): the prefill leaves them as they are. */
+  adjusted: boolean;
 }
 
 export interface Member {
@@ -124,6 +162,8 @@ export interface LoggedSet extends SetValues {
   completedAt: number;
   /** Last-write-wins stamp for sync; strictly increases per record. */
   updatedAt: number;
+  /** Taken out by the user: kept so it can be restored, sent to the server as deleted. */
+  removed: boolean;
 }
 
 /** What the user changed against the plan during the session (offered at the end). */
@@ -149,8 +189,16 @@ export interface WorkoutState {
   restEndsAt?: number;
   /** When the current rest started, for the progress line. */
   restStartedAt?: number;
-  /** The set logged last: the one a rest belongs to, and the one pain and notes edit. */
+  /** The live set logged last: the one pain and notes edit. */
   lastSetId: string | null;
+  /** The set the running rest belongs to; its rest time is written there when the rest ends. */
+  restSetId: string | null;
+  /**
+   * The set whose rest has played its reward (spec §4.2), so it plays once per rest: not again
+   * after a reload or an edit; on Finish `finishRewardKey` (spec §4.4). Only this phone's
+   * memory; the server is not told.
+   */
+  rewardedSetId: string | null;
   sets: Record<string, LoggedSet>;
   plannedChanges: PlannedChange[];
   /** Last-write-wins stamp of the session record (status, times, snapshot). */
@@ -172,7 +220,13 @@ export type WorkoutEvent =
   | { type: "ADD_SET"; setKey: string }
   | { type: "REMOVE_SET" }
   | { type: "MOVE_ITEM"; itemId: string; toIndex: number }
-  | { type: "FINISH" };
+  | { type: "FINISH" }
+  | { type: "SET_EDIT"; setId: string; values: Partial<SetValues> }
+  | { type: "SET_REMOVE"; setId: string }
+  | { type: "REWARD_SHOWN"; setId: string }
+  | { type: "SET_RESTORE"; setId: string }
+  | { type: "UNSKIP_ITEM"; itemId: string }
+  | { type: "RESUME_EMPTY" };
 
 // --- Building the workout -----------------------------------------------------------------
 
@@ -243,6 +297,7 @@ function buildBlocks(prepared: PreparedWorkout): Block[] {
             target: { kind: "reps", min: w.reps, max: w.reps },
             planWeightKg: w.kg,
             values: { kg: w.kg, reps: w.reps, duration_s: null, distance_m: null },
+            adjusted: false,
           })),
           ...item.sets.map((s, i): PlannedSet => ({
             key: `${item.id}:${s.id}`,
@@ -256,6 +311,7 @@ function buildBlocks(prepared: PreparedWorkout): Block[] {
             target: s.target,
             planWeightKg: s.weight_kg ?? null,
             values: plannedValues(s.target, i, s.weight_kg ?? null, p),
+            adjusted: false,
           })),
         ]);
         blocks.push({
@@ -280,6 +336,7 @@ function buildBlocks(prepared: PreparedWorkout): Block[] {
               target: m.target,
               planWeightKg: m.weight_kg ?? null,
               values: plannedValues(m.target, round, m.weight_kg ?? null, p),
+              adjusted: false,
             })),
           ),
         );
@@ -314,6 +371,8 @@ export function createWorkout(args: {
     endedAt: null,
     liftStartedAt: null,
     lastSetId: null,
+    restSetId: null,
+    rewardedSetId: null,
     sets: {},
     plannedChanges: [],
     sessionUpdatedAt: 0,
@@ -344,8 +403,21 @@ function plannedSetAt(blocks: Block[], cursor: Cursor): PlannedSet {
   return blocks[cursor.itemIndex]!.members[cursor.memberIndex]!.sets[cursor.setIndex]!;
 }
 
+/** The sets that count: logged and not removed, oldest first. */
+export function liveSets(state: Pick<WorkoutState, "sets">): LoggedSet[] {
+  return Object.values(state.sets)
+    .filter((s) => !s.removed)
+    .sort((a, b) => a.completedAt - b.completedAt || a.id.localeCompare(b.id));
+}
+
+/** A planned set with at least one half logged (and not removed). */
+function isLogged(set: PlannedSet, done: Set<string>): boolean {
+  return (set.sides.length ? set.sides : [null]).some((side) => done.has(stepKey(set, side)));
+}
+
+/** The steps a live set fills. A removed set frees its step. */
 function doneKeys(sets: Record<string, LoggedSet>): Set<string> {
-  return new Set(Object.values(sets).flatMap((s) => (s.stepKey ? [s.stepKey] : [])));
+  return new Set(liveSets({ sets }).flatMap((s) => (s.stepKey ? [s.stepKey] : [])));
 }
 
 function findCursor(blocks: Block[], sets: Record<string, LoggedSet>): Cursor | null {
@@ -377,20 +449,84 @@ function stamp(previous: number, now: number): number {
   return Math.max(now, previous + 1);
 }
 
-/** Recompute the cursor after a change, and the phase that follows from it. */
+function touchSession(state: WorkoutState, now: number): WorkoutState {
+  return { ...state, sessionUpdatedAt: stamp(state.sessionUpdatedAt, now) };
+}
+
+const NO_REST = { restEndsAt: undefined, restStartedAt: undefined, restSetId: null } as const;
+
+/**
+ * The rest taken so far, written to the set the running rest belongs to (unless that set was
+ * removed). Used when a rest ends, and when the workout ends during one.
+ */
+function writeRest(state: WorkoutState, now: number): WorkoutState {
+  if (state.phase !== "rest") return state;
+  const rested = state.restSetId ? state.sets[state.restSetId] : undefined;
+  if (!rested || rested.removed) return state;
+  const restTakenS = Math.min(
+    MAX_REST_S,
+    Math.max(0, Math.round((now - rested.completedAt) / 1000)),
+  );
+  return editSet(state, rested.id, { restTakenS }, now);
+}
+
+const sameCursor = (a: Cursor | null, b: Cursor | null) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.itemIndex === b.itemIndex &&
+    a.memberIndex === b.memberIndex &&
+    a.setIndex === b.setIndex &&
+    a.side === b.side);
+
+/**
+ * Recompute the cursor of an active workout after a change, and the phase that follows: with
+ * nothing left to do it finishes (at `now`), or is "empty" if no set counts. A finished workout
+ * is left as it is: fixing its sets only fixes them.
+ */
 export function settle(state: WorkoutState, now: number): WorkoutState {
+  if (state.status === "finished") return state;
   const cursor = findCursor(state.blocks, state.sets);
   if (cursor === null) {
-    return { ...state, cursor, phase: "done", restEndsAt: undefined, restStartedAt: undefined };
+    if (liveSets(state).length === 0) return { ...state, ...NO_REST, cursor, phase: "empty" };
+    return touchSession(
+      {
+        ...writeRest(state, now),
+        ...NO_REST,
+        cursor,
+        phase: "done",
+        status: "finished",
+        endedAt: now,
+      },
+      now,
+    );
   }
-  if (state.phase === "done" && state.status === "active") {
+  if (state.phase === "done" || state.phase === "empty") {
     return { ...state, cursor, phase: "lift", liftStartedAt: now };
   }
   return { ...state, cursor };
 }
 
-function touchSession(state: WorkoutState, now: number): WorkoutState {
-  return { ...state, sessionUpdatedAt: stamp(state.sessionUpdatedAt, now) };
+/** A finished workout made active again (a set added, an exercise brought back). */
+function reopen(state: WorkoutState, now: number): WorkoutState {
+  if (state.status !== "finished") return state;
+  return touchSession(
+    { ...state, status: "active", endedAt: null, phase: "lift", liftStartedAt: now },
+    now,
+  );
+}
+
+/**
+ * A workout read back from this device. The version before plan 2 stopped at "done" with the
+ * workout still active, waiting for Finish; such a workout is finished now, at its last set.
+ * Its sets still to do follow the sets logged before them, as after any event.
+ */
+export function settleLoaded(state: WorkoutState): WorkoutState {
+  if (state.status !== "active" || state.phase !== "done") return carryForward(state);
+  const last = liveSets(state).at(-1);
+  return carryForward(
+    settle({ ...state, phase: "lift" }, last?.completedAt ?? state.sessionUpdatedAt),
+  );
 }
 
 function editSet(state: WorkoutState, setId: string, edit: Partial<LoggedSet>, now: number) {
@@ -415,7 +551,7 @@ export function currentBlockIndex(state: WorkoutState): number {
 
 function isStarted(state: WorkoutState, block: Block): boolean {
   const ids = new Set(block.members.map((m) => m.itemId));
-  return Object.values(state.sets).some((s) => ids.has(s.itemId));
+  return liveSets(state).some((s) => ids.has(s.itemId));
 }
 
 // --- Events -------------------------------------------------------------------------------
@@ -442,42 +578,30 @@ function logSet(state: WorkoutState, setId: string, now: number): WorkoutState {
     startedAt: Math.min(state.liftStartedAt ?? now, now),
     completedAt: now,
     updatedAt: now,
+    removed: false,
   };
   const next = settle(
     { ...state, lastSetId: setId, sets: { ...state.sets, [setId]: logged } },
     now,
   );
-  if (next.phase === "done") return next;
+  if (next.status === "finished") return next;
   const restS = restAfter(state.blocks, cursor);
   if (restS > 0) {
-    return { ...next, phase: "rest", restStartedAt: now, restEndsAt: now + restS * 1000 };
+    return {
+      ...next,
+      phase: "rest",
+      restStartedAt: now,
+      restEndsAt: now + restS * 1000,
+      restSetId: setId,
+    };
   }
   return { ...next, phase: "lift", liftStartedAt: now };
 }
 
+/** The rest is over: its time goes to the set it belongs to, unless that set was removed. */
 function endRest(state: WorkoutState, now: number): WorkoutState {
   if (state.phase !== "rest") return state;
-  const last = state.lastSetId ? state.sets[state.lastSetId] : undefined;
-  const rested = last
-    ? editSet(
-        state,
-        last.id,
-        {
-          restTakenS: Math.min(
-            MAX_REST_S,
-            Math.max(0, Math.round((now - last.completedAt) / 1000)),
-          ),
-        },
-        now,
-      )
-    : state;
-  return {
-    ...rested,
-    phase: "lift",
-    liftStartedAt: now,
-    restEndsAt: undefined,
-    restStartedAt: undefined,
-  };
+  return { ...writeRest(state, now), ...NO_REST, phase: "lift", liftStartedAt: now };
 }
 
 function adjust(state: WorkoutState, field: AdjustField, value: string | number | null) {
@@ -493,7 +617,9 @@ function adjust(state: WorkoutState, field: AdjustField, value: string | number 
           : {
               ...m,
               sets: m.sets.map((s, si) =>
-                si === cursor.setIndex ? { ...s, values: { ...s.values, [field]: value } } : s,
+                si === cursor.setIndex
+                  ? { ...s, values: { ...s.values, [field]: value }, adjusted: true }
+                  : s,
               ),
             },
       ),
@@ -517,6 +643,98 @@ function prefillFor(set: PlannedSet, item: PreparedItem | undefined, planned: bo
   return plannedValues(set.target, set.index, set.planWeightKg, item);
 }
 
+/**
+ * Today's suggestion or last time fills this set (Prefill 1 and 2): nothing here changes it.
+ * With no history the server still sends a suggestion, reason "no_history": that is only the
+ * plan's figures again (Prefill 4), so the set before in this workout comes first.
+ */
+function fromHistory(set: PlannedSet, item: PreparedItem | undefined, planned: boolean): boolean {
+  if (!planned || set.added || !item) return false;
+  const last = item.last?.sets ?? [];
+  const suggested = item.suggestion.reason !== "no_history" && item.suggestion.sets.length > 0;
+  return suggested || last.some((s) => s.set_index === set.index);
+}
+
+/**
+ * Prefill 3: the previous working set of this exercise logged in this workout on the side the
+ * set starts with, the highest position before the set's. `logged` is the member's live working
+ * sets of the exercise now in place, oldest first (so of two at one position, the newer wins).
+ */
+function previousLogged(set: PlannedSet, logged: LoggedSet[]): LoggedSet | undefined {
+  const side = set.sides[0] ?? null;
+  let previous: LoggedSet | undefined;
+  for (const s of logged) {
+    if (s.side !== side || s.setIndex >= set.index) continue;
+    if (!previous || s.setIndex >= previous.setIndex) previous = s;
+  }
+  return previous;
+}
+
+/**
+ * The previous set's figures over `base`, for the fields this set's target has (`base` has the
+ * others empty), so a timed set never takes empty seconds from a set counted in reps.
+ */
+function carried(previous: LoggedSet, base: SetValues): SetValues {
+  const field = <K extends "reps" | "duration_s" | "distance_m">(key: K) =>
+    base[key] === null ? null : (previous[key] ?? base[key]);
+  return {
+    kg: previous.kg,
+    reps: field("reps"),
+    duration_s: field("duration_s"),
+    distance_m: field("distance_m"),
+  };
+}
+
+const sameValues = (a: SetValues, b: SetValues) =>
+  a.kg === b.kg &&
+  a.reps === b.reps &&
+  a.duration_s === b.duration_s &&
+  a.distance_m === b.distance_m;
+
+function carryMember(state: WorkoutState, m: Member, live: LoggedSet[], done: Set<string>) {
+  const item = state.prepared.items[m.preparedIndex];
+  const planned = m.slug === m.plannedSlug;
+  const logged = live.filter(
+    (s) => s.itemId === m.itemId && s.slug === m.slug && s.kind === "working",
+  );
+  const sets: PlannedSet[] = [];
+  for (const set of m.sets) {
+    if (
+      set.kind !== "working" ||
+      set.adjusted ||
+      isLogged(set, done) ||
+      fromHistory(set, item, planned)
+    ) {
+      sets.push(set);
+      continue;
+    }
+    // An added set was copied from the set before it: without a logged set, that is its base.
+    // There always is one: ADD_SET copies a working set and REMOVE_SET takes only the last.
+    const before = sets.find((s) => s.kind === "working" && s.index === set.index - 1)!;
+    const base = set.added ? before.values : prefillFor(set, item, planned);
+    const previous = previousLogged(set, logged);
+    const values = previous ? carried(previous, base) : base;
+    sets.push(sameValues(values, set.values) ? set : { ...set, values });
+  }
+  return sets.every((s, i) => s === m.sets[i]) ? m : { ...m, sets };
+}
+
+/**
+ * Refill the working sets not started yet from the sets logged before them (the Prefill order at
+ * the top). Pure and idempotent; returns the same state when nothing changes. `reduce` runs it
+ * after every event on purpose, rather than listing the events that matter: at workout sizes
+ * (tens of sets) it costs nothing. A workout built or loaded outside `reduce` runs it too.
+ */
+export function carryForward(state: WorkoutState): WorkoutState {
+  const live = liveSets(state);
+  const done = doneKeys(state.sets);
+  const blocks = state.blocks.map((block) => {
+    const members = block.members.map((m) => carryMember(state, m, live, done));
+    return members.every((m, i) => m === block.members[i]) ? block : { ...block, members };
+  });
+  return blocks.every((b, i) => b === state.blocks[i]) ? state : { ...state, blocks };
+}
+
 function swap(state: WorkoutState, itemId: string, slug: string, now: number): WorkoutState {
   let from: string | null = null;
   const done = doneKeys(state.sets);
@@ -528,9 +746,7 @@ function swap(state: WorkoutState, itemId: string, slug: string, now: number): W
       const item = state.prepared.items[m.preparedIndex];
       const substitute = item?.substitutes.find((s) => s.slug === slug);
       // Logged sets (and a set with one side logged) keep their figures; the rest are
-      // prefilled for the exercise now in place.
-      const started = (set: PlannedSet) =>
-        (set.sides.length ? set.sides : [null]).some((side) => done.has(stepKey(set, side)));
+      // prefilled for the exercise now in place (a change the user made was for the other one).
       const planned = slug === m.plannedSlug;
       return {
         ...m,
@@ -540,7 +756,9 @@ function swap(state: WorkoutState, itemId: string, slug: string, now: number): W
           ? (item?.exercise?.measure ?? m.measure)
           : (substitute?.measure ?? m.measure),
         sets: m.sets.map((set) =>
-          started(set) ? set : { ...set, values: prefillFor(set, item, planned) },
+          isLogged(set, done)
+            ? set
+            : { ...set, values: prefillFor(set, item, planned), adjusted: false },
         ),
       };
     }),
@@ -549,6 +767,19 @@ function swap(state: WorkoutState, itemId: string, slug: string, now: number): W
   const others = state.plannedChanges.filter((c) => !(c.type === "swap" && c.itemId === itemId));
   const change: PlannedChange[] = slug === from ? [] : [{ type: "swap", itemId, from, to: slug }];
   return touchSession({ ...state, blocks, plannedChanges: [...others, ...change] }, now);
+}
+
+/** Bring back a skipped exercise (also one left unlogged by finishing early). */
+function unskipItem(state: WorkoutState, itemId: string, now: number): WorkoutState {
+  const index = state.blocks.findIndex((b) => b.id === itemId);
+  if (!state.blocks[index]?.skipped) return state;
+  const blocks = mapBlock(state, index, (b) => ({ ...b, skipped: null }));
+  // An exercise with every set already logged brings nothing back to do.
+  if (findCursor(blocks, state.sets) === null) return state;
+  const plannedChanges = state.plannedChanges.filter(
+    (c) => !(c.type === "skip" && c.itemId === itemId),
+  );
+  return settle({ ...reopen(state, now), blocks, plannedChanges }, now);
 }
 
 function skipItem(state: WorkoutState, itemId: string | undefined, now: number): WorkoutState {
@@ -582,13 +813,16 @@ function addSet(state: WorkoutState, setKey: string, now: number): WorkoutState 
       prescriptionId: null,
       added: true,
       index: working.length,
+      adjusted: false,
     };
     return { ...m, sets: [...m.sets, copy] };
   });
+  // No working set to copy anywhere: nothing added, and a finished workout stays finished.
+  if (members.every((m, mi) => m === block.members[mi])) return state;
   return touchSession(
     settle(
       {
-        ...state,
+        ...reopen(state, now),
         blocks: mapBlock(state, index, (b) => ({ ...b, members })),
         plannedChanges: [...state.plannedChanges, { type: "add_set", itemId: block.id }],
       },
@@ -603,15 +837,13 @@ function removeSet(state: WorkoutState, now: number): WorkoutState {
   const block = state.blocks[index];
   if (!block) return state;
   const done = doneKeys(state.sets);
-  const isLogged = (s: PlannedSet) =>
-    (s.sides.length ? s.sides : [null]).some((side) => done.has(stepKey(s, side)));
   // The last working set (a group: the last round) goes, if none of it is logged and one stays.
   const lastSets = block.members.map((m) => m.sets[m.sets.length - 1]);
   const removable = block.members.every((m, mi) => {
     const last = lastSets[mi];
     return (
       last?.kind === "working" &&
-      !isLogged(last) &&
+      !isLogged(last, done) &&
       m.sets.filter((s) => s.kind === "working").length > 1
     );
   });
@@ -657,28 +889,109 @@ function moveItem(state: WorkoutState, itemId: string, toIndex: number, now: num
 }
 
 function finish(state: WorkoutState, now: number): WorkoutState {
+  // Nothing logged: nothing to finish. The user brings an exercise back or deletes the workout.
+  if (liveSets(state).length === 0) return { ...state, ...NO_REST, phase: "empty" };
   const blocks = state.blocks.map((b) =>
     b.skipped || isStarted(state, b) ? b : { ...b, skipped: "unlogged" as const },
   );
   return touchSession(
     {
-      ...state,
+      ...writeRest(state, now),
       blocks,
       cursor: null,
       phase: "done",
       status: "finished",
       endedAt: now,
-      restEndsAt: undefined,
-      restStartedAt: undefined,
+      ...NO_REST,
     },
     now,
   );
 }
 
+/** "Go on" from "Nothing logged yet": back to the first open exercise. */
+function resumeEmpty(state: WorkoutState, now: number): WorkoutState {
+  const cursor = findCursor(state.blocks, state.sets);
+  if (state.phase !== "empty" || cursor === null) return state;
+  return { ...state, cursor, phase: "lift", liftStartedAt: now };
+}
+
+const FIGURES: AdjustField[] = ["kg", "reps", "duration_s", "distance_m"];
+
+/** Change a logged set's figures; pain, note and times stay. */
+function fixSet(state: WorkoutState, setId: string, values: Partial<SetValues>, now: number) {
+  const fixed = Object.fromEntries(
+    FIGURES.filter((field) => values[field] !== undefined).map((field) => [field, values[field]]),
+  );
+  return editSet(state, setId, fixed, now);
+}
+
+/** The newest live set, the one pain and notes go to. */
+function newestLiveId(state: WorkoutState): string | null {
+  return liveSets(state).at(-1)?.id ?? null;
+}
+
+/**
+ * Take a logged set out. While the workout goes on its step is free again, so the cursor goes
+ * back to it; a running rest goes on (it ends as usual, and writes nothing to a removed set).
+ */
+function removeLogged(state: WorkoutState, setId: string, now: number): WorkoutState {
+  const set = state.sets[setId];
+  if (!set || set.removed) return state;
+  const removed = editSet(state, setId, { removed: true }, now);
+  return liftAgainIfMoved(state, settle({ ...removed, lastSetId: newestLiveId(removed) }, now), now);
+}
+
+/** Put a removed set back, unless its step was logged again meanwhile (two sets for one). */
+function restoreLogged(state: WorkoutState, setId: string, now: number): WorkoutState {
+  const set = state.sets[setId];
+  if (!set?.removed || (set.stepKey && doneKeys(state.sets).has(set.stepKey))) return state;
+  const restored = editSet(state, setId, { removed: false }, now);
+  return liftAgainIfMoved(
+    state,
+    settle({ ...restored, lastSetId: newestLiveId(restored) }, now),
+    now,
+  );
+}
+
+/**
+ * The cursor moved while lifting (a set removed or restored): the lift of the step now shown
+ * starts now, so the set logged there does not take its start from the earlier lift.
+ */
+function liftAgainIfMoved(before: WorkoutState, after: WorkoutState, now: number) {
+  if (after.phase !== "lift" || before.phase !== "lift") return after;
+  if (sameCursor(before.cursor, after.cursor)) return after;
+  return { ...after, liftStartedAt: now };
+}
+
+/** Events about one logged set: allowed at any time, also after the workout. */
+const SET_EVENTS = new Set<WorkoutEvent["type"]>([
+  "SET_PAIN",
+  "SET_NOTE",
+  "SET_EDIT",
+  "SET_REMOVE",
+  "SET_RESTORE",
+]);
+/**
+ * What a finished workout and an empty one also take, besides the set events. A finished one
+ * remembers that Finish played its reward (spec §4.4), so a reload does not play it again.
+ */
+const AFTER_FINISH = new Set<WorkoutEvent["type"]>(["ADD_SET", "UNSKIP_ITEM", "REWARD_SHOWN"]);
+const WHEN_EMPTY = new Set<WorkoutEvent["type"]>(["UNSKIP_ITEM", "RESUME_EMPTY"]);
+
+function allowed(state: WorkoutState, type: WorkoutEvent["type"]): boolean {
+  if (SET_EVENTS.has(type)) return true;
+  if (state.status === "finished") return AFTER_FINISH.has(type);
+  if (state.phase === "empty") return WHEN_EMPTY.has(type);
+  return true;
+}
+
 export function reduce(state: WorkoutState, event: WorkoutEvent, now: number): WorkoutState {
-  if (state.status === "finished" && event.type !== "SET_PAIN" && event.type !== "SET_NOTE") {
-    return state;
-  }
+  const next = apply(state, event, now);
+  return next === state ? state : carryForward(next);
+}
+
+function apply(state: WorkoutState, event: WorkoutEvent, now: number): WorkoutState {
+  if (!allowed(state, event.type)) return state;
   switch (event.type) {
     case "START":
       if (state.startedAt !== null) return state;
@@ -709,6 +1022,19 @@ export function reduce(state: WorkoutState, event: WorkoutEvent, now: number): W
       return moveItem(state, event.itemId, event.toIndex, now);
     case "FINISH":
       return finish(state, now);
+    case "SET_EDIT":
+      return fixSet(state, event.setId, event.values, now);
+    case "SET_REMOVE":
+      return removeLogged(state, event.setId, now);
+    case "SET_RESTORE":
+      return restoreLogged(state, event.setId, now);
+    case "UNSKIP_ITEM":
+      return unskipItem(state, event.itemId, now);
+    case "RESUME_EMPTY":
+      return resumeEmpty(state, now);
+    case "REWARD_SHOWN":
+      // Not a change to the workout: the session's stamp stays, so nothing is sent again.
+      return state.rewardedSetId === event.setId ? state : { ...state, rewardedSetId: event.setId };
   }
 }
 
@@ -752,6 +1078,10 @@ export interface StepView {
   target: Target;
   values: SetValues;
   last: LastSet | undefined;
+  /** No last time for this lift at all (a substitute's history is not known here). */
+  firstTime: boolean;
+  /** A warm-up the server sent without a weight (no history, no planned weight): type it. */
+  typeWeight: boolean;
   /** Why today's working set is prefilled as it is; undefined for warm-ups and swaps. */
   reason: SuggestionReason | undefined;
   stepKg: string;
@@ -777,6 +1107,8 @@ export function stepAt(state: WorkoutState, cursor: Cursor): StepView {
     target: set.target,
     values: set.values,
     last: lastTimeFor(state, exercise, set, cursor.side),
+    firstTime: exercise.slug !== exercise.plannedSlug || !preparedItemOf(state, exercise)?.last,
+    typeWeight: set.kind === "warmup" && set.planWeightKg === null,
     reason:
       set.kind === "working" && exercise.slug === exercise.plannedSlug
         ? preparedItemOf(state, exercise)?.suggestion.reason
@@ -784,6 +1116,18 @@ export function stepAt(state: WorkoutState, cursor: Cursor): StepView {
     stepKg: preparedItemOf(state, exercise)?.step_kg ?? "2.500",
     group: block.group,
   };
+}
+
+/** What Finish remembers in `rewardedSetId` once it played the reward of this finish. */
+export function finishRewardKey(state: WorkoutState): string {
+  return `finish:${state.endedAt ?? 0}`;
+}
+
+/** The time Finish shows, in seconds: from start to end, at most 24 hours (Review Focus 3). */
+export function finishTimeS(state: WorkoutState): number {
+  if (state.startedAt === null || state.endedAt === null) return 0;
+  const seconds = Math.round((state.endedAt - state.startedAt) / 1000);
+  return Math.min(MAX_WORKOUT_S, Math.max(0, seconds));
 }
 
 /** What to do now, or null when every set is logged (or the workout is finished). */
@@ -803,12 +1147,4 @@ export function timeLeftS(state: WorkoutState): number {
     if (steps.length) total += (predicted * left.length) / steps.length;
   });
   return Math.round(total);
-}
-
-/** The blocks still to come after the current one, for the "Next" layer. */
-export function upcomingBlocks(state: WorkoutState): { block: Block; index: number }[] {
-  const from = state.cursor ? state.cursor.itemIndex + 1 : state.blocks.length;
-  return state.blocks
-    .map((block, index) => ({ block, index }))
-    .filter(({ block, index }) => index >= from && !block.skipped);
 }

@@ -10,8 +10,13 @@
 // Renamed ids: after an `id_conflict` the sync gives a record a new id once. The open workout
 // screen still holds the old id, so `renamed:<old>` in `meta` points to the new one and every
 // save and load goes through it.
-import type { LoggedSet, WorkoutState } from "../features/workout/workoutMachine";
+import {
+  type LoggedSet,
+  settleLoaded,
+  type WorkoutState,
+} from "../features/workout/workoutMachine";
 import { db, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
+import { readSet, readWorkout } from "./upgrade";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -54,7 +59,15 @@ export async function saveSession(state: WorkoutState): Promise<void> {
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, state.sessionId);
   const lastSetId = state.lastSetId && (await currentId(meta, state.lastSetId));
-  const stored: StoredWorkout = { ...withoutSets(state), sessionId: id, lastSetId };
+  const restSetId = state.restSetId && (await currentId(meta, state.restSetId));
+  const rewardedSetId = state.rewardedSetId && (await currentId(meta, state.rewardedSetId));
+  const stored: StoredWorkout = {
+    ...withoutSets(state),
+    sessionId: id,
+    lastSetId,
+    restSetId,
+    rewardedSetId,
+  };
   const old = await tx.objectStore("sessions").get(id);
   const same = old?.state.sessionUpdatedAt === state.sessionUpdatedAt;
   await tx.objectStore("sessions").put({ id, state: stored, ...keepStatus(old, same) });
@@ -87,9 +100,11 @@ export async function pending(): Promise<{ sessions: SessionRecord[]; sets: SetR
   return {
     sessions: sessions
       .filter((r) => r.failed === null)
+      .map((r) => ({ ...r, state: readWorkout(r.state) }))
       .sort((a, b) => (a.state.startedAt ?? 0) - (b.state.startedAt ?? 0)),
     sets: sets
       .filter((r) => r.failed === null)
+      .map((r) => ({ ...r, set: readSet(r.set) }))
       .sort((a, b) => a.set.completedAt - b.set.completedAt || a.id.localeCompare(b.id)),
   };
 }
@@ -105,8 +120,13 @@ export async function counts(): Promise<{ pending: number; failed: number }> {
   return { pending: unsent.length - failed, failed };
 }
 
+/** A kept workout with its sets, read as this version reads them (offline/upgrade.ts). */
 function joined(record: SessionRecord, sets: SetRecord[]): WorkoutState {
-  return { ...record.state, sets: Object.fromEntries(sets.map((r) => [r.id, r.set])) };
+  const state = readWorkout(record.state);
+  return settleLoaded({
+    ...state,
+    sets: Object.fromEntries(sets.map((r) => [r.id, readSet(r.set)])),
+  });
 }
 
 /** The workout as this device last saved it, sets included; null if it has none. */
@@ -118,15 +138,23 @@ export async function loadSession(sessionId: string): Promise<WorkoutState | nul
   return joined(record, await database.getAllFromIndex("sets", "sessionId", id));
 }
 
-/** Every workout on this device, and whether any of it has not reached the server. */
-export async function listWorkouts(): Promise<{ state: WorkoutState; unsynced: boolean }[]> {
+/**
+ * Every workout on this device; whether any of it has not reached the server (`unsynced`), and
+ * whether its session record has (`sent`: the server knows its status and times).
+ */
+export async function listWorkouts(): Promise<
+  { state: WorkoutState; unsynced: boolean; sent: boolean }[]
+> {
   const database = await db();
   const sessions = await database.getAll("sessions");
   return Promise.all(
     sessions.map(async (record) => {
       const sets = await database.getAllFromIndex("sets", "sessionId", record.id);
-      const unsynced = record.synced === 0 || sets.some((s) => s.synced === 0);
-      return { state: joined(record, sets), unsynced };
+      const state = joined(record, sets);
+      // Read as finished although kept active (an older version's "all done"): not sent yet.
+      const upgraded = state.sessionUpdatedAt !== record.state.sessionUpdatedAt;
+      const sent = !upgraded && record.synced === 1;
+      return { state, unsynced: !sent || sets.some((s) => s.synced === 0), sent };
     }),
   );
 }
@@ -138,6 +166,20 @@ export async function hasUnsynced(sessionId: string): Promise<boolean> {
   const record = await database.get("sessions", id);
   const sets = await database.getAllFromIndex("sets", "sessionId", id);
   return record?.synced === 0 || sets.some((s) => s.synced === 0);
+}
+
+/** Whether the server has this session record as it is now (its status and times). */
+export async function sessionSent(sessionId: string): Promise<boolean> {
+  const database = await db();
+  const id = await currentId(database.transaction("meta").store, sessionId);
+  return (await database.get("sessions", id))?.synced === 1;
+}
+
+/** Whether this device holds the session as finished (under its id now, after a rename). */
+export async function isFinished(sessionId: string): Promise<boolean> {
+  const database = await db();
+  const id = await currentId(database.transaction("meta").store, sessionId);
+  return (await database.get("sessions", id))?.state.status === "finished";
 }
 
 /** The id a session has now (after an `id_conflict` rename), or the id itself. */
@@ -291,10 +333,16 @@ export async function renameSet(oldId: string, newId: string): Promise<boolean> 
   });
   await tx.objectStore("meta").put(newId, aliasKey(oldId));
   const session = await tx.objectStore("sessions").get(record.sessionId);
-  if (session?.state.lastSetId === oldId) {
-    await tx
-      .objectStore("sessions")
-      .put({ ...session, state: { ...session.state, lastSetId: newId } });
+  const pointers = ["lastSetId", "restSetId", "rewardedSetId"] as const;
+  if (session && pointers.some((pointer) => session.state[pointer] === oldId)) {
+    const rename = (id: string | null | undefined) => (id === oldId ? newId : (id ?? null));
+    const state = {
+      ...session.state,
+      lastSetId: rename(session.state.lastSetId),
+      restSetId: rename(session.state.restSetId),
+      rewardedSetId: rename(session.state.rewardedSetId),
+    };
+    await tx.objectStore("sessions").put({ ...session, state });
   }
   await tx.done;
   return true;

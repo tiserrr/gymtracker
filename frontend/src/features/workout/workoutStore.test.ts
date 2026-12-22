@@ -2,16 +2,18 @@ import { QueryClient } from "@tanstack/react-query";
 
 import { setQueryClient } from "../../api/client";
 import { cachedPrepared, db, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
-import { counts, loadSession, saveSession } from "../../offline/queue";
+import { counts, loadSession, pending, saveSession } from "../../offline/queue";
 import { json, stubFetch } from "../../test/render";
 import { benchWorkout } from "../../test/workoutFixtures";
-import { createWorkout, reduce, type WorkoutState } from "./workoutMachine";
+import { createWorkout, currentStep, reduce, type WorkoutState } from "./workoutMachine";
 import {
   findResumable,
   loadWorkout,
   migrateLegacyWorkouts,
   preparedWorkout,
+  restoreSession,
   saveChange,
+  sessionWorkout,
   startWorkout,
 } from "./workoutStore";
 
@@ -53,6 +55,20 @@ test("a workout can start offline from the copy Today prepared", async () => {
   stubFetch({ "POST /api/v1/workouts/prepare": offline });
   expect(await preparedWorkout("plan-1", "w-a")).toEqual(benchWorkout());
   await expect(preparedWorkout("plan-1", "w-b")).rejects.toThrow();
+});
+
+test("a session's workout comes from this device's copy, else from the server", async () => {
+  await startWorkout(SESSION, "plan-1", benchWorkout());
+  stubFetch({}); // nothing may be fetched
+  const { id, name } = benchWorkout().session_template.workout;
+  expect(await sessionWorkout(SESSION)).toEqual({ id, name });
+
+  const other = "00000000-0000-4000-8000-0000000000c2";
+  stubFetch({
+    [`GET /api/v1/sessions/${other}`]: () =>
+      json({ id: other, workout_id: "w-c", workout_name: "Day C" }),
+  });
+  expect(await sessionWorkout(other)).toEqual({ id: "w-c", name: "Day C" });
 });
 
 test("workouts kept in localStorage by the previous version move to IndexedDB once", async () => {
@@ -105,12 +121,31 @@ describe("which unfinished workout Today offers to resume", () => {
   });
 
   test("finished ones already synced are tidied away", async () => {
-    const finished = reduce(begun(), { type: "FINISH" }, T0 + 60_000);
+    const logged = reduce(begun(), { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
+    const finished = reduce(logged, { type: "FINISH" }, T0 + 60_000);
     await saveSession(finished);
     await markAllSynced();
     stubFetch({});
     expect(await findResumable()).toBeNull();
     expect(await loadSession(SESSION)).toBeNull();
+  });
+
+  test("one an older version left all done but active is finished and sent, not forgotten", async () => {
+    let state = begun();
+    for (const [i, id] of ["set-1", "set-2", "set-3"].entries()) {
+      state = reduce(state, { type: "SET_DONE", setId: id }, T0 + (i + 1) * 60_000);
+      state = reduce(state, { type: "REST_SKIP" }, T0 + (i + 1) * 60_000 + 30_000);
+    }
+    // The version before plan 2 stopped here: every set logged, waiting for Finish.
+    const old = { ...state, status: "active" as const, endedAt: null, phase: "done" as const };
+    await saveChange(null, old);
+    await markAllSynced();
+    stubFetch({});
+
+    expect(await findResumable()).toBeNull();
+    const kept = await loadSession(SESSION);
+    expect(kept).toMatchObject({ status: "finished", endedAt: T0 + 3 * 60_000 });
+    expect((await pending()).sessions.map((r) => r.state.status)).toEqual(["finished"]);
   });
 });
 
@@ -123,3 +158,71 @@ async function markAllSynced() {
     await store.put("sets", { ...record, synced: 1 });
   }
 }
+
+describe("a workout read back from the server", () => {
+  const at = (minutes: number) => new Date(T0 + minutes * 60_000).toISOString();
+  const serverSet = (index: number, minutes: number) => ({
+    id: `00000000-0000-4000-8000-0000000000e${index}`,
+    session_id: SESSION,
+    item_id: "i-bench",
+    section_id: "s-main",
+    exercise_slug: "bench_press",
+    set_index: index,
+    kind: "working",
+    side: null,
+    weight_kg: "52.500",
+    reps: 8,
+    duration_s: null,
+    distance_m: null,
+    pain: null,
+    note: null,
+    rest_taken_s: 60,
+    started_at: at(minutes - 1),
+    completed_at: at(minutes),
+    deleted: false,
+    client_updated_at: at(minutes),
+  });
+  const detail = (status: string, sets: ReturnType<typeof serverSet>[]) => ({
+    id: SESSION,
+    plan_id: "plan-1",
+    plan_revision_id: null,
+    workout_id: "w-a",
+    workout_name: "Day A",
+    snapshot: {},
+    status,
+    started_at: at(0),
+    ended_at: null,
+    predicted_s: 1800,
+    client_updated_at: at(10),
+    server_updated_at: at(10),
+    sets,
+  });
+
+  test("an active one with every set logged is finished at its last set", () => {
+    const sets = [serverSet(0, 2), serverSet(1, 5), serverSet(2, 8)];
+    const state = restoreSession(detail("active", sets), benchWorkout());
+
+    expect(state).toMatchObject({ status: "finished", phase: "done", endedAt: T0 + 8 * 60_000 });
+    expect(Object.values(state.sets).map((s) => s.removed)).toEqual([false, false, false]);
+  });
+
+  test("an active one with sets to go goes on", () => {
+    const state = restoreSession(detail("active", [serverSet(0, 2)]), benchWorkout());
+    expect(state).toMatchObject({ status: "active", phase: "lift" });
+    expect(state.cursor?.setIndex).toBe(1);
+  });
+
+  test("the next set starts from the set logged before it, as on the phone that logged it", () => {
+    // No suggestion and no last time: set 2 follows set 1 (60 kg x 10), not the plan's 50 x 8.
+    const noHistory = benchWorkout({ last: null, suggestion: { reason: "no_history", sets: [] } });
+    const logged = { ...serverSet(0, 2), weight_kg: "60.000", reps: 10 };
+    const state = restoreSession(detail("active", [logged]), noHistory);
+
+    expect(currentStep(state)).toMatchObject({
+      number: 2,
+      values: { kg: "60.000", reps: 10, duration_s: null, distance_m: null },
+    });
+    const next = reduce(state, { type: "SET_DONE", setId: "set-next" }, T0 + 10 * 60_000);
+    expect(next.sets["set-next"]).toMatchObject({ kg: "60.000", reps: 10 });
+  });
+});

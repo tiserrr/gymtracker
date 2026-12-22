@@ -15,7 +15,7 @@ dependencies = [
     "pydantic-settings==2.16.4",
     "pyyaml==6.0.4",
     "sqlalchemy[asyncio]==2.1.10",
-    "tzdata==2025.2",
+    "tzdata==2026.6",
     "uvicorn==0.56.0",
 ]
 
@@ -44,6 +44,11 @@ addopts = "-q"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
+# Rule modules that must keep 100% line and branch coverage; scripts/check_full_coverage.py
+# checks them against the JSON report that `make check` writes.
+[tool.gymtracker]
+full_coverage = ["training/week.py", "progress/plates.py", "progress/bests.py", "progress/facts.py"]
+
 [dependency-groups]
 dev = [
     "hypothesis==6.170.40",
@@ -51,6 +56,7 @@ dev = [
     "pip-audit==2.10.1",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
+    "pytest-cov==7.1.0",
     "ruff==0.17.7",
     "types-authlib==1.9.10.20261123",
     "types-pyyaml==6.0.12.20261206",

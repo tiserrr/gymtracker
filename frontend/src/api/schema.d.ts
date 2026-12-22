@@ -1083,9 +1083,13 @@ export interface components {
         };
         /** ItemSummary */
         ItemSummary: {
+            best: components["schemas"]["SetFigures"] | null;
             compared_to_last: components["schemas"]["ComparedToLast"] | null;
             /** Exercise Slug */
             exercise_slug: string;
+            last_best: components["schemas"]["SetFigures"] | null;
+            /** Last Sets */
+            last_sets: components["schemas"]["LastSetOut"][];
             /** Records */
             records: ("heaviest" | "e1rm" | "volume")[];
         };
@@ -1099,7 +1103,10 @@ export interface components {
             /** Sets */
             sets: components["schemas"]["LastSetOut"][];
         };
-        /** LastSetOut */
+        /**
+         * LastSetOut
+         * @description One set of a lift's session as shown for "last time".
+         */
         LastSetOut: {
             /** Distance M */
             distance_m: number | null;
@@ -1115,6 +1122,26 @@ export interface components {
             set_index: number;
             /** Side */
             side: string | null;
+        };
+        /**
+         * MarksOut
+         * @description A lift's marks as the phone gets them (`Marks` in `bests.py`; weights as kg decimals).
+         */
+        MarksOut: {
+            /** Left Kg */
+            left_kg: string | null;
+            /** Meters */
+            meters: number | null;
+            /** Reps */
+            reps: number | null;
+            /** Right Kg */
+            right_kg: string | null;
+            /** Seconds */
+            seconds: number | null;
+            /** Sessions */
+            sessions: number;
+            /** Start Kg */
+            start_kg: string | null;
         };
         /** Me */
         Me: {
@@ -1151,6 +1178,13 @@ export interface components {
             op: "move";
             /** Parent Id */
             parent_id: string;
+        };
+        /** NextWorkout */
+        NextWorkout: {
+            /** Date */
+            date: string | null;
+            /** Workout Id */
+            workout_id: string;
         };
         /** Overview */
         Overview: {
@@ -1271,6 +1305,20 @@ export interface components {
             /** Use */
             use: string;
         };
+        /** PlateOut */
+        PlateOut: {
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "weight" | "workouts" | "lifted";
+            /** Name */
+            name: string | null;
+            /** Slug */
+            slug: string | null;
+            /** Value */
+            value: string;
+        };
         /**
          * Point
          * @description One session of the exercise (or one side of it, for a one-sided exercise).
@@ -1326,10 +1374,15 @@ export interface components {
             /** Item Id */
             item_id: string;
             last: components["schemas"]["LastSession"] | null;
+            marks: components["schemas"]["MarksOut"] | null;
             /** Step Kg */
             step_kg: string;
+            /** Substitute Marks */
+            substitute_marks: {
+                [key: string]: components["schemas"]["MarksOut"];
+            };
             /** Substitutes */
-            substitutes: components["schemas"]["ExerciseSummary"][];
+            substitutes: components["schemas"]["SubstituteOut"][];
             suggestion: components["schemas"]["Suggestion"];
             /** Warmups */
             warmups: components["schemas"]["WarmupSet"][];
@@ -1342,6 +1395,9 @@ export interface components {
             items: components["schemas"]["PreparedItem"][];
             prediction: components["schemas"]["WorkoutPrediction"];
             session_template: components["schemas"]["SessionTemplate"];
+            /** Stacks */
+            stacks: components["schemas"]["Stack"][];
+            totals: components["schemas"]["Totals"];
         };
         /**
          * ProgressionRule
@@ -1617,8 +1673,19 @@ export interface components {
             duration_s: number;
             /** Items */
             items: components["schemas"]["ItemSummary"][];
+            /** Plates */
+            plates: components["schemas"]["PlateOut"][];
             /** Predicted S */
             predicted_s: number | null;
+            /** Record Set Ids */
+            record_set_ids: string[];
+            /** Sets */
+            sets: number;
+            /** Stacks */
+            stacks: components["schemas"]["Stack"][];
+            totals: components["schemas"]["Totals"];
+            /** Volume Kg */
+            volume_kg: string;
         };
         /**
          * SessionTemplate
@@ -1667,6 +1734,17 @@ export interface components {
             workout_id: string;
             /** Workout Name */
             workout_name: string;
+        };
+        /** SetFigures */
+        SetFigures: {
+            /** Kg */
+            kg: string | null;
+            /** Meters */
+            meters: number | null;
+            /** Reps */
+            reps: number | null;
+            /** Seconds */
+            seconds: number | null;
         };
         /** SetOut */
         SetOut: {
@@ -1896,10 +1974,66 @@ export interface components {
             /** Units */
             units: string;
         };
+        /**
+         * Stack
+         * @description One finished workout as a stack of blocks, one block per set.
+         */
+        Stack: {
+            /** Blocks */
+            blocks: boolean[];
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Workout Name */
+            workout_name: string;
+        };
         /** StartRequest */
         StartRequest: {
             /** Email */
             email: string;
+        };
+        /**
+         * SubstituteOut
+         * @description A substitute and why it suits: the library's sentence, or the plan's own (None: none).
+         */
+        SubstituteOut: {
+            /** Body Areas */
+            body_areas: string[];
+            /** Body Region */
+            body_region: string;
+            /** Category */
+            category: string;
+            /** Equipment */
+            equipment: string;
+            /** Images */
+            images: string[];
+            /** Is Custom */
+            is_custom: boolean;
+            /** Is Unilateral */
+            is_unilateral: boolean;
+            /** Measure */
+            measure: string;
+            /** Name */
+            name: string;
+            /** Pattern */
+            pattern: string;
+            /** Primary Muscles */
+            primary_muscles: string[];
+            /** Reason */
+            reason: string | null;
+            /** Secondary Muscles */
+            secondary_muscles: string[];
+            /** Slug */
+            slug: string;
+            /** Source */
+            source: string;
         };
         /** SubstitutionOut */
         SubstitutionOut: {
@@ -1959,8 +2093,13 @@ export interface components {
         Today: {
             /** Active Session Id */
             active_session_id: string | null;
+            /** Done This Week */
+            done_this_week: number;
+            next: components["schemas"]["NextWorkout"] | null;
             /** Plan Id */
             plan_id: string | null;
+            /** Week */
+            week: components["schemas"]["WeekWorkout"][];
             /** Workouts */
             workouts: components["schemas"]["TodayWorkout"][];
         };
@@ -1974,9 +2113,18 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "weekday" | "next_in_rotation";
+            reason: "weekday" | "waiting" | "next_in_rotation";
             /** Workout Id */
             workout_id: string;
+        };
+        /** Totals */
+        Totals: {
+            /** Sets */
+            sets: number;
+            /** Volume Kg */
+            volume_kg: string;
+            /** Workouts */
+            workouts: number;
         };
         /**
          * TrainedExercise
@@ -2050,7 +2198,7 @@ export interface components {
         /** WarmupSet */
         WarmupSet: {
             /** Kg */
-            kg: string;
+            kg: string | null;
             /** Reps */
             reps: number;
         };
@@ -2075,6 +2223,24 @@ export interface components {
              * Format: date
              */
             week_start: string;
+        };
+        /** WeekWorkout */
+        WeekWorkout: {
+            /** Done On */
+            done_on: string | null;
+            /** Name */
+            name: string;
+            /** Predicted S */
+            predicted_s: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "today" | "waiting" | "done" | "upcoming" | "open";
+            /** Weekday */
+            weekday: number | null;
+            /** Workout Id */
+            workout_id: string;
         };
         /**
          * Workout

@@ -417,3 +417,18 @@ async def test_a_failing_round_does_not_kill_the_loop(
                 break
 
     assert calls >= 2
+
+
+async def test_demo_plan_was_followed_from_its_first_workout(
+    app: FastAPI, owner_engine: AsyncEngine
+) -> None:
+    async with new_client(app) as http:
+        await start_demo(http)
+    async with owner_engine.connect() as conn:
+        followed = (
+            await conn.execute(text("SELECT followed_since FROM plans WHERE is_active"))
+        ).scalar_one()
+        first = (
+            await conn.execute(text("SELECT min(started_at) FROM workout_sessions"))
+        ).scalar_one()
+    assert followed == first

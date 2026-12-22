@@ -1,4 +1,6 @@
-import { ApiErrorClass } from "../api/client";
+import { QueryClient } from "@tanstack/react-query";
+
+import { ApiErrorClass, setQueryClient } from "../api/client";
 import type { components } from "../api/schema";
 import {
   createWorkout,
@@ -6,15 +8,18 @@ import {
   reduce,
   type WorkoutState,
 } from "../features/workout/workoutMachine";
+import { saveChange } from "../features/workout/workoutStore";
 import { benchWorkout } from "../test/workoutFixtures";
 import { counts, loadSession, pending, saveSession, saveSet } from "./queue";
 import {
   BACKOFF_MAX_MS,
   createSyncer,
+  onSynced,
   POLL_MS,
   type SyncDeps,
   toSessionUpsert,
   toSetUpsert,
+  TRAINING_KEYS,
 } from "./sync";
 
 type SyncIn = components["schemas"]["SyncIn"];
@@ -149,7 +154,10 @@ test("sets go to the API with kg as decimal strings and ISO times", () => {
     reps: 8,
     started_at: "2026-12-07T18:00:00.000Z",
     completed_at: "2026-12-07T18:00:30.000Z",
+    deleted: false,
   });
+  const removed = reduce(state, { type: "SET_REMOVE", setId: "set-1" }, T0 + 60_000);
+  expect(toSetUpsert(removed.sets["set-1"]!, "s-1").deleted).toBe(true);
   expect(toSessionUpsert(state)).toMatchObject({ id: "s-1", status: "active", workout_id: "w-a" });
 });
 
@@ -359,4 +367,161 @@ test("a set for a session deleted on the server sends the session again, once", 
   expect(await syncer.syncNow()).toEqual({ reached: true, pending: 0, failed: 0 });
   expect([...server.sessions.keys()]).toEqual(["s-1"]);
   expect([...server.sets.keys()]).toEqual(["set-1"]);
+});
+
+// ---- Fixing and removing logged sets (plan 2 Task 4)
+
+test("a removed set is sent once, with deleted: true", async () => {
+  const server = fakeServer();
+  const state = workout(2);
+  await queueWorkout(state);
+  const syncer = syncerFor(server);
+  await syncer.syncNow();
+
+  const removed = reduce(state, { type: "SET_REMOVE", setId: "set-1" }, T0 + 120_000);
+  await saveChange(state, removed);
+  await syncer.syncNow();
+  await syncer.syncNow();
+
+  const sent = server.bodies.flatMap((b) => b.sets).filter((s) => s.deleted);
+  expect(sent.map((s) => s.id)).toEqual(["set-1"]);
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("a set removed and restored before sending is sent alive", async () => {
+  const server = fakeServer();
+  const state = workout(1);
+  await queueWorkout(state);
+  const removed = reduce(state, { type: "SET_REMOVE", setId: "set-1" }, T0 + 120_000);
+  await saveChange(state, removed);
+  const restored = reduce(removed, { type: "SET_RESTORE", setId: "set-1" }, T0 + 121_000);
+  await saveChange(removed, restored);
+
+  await syncerFor(server).syncNow();
+
+  const sent = server.bodies.flatMap((b) => b.sets);
+  expect(sent.map((s) => [s.id, s.deleted])).toEqual([["set-1", false]]);
+});
+
+test("a set fixed while a send is on its way is sent again", async () => {
+  const server = fakeServer();
+  const state = workout(1);
+  await queueWorkout(state);
+  const fix = { type: "SET_EDIT", setId: "set-1", values: { kg: "80.000" } } as const;
+  const fixed = reduce(state, fix, T0 + 90_000);
+  const send = server.send;
+  server.send = async (body) => {
+    await saveChange(state, fixed); // the user corrects 800 to 80 meanwhile
+    server.send = send;
+    return send(body);
+  };
+
+  await syncerFor(server).syncNow();
+
+  expect(server.bodies.at(-1)!.sets.map((s) => s.weight_kg)).toEqual(["80.000"]);
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("a sync asked for while a run is finishing is not lost", async () => {
+  // Finish: the run that sent the workout is in its last steps when Fix a set saves 80 and
+  // asks for a sync; that call must send the fix, not return the run that is ending.
+  const server = fakeServer();
+  const finished = workout(3);
+  await queueWorkout(finished);
+  const fix = { type: "SET_EDIT", setId: "set-3", values: { kg: "80.000" } } as const;
+  const fixed = reduce(finished, fix, T0 + 1e6);
+  let asked: Promise<unknown> | null = null;
+  const timers = fakeTimers();
+  const syncer = createSyncer({
+    send: (body) => server.send(body),
+    setTimer: timers.set,
+    clearTimer: timers.clear,
+    random: () => 0.5,
+    newId: () => "new",
+    // Runs after the last send of the run and before it ends.
+    synced: () => {
+      asked ??= saveSet("s-1", fixed.sets["set-3"]!).then(() => syncer.syncNow());
+    },
+  });
+
+  await syncer.syncNow();
+  await vi.waitFor(() => expect(asked).not.toBeNull());
+  expect(await asked).toMatchObject({ reached: true, pending: 0 });
+  expect(server.bodies.at(-1)!.sets.map((s) => [s.id, s.weight_kg])).toEqual([
+    ["set-3", "80.000"],
+  ]);
+  expect(timers.waiting()).toBeUndefined();
+});
+
+test("the network back while a send is failing: it tries again at once, not after the wait", async () => {
+  const server = fakeServer();
+  server.offline = true;
+  const timers = fakeTimers();
+  const syncer = syncerFor(server, timers);
+  await queueWorkout(workout(1));
+  let back: Promise<unknown> | null = null;
+  const send = server.send;
+  server.send = async () => {
+    // The "online" event comes while this request is failing.
+    server.send = send;
+    server.offline = false;
+    back = syncer.retryNow();
+    throw new Error("offline");
+  };
+
+  await syncer.syncNow();
+
+  expect(await back).toMatchObject({ reached: true, pending: 0 });
+  expect(timers.waiting()).toBeUndefined();
+});
+
+// ---- After a sync (plan 2 Task 5)
+
+test("a sync that sent a finished or fixed workout calls synced; an active one not", async () => {
+  const server = fakeServer();
+  let synced = 0;
+  const timers = fakeTimers();
+  const syncer = createSyncer({
+    send: (body) => server.send(body),
+    setTimer: timers.set,
+    clearTimer: timers.clear,
+    random: () => 0.5,
+    newId: () => "new",
+    synced: () => synced++,
+  });
+
+  await queueWorkout(workout(1)); // still going on
+  await syncer.syncNow();
+  expect(synced).toBe(0);
+
+  const finished = workout(3);
+  expect(finished.status).toBe("finished");
+  await queueWorkout(finished);
+  await syncer.syncNow();
+  expect(synced).toBe(1);
+
+  // A set fixed afterwards: only the set goes, and the workout it belongs to is finished.
+  const edit = { type: "SET_EDIT", setId: "set-1", values: { reps: 5 } } as const;
+  const fixed = reduce(finished, edit, T0 + 1e6);
+  await saveSet("s-1", fixed.sets["set-1"]!);
+  await syncer.syncNow();
+  expect(synced).toBe(2);
+
+  await syncer.syncNow(); // nothing to send
+  expect(synced).toBe(2);
+});
+
+test("onSynced makes today, prepare and progress stale, and nothing else", async () => {
+  const client = new QueryClient();
+  setQueryClient(client);
+  for (const key of TRAINING_KEYS) client.setQueryData(key, 1);
+  client.setQueryData(["progress", "overview", 8], 1);
+  client.setQueryData(["plans"], 1);
+
+  await onSynced();
+
+  const stale = (key: readonly unknown[]) => client.getQueryState(key)?.isInvalidated;
+  expect(TRAINING_KEYS.map(stale)).toEqual([true, true, true]);
+  expect(stale(["progress", "overview", 8])).toBe(true);
+  expect(stale(["plans"])).toBe(false);
 });

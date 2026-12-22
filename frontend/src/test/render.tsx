@@ -80,3 +80,17 @@ export const fakeMe = {
     default_setup_s: 60,
   },
 };
+
+/** Asserts that the elements come in this order in the document, as a picture shows them. */
+export function expectInOrder(...elements: Element[]) {
+  for (let index = 1; index < elements.length; index += 1) {
+    const before = elements[index - 1]!;
+    const after = elements[index]!;
+    const follows = Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (!follows) {
+      throw new Error(
+        `Expected "${before.textContent || before.getAttribute("aria-label")}" before "${after.textContent || after.getAttribute("aria-label")}"`,
+      );
+    }
+  }
+}

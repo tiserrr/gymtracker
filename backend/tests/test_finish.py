@@ -5,16 +5,20 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from conftest import MakeUser, SignedInClient
 from gymtracker.db.engine import user_db
+from gymtracker.workouts import finish
 from gymtracker.workouts.finish import add_time_ratio
 from workouts_support import (
     MONDAY,
+    PLANK,
     PLANS,
     SQUAT,
+    counted_queries,
     create_plan,
     log_session,
     plan_document,
@@ -213,3 +217,259 @@ async def test_pace_compares_only_the_sets_done(
     await sync(http, [session], sets)
 
     assert await ratios(owner_engine) == [Decimal("1.5")]
+
+
+# --- Plates, marks and the figures of the summary -----------------------------------------
+
+
+def won_plates(summary: dict[str, Any]) -> list[tuple[str, Decimal, str | None]]:
+    return [(p["family"], Decimal(p["value"]), p["slug"]) for p in summary["plates"]]
+
+
+async def two_squat_sessions(
+    http: Any, plan: dict[str, Any], first: str, second: str, days: int = 2
+) -> tuple[str, str]:
+    one = await log_session(http, plan, MONDAY, [(first, 8)])
+    two = await log_session(http, plan, MONDAY + timedelta(days=days), [(second, 8)])
+    return one, two
+
+
+async def test_summary_plates_won(signed_in_client: SignedInClient, seeded_library: None) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+
+    _, second = await two_squat_sessions(http, plan, "75", "80")
+
+    summary = await summary_of(http, second)
+    assert won_plates(summary) == [("weight", Decimal(80), SQUAT)]
+    assert summary["plates"][0]["name"]  # the lift's name, in the user's language
+
+
+async def test_summary_plates_for_a_lift_missing_from_the_library(
+    signed_in_client: SignedInClient,
+) -> None:
+    """No library row means no equipment: like the phone, the default ladder applies."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+
+    _, second = await two_squat_sessions(http, plan, "75", "80")
+
+    summary = await summary_of(http, second)
+    assert won_plates(summary) == [("weight", Decimal(80), SQUAT)]
+    assert summary["plates"][0]["name"] is None
+
+
+async def test_summary_plates_for_a_lift_without_a_name(
+    signed_in_client: SignedInClient, seeded_library: None, owner_engine: AsyncEngine
+) -> None:
+    """An exercise with no text in the user's language or in English still has its equipment."""
+    async with owner_engine.begin() as conn:
+        await conn.execute(text("DELETE FROM exercise_texts"))
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+
+    _, second = await two_squat_sessions(http, plan, "75", "80")
+
+    summary = await summary_of(http, second)
+    assert won_plates(summary) == [("weight", Decimal(80), SQUAT)]
+    assert summary["plates"][0]["name"] is None
+
+
+async def test_summary_first_workout_wins_the_first_plate(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    """The first session sets the start, so no weight plate; it is workout number 1."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    first, _ = await two_squat_sessions(http, plan, "75", "80")
+
+    summary = await summary_of(http, first)
+
+    assert won_plates(summary) == [("workouts", Decimal(1), None)]
+    assert summary["plates"][0]["name"] is None
+
+
+async def test_summary_after_a_correction(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    """Nothing is stored: the 80 typed again as 70 takes its plate away (ADR 0005 row 17)."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    await log_session(http, plan, MONDAY, [("75", 8)])
+    started = MONDAY + timedelta(days=2)
+    session = session_payload(plan, started_at=started)
+    typed = set_payload(session["id"], kg="80", started_at=started + timedelta(minutes=3))
+    await sync(http, [session], [typed])
+    assert won_plates(await summary_of(http, session["id"])) == [("weight", Decimal(80), SQUAT)]
+
+    corrected = typed | {
+        "weight_kg": "70",
+        "client_updated_at": (started + timedelta(hours=2)).isoformat(),
+    }
+    await sync(http, sets=[corrected])
+
+    assert (await summary_of(http, session["id"]))["plates"] == []
+
+
+async def test_summary_of_an_old_session_uses_its_own_past(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    _, second = await two_squat_sessions(http, plan, "75", "80")
+    before = await summary_of(http, second)
+
+    await log_session(http, plan, MONDAY + timedelta(days=4), [("100", 8)])  # later and heavier
+
+    after = await summary_of(http, second)
+    assert after == before
+    assert won_plates(after) == [("weight", Decimal(80), SQUAT)]
+    assert after["totals"]["workouts"] == 2
+
+
+async def test_summary_several_plates_highest_first(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    _, second = await two_squat_sessions(http, plan, "62.5", "85")
+
+    summary = await summary_of(http, second)
+
+    assert won_plates(summary) == [("weight", Decimal(80), SQUAT), ("weight", Decimal(70), SQUAT)]
+
+
+async def test_summary_workout_milestones(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    """The first workout wins the 1-workout plate and the fifth the 5-workout plate."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    ids = [await log_session(http, plan, MONDAY + timedelta(days=n), [("60", 8)]) for n in range(5)]
+
+    assert won_plates(await summary_of(http, ids[0])) == [("workouts", Decimal(1), None)]
+    assert won_plates(await summary_of(http, ids[3])) == []
+    assert won_plates(await summary_of(http, ids[4])) == [("workouts", Decimal(5), None)]
+
+
+async def test_summary_totals_stacks_and_records(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    ids = [
+        await log_session(http, plan, MONDAY + timedelta(days=n), [("60", 5)] * 2) for n in range(7)
+    ]
+    last = await log_session(http, plan, MONDAY + timedelta(days=8), [("60", 5), ("65", 5)])
+
+    summary = await summary_of(http, last)
+
+    assert (summary["sets"], Decimal(summary["volume_kg"])) == (2, Decimal(625))
+    assert summary["totals"]["workouts"] == 8
+    assert summary["totals"]["sets"] == 16
+    assert Decimal(summary["totals"]["volume_kg"]) == 7 * 600 + 625
+    assert len(summary["stacks"]) == 6
+    assert [s["session_id"] for s in summary["stacks"]] == [*ids[2:], last]
+    assert summary["stacks"][-1]["blocks"] == [False, True]
+    [record] = summary["record_set_ids"]  # the 65: the first set to reach the session's best
+    sets = (await http.get(f"/api/v1/sessions/{last}")).json()["sets"]
+    assert record == next(s["id"] for s in sets if Decimal(s["weight_kg"]) == 65)
+
+
+async def test_best_and_last_best_by_estimated_max(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    """80 x 6 (estimated 96) beats 75 x 7 (92.5) although it has fewer reps and a bigger
+    weight; the summary also lists last time's sets."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    await log_session(http, plan, MONDAY, [("75", 7), ("70", 8)])
+    second = await log_session(http, plan, MONDAY + timedelta(days=2), [("75", 7), ("80", 6)])
+
+    [squat] = (await summary_of(http, second))["items"]
+
+    assert (Decimal(squat["best"]["kg"]), squat["best"]["reps"]) == (Decimal(80), 6)
+    assert (Decimal(squat["last_best"]["kg"]), squat["last_best"]["reps"]) == (Decimal(75), 7)
+    assert [(Decimal(s["kg"]), s["reps"]) for s in squat["last_sets"]] == [
+        (Decimal(75), 7),
+        (Decimal(70), 8),
+    ]
+
+
+async def test_best_of_a_timed_exercise_is_the_longest(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    ids = []
+    for day, seconds in enumerate([(35, 50), (40, 30)]):
+        started = MONDAY + timedelta(days=2 * day)
+        session = session_payload(plan, 1, started_at=started)
+        sets = [
+            set_payload(
+                session["id"],
+                item_id="b-plank",
+                slug=PLANK,
+                kg=None,
+                reps=None,
+                index=n,
+                duration_s=held,
+                started_at=started + timedelta(minutes=3 * n),
+            )
+            for n, held in enumerate(seconds)
+        ]
+        await sync(http, [session], sets)
+        ids.append(session["id"])
+
+    [plank] = (await summary_of(http, ids[1]))["items"]
+
+    assert plank["best"]["seconds"] == 40
+    assert plank["last_best"]["seconds"] == 50
+    assert plank["best"]["kg"] is None
+
+
+async def test_summary_of_a_first_time_lift_has_no_last_best(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    first = await log_session(http, plan, MONDAY, [("60", 8)])
+
+    [squat] = (await summary_of(http, first))["items"]
+
+    assert squat["last_best"] is None
+    assert squat["last_sets"] == []
+    assert Decimal(squat["best"]["kg"]) == 60
+
+
+async def test_finishing_does_not_read_the_history(
+    signed_in_client: SignedInClient, seeded_library: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sync finishes each workout without reading the log: the cost per workout is the same
+    for 1 and for 30 (nothing grows with the history), and `load_facts` is never called."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+
+    async def refuse(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("finishing read the history")
+
+    monkeypatch.setattr(finish, "load_facts", refuse)
+
+    async def finished_workouts(count: int, first_day: int) -> int:
+        sessions, sets = [], []
+        for n in range(count):
+            started = MONDAY + timedelta(days=first_day + n)
+            session = session_payload(plan, started_at=started)
+            sessions.append(session)
+            sets.append(set_payload(session["id"], started_at=started + timedelta(minutes=5)))
+        with counted_queries() as statements:
+            await sync(http, sessions, sets)
+        return len(statements)
+
+    one = await finished_workouts(1, 0)
+    two = await finished_workouts(2, 10)  # with history behind it now
+    thirty = await finished_workouts(30, 20)
+
+    per_workout = two - one
+    assert per_workout > 0
+    assert thirty - one == 29 * per_workout

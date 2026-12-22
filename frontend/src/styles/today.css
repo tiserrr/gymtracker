@@ -1,0 +1,118 @@
+/* Today (spec redesign §3, pictures today-*): the workout's name, its time and the week line in the
+   page head, what is in it, and Start. On the phone Start floats above the tab bar; on the
+   desktop it sits in the toolbar. Plates and blocks come in plan 3.
+   Values the spec leaves open come from `docs/design/redesign/source/ui.css` and `gym.js`. */
+
+/* ---- What is in the workout: one row per exercise, a hairline between rows. */
+
+.today,
+.frame:has(.today) .frame__head {
+  max-width: 600px;
+}
+
+.today__items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today__item {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 52px;
+  padding: var(--space-2) 0;
+}
+
+.today__item + .today__item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.today__name {
+  min-width: 0;
+  font-weight: 500;
+}
+
+.today__item .num {
+  white-space: nowrap;
+}
+
+.today__note {
+  margin: 0 0 var(--space-3);
+  color: var(--ink-2);
+}
+
+/* ---- Start: on the phone a floating button 10 above the tab bar, as wide as the tab bar. */
+
+.today__dock {
+  position: fixed;
+  z-index: 10;
+  left: 0;
+  right: 0;
+  bottom: calc(max(21px, env(safe-area-inset-bottom)) + 62px + 10px);
+  width: min(
+    560px,
+    calc(100% - 40px - env(safe-area-inset-left) - env(safe-area-inset-right))
+  );
+  margin-inline: auto;
+}
+
+@media (max-width: 899.98px) {
+  /* On the phone the time and the week line are two short lines of the same size. */
+  .frame:has(.today) .frame__subtitle {
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+  }
+
+  /* The content keeps clear of Start and the tab bar; the fade behind them reaches higher. */
+  .shell:has(.today__dock) .shell__main {
+    padding-bottom: calc(200px + env(safe-area-inset-bottom));
+  }
+
+  .shell:has(.today__dock) .tab-bar__edge {
+    height: calc(164px + env(safe-area-inset-bottom));
+  }
+}
+
+/* ---- Other day: a list of rows, 64 high, with a hairline between them. */
+
+.other-day {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.other-day .row {
+  min-height: 64px;
+  text-align: start;
+}
+
+.other-day li + li .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.other-day .row__trailing {
+  color: var(--ink);
+}
+
+/* ---- No plan yet: its buttons side by side, wrapping when they do not fit. */
+
+.today__start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}

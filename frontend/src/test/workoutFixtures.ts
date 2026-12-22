@@ -28,6 +28,16 @@ export function exerciseSummary(slug: string, name: string, measure = "weight_re
   };
 }
 
+/** A substitute as the prepared workout lists it: an exercise and why it suits (or null). */
+export function substitute(
+  slug: string,
+  name: string,
+  reason: string | null = null,
+  measure = "weight_reps",
+) {
+  return { ...exerciseSummary(slug, name, measure), reason };
+}
+
 export function repsSet(id: string, rest_s: number, extra: Partial<SetPrescription> = {}) {
   return {
     id,
@@ -68,9 +78,13 @@ export function preparedItem(
     exercise: exerciseSummary(slug, name),
     substitutes: [],
     last: null,
+    // The server sends the plan's figures here when there is no history; tests that depend on
+    // that pass them (see the "server's plan echo" prefill test).
     suggestion: { reason: "no_history", sets: [] },
     warmups: [],
     step_kg: "2.500",
+    marks: null,
+    substitute_marks: {},
     ...extra,
   };
 }
@@ -95,6 +109,8 @@ export function prepared(
     items: preparedItems,
     prediction: { total_s: 1800, by_item: {}, by_section: {} },
     deload_week: false,
+    totals: { workouts: 0, sets: 0, volume_kg: "0" },
+    stacks: [],
     ...extra,
   };
 }

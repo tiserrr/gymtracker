@@ -1,18 +1,20 @@
-// The app's sections, in navigation order. The phone bar shows the first four that are marked
-// `phone`; the desktop sidebar shows them all (spec §10, Task 14).
+// The app's places, in menu order, shared by the desktop sidebar and the phone tab bar (spec
+// §2.3). Rehab joins when stage 3 ships and Agents when stage 2 ships; until then their addresses
+// still work and say they are coming. Settings is not here: the sidebar shows it below these,
+// and on the phone it is a button on Today.
 import type { ParseKeys } from "i18next";
 
+import type { IconName } from "./Icon";
+
 export interface NavItem {
-  to: "/" | "/plan" | "/progress" | "/exercises" | "/rehab" | "/agents";
+  to: "/" | "/plan" | "/progress" | "/exercises";
   label: ParseKeys;
-  phone: boolean;
+  icon: IconName;
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
-  { to: "/", label: "nav.today", phone: true },
-  { to: "/plan", label: "nav.plan", phone: true },
-  { to: "/progress", label: "nav.progress", phone: true },
-  { to: "/exercises", label: "nav.exercises", phone: false },
-  { to: "/rehab", label: "nav.rehab", phone: true },
-  { to: "/agents", label: "nav.agents", phone: false },
+  { to: "/", label: "nav.today", icon: "today" },
+  { to: "/plan", label: "nav.plan", icon: "plan" },
+  { to: "/progress", label: "nav.progress", icon: "progress" },
+  { to: "/exercises", label: "nav.exercises", icon: "exercises" },
 ];

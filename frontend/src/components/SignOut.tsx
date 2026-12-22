@@ -1,15 +1,15 @@
 // Signing out (and leaving the demo) from any screen. Signing out clears this device, so sets
 // or workouts logged offline that have not reached the server would be lost: then it asks first,
-// in a sheet over the screen, with "Keep" (focused, the safe choice) and "Sign out anyway".
-// While the sheet is open, Tab stays inside it and Escape means Keep; closing it returns focus
+// in a dialog over the screen, with "Keep" (focused, the safe choice) and "Sign out anyway".
+// While it is open, Tab stays inside it and Escape means Keep; closing it returns focus
 // to the button that opened it.
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { signOut, UnsyncedWork } from "../api/queries";
 import { Button, type ButtonVariant } from "./Button";
-import { Sheet } from "./Sheet";
+import { Dialog } from "./Dialog";
 
 interface Unsynced {
   sets: number;
@@ -28,47 +28,23 @@ function ConfirmSheet({
   onDiscard: () => void;
 }) {
   const { t } = useTranslation();
-  const layer = useRef<HTMLDivElement>(null);
-  const keep = useRef<HTMLButtonElement>(null);
-  useEffect(() => keep.current?.focus(), []);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onKeep();
-      if (event.key !== "Tab" || !layer.current) return;
-      // Keep focus in the sheet: wrap around its buttons.
-      const buttons = [...layer.current.querySelectorAll("button")];
-      const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-      const next = (at + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
-      event.preventDefault();
-      buttons[next]?.focus();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [busy, onKeep]);
   const message =
     unsynced.sets > 0
       ? t("sign_out.unsynced", { count: unsynced.sets })
       : t("sign_out.unsynced_workout");
   return (
-    <div
-      ref={layer}
-      className="confirm-layer"
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="sign-out-confirm"
-    >
-      <Sheet as="div" className="confirm-layer__sheet">
-        <p id="sign-out-confirm">{message}</p>
-        <div className="workout__actions">
-          <Button ref={keep} variant="main" onClick={onKeep}>
-            {t("sign_out.keep")}
-          </Button>
-          <Button busy={busy} onClick={onDiscard}>
-            {t("sign_out.anyway")}
-          </Button>
-        </div>
-      </Sheet>
-    </div>
+    // "Keep" comes first, so it has the focus; Escape means Keep unless signing out already runs.
+    <Dialog role="alertdialog" labelledBy="sign-out-confirm" onClose={() => !busy && onKeep()}>
+      <p id="sign-out-confirm">{message}</p>
+      <div className="workout__actions">
+        <Button variant="primary" onClick={onKeep}>
+          {t("sign_out.keep")}
+        </Button>
+        <Button variant="danger" busy={busy} onClick={onDiscard}>
+          {t("sign_out.anyway")}
+        </Button>
+      </div>
+    </Dialog>
   );
 }
 
@@ -79,7 +55,7 @@ export function SignOutButton({
   variant,
 }: {
   children: ReactNode;
-  /** For a plain styled button (the sidebar); otherwise a `Button` of `variant`. */
+  /** For a plain styled button (the demo line); otherwise a `Button` of `variant`. */
   className?: string;
   variant?: ButtonVariant;
 }) {

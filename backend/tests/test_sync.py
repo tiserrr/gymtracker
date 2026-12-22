@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from conftest import SignedInClient
 from workouts_support import (
     MONDAY,
+    SQUAT,
     SYNC,
     create_plan,
     plan_document,
@@ -329,3 +330,87 @@ async def test_export_includes_sessions_with_sets(signed_in_client: SignedInClie
 
     assert [s["id"] for s in exported] == [session["id"]]
     assert [s["id"] for s in exported[0]["sets"]] == [one_set["id"]]
+
+
+# ---- Fixing a logged set later (spec §4.6; plan 2 Task 4)
+
+
+async def test_newer_of_two_devices_edits_wins_and_a_repeat_gets_the_same_answer(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine
+) -> None:
+    """The phone and the desktop both fix the same set; the newest edit wins, whatever order
+    the two arrive in, and a repeated request changes nothing and is answered the same."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    session = session_payload(plan, started_at=MONDAY, status="finished")
+    base = set_payload(session["id"], started_at=MONDAY)
+    await sync(http, [session], [base])
+    desktop = {**base, "reps": 6, "client_updated_at": (MONDAY + timedelta(days=1)).isoformat()}
+    phone = {**base, "reps": 5, "client_updated_at": (MONDAY + timedelta(hours=2)).isoformat()}
+
+    first = await sync(http, [], [desktop])
+    late = await sync(http, [], [phone])  # older, arrives later (the phone was offline)
+    again = await sync(http, [], [phone])
+
+    assert first == late == again == {"accepted_ids": [base["id"]], "rejected": []}
+    assert (await stored_set(owner_engine, base["id"]) or {})["reps"] == 6
+
+
+async def test_set_removed_on_another_device_stays_removed_when_an_older_edit_arrives(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    session = session_payload(plan, started_at=MONDAY, status="finished")
+    base = set_payload(session["id"], started_at=MONDAY)
+    await sync(http, [session], [base])
+    removed = {
+        **base,
+        "deleted": True,
+        "client_updated_at": (MONDAY + timedelta(days=1)).isoformat(),
+    }
+    older_fix = {**base, "reps": 9, "client_updated_at": (MONDAY + timedelta(hours=2)).isoformat()}
+
+    await sync(http, [], [removed])
+    result = await sync(http, [], [older_fix])
+
+    assert result == {"accepted_ids": [base["id"]], "rejected": []}
+    assert (await http.get(f"/api/v1/sessions/{session['id']}")).json()["sets"] == []
+
+
+async def test_finished_reopened_and_finished_again_teaches_the_pace_once(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine
+) -> None:
+    """The last set finishes the workout; adding a set reopens it; logging that set finishes it
+    again. A corrected session does not teach the pace again (spec §4.6)."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    session = session_payload(plan, started_at=MONDAY, status="finished")
+    sets = [
+        set_payload(session["id"], index=n, started_at=MONDAY + timedelta(minutes=3 * n))
+        for n in range(3)
+    ]
+    await sync(http, [session], sets)
+    reopened = {
+        **session,
+        "status": "active",
+        "ended_at": None,
+        "client_updated_at": (MONDAY + timedelta(hours=2)).isoformat(),
+    }
+    await sync(http, [reopened])
+    extra = set_payload(session["id"], index=3, started_at=MONDAY + timedelta(hours=2))
+    finished_again = {
+        **session,
+        "ended_at": (MONDAY + timedelta(hours=2, minutes=5)).isoformat(),
+        "client_updated_at": (MONDAY + timedelta(hours=2, minutes=5)).isoformat(),
+    }
+    await sync(http, [finished_again], [extra])
+
+    async with owner_engine.connect() as conn:
+        learned = await conn.scalar(
+            text("SELECT ratios FROM time_corrections WHERE exercise_slug = :slug"),
+            {"slug": SQUAT},
+        )
+    assert len(learned or []) == 1
+    detail = (await http.get(f"/api/v1/sessions/{session['id']}")).json()
+    assert (detail["status"], len(detail["sets"])) == ("finished", 4)

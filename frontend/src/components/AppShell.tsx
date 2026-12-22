@@ -5,12 +5,14 @@ import { useTranslation } from "react-i18next";
 import { meQuery } from "../api/queries";
 import { BottomNav } from "./BottomNav";
 import { DemoBanner } from "./DemoBanner";
+import { Notices } from "./Notices";
 import { Sidebar } from "./Sidebar";
 
 /**
- * The frame around every signed-in screen. Both navigations are rendered and CSS shows one:
- * the bottom bar under 900 px, the sidebar from 900 px (a hidden one is `display: none`, so
- * screen readers and the keyboard only ever meet the visible one).
+ * The frame around every signed-in screen (spec §2.3; styles in `styles/shell.css`). Both menus
+ * are rendered and CSS shows one: the floating tab bar under 900 px, the sidebar from 900 px (a
+ * hidden one is `display: none`, so screen readers and the keyboard only ever meet the visible
+ * one). The skip link comes first, so it is the first focus stop.
  */
 export function AppShell() {
   const { t } = useTranslation();
@@ -28,6 +30,7 @@ export function AppShell() {
         </main>
         <BottomNav />
       </div>
+      <Notices />
     </div>
   );
 }

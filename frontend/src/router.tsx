@@ -3,9 +3,10 @@
 //   /sign-in, /auth/verify, /privacy       public
 //   (authed)                               must be signed in, else -> /sign-in
 //     /onboarding                          only while the terms are not yet accepted
+//     /workout/$sessionId                  terms accepted; full screen, dark, no menu (spec §2.1)
 //     (shell)                              terms accepted, else -> /onboarding; AppShell frame
-//       /, /workout/$sessionId, /plan, /plan/$planId, /plan/$planId/history,
-//       /exercises, /exercises/$slug, /progress, /settings, /rehab, /agents
+//       /, /plan, /plan/$planId, /plan/$planId/history,
+//       /exercises, /exercises/$slug, /progress, /settings, /settings/sounds, /rehab, /agents
 //
 // Guards read `Me` through the query cache (`ensureQueryData`), so a guard and the screens
 // share one request and one answer.
@@ -38,6 +39,7 @@ import { PlanScreen } from "./features/plan/PlanScreen";
 import { PrivacyPage } from "./features/privacy/PrivacyPage";
 import { ProgressScreen } from "./features/progress/ProgressScreen";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
+import { SoundsScreen } from "./features/settings/SoundsScreen";
 import { TodayScreen } from "./features/today/TodayScreen";
 import { WorkoutScreen } from "./features/workout/WorkoutScreen";
 
@@ -121,12 +123,23 @@ const onboardingRoute = createRoute({
   component: Onboarding,
 });
 
+/** Every screen past onboarding needs the terms accepted. */
+function requireTerms({ context }: { context: { me: { needs_terms: boolean } } }) {
+  if (context.me.needs_terms) throw redirect({ to: "/onboarding" });
+}
+
+// The workout is a mode of its own: full screen, dark, without the menu (spec §2.1, §4).
+const workoutRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/workout/$sessionId",
+  beforeLoad: requireTerms,
+  component: WorkoutScreen,
+});
+
 const shellRoute = createRoute({
   getParentRoute: () => authedRoute,
   id: "shell",
-  beforeLoad: ({ context }) => {
-    if (context.me.needs_terms) throw redirect({ to: "/onboarding" });
-  },
+  beforeLoad: requireTerms,
   component: AppShell,
 });
 
@@ -136,7 +149,6 @@ function shellPage<TPath extends string>(path: TPath, component: () => React.Rea
 
 const shellPages = [
   shellPage("/", TodayScreen),
-  shellPage("/workout/$sessionId", WorkoutScreen),
   shellPage("/plan", PlanList),
   shellPage("/plan/$planId", PlanScreen),
   shellPage("/plan/$planId/history", HistoryScreen),
@@ -144,6 +156,7 @@ const shellPages = [
   shellPage("/exercises/$slug", ExerciseDetail),
   shellPage("/progress", ProgressScreen),
   shellPage("/settings", SettingsScreen),
+  shellPage("/settings/sounds", SoundsScreen),
   shellPage("/rehab", () => <LaterPlaceholder title="nav.rehab" body="placeholder.rehab" />),
   shellPage("/agents", () => <LaterPlaceholder title="nav.agents" body="placeholder.agents" />),
 ] as const;
@@ -152,7 +165,11 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   verifyRoute,
   privacyRoute,
-  authedRoute.addChildren([onboardingRoute, shellRoute.addChildren([...shellPages])]),
+  authedRoute.addChildren([
+    onboardingRoute,
+    workoutRoute,
+    shellRoute.addChildren([...shellPages]),
+  ]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {

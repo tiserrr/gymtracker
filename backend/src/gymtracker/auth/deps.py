@@ -77,7 +77,10 @@ async def db(user: CurrentUserDep) -> AsyncIterator[AsyncSession]:
         yield session
 
 
-DbDep = Annotated[AsyncSession, Depends(db)]
+# `scope="function"`: the transaction commits when the route returns, before the answer is sent.
+# FastAPI's default ends it after the answer, so a client could read before the commit (the app
+# imports a plan and activates it at once, and the activation found no plan).
+DbDep = Annotated[AsyncSession, Depends(db, scope="function")]
 
 
 async def forbid_demo(user: CurrentUserDep) -> None:

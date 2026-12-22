@@ -1,4 +1,4 @@
-// Figures as words for the workout screens: "52.5 kg × 8", "3 × 8–10", "Then 52.5 kg for 8 reps".
+// Figures as words for the workout screens: "52.5 kg × 8", "3 × 8–10", "Then 52.5 kg × 8".
 // Every function takes `t`, so all text stays in the i18n catalogue.
 import type { TFunction } from "i18next";
 
@@ -71,28 +71,63 @@ export function formatItem(t: TFunction, item: PlanItem): string {
   return t("figures.sets_of", { count: item.sets.length, target: formatTarget(t, first.target) });
 }
 
-/** Where the user is in the exercise: "Set 2 of 3", "Warm-up 1 of 2", "Round 1 of 3, right side". */
-export function stepLabel(t: TFunction, step: StepView): string {
+/**
+ * The line under the name on Lift (picture lift-*): "Set 2 of 3", "Warm-up 1 of 2", with the
+ * side and the superset partners when they apply: "Set 2 of 3, superset with Lateral raise".
+ */
+export function liftLine(t: TFunction, step: StepView, partners: string[]): string {
   const where =
     step.kind === "warmup"
       ? t("workout.warmup_of", { n: step.number, count: step.count })
-      : step.group
-        ? t("workout.round_of", { n: step.number, count: step.count })
-        : t("workout.set_of", { n: step.number, count: step.count });
-  if (step.side === null) return where;
-  const side = t(step.side === "right" ? "workout.side_right" : "workout.side_left");
-  return t("workout.with_side", { set: where, side });
+      : t("workout.set_of", { n: step.number, count: step.count });
+  const withSide =
+    step.side === null
+      ? where
+      : t("workout.with_side", {
+          set: where,
+          side: t(step.side === "right" ? "workout.side_right" : "workout.side_left"),
+        });
+  if (partners.length === 0) return withSide;
+  // Names exactly as stored, also inside a sentence (ruling R9): changing their case would
+  // break "Romanian" or "EZ-bar".
+  const names = joinNames(t, partners);
+  return t("workout.superset_with", { set: withSide, names });
 }
 
-/** What comes after the rest: "Then 52.5 kg for 8 reps", "Then 12 reps", "Then 40 s". */
-export function thenLine(t: TFunction, step: StepView, units: Units, locale = "en"): string {
-  const { kg, reps } = step.values;
-  if (reps !== null) {
-    return kg !== null && Number(kg) > 0
-      ? t("workout.then_weight", { kg: formatWeight(kg, units, locale), count: reps })
-      : t("workout.then_reps", { count: reps });
+/**
+ * Last time's set beside today's figures: "75 × 7" (the unit is already beside the figure on
+ * screen, picture lift-phone), "12 reps", "35 s".
+ */
+export function lastFigures(
+  t: TFunction,
+  last: Partial<SetValues>,
+  units: Units,
+  locale = "en",
+): string {
+  if (last.kg && Number(last.kg) > 0 && last.reps !== null && last.reps !== undefined) {
+    const weight = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(
+      toDisplay(last.kg, units),
+    );
+    return t("figures.weight_reps", { weight, reps: last.reps });
   }
-  return t("workout.then_figure", { figure: formatSet(t, step.values, units, locale) });
+  return formatSet(t, last, units, locale);
+}
+
+/**
+ * What comes after the rest (pictures rest-*): "Then 75 kg × 8"; when it is another exercise,
+ * its name first, as stored: "Then Shoulder press, 16 kg × 14".
+ */
+export function thenLine(
+  t: TFunction,
+  step: StepView,
+  units: Units,
+  otherExercise: boolean,
+  locale = "en",
+): string {
+  const figures = formatSet(t, step.values, units, locale);
+  return otherExercise
+    ? t("workout.then_named", { name: step.name, figures })
+    : t("workout.then", { figures });
 }
 
 /** Exercises done together: "Bench press + Barbell row" (the joiner is in the catalogue). */
