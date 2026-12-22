@@ -8,7 +8,6 @@
 import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "../../api/client";
 import { askedFor, prepareQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { unknownAsk } from "../../offline/asks";
 import { ClearedMeanwhile, clearings } from "../../offline/clearings";
 import { cachedPrepared, cachePrepared, rememberedUser } from "../../offline/db";
 import { beingDeleted, deletedHere, onServerAgain, WorkoutDeleted } from "../../offline/marks";
@@ -104,6 +103,11 @@ async function store(
     Object.assign(held, { from, reopened });
     saveEnded(held, error instanceof WorkoutDeleted ? "deleted" : "storage");
     retryLater();
+    // This phone is not theirs any more: ask who is signed in, so that their workout leaves the
+    // screen. A question already on its way is not asked again.
+    if (error instanceof ClearedMeanwhile) {
+      void getQueryClient().invalidateQueries({ queryKey: ME_KEY }, { cancelRefetch: false });
+    }
     throw error;
   }
   saveEnded(held, null);
@@ -171,13 +175,16 @@ async function saveOrDrop(state: WorkoutState): Promise<void> {
   }
 }
 
-/** A new workout, started now and saved on this device. */
+/** A new workout, started now and saved on this device. It is of who this tab shows, as `prepared`
+ * is: the save refuses it if someone else is signed in by now. */
 export async function startWorkout(
   sessionId: string,
   planId: string,
   prepared: PreparedWorkout,
 ): Promise<WorkoutState> {
-  const created = createWorkout({ sessionId, planId, prepared, owner: await signedIn() });
+  const shown = getQueryClient().getQueryData<Me | null>(ME_KEY);
+  const owner = shown === undefined ? await signedIn() : shown?.id;
+  const created = createWorkout({ sessionId, planId, prepared, owner });
   const state = reduce(created, { type: "START" }, Date.now());
   await saveOrDrop(state);
   return state;
@@ -227,7 +234,7 @@ export async function preparedWorkout(
         planId,
         workoutId,
         answer,
-        askedFor.get(answer) ?? unknownAsk(),
+        askedFor.get(answer)!,
         await finishedWorkouts(),
       ),
     );

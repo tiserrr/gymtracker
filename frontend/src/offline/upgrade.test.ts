@@ -199,6 +199,23 @@ test("a planned set kept by this version is read as it is", () => {
   expect(readWorkout(current)).toEqual({ ...current });
 });
 
+test("an update cut off at its end keeps the copies in localStorage", async () => {
+  const store = await db();
+  await store.delete("meta", OWNERS_GIVEN);
+  localStorage.setItem(LEGACY_WORKOUT_PREFIX + SESSION, "{not json");
+  const put = IDBObjectStore.prototype.put;
+  const cut = vi.spyOn(IDBObjectStore.prototype, "put");
+  cut.mockImplementation(function (this: IDBObjectStore, ...args) {
+    const request = put.apply(this, args);
+    if (args[1] === OWNERS_GIVEN) request.onsuccess = () => this.transaction.abort();
+    return request;
+  });
+  await expect(giveOwners(store)).rejects.toThrow();
+  cut.mockRestore();
+
+  expect(localStorage.length).toBe(1);
+});
+
 test("workouts the first version kept in localStorage move to IndexedDB once", async () => {
   const store = await db();
   await store.delete("meta", OWNERS_GIVEN);

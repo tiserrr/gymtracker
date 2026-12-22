@@ -1,15 +1,25 @@
-// Whose a workout is. Everything of a workout has one owner, noted when it is made: the state (also
-// in memory, on its screen and while it waits to be saved), each set in the queue, and a delete
-// (marks.ts). Who is signed in is who this phone remembers (`rememberedUser`), which the tabs share
+// Whose a workout is. Everything of a workout has one owner, noted when it is made: in its state (also
+// in memory, on its screen and while it waits to be saved), which its sets go by, and in a delete
+// (marks.ts). An answer kept for later is of who asked for it (`Ask.user`). Who is signed in is who this phone remembers (`rememberedUser`), which the tabs share
 // and which is known without signal.
 //
 // What does not belong to them, or to nobody known, is not shown, counted, saved or sent. The
 // owner is unknown only for what a version before this one left (`giveOwners` in upgrade.ts).
-import type { SessionRecord, SetRecord } from "./db";
+import type { Me } from "../api/client";
+import { ClearedMeanwhile } from "./clearings";
 
 /** The one rule: whether something of this owner is `user`'s. */
 export const belongsTo = (owner: string | undefined, user: string | undefined): boolean =>
   owner !== undefined && owner === user;
 
-export const ownerOf = (record: SessionRecord | SetRecord): string | undefined =>
-  "state" in record ? record.state.owner : record.owner;
+/**
+ * Throws unless `owner` is who is signed in. `meta` is of the transaction that writes: another tab
+ * may sign someone else in at any moment.
+ */
+export async function onlyIfOf(
+  owner: string | undefined,
+  meta: { get(key: string): Promise<unknown> },
+): Promise<void> {
+  const me = (await meta.get("me")) as Me | undefined;
+  if (!belongsTo(owner, me?.id)) throw new ClearedMeanwhile();
+}

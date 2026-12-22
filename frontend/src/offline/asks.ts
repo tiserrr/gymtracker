@@ -7,8 +7,10 @@
 //             or older than the workouts it lists).
 //   order     an answer asked earlier than the one kept is not kept (`isOlder`).
 //   clearing  the device was cleared since (signed out, account deleted, health consent
-//             withdrawn): the answer may be another person's, or carry pain, and is dropped.
-import { foldedIds, getMeta } from "./db";
+//             withdrawn): the answer may carry pain, and is dropped.
+//   user      who was signed in: the answer is kept only while they are (owner.ts), whichever
+//             tab changed that.
+import { foldedIds, getMeta, rememberedUser } from "./db";
 import { clearings } from "./clearings";
 import { beingDeleted, deletedHere } from "./marks";
 import { listWorkouts } from "./queue";
@@ -20,6 +22,7 @@ export interface Ask {
   /** When it was asked, to order copies kept of different workouts, also from earlier visits. */
   at: number;
   clearing: number;
+  user: string | undefined;
   /** Finished workouts, by session id, that the server had. */
   sent: ReadonlySet<string>;
   /** Workouts reopened here that the server still had as finished (`listWorkouts`). */
@@ -33,6 +36,7 @@ let asked = 0;
 /** Call it right before the request. */
 export async function ask(): Promise<Ask> {
   const mine = { order: ++asked, at: Date.now(), clearing: clearings() };
+  const user = (await rememberedUser())?.id;
   // The kept answers first: a workout sent and let go of between the two reads is then still
   // known here, never the other way round.
   const [today, board, inPrepared, deleted] = await Promise.all([
@@ -56,22 +60,10 @@ export async function ask(): Promise<Ask> {
   const finished = here.filter((w) => w.state.status === "finished" && w.finishedThere);
   return {
     ...mine,
+    user,
     sent: new Set([...idsOf(finished), ...counted.filter((id) => !ids.has(id))]),
     reopened: new Set(idsOf(here.filter((w) => w.reopened))),
     deleted,
-  };
-}
-
-/** For an answer nobody noted the asking of: it is new, and nothing is known to be in it. */
-export function unknownAsk(): Ask {
-  const nothing = new Set<string>();
-  return {
-    order: ++asked,
-    at: Date.now(),
-    clearing: clearings(),
-    sent: nothing,
-    reopened: nothing,
-    deleted: nothing,
   };
 }
 

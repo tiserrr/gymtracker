@@ -16,6 +16,18 @@ const ID = "00000000-0000-4000-8000-0000000000c1";
 const THEIRS = "00000000-0000-4000-8000-0000000000c2";
 type Person = typeof fakeMe;
 
+/** What /today answers this person: only the plan says whose it is. */
+const todayOf = (id: string) => ({
+  plan_id: `plan of ${id}`,
+  workouts: [],
+  week: [],
+  next: null,
+  done_this_week: 0,
+  done_sessions: [],
+  rotated_from: null,
+  active_session_id: null,
+});
+
 /** Something a test ends by hand. */
 function gate() {
   let open!: () => void;
@@ -56,6 +68,8 @@ function fakeServer() {
       server.got.push({ as, about: [path.split("/").pop()!] });
       return new Response(null, { status: 204 });
     }
+    if (path === "/api/v1/workouts/prepare") return json(benchWorkout());
+    if (path === "/api/v1/today") return json(todayOf(as));
     if (path === "/api/v1/me/settings") return json({ ...A.settings, units: "lb" });
     return refused(404);
   };
@@ -103,10 +117,34 @@ const save = (tab: Tab, before: WorkoutState, after: WorkoutState) =>
     () => false,
   );
 
-const storageFull = () =>
-  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+/** Every write fails and undoes its transaction, as on a full phone. Deleting still works. */
+function storageFull() {
+  const full = (tx: IDBTransaction): never => {
+    tx.abort();
     throw new DOMException("full", "QuotaExceededError");
+  };
+  const put = vi.spyOn(IDBObjectStore.prototype, "put");
+  put.mockImplementation(function (this: IDBObjectStore) {
+    return full(this.transaction);
   });
+  const update = vi.spyOn(IDBCursor.prototype, "update");
+  update.mockImplementation(function (this: IDBCursor) {
+    return full((this.source as IDBObjectStore).transaction);
+  });
+  return {
+    mockRestore() {
+      put.mockRestore();
+      update.mockRestore();
+    },
+  };
+}
+
+/** The next answer to this path is worked out when asked, and arrives on `leave`. */
+function slowly(path: string) {
+  const [asked, leave] = [gate(), gate()];
+  server.slow = { path, asked: asked.open, leave: leave.opened };
+  return { asked: asked.opened, leave: leave.open };
+}
 
 /** Whatever goes on by itself, storage included, has ended. */
 async function settled() {
@@ -175,6 +213,73 @@ describe("signed out in another tab, with a workout still open in this one", () 
       await expectNothingOfIt(one);
       await pause(one);
       await expectNothingOfIt(one);
+    });
+  });
+
+  test("one kept in memory is theirs again if they sign in again on this page", async () => {
+    const [one, two] = [await openTab(), await openTab()];
+    const state = await begin(one);
+    await two.signOut({ discardUnsynced: true });
+    expect(await save(one, state, log(state, "set-1"))).toBe(false);
+    await pause(one); // tried again while nobody is signed in
+
+    server.cookie = A;
+    await one.whoIsIn();
+    await pause(one);
+    expect(Object.keys((await one.loadWorkout(ID)).sets)).toEqual(["set-1"]);
+    expect(await (await db()).count("sessions")).toBe(1);
+  });
+
+  describe("this tab still shows them", () => {
+    const [plan, workout] = ["plan-1", benchWorkout().session_template.workout.id];
+    const kept = async () => {
+      const store = await db();
+      return [await store.count("prepared"), (await store.getAllKeys("meta")).includes("today")];
+    };
+
+    test("Start does not make their workout the next person's", async () => {
+      const [one, two] = [await openTab(), await openTab()];
+      const prepared = await one.preparedWorkout(plan, workout);
+      await two.signOut();
+      await two.startDemo();
+
+      await expect(one.startWorkout(ID, plan, prepared)).rejects.toThrow();
+      await expectNothingOfIt(two);
+    });
+
+    test.each(["only signed out", "someone else signed in"])(
+      "%s: what they asked for before is not kept",
+      async (then) => {
+        const [one, two] = [await openTab(), await openTab()];
+        const today = slowly("/api/v1/today");
+        const askingToday = one.getQueryClient().fetchQuery(one.todayQuery);
+        await today.asked;
+        const prepare = slowly("/api/v1/workouts/prepare");
+        const asking = Promise.allSettled([askingToday, one.preparedWorkout(plan, workout)]);
+        await prepare.asked;
+        await two.signOut();
+        if (then !== "only signed out") await two.startDemo();
+        today.leave();
+        prepare.leave();
+        await asking;
+
+        expect(await kept()).toEqual([0, false]);
+      },
+    );
+
+    test("a workout finished there is not counted in what the next person keeps", async () => {
+      const [one, two] = [await openTab(), await openTab()];
+      const first = await begin(one);
+      const state = log(first, "set-1");
+      const finished = reduce(state, { type: "FINISH" }, Date.now() + 9_000);
+      await two.signOut({ discardUnsynced: true });
+      await two.startDemo();
+      await two.preparedWorkout(plan, workout);
+      await two.getQueryClient().fetchQuery(two.todayQuery);
+      await one.foldIntoCache(state, finished).catch(() => undefined); // its save just worked
+
+      expect(await two.foldedIds()).toEqual([]);
+      expect(await two.getMeta("today")).toMatchObject({ finished: {} });
     });
   });
 
@@ -353,6 +458,21 @@ describe("an answer to who is signed in that comes late", () => {
     await expectNothingOfIt(tab);
   });
 
+  test("settings saved as someone else signs in in another tab leave their set alone", async () => {
+    const [tab, other] = [await openTab(), await openTab()];
+    const settings = slowly("/api/v1/me/settings");
+    const saving = tab.saveSettings({} as never).catch(() => undefined);
+    await settings.asked;
+    await other.signOut({ discardUnsynced: true });
+    await other.startDemo();
+    await begin(other, THEIRS);
+    settings.leave();
+    await saving;
+
+    expect((await other.rememberedUser())?.id).toBe(B.id);
+    expect(await other.loadSession(THEIRS)).not.toBeNull();
+  });
+
   test("settings saved for the one before are not put on whoever signed in meanwhile", async () => {
     const tab = await openTab();
     const [asked, leave] = [gate(), gate()];
@@ -409,6 +529,20 @@ describe("a sync under way when the person changes", () => {
     await end();
 
     expect(requests()).toEqual([[A.id, 501]]);
+    expect(tab.syncer.status().stalled).toBe(false);
+  });
+
+  test("the next person's set, logged meanwhile, goes as it stops and not after a pause", async () => {
+    const tab = await openTab();
+    const end = await firstOfTwo(tab);
+    await tab.signOut({ discardUnsynced: true });
+    await tab.startDemo();
+    await begin(tab, THEIRS);
+    const theirs = tab.syncer.syncNow();
+    await end();
+    await theirs;
+
+    expect(requests()).toEqual([[A.id, 501], [B.id, 1]]);
   });
 
   test("signed out anyway, and in again: what they gave up is not sent", async () => {
@@ -483,6 +617,34 @@ describe("after an update from a version that did not note whose a workout is", 
     expect(await onThePhone()).toBe(true);
   });
 
+  test("nor is it of a phone where nobody is signed in", async () => {
+    await oldPhone(null);
+    server.cookie = null;
+    const tab = await openTab();
+    expect(await tab.findResumable()).toBeNull();
+    expect(await tab.counts()).toEqual({ pending: 0, failed: 0 });
+  });
+
+  test("one that appears after it was done is not given to whoever is still signed in", async () => {
+    await oldPhone(A);
+    await openTab();
+    await putOwnerless();
+    await expectNothingToShow(await openTab());
+  });
+
+  test("a set an old tab adds to a workout that has its owner is its workout's, and is sent", async () => {
+    const tab = await openTab();
+    const first = await begin(tab);
+    await save(tab, first, log(first, "set-1"));
+    const store = await db();
+    const { id, sessionId, set, synced, failed, renamed } = (await store.get("sets", "set-1"))!;
+    await store.put("sets", { id, sessionId, set, synced, failed, renamed }); // all it wrote
+
+    expect(await tab.counts()).toEqual({ pending: 2, failed: 0 });
+    await tab.syncer.syncNow();
+    expect(server.got).toEqual([{ as: A.id, about: [ID, "set-1"] }]);
+  });
+
   test("one that appears later is not given to anyone", async () => {
     await oldPhone(A);
     const tab = await openTab();
@@ -507,8 +669,45 @@ describe("after an update from a version that did not note whose a workout is", 
     expect(await (await openTab()).findResumable()).toBe(ID);
   });
 
+  test("the phone too full to note it, then someone else signs in: it is not theirs", async () => {
+    await oldPhone(A);
+    const full = storageFull();
+    server.offline = true;
+    const tab = await openTab();
+    full.mockRestore();
+    server.offline = false;
+    await tab.startDemo();
+    await expectNothingToShow(await openTab());
+  });
+
   async function expectNothingToShow(tab: Tab) {
     await expectNothingOfIt(tab);
     expect(server.got).toEqual([]);
   }
+});
+
+describe("with the phone's storage full", () => {
+  test.each(["signing out", "deleting the account"])("%s still empties it", async (how) => {
+    const tab = await openTab();
+    await begin(tab);
+    await tab.syncer.syncNow();
+    const full = storageFull();
+    await (how === "signing out" ? tab.signOut() : tab.deleteAccount(A.email));
+    full.mockRestore();
+
+    expect(await tab.rememberedUser()).toBeUndefined();
+    expect(await (await db()).count("sessions")).toBe(0);
+  });
+
+  test("someone else who cannot be remembered takes nothing that was not saved", async () => {
+    const tab = await openTab();
+    const first = await begin(tab);
+    const full = storageFull();
+    await save(tab, first, log(first, "set-1"));
+    await tab.startDemo().catch(() => undefined);
+    full.mockRestore();
+
+    expect((await tab.rememberedUser())?.id).toBe(A.id);
+    expect(Object.keys((await tab.loadWorkout(ID)).sets)).toEqual(["set-1"]);
+  });
 });

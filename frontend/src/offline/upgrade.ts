@@ -118,6 +118,7 @@ export const OWNERS_GIVEN = "owners-given";
  */
 export async function giveOwners(database: OfflineDB): Promise<void> {
   const tx = database.transaction(["sessions", "sets", "meta"], "readwrite");
+  tx.done.catch(() => undefined); // what failed is thrown below
   const meta = tx.objectStore("meta");
   if (await meta.get(OWNERS_GIVEN)) return;
   const legacy = legacyKeys();
@@ -136,9 +137,6 @@ export async function giveOwners(database: OfflineDB): Promise<void> {
   if (owner) {
     for await (const cursor of tx.objectStore("sessions")) {
       await cursor.update({ ...cursor.value, state: { owner, ...cursor.value.state } });
-    }
-    for await (const cursor of tx.objectStore("sets")) {
-      await cursor.update({ owner, ...cursor.value });
     }
   }
   await meta.put(true, OWNERS_GIVEN);

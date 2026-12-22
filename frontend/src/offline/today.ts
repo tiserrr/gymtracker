@@ -35,6 +35,7 @@ import {
   getMeta,
   listed,
   preparedIds,
+  rememberedUser,
   setMetaSince,
   staying,
 } from "./db";
@@ -135,10 +136,11 @@ async function readToday(): Promise<KeptToday | null> {
 
 /** Before finished workouts are let go of: have a record of the previous version know them. */
 export function upgradeToday(): Promise<void> {
-  const since = clearings();
+  const clearing = clearings();
   return inTurn(async () => {
+    const user = (await rememberedUser())?.id;
     const record = await readToday();
-    if (record) await setMetaSince(since, TODAY, record);
+    if (record) await setMetaSince({ clearing, user }, TODAY, record);
   });
 }
 
@@ -170,7 +172,7 @@ export function keepToday(asked: Ask, date: string, today: Today): Promise<Today
         reopened.filter((id) => counts(today, id)).map((id) => [id, "reopened" as const]),
       ),
     };
-    await setMetaSince(asked.clearing, TODAY, record);
+    await setMetaSince(asked, TODAY, record);
     nowKept(TODAY, asked);
     return shownToday(record, date);
   });
@@ -228,7 +230,7 @@ export function keepBoard(asked: Ask, chosen: Chosen | null, board: Board): Prom
         (id, { fold }) => asked.sent.has(id) || listed(board.stacks, fold),
       ),
     };
-    await setMetaSince(asked.clearing, BOARD, record);
+    await setMetaSince(asked, BOARD, record);
     nowKept(BOARD, asked);
     return shownBoard(record, chosen);
   });
@@ -263,14 +265,15 @@ function without<T>(entries: Record<string, T>, id: string): Record<string, T> {
   return next;
 }
 
-/** Change the kept answers, then what is on screen. */
+/** Change the kept answers, then what is on screen. `owner`: whose workout it is about, if known. */
 async function change(changes: {
-  prepared: Parameters<typeof changeFolds>[0];
+  owner?: string;
+  prepared: Parameters<typeof changeFolds>[1];
   today: (record: KeptToday) => KeptToday;
   board: (record: KeptBoard) => KeptBoard;
 }): Promise<void> {
-  const since = clearings();
-  await changeFolds(changes.prepared);
+  const since = { clearing: clearings(), user: changes.owner ?? (await rememberedUser())?.id };
+  await changeFolds(since.user, changes.prepared);
   const today = await readToday();
   if (today) await setMetaSince(since, TODAY, changes.today(today));
   const board = await getMeta<KeptBoard>(BOARD);
@@ -293,6 +296,7 @@ export async function foldFinished(
   const put = <T>(entries: Record<string, T>, entry: T, counted: boolean) =>
     id in entries || (event === "finished" && !counted) ? { ...entries, [id]: entry } : entries;
   await change({
+    owner: finishedState.owner,
     prepared: (folds, stacks) => put(folds, workout.fold, listed(stacks, workout.fold)),
     today: (record) => ({
       ...record,

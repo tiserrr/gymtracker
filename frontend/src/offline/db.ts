@@ -24,10 +24,10 @@ import type {
   PreparedWorkout,
   WorkoutState,
 } from "../features/workout/workoutMachine";
-import { type Ask, isOlder, nowKept, unknownAsk } from "./asks";
-import { ClearedMeanwhile, clearings, deviceEmptied, emptyings } from "./clearings";
+import { type Ask, isOlder, nowKept } from "./asks";
+import { ClearedMeanwhile, clearings, deviceEmptied } from "./clearings";
 import { beingDeleted } from "./marks";
-import { ownerOf } from "./owner";
+import { onlyIfOf } from "./owner";
 import { clearAllUnsaved, keepUnsavedOf } from "./unsaved";
 import { giveOwners, OWNERS_GIVEN, readPrepared } from "./upgrade";
 
@@ -58,8 +58,6 @@ export interface SessionRecord extends SyncFields {
 export interface SetRecord extends SyncFields {
   id: string;
   sessionId: string;
-  /** As its workout's `owner`. */
-  owner?: string;
   set: LoggedSet;
 }
 
@@ -173,7 +171,7 @@ export async function cachePrepared(
   planId: string,
   workoutId: string,
   prepared: PreparedWorkout,
-  asked: Ask = unknownAsk(),
+  asked: Ask,
   finished: FinishedWorkout[] = [],
 ): Promise<PreparedWorkout> {
   const key = preparedKey(planId, workoutId);
@@ -194,7 +192,10 @@ export async function cachePrepared(
   };
   nowKept(key, asked);
   // No await since the check: a clearing from here on comes after this write.
-  await database.put("prepared", record);
+  const tx = database.transaction(["prepared", "meta"], "readwrite");
+  await onlyIfOf(asked.user, tx.objectStore("meta"));
+  await tx.objectStore("prepared").put(record);
+  await tx.done;
   return folded(record, await beingDeleted());
 }
 
@@ -238,12 +239,15 @@ export async function keepOnlyPrepared(planId: string, workoutIds: string[]): Pr
   await tx.done;
 }
 
-/** Change the folds of every kept prepared workout; `change` returns the same object for none. */
+/** Change the folds of every kept prepared workout of `user`'s; `change` returns the same object
+ * for none. */
 export async function changeFolds(
+  user: string | undefined,
   change: (folds: Record<string, Fold>, stacks: Stack[]) => Record<string, Fold>,
 ): Promise<void> {
-  const tx = (await db()).transaction("prepared", "readwrite");
-  for await (const cursor of tx.store) {
+  const tx = (await db()).transaction(["prepared", "meta"], "readwrite");
+  await onlyIfOf(user, tx.objectStore("meta"));
+  for await (const cursor of tx.objectStore("prepared")) {
     const record = cursor.value;
     const folds = record.folds ?? {};
     const changed = change(folds, readPrepared(record.prepared).stacks);
@@ -260,25 +264,22 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
   await (await db()).put("meta", value, key);
 }
 
-/** As `setMeta`, for something read before a wait: not if the device was cleared `since`. */
-export async function setMetaSince(since: number, key: string, value: unknown): Promise<void> {
-  const database = await db();
-  if (since !== clearings()) throw new ClearedMeanwhile();
-  await database.put("meta", value, key);
+/** As `setMeta`, for something read or asked for before a wait: not if the device was cleared since,
+ * or someone else is signed in. */
+export async function setMetaSince(
+  { clearing, user }: Pick<Ask, "clearing" | "user">,
+  key: string,
+  value: unknown,
+): Promise<void> {
+  const tx = (await db()).transaction("meta", "readwrite");
+  if (clearing !== clearings()) throw new ClearedMeanwhile();
+  await onlyIfOf(user, tx.store);
+  await tx.store.put(value, key);
+  await tx.done;
 }
 
 const everything = (database: OfflineDB) =>
   database.transaction(["prepared", "sessions", "sets", "meta"], "readwrite");
-
-/** What this phone knew when it asked the server who is signed in. */
-export interface AskedWho {
-  emptied: number;
-  user: string | undefined;
-}
-export const askedWho = async (): Promise<AskedWho> => ({
-  emptied: emptyings(),
-  user: (await rememberedUser())?.id,
-});
 
 /**
  * Remember who is signed in, so the app opens without signal. Kept without the CSRF token: no
@@ -287,23 +288,23 @@ export const askedWho = async (): Promise<AskedWho> => ({
  * kept with nobody remembered have no known owner and go too. Workouts without a known owner stay,
  * and stay nobody's.
  *
- * `asked`: for an answer that was waited for. If it names someone new although the device was
- * emptied since, or already remembers another (say, from another tab), it is about the person
- * before, and is refused.
+ * `asked`: for an answer that was waited for, who the phone remembered then. If it remembers
+ * another by now, or nobody, and the answer names neither, it is about the person before, and is
+ * refused.
  */
-export async function rememberUser(me: Me, asked?: AskedWho): Promise<void> {
+export async function rememberUser(me: Me, asked?: Pick<Ask, "user">): Promise<void> {
   const tx = everything(await db());
+  tx.done.catch(() => undefined); // what failed is thrown below
   const meta = tx.objectStore("meta");
   const previous = ((await meta.get("me")) as Me | undefined)?.id;
   if (previous !== me.id) {
-    const late = asked && (asked.emptied !== emptyings() || asked.user !== previous);
-    if (late) throw new ClearedMeanwhile();
-    if (previous) deviceEmptied();
-    keepUnsavedOf(me.id);
+    if (asked && asked.user !== previous) throw new ClearedMeanwhile();
     await empty(tx, "owned");
+    await meta.put(true, OWNERS_GIVEN); // also if the update could not: they are not this user's
   }
   await meta.put({ ...me, csrf_token: "" }, "me");
   await tx.done;
+  keepUnsavedOf(me.id);
 }
 
 /** Who was signed in when the app last reached the server (without the CSRF token). */
@@ -312,17 +313,21 @@ export const rememberedUser = () => getMeta<Me>("me");
 export const legacyKeys = (): string[] =>
   Object.keys(localStorage).filter((key) => key.startsWith(LEGACY_WORKOUT_PREFIX));
 
-/** Take everything out of the stores; "owned": but for the workouts whose owner is not known. */
+/** Take everything out of the stores; "owned": but for the workouts whose owner is not known. It
+ * only deletes, so that it works with the storage full. */
 async function empty(tx: ReturnType<typeof everything>, what: "all" | "owned"): Promise<void> {
   await tx.objectStore("prepared").clear();
+  const nobodys = new Set<string>();
   for await (const cursor of tx.objectStore("sessions")) {
-    if (what === "all" || ownerOf(cursor.value)) await cursor.delete();
+    if (what === "owned" && !cursor.value.state.owner) nobodys.add(cursor.key);
+    else await cursor.delete();
   }
   for await (const cursor of tx.objectStore("sets")) {
-    if (what === "all" || ownerOf(cursor.value)) await cursor.delete();
+    if (!nobodys.has(cursor.value.sessionId)) await cursor.delete();
   }
-  await tx.objectStore("meta").clear();
-  await tx.objectStore("meta").put(true, OWNERS_GIVEN);
+  for await (const cursor of tx.objectStore("meta")) {
+    if (cursor.key !== OWNERS_GIVEN) await cursor.delete();
+  }
 }
 
 /** Forget every workout, set and cached answer on this device (sign-out, demo, deletion). */

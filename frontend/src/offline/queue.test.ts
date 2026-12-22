@@ -29,12 +29,13 @@ function oneSetLogged(): WorkoutState {
 
 test("saveSet then pending returns it", async () => {
   const state = oneSetLogged();
+  await saveSession(state); // a set goes by its workout
   await saveSet(state.sessionId, state.sets["set-1"]!);
 
   const waiting = await pending();
   expect(waiting.sets.map((r) => [r.id, r.sessionId, r.set.reps])).toEqual([["set-1", "s-1", 8]]);
-  expect(waiting.sessions).toEqual([]);
-  expect(await counts()).toEqual({ pending: 1, failed: 0 });
+  expect(waiting.sessions.map((r) => r.id)).toEqual(["s-1"]);
+  expect(await counts()).toEqual({ pending: 2, failed: 0 });
 });
 
 test("a session is saved without its sets and read back with them", async () => {
@@ -50,6 +51,7 @@ test("a session is saved without its sets and read back with them", async () => 
 test("the same version saved again stays synced; a newer one is pending", async () => {
   const state = oneSetLogged();
   const set = state.sets["set-1"]!;
+  await saveSession(state);
   await saveSet("s-1", set);
   const store = await db();
   await store.put("sets", { ...(await store.get("sets", "set-1"))!, synced: 1 });
@@ -124,6 +126,7 @@ test("clearing offline data empties every store and the old localStorage copies"
 test("an edit saved while the server's answer is being recorded stays pending", async () => {
   const state = oneSetLogged();
   const sent = state.sets["set-1"]!;
+  await saveSession(state);
   await saveSet("s-1", sent);
   const edited = reduce(state, { type: "SET_NOTE", setId: "set-1", note: "late" }, T0 + 50_000);
 

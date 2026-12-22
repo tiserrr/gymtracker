@@ -9,7 +9,8 @@
 //   app keeps kg as strings end to end (see lib/units.ts `kgString`), so no float ever drifts.
 import { QueryClient } from "@tanstack/react-query";
 
-import { askedWho, rememberUser } from "../offline/db";
+import { rememberedUser, rememberUser } from "../offline/db";
+import { forgetPlanQueues } from "./planQueues";
 import type { components } from "./schema";
 
 export type Me = components["schemas"]["Me"];
@@ -54,6 +55,32 @@ export function getQueryClient(): QueryClient {
 
 export function setQueryClient(client: QueryClient): void {
   queryClient = client;
+  shownTo = undefined;
+}
+
+/** Whose answers the query cache has. */
+let shownTo: string | undefined;
+
+/**
+ * `me` is who this tab shows from now on. Answers for someone else before them go: what is on
+ * screen is asked again. Not an open workout, which leaves the screen by its owner.
+ */
+export function showTo(me: Me): void {
+  if (shownTo !== undefined && shownTo !== me.id) {
+    forgetPlanQueues(queryClient);
+    const theirs = ({ queryKey: [key] }: { queryKey: readonly unknown[] }) =>
+      key !== ME_KEY[0] && key !== "workout";
+    void queryClient.resetQueries({ predicate: theirs });
+  }
+  shownTo = me.id;
+  queryClient.setQueryData(ME_KEY, me);
+}
+
+/** `me` is signed in here now: on this phone (`rememberUser`), then in this tab. */
+export async function signedInAs(me: Me, asked?: { user: string | undefined }): Promise<Me> {
+  await rememberUser(me, asked);
+  showTo(me);
+  return me;
 }
 
 export interface ApiInit extends Omit<RequestInit, "body"> {
@@ -94,11 +121,8 @@ async function readError(response: Response): Promise<ApiErrorClass> {
  * Throws if the answer comes too late, when someone signed out or in meanwhile (`rememberUser`).
  */
 export async function fetchMe(): Promise<Me> {
-  const asked = await askedWho();
-  const me = await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true });
-  await rememberUser(me, asked);
-  queryClient.setQueryData(ME_KEY, me);
-  return me;
+  const asked = { user: (await rememberedUser())?.id };
+  return signedInAs(await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true }), asked);
 }
 
 /**

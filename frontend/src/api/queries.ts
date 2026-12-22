@@ -2,7 +2,6 @@
 // `Me` (who is signed in, their settings and CSRF token) is cached under ME_KEY.
 import { queryOptions } from "@tanstack/react-query";
 
-import { emptyings } from "../offline/clearings";
 import { clearOfflineData, rememberedUser, rememberUser } from "../offline/db";
 import { dropAllHealthData, inTurn, startDelete, type Unsynced, unsynced } from "../offline/queue";
 import { type Ask, ask, outdateAsks } from "../offline/asks";
@@ -20,7 +19,17 @@ import {
   userDate,
 } from "../offline/today";
 import { forgetPlanQueues } from "./planQueues";
-import { api, ApiErrorClass, fetchMe, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
+import {
+  api,
+  ApiErrorClass,
+  fetchMe,
+  getQueryClient,
+  ME_KEY,
+  type Me,
+  NETWORK_ERROR,
+  showTo,
+  signedInAs,
+} from "./client";
 import type { components } from "./schema";
 
 export type Settings = components["schemas"]["SettingsOut"];
@@ -46,7 +55,10 @@ export const meQuery = queryOptions({
     } catch (error) {
       if (error instanceof ApiErrorClass && error.status === 401) return null;
       const remembered = isNetworkError(error) ? await rememberedUser() : undefined;
-      if (remembered) return remembered;
+      if (remembered) {
+        showTo(remembered);
+        return remembered;
+      }
       throw error;
     }
   },
@@ -65,17 +77,13 @@ export function startEmailSignIn(email: string): Promise<void> {
 
 /** Spend an emailed link; on success the session cookie is set and `Me` is cached. */
 export async function verifyEmailToken(token: string): Promise<Me> {
-  const me = await api<Me>("/api/v1/auth/email/verify", { method: "POST", json: { token } });
-  await rememberUser(me);
-  getQueryClient().setQueryData(ME_KEY, me);
-  return me;
+  return signedInAs(
+    await api<Me>("/api/v1/auth/email/verify", { method: "POST", json: { token } }),
+  );
 }
 
 export async function startDemo(): Promise<Me> {
-  const me = await api<Me>("/api/v1/demo", { method: "POST" });
-  await rememberUser(me);
-  getQueryClient().setQueryData(ME_KEY, me);
-  return me;
+  return signedInAs(await api<Me>("/api/v1/demo", { method: "POST" }));
 }
 
 /** This device forgets the user: cached answers, and every workout and set kept offline. */
@@ -133,6 +141,7 @@ export async function signOut({ discardUnsynced = false } = {}): Promise<void> {
 export async function withdrawHealthConsent(): Promise<void> {
   await api<void>("/api/v1/me/consent/health", { method: "DELETE" });
   await dropAllHealthData();
+  getQueryClient().setQueryData<Me | null>(ME_KEY, (me) => me && { ...me, health_consent: false });
   getQueryClient().removeQueries({ queryKey: ["prepare"] });
   getQueryClient().removeQueries({ queryKey: ["progress"] });
   await getQueryClient().fetchQuery({ ...meQuery, staleTime: 0 });
@@ -461,7 +470,7 @@ let settingsSaves: Promise<void> = Promise.resolve();
 async function putSettings(settings: SettingsIn): Promise<void> {
   const client = getQueryClient();
   const cached = () => client.getQueryData<Me | null>(ME_KEY);
-  const asked = { emptied: emptyings(), user: cached()?.id };
+  const asked = { user: cached()?.id };
   const saved = await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
   const me = cached();
   if (me && me.id === asked.user) {

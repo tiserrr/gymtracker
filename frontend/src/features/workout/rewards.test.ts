@@ -871,7 +871,7 @@ describe("kept prepared workouts", () => {
     expect((await cachedPrepared(PLAN, "w-a"))!.totals).toEqual(counted.totals);
 
     // An answer that lists fewer than five workouts and not this one does not count it.
-    await cachePrepared(PLAN, "w-a", answer);
+    await cachePrepared(PLAN, "w-a", answer, await ask());
     await foldIntoCache(reopened, again);
     expect((await cachedPrepared(PLAN, "w-a"))!.totals!.workouts).toBe(41);
   });

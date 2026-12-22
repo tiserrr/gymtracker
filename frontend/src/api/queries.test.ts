@@ -3,12 +3,14 @@ import { QueryClient } from "@tanstack/react-query";
 
 import { createWorkout, reduce } from "../features/workout/workoutMachine";
 import { saveChange } from "../features/workout/workoutStore";
+import { ask } from "../offline/asks";
 import { cachedPrepared, cachePrepared, db, rememberedUser, setMeta, rememberUser } from "../offline/db";
 import { counts, inTurn, loadSession, saveSession, saveSet } from "../offline/queue";
 import { syncer } from "../offline/sync";
 import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
 import { ApiErrorClass, ME_KEY, setQueryClient } from "./client";
+import { planQueue } from "./planQueues";
 import {
   deleteAccount,
   deletePlan,
@@ -94,7 +96,7 @@ async function workoutWithPain() {
   state = reduce(state, { type: "SET_PAIN", setId: "set-1", value: 4 }, T0 + 40_000);
   await saveSession(state);
   await saveSet("s-1", state.sets["set-1"]!);
-  await cachePrepared("plan-1", "w-a", preparedWithPain());
+  await cachePrepared("plan-1", "w-a", preparedWithPain(), await ask());
 }
 
 /** Every value stored in IndexedDB, as text. */
@@ -115,6 +117,18 @@ test("without signal, the app still knows who is signed in, but keeps no token",
   stubFetch({ "GET /api/v1/auth/me": offline });
   const me = await later.fetchQuery(meQuery);
   expect(me).toMatchObject({ id: fakeMe.id, email: fakeMe.email, csrf_token: "" });
+});
+
+test("opened without signal, then someone else is signed in: nothing asked before is shown", async () => {
+  stubFetch({ "GET /api/v1/auth/me": offline });
+  await client.fetchQuery(meQuery);
+  client.setQueryData(["progress", "trained"], ["of the one before"]);
+  planQueue(client, "plan-1", () => "of the one before");
+
+  stubFetch({ "GET /api/v1/auth/me": () => json({ ...fakeMe, id: "someone-else" }) });
+  await client.fetchQuery({ ...meQuery, staleTime: 0 });
+  expect(client.getQueryData(["progress", "trained"])).toBeUndefined();
+  expect(planQueue(client, "plan-1", () => "new")).toBe("new");
 });
 
 test("another user signing in on this device clears the previous user's data", async () => {
@@ -239,6 +253,22 @@ test("withdrawing health consent removes pain scores from this device", async ()
   expect(client.getQueryData(exerciseProgressQuery("barbell_squat").queryKey)).toBeUndefined();
 });
 
+test.each(["no answer", "a server error"])(
+  "withdrawn consent is known here at once, also with %s to who is signed in",
+  async (how) => {
+    client.setQueryData(ME_KEY, { ...fakeMe, health_consent: true });
+    await rememberUser({ ...fakeMe, health_consent: true });
+    stubFetch({
+      "DELETE /api/v1/me/consent/health": () => new Response(null, { status: 204 }),
+      "GET /api/v1/auth/me": how === "no answer" ? offline : () => json({}, 503),
+    });
+
+    await withdrawHealthConsent().catch(() => undefined);
+    expect((await rememberedUser())?.health_consent).toBe(false);
+    expect(client.getQueryData(ME_KEY)).toMatchObject({ health_consent: false });
+  },
+);
+
 test("deleting the account clears everything this device holds", async () => {
   client.setQueryData(ME_KEY, fakeMe);
   await workoutWithPain();
@@ -266,7 +296,7 @@ test("a workout finished offline, with no set waiting, still asks before signing
 
 test("offline with nothing waiting, signing out still signs this device out", async () => {
   client.setQueryData(ME_KEY, fakeMe);
-  await cachePrepared("plan-1", "w-a", benchWorkout());
+  await cachePrepared("plan-1", "w-a", benchWorkout(), await ask());
   stubFetch({ "POST /api/v1/auth/logout": offline });
 
   await signOut();
@@ -276,7 +306,7 @@ test("offline with nothing waiting, signing out still signs this device out", as
 
 test("a server error on sign-out is reported, and this device is still cleared", async () => {
   client.setQueryData(ME_KEY, fakeMe);
-  await cachePrepared("plan-1", "w-a", benchWorkout());
+  await cachePrepared("plan-1", "w-a", benchWorkout(), await ask());
   stubFetch({
     "POST /api/v1/auth/logout": () =>
       new Response(JSON.stringify({ error: { code: "internal", detail: "boom" } }), {
@@ -352,7 +382,7 @@ const aMoment = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 test("a save just behind the user's delete is neither stored nor counted, and not called unsaved", async () => {
   await rememberUser(fakeMe);
-  await cachePrepared("plan-1", "w-a", benchWorkout());
+  await cachePrepared("plan-1", "w-a", benchWorkout(), await ask());
   let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
@@ -435,7 +465,7 @@ test("a save still waiting when the user signs out is dropped without a word", a
 
 test("a deleted workout no longer counts in the kept prepared workouts", async () => {
   await rememberUser(fakeMe);
-  await cachePrepared("plan-1", "w-a", benchWorkout());
+  await cachePrepared("plan-1", "w-a", benchWorkout(), await ask());
   let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);

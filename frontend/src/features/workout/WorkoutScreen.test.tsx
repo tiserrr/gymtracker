@@ -6,13 +6,13 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 
 import { App } from "../../App";
-import { getQueryClient, ME_KEY, setQueryClient } from "../../api/client";
+import { fetchMe, getQueryClient, ME_KEY, setQueryClient } from "../../api/client";
 import { play } from "../../lib/sound/player";
 import { createAppRouter } from "../../router";
 import { userDeleted } from "../../test/deletes";
 import { fakeMe, json, stubFetch } from "../../test/render";
 import { benchWorkout, prepared, preparedItem, substitute } from "../../test/workoutFixtures";
-import { db } from "../../offline/db";
+import { clearOfflineData, db } from "../../offline/db";
 import { inTurn, loadSession } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
 import { findResumable, loadWorkout, startWorkout } from "./workoutStore";
@@ -50,9 +50,9 @@ async function openWorkout(
     "GET /api/v1/today": noPlan,
     "POST /api/v1/sync": () => json({ accepted_ids: [], rejected: [] }),
   });
-  await startWorkout(SESSION, "plan-1", workout);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   setQueryClient(queryClient);
+  await startWorkout(SESSION, "plan-1", workout);
   const router = createAppRouter(queryClient, history);
   const view = render(<App router={router} queryClient={queryClient} />);
   await screen.findByRole("heading", { level: 1, name: first });
@@ -114,12 +114,107 @@ test.each([
     "GET /api/v1/progress/board": noPlan,
     "GET /api/v1/progress/overview": noPlan,
   });
+  await act(() => syncer.syncNow()); // what opening it asked has been answered
   act(() => getQueryClient().setQueryData(ME_KEY, me)); // say, asked as the tab got the focus
 
   await waitFor(() => expect(router.state.location.pathname).toBe(path));
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Set done" })).not.toBeInTheDocument(),
   );
+});
+
+test("someone else is found to be signed in: the open workout leaves the screen", async () => {
+  const { router } = await openWorkout();
+  await act(() => syncer.syncNow());
+  await act(() => fetchMe());
+  stubFetch({
+    "GET /api/v1/auth/me": () => json({ ...fakeMe, id: "00000000-0000-4000-8000-000000000002" }),
+    "GET /api/v1/today": noPlan,
+    "GET /api/v1/progress/board": noPlan,
+  });
+  await act(() => fetchMe());
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+});
+
+const SIGNED_OUT = () => json({ error: { code: "no" } }, 401);
+
+test("signed out in another tab: the next tap finds out, and the workout leaves the screen", async () => {
+  const { router } = await openWorkout();
+  stubFetch({
+    "GET /api/v1/auth/me": SIGNED_OUT,
+    "GET /api/v1/auth/providers": () => json({ google: false, demo: false }),
+  });
+  await clearOfflineData();
+  fireEvent.click(screen.getByRole("button", { name: "Set done" }));
+
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
+});
+
+describe("someone signs in on the page someone else used", () => {
+  const demo = { ...fakeMe, id: "00000000-0000-4000-8000-000000000002", is_demo: true };
+  const never = () => new Promise<Response>(() => {});
+
+  /** Today, seen by A with a workout to resume; from then on Today gets no answer. */
+  async function todayOfA() {
+    const { router } = await openWorkout();
+    stubFetch({
+      "GET /api/v1/auth/me": () => json(fakeMe),
+      "GET /api/v1/today": async () => json({ ...(await noPlan().json()), active_session_id: SESSION }),
+      "GET /api/v1/progress/board": never,
+      [`GET /api/v1/sessions/${SESSION}`]: () => json({ status: "active" }),
+    });
+    await act(() => router.navigate({ to: "/" }));
+    await screen.findByRole("button", { name: "Resume" });
+    getQueryClient().setQueryData(["progress", "trained"], ["of A"]);
+    stubFetch({
+      "GET /api/v1/auth/me": SIGNED_OUT,
+      "GET /api/v1/auth/providers": () => json({ google: false, demo: true }),
+      "POST /api/v1/demo": () => json(demo),
+      "POST /api/v1/sync": () => json({ accepted_ids: [], rejected: [] }),
+      "GET /api/v1/today": never,
+      "GET /api/v1/progress/board": never,
+      [`GET /api/v1/sessions/${SESSION}`]: SIGNED_OUT,
+    });
+    return router;
+  }
+
+  test("the demo is shown nothing of theirs", async () => {
+    const router = await todayOfA();
+    await clearOfflineData(); // signed out in another tab
+    act(() => getQueryClient().setQueryData(ME_KEY, null));
+    await act(() => router.navigate({ to: "/sign-in" }));
+    await userEvent.click(await screen.findByRole("button", { name: /demo/i }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    await screen.findAllByRole("navigation");
+    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+    expect(getQueryClient().getQueryData(["progress", "trained"])).toBeUndefined();
+  });
+
+  test("this tab learns of it on Today: what it showed goes", async () => {
+    await todayOfA();
+    await clearOfflineData();
+    stubFetch({
+      "GET /api/v1/auth/me": () => json(demo),
+      "GET /api/v1/today": never,
+      "GET /api/v1/progress/board": never,
+    });
+    await act(() => fetchMe());
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument(),
+    );
+  });
+
+  test("the same person again: Today stays as it is", async () => {
+    await todayOfA();
+    stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe) });
+    act(() => getQueryClient().setQueryData(ME_KEY, null));
+    await act(() => fetchMe());
+
+    expect(screen.getByRole("button", { name: "Resume" })).toBeVisible();
+    expect(getQueryClient().getQueryData(["progress", "trained"])).toEqual(["of A"]);
+  });
 });
 
 test("Enter on the desktop is Set done", async () => {

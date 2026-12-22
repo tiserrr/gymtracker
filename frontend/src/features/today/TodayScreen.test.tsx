@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 
 import { ME_KEY } from "../../api/client";
 import type { Today } from "../../api/queries";
+import { ask } from "../../offline/asks";
 import { allPrepared, cachedPrepared, cachePrepared, keepOnlyPrepared, rememberUser, setMeta } from "../../offline/db";
 import { userDate } from "../../offline/today";
 import { fakeMe, json, onItsWay, renderScreen, stubFetch } from "../../test/render";
@@ -259,8 +260,8 @@ test("prepares every workout of the plan ahead, for starting without signal", as
 });
 
 test("workouts no longer in the plan are dropped from the phone", async () => {
-  await cachePrepared(PLAN_ID, "w-gone", benchOnly);
-  await cachePrepared("another-plan", "w-a", benchOnly);
+  await cachePrepared(PLAN_ID, "w-gone", benchOnly, await ask());
+  await cachePrepared("another-plan", "w-a", benchOnly, await ask());
   renderToday(answer({ week: [dayA("open"), dayB("open"), dayC], next: toFriday }));
 
   await vi.waitFor(async () => {
@@ -287,7 +288,7 @@ function renderOffline() {
 
 test("on a later day without signal: choose a workout, and it starts", async () => {
   const user = userEvent.setup();
-  for (const id of ["w-a", "w-b", "w-c"]) await cachePrepared(PLAN_ID, id, benchOnly);
+  for (const id of ["w-a", "w-b", "w-c"]) await cachePrepared(PLAN_ID, id, benchOnly, await ask());
   await setMeta("today", { date: userDate(Date.now() - 24 * 3_600_000), today: wednesday });
   const { router } = renderOffline();
 

@@ -36,7 +36,7 @@ import {
   WorkoutDeleted,
   writeMark,
 } from "./marks";
-import { belongsTo, ownerOf } from "./owner";
+import { belongsTo, onlyIfOf } from "./owner";
 import { changeHeld, heldFor } from "./unsaved";
 import { readSet, readWorkout } from "./upgrade";
 
@@ -97,14 +97,26 @@ const saving = (database: OfflineDB) =>
   database.transaction(["sessions", "sets", "meta"], "readwrite");
 type Saving = ReturnType<typeof saving>;
 
-/** Who is signed in, read in the transaction that writes: another tab may change it any moment. */
 const userIn = async (tx: Saving) =>
   ((await tx.objectStore("meta").get("me")) as Me | undefined)?.id;
 
 /** Those of who is signed in (owner.ts). Read before that is asked: never the next person's. */
-async function theirs<T extends SessionRecord | SetRecord>(records: T[]): Promise<T[]> {
+async function theirs(records: SessionRecord[]): Promise<SessionRecord[]> {
   const user = (await rememberedUser())?.id;
-  return records.filter((record) => belongsTo(ownerOf(record), user));
+  return records.filter((record) => belongsTo(record.state.owner, user));
+}
+
+/** What the server does not have of who is signed in, refused or not. A set goes by its workout. */
+async function unsent(): Promise<{ sessions: SessionRecord[]; sets: SetRecord[] }> {
+  const database = await db();
+  // The sets first: the workout of each is then there to be found.
+  const sets = await database.getAllFromIndex("sets", "synced", 0);
+  const sessions = await theirs(await database.getAll("sessions"));
+  const ids = new Set(sessions.map(({ id }) => id));
+  return {
+    sessions: sessions.filter((r) => r.synced === 0),
+    sets: sets.filter((r) => ids.has(r.sessionId)),
+  };
 }
 
 /** Write the workout's state, without its sets; returns why it had left this device, if it had. */
@@ -144,7 +156,6 @@ async function putSet(
   tx: Saving,
   sessionId: string,
   set: LoggedSet,
-  owner: string | undefined,
 ): Promise<void> {
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, set.id);
@@ -153,7 +164,7 @@ async function putSet(
   if (old?.set.updatedAt === set.updatedAt && old.sessionId === session) return;
   await tx
     .objectStore("sets")
-    .put({ id, sessionId: session, owner, set: { ...set, id }, ...keepStatus(old, false) });
+    .put({ id, sessionId: session, set: { ...set, id }, ...keepStatus(old, false) });
 }
 
 /** Run `write` in one transaction: all of it is stored, or none and this throws. */
@@ -185,11 +196,11 @@ export function saveWorkout(
   reopens: boolean,
 ): Promise<void> {
   return save(async (tx) => {
-    if (!belongsTo(after.owner, await userIn(tx))) throw new ClearedMeanwhile();
+    await onlyIfOf(after.owner, tx.objectStore("meta"));
     const mark = await putSession(tx, after, reopens);
     const all = from === null || mark === "sent";
     for (const set of all ? Object.values(after.sets) : changedSets(from, after)) {
-      await putSet(tx, after.sessionId, set, after.owner);
+      await putSet(tx, after.sessionId, set);
     }
   });
 }
@@ -199,7 +210,7 @@ export function saveWorkout(
 export const saveSession = (state: WorkoutState): Promise<void> =>
   save(async (tx) => void (await putSession(tx, { ...state, owner: await userIn(tx) }, false)));
 export const saveSet = (sessionId: string, set: LoggedSet): Promise<void> =>
-  save(async (tx) => putSet(tx, sessionId, set, await userIn(tx)));
+  save((tx) => putSet(tx, sessionId, set));
 
 /**
  * Save a workout that only reads as finished (an older version's "all done", `settleLoaded`) as
@@ -232,15 +243,15 @@ export async function saveFetched(since: number, state: WorkoutState): Promise<v
   const database = await db();
   if (since !== clearings()) throw new ClearedMeanwhile();
   const tx = saving(database);
-  const { sessionId, owner } = state;
-  if (!belongsTo(owner, await userIn(tx))) throw new ClearedMeanwhile();
+  const { sessionId } = state;
+  await onlyIfOf(state.owner, tx.objectStore("meta"));
   const mark = await readMark(tx.objectStore("meta"), sessionId);
   if (!byUser(mark) && !(await tx.objectStore("sessions").get(sessionId))) {
     const status = { synced: 1, failed: null, renamed: false } as const;
     if (mark) await clearMark(tx.objectStore("meta"), sessionId);
     await tx.objectStore("sessions").put({ id: sessionId, state: withoutSets(state), ...status });
     for (const set of Object.values(state.sets)) {
-      await tx.objectStore("sets").put({ id: set.id, sessionId, owner, set, ...status });
+      await tx.objectStore("sets").put({ id: set.id, sessionId, set, ...status });
     }
   }
   await tx.done;
@@ -249,17 +260,13 @@ export async function saveFetched(since: number, state: WorkoutState): Promise<v
 
 /** Everything the server does not have yet, oldest first; refused items are left out. */
 export async function pending(): Promise<{ sessions: SessionRecord[]; sets: SetRecord[] }> {
-  const database = await db();
-  const [sessions, sets] = await Promise.all([
-    database.getAllFromIndex("sessions", "synced", 0),
-    database.getAllFromIndex("sets", "synced", 0),
-  ]);
+  const { sessions, sets } = await unsent();
   return {
-    sessions: (await theirs(sessions))
+    sessions: sessions
       .filter((r) => r.failed === null)
       .map((r) => ({ ...r, state: readWorkout(r.state) }))
       .sort((a, b) => (a.state.startedAt ?? 0) - (b.state.startedAt ?? 0)),
-    sets: (await theirs(sets))
+    sets: sets
       .filter((r) => r.failed === null)
       .map((r) => ({ ...r, set: readSet(r.set) }))
       .sort((a, b) => a.set.completedAt - b.set.completedAt || a.id.localeCompare(b.id)),
@@ -268,13 +275,10 @@ export async function pending(): Promise<{ sessions: SessionRecord[]; sets: SetR
 
 /** How many items wait to be sent (deletes too), and how many the server refused for good. */
 export async function counts(): Promise<{ pending: number; failed: number }> {
-  const database = await db();
-  const unsent = await theirs([
-    ...(await database.getAllFromIndex("sessions", "synced", 0)),
-    ...(await database.getAllFromIndex("sets", "synced", 0)),
-  ]);
-  const failed = unsent.filter((r) => r.failed !== null).length;
-  return { pending: unsent.length - failed + (await countDeletes()), failed };
+  const { sessions, sets } = await unsent();
+  const all = [...sessions, ...sets];
+  const failed = all.filter((r) => r.failed !== null).length;
+  return { pending: all.length - failed + (await countDeletes()), failed };
 }
 
 /** A kept workout with its sets, read as this version reads them (offline/upgrade.ts). */
@@ -494,7 +498,8 @@ function withoutPain<T>(value: T): T {
 /**
  * Health consent withdrawn: no pain score stays on this device (spec §11), neither in logged
  * sets nor in last time's sets inside prepared workouts. Cached prepared workouts are dropped
- * (Today prepares them again); stored workouts keep theirs, with pain removed.
+ * (Today prepares them again); stored workouts keep theirs, with pain removed. The remembered user
+ * no longer consents, whether or not the server can be asked now.
  */
 export function dropAllHealthData(): Promise<void> {
   deviceCleared(); // a prepared workout still on its way may carry pain: it is not kept
@@ -514,6 +519,8 @@ async function dropPain(): Promise<void> {
   for await (const cursor of tx.objectStore("meta").iterate(ALL_MARKS())) {
     await cursor.update(withoutPain(cursor.value));
   }
+  const me = (await tx.objectStore("meta").get("me")) as Me | undefined;
+  if (me) await tx.objectStore("meta").put({ ...me, health_consent: false }, "me");
   await tx.objectStore("prepared").clear();
   await tx.done;
   changed();
@@ -530,9 +537,7 @@ export interface Unsynced {
 }
 
 export async function unsynced(): Promise<Unsynced> {
-  const database = await db();
-  const sessions = await theirs(await database.getAllFromIndex("sessions", "synced", 0));
-  const sets = await theirs(await database.getAllFromIndex("sets", "synced", 0));
+  const { sessions, sets } = await unsent();
   const unsaved = heldFor((await rememberedUser())?.id).filter((held) => held.failed);
   return {
     sets: sets.length,
