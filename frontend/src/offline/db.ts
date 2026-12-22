@@ -4,7 +4,8 @@
 //             the finished workouts its answer cannot count yet (see "Folding" below)
 //   sessions  by id: a workout's state (reducer state without its sets) plus its sync status
 //   sets      by id: each logged set plus its sync status; indexes `synced` and `sessionId`
-//   meta      key-value: the signed-in user (no tokens), renamed ids, and the last answers of
+//   meta      key-value: the signed-in user (no tokens), renamed ids, why a workout left
+//             this device (`left:<id>`, so an open screen saves it right), and the last answers of
 //             Today and its board with the finished workouts they cannot count (offline/today.ts)
 //
 // `synced` is 0 or 1 rather than a boolean because IndexedDB cannot index booleans. An item the

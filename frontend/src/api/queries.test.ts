@@ -4,7 +4,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { createWorkout, reduce } from "../features/workout/workoutMachine";
 import { saveChange } from "../features/workout/workoutStore";
 import { cachedPrepared, cachePrepared, db, rememberedUser, setMeta, rememberUser } from "../offline/db";
-import { counts, loadSession, saveSession, saveSet } from "../offline/queue";
+import { counts, inTurn, loadSession, saveSession, saveSet } from "../offline/queue";
 import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
 import { ApiErrorClass, ME_KEY, setQueryClient } from "./client";
@@ -323,6 +323,29 @@ test("a workout the user deletes goes with a set logged while the server is aske
 
   expect(await loadSession("s-1")).toBeNull();
   expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("a set saved just as the user's delete ends leaves nothing behind", async () => {
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  await saveChange(null, state);
+  stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "POST /api/v1/sync": () => json({ accepted_ids: ["s-1"], rejected: [] }),
+    "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
+  });
+
+  // The delete reaches this phone's storage behind another job, and the save behind the delete.
+  let go!: () => void;
+  const busy = inTurn(() => new Promise<void>((resolve) => (go = resolve)));
+  const deleting = deleteSession("s-1");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const saving = saveChange(state, reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000));
+  go();
+  await Promise.all([busy, deleting, saving]);
+
+  expect(await (await db()).getAllKeys("sessions")).toEqual([]);
+  expect(await (await db()).getAllKeys("sets")).toEqual([]);
 });
 
 test("a deleted workout no longer counts in the kept prepared workouts", async () => {

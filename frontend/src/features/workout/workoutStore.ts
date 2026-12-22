@@ -19,6 +19,7 @@ import {
   saveFetched,
   saveSession,
   saveSet,
+  saveUpgraded,
   sessionSent,
 } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
@@ -52,11 +53,17 @@ type SetOut = components["schemas"]["SetOut"];
  * Save a change: the workout's state, and each set that changed (all of them when `before` is
  * null), after the saves before it. A finished workout (or one reopened) is then folded into
  * the kept prepared workouts, Today and its board.
+ *
+ * The screen may outlive the phone's copy. Let go of once sent: every set is saved again, or a
+ * reload would show the earlier ones as still to do (the server ignores those it has). Deleted by
+ * the user: nothing is saved.
  */
 export function saveChange(before: WorkoutState | null, after: WorkoutState): Promise<void> {
-  const sets = before ? changedSets(before, after) : Object.values(after.sets);
   const saved = inTurn(async () => {
-    await saveSession(after, before?.status === "finished");
+    const left = await saveSession(after, before?.status === "finished");
+    if (left === "deleted") return;
+    const all = before === null || left === "sent";
+    const sets = all ? Object.values(after.sets) : changedSets(before, after);
     for (const set of sets) await saveSet(after.sessionId, set);
     // The workout is saved; a cache that could not be updated is not a failed save.
     await foldIntoCache(before, after).catch(() => undefined);
@@ -187,15 +194,15 @@ async function serverStatus(sessionId: string): Promise<ServerStatus> {
  * The unfinished workout Today offers to resume, if any. Tidies up on the way: a finished
  * workout the server has is forgotten here, and so is an unfinished one the server says was
  * finished or deleted, once nothing of it is left to send (asked again as it is forgotten: a set
- * may be logged while the server answers). A finished one still to send is
- * saved again, so one that only reads as finished (an older version's "all done") is sent.
+ * may be logged while the server answers). One that only reads as finished (an older version's
+ * "all done") is saved so, to be sent.
  */
 export async function findResumable(): Promise<string | null> {
   await upgradeToday();
   const local = await listWorkouts();
   for (const { state, unsynced } of local) {
     if (state.status !== "finished") continue;
-    if (unsynced) await saveSession(state);
+    if (unsynced) await saveUpgraded(state.sessionId);
     else await forgetIfSent(state.sessionId);
   }
   const active = local

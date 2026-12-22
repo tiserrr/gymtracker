@@ -416,6 +416,25 @@ test("a set logged while Today hears the workout was finished elsewhere is sent,
   expect(await (await db()).count("sets")).toBe(0);
 });
 
+test("a workout let go of with its screen open: the next set is sent, and none twice", async () => {
+  setQueryClient(new QueryClient());
+  const server = fakeServer();
+  const syncer = syncerFor(server);
+  const state = workout(1);
+  await queueWorkout(state);
+  await syncer.syncNow();
+  stubFetch({ "GET /api/v1/sessions/s-1": () => json({ id: "s-1", status: "finished" }) });
+  await findResumable();
+
+  await saveChange(state, reduce(state, { type: "SET_DONE", setId: "set-2" }, T0 + 60_000));
+  expect(Object.keys((await loadSession("s-1"))!.sets)).toEqual(["set-1", "set-2"]);
+
+  expect(await syncer.syncNow()).toEqual({ reached: true, pending: 0, failed: 0 });
+  expect([...server.sets.keys()]).toEqual(["set-1", "set-2"]);
+  await findResumable(); // everything is on the server: let go of again
+  expect(await loadSession("s-1")).toBeNull();
+});
+
 // ---- Fixing and removing logged sets (plan 2 Task 4)
 
 test("a removed set is sent once, with deleted: true", async () => {

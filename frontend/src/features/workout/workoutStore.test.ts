@@ -6,9 +6,12 @@ import {
   counts,
   dropAllHealthData,
   forgetIfSent,
+  forgetSession,
   loadSession,
   onQueueChange,
   pending,
+  renameSession,
+  renameSet,
   saveSession,
   settleSession,
 } from "../../offline/queue";
@@ -244,29 +247,29 @@ describe("which unfinished workout Today offers to resume", () => {
   });
 });
 
-describe("a set logged while a workout is let go of", () => {
-  const second = (state: WorkoutState) =>
-    reduce(state, { type: "SET_DONE", setId: "set-2" }, T0 + 120_000);
+const second = (state: WorkoutState) =>
+  reduce(state, { type: "SET_DONE", setId: "set-2" }, T0 + 120_000);
 
-  /** A workout with one set, all of it on the server. */
-  async function sentWorkout(sessionId = SESSION): Promise<WorkoutState> {
-    let state = reduce(begun(sessionId), { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
-    state = reduce(state, { type: "REST_SKIP" }, T0 + 60_000);
-    await saveChange(null, state);
-    await markAllSynced();
-    return state;
-  }
+/** A workout with one set, all of it on the server. */
+async function sentWorkout(): Promise<WorkoutState> {
+  let state = reduce(begun(), { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
+  state = reduce(state, { type: "REST_SKIP" }, T0 + 60_000);
+  await saveChange(null, state);
+  await markAllSynced();
+  return state;
+}
 
-  /** Runs `job` once, at the next change to the queue. */
-  function atNextChange(job: () => Promise<unknown>): Promise<unknown> {
-    return new Promise((resolve, reject) => {
-      const stop = onQueueChange(() => {
-        stop();
-        job().then(resolve, reject);
-      });
+/** Runs `job` once, at the next change to the queue. */
+function atNextChange(job: () => Promise<unknown>): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const stop = onQueueChange(() => {
+      stop();
+      job().then(resolve, reject);
     });
-  }
+  });
+}
 
+describe("a set logged while a workout is let go of", () => {
   test("while the server is slow to say it was finished elsewhere: kept, to be sent", async () => {
     const state = await sentWorkout();
     const late = onItsWay({ id: SESSION, status: "finished" });
@@ -316,12 +319,122 @@ describe("a set logged while a workout is let go of", () => {
     expect((await pending()).sets.map((r) => r.id)).toEqual(["set-2"]);
   });
 
-  test("just after it: the set is stored with its workout, to be sent", async () => {
+  test("just after it: the set is stored with its workout and the sets before it", async () => {
     const state = await sentWorkout();
     await Promise.all([forgetIfSent(SESSION), saveChange(state, second(state))]);
 
-    expect((await loadSession(SESSION))?.sets).toHaveProperty("set-2");
-    expect((await pending()).sets.map((r) => r.id)).toEqual(["set-2"]);
+    expect(Object.keys((await loadSession(SESSION))?.sets ?? {})).toEqual(["set-1", "set-2"]);
+    expect((await pending()).sets.map((r) => r.id)).toContain("set-2");
+  });
+});
+
+describe("a workout let go of while its screen is open", () => {
+  /** Finished on a tablet, with nothing unsent here: Today lets go of it. */
+  async function letGo() {
+    stubFetch({
+      [`GET /api/v1/sessions/${SESSION}`]: () => json({ id: SESSION, status: "finished" }),
+    });
+    expect(await findResumable()).toBeNull();
+    expect(await loadSession(SESSION)).toBeNull();
+  }
+
+  test("the next set brings back every set, so a reload shows none as still to do", async () => {
+    const state = await sentWorkout();
+    await letGo();
+    const after = second(state);
+    await saveChange(state, after);
+
+    expect((await loadWorkout(SESSION)).sets).toEqual(after.sets);
+  });
+
+  test("a weight changed alone brings them back too", async () => {
+    const state = await sentWorkout();
+    await letGo();
+    await saveChange(state, reduce(state, { type: "ADJUST", field: "reps", value: 3 }, T0 + 90_000));
+
+    expect((await loadWorkout(SESSION)).sets).toEqual(state.sets);
+  });
+
+  test("a set given a new id by the sync comes back under that id, not as a second one", async () => {
+    const state = await sentWorkout();
+    await renameSet("set-1", "set-1b"); // the screen still says "set-1"
+    await markAllSynced();
+    await letGo();
+    await saveChange(state, second(state));
+
+    expect(Object.keys((await loadWorkout(SESSION)).sets).sort()).toEqual(["set-1b", "set-2"]);
+  });
+
+  test("once the user deleted it, a late save does not bring it back", async () => {
+    const state = await sentWorkout();
+    await forgetSession(SESSION);
+    await forgetIfSent(SESSION); // Today had listed it before, and tidies up after
+    await saveChange(state, second(state));
+
+    expect(await loadSession(SESSION)).toBeNull();
+    expect(await counts()).toEqual({ pending: 0, failed: 0 });
+  });
+
+  test("nor under the id it had before the sync gave it a new one", async () => {
+    const state = await sentWorkout();
+    await renameSession(SESSION, "s-new");
+    await forgetSession("s-new");
+    await saveChange(state, second(state)); // the screen still says SESSION
+
+    expect(await (await db()).count("sessions")).toBe(0);
+    expect(await (await db()).count("sets")).toBe(0);
+  });
+
+  test("once the device was cleared, the sets before do not come back", async () => {
+    const state = await sentWorkout();
+    await clearOfflineData(); // say, another person signed in
+    await saveChange(state, second(state));
+
+    expect(await (await db()).getAllKeys("sets")).toEqual(["set-2"]);
+  });
+});
+
+describe("a finished workout still to send, while Today lets go of those before it", () => {
+  /**
+   * Two finished and sent, then one finished and unsent. `job` is asked for as the first is let
+   * go of, so it is done before the second is, and before the unsent one's turn comes.
+   */
+  async function during(job: (unsent: WorkoutState) => Promise<unknown>) {
+    const finish = (sessionId: string, setId: string) =>
+      reduce(
+        reduce(begun(sessionId), { type: "SET_DONE", setId }, T0 + 30_000),
+        { type: "FINISH" },
+        T0 + 60_000,
+      );
+    await saveChange(null, finish("s-1", "set-1"));
+    await saveChange(null, finish("s-2", "set-2"));
+    await markAllSynced();
+    const unsent = finish("s-3", "set-3");
+    await saveChange(null, unsent);
+    stubFetch({ "GET /api/v1/sessions/s-3": offline });
+    const done = atNextChange(() => job(unsent));
+    await findResumable();
+    await done;
+  }
+
+  test("reopened: it stays reopened, with the set added", async () => {
+    let reopened!: WorkoutState;
+    await during((unsent) => {
+      reopened = reduce(unsent, { type: "ADD_SET", setKey: "extra" }, T0 + 90_000);
+      return saveChange(unsent, reopened);
+    });
+    expect(reopened.status).toBe("active");
+    expect(await loadSession("s-3")).toEqual(reopened);
+  });
+
+  test("deleted by the user: it does not come back", async () => {
+    await during(() => forgetSession("s-3"));
+    expect(await loadSession("s-3")).toBeNull();
+  });
+
+  test("the device cleared: it does not come back", async () => {
+    await during(() => clearOfflineData());
+    expect(await (await db()).count("sessions")).toBe(0);
   });
 });
 

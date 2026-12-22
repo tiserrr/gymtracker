@@ -48,6 +48,10 @@ export function inTurn<T>(job: () => Promise<T>): Promise<T> {
 
 const aliasKey = (id: string) => `renamed:${id}`;
 
+/** Why a workout is no longer on this device: the server has it, or the user deleted it. */
+type Left = "sent" | "deleted";
+const leftKey = (id: string) => `left:${id}`;
+
 type MetaStore = { get(key: string): Promise<unknown> };
 
 async function currentId(meta: MetaStore, id: string): Promise<string> {
@@ -74,12 +78,15 @@ const finishedThere = (record: SessionRecord): boolean =>
 
 /**
  * Save the workout's state (not its sets: see `saveSet`). `reopens`: this change reopens it after
- * it was finished here.
+ * it was finished here. Returns why the workout had left this device, null if it had not (or that
+ * is not known). One the user deleted is not saved.
  */
-export async function saveSession(state: WorkoutState, reopens = false): Promise<void> {
+export async function saveSession(state: WorkoutState, reopens = false): Promise<Left | null> {
   const tx = (await db()).transaction(["sessions", "meta"], "readwrite");
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, state.sessionId);
+  const left = ((await meta.get(leftKey(id))) as Left | undefined) ?? null;
+  if (left === "deleted") return left;
   const lastSetId = state.lastSetId && (await currentId(meta, state.lastSetId));
   const restSetId = state.restSetId && (await currentId(meta, state.restSetId));
   const rewardedSetId = state.rewardedSetId && (await currentId(meta, state.rewardedSetId));
@@ -98,6 +105,29 @@ export async function saveSession(state: WorkoutState, reopens = false): Promise
     ...keepStatus(old, same),
     finishedThere: old ? finishedThere(old) : false,
     reopened: state.status === "active" && (reopens || old?.reopened === true),
+  });
+  await tx.done;
+  changed();
+  return old ? null : left;
+}
+
+/**
+ * Save a workout that only reads as finished (an older version's "all done", `settleLoaded`) as
+ * finished, to be sent. It is read again here: since the caller listed it, the user may have
+ * changed or deleted it, and an old copy must not come back.
+ */
+export async function saveUpgraded(sessionId: string): Promise<void> {
+  const tx = (await db()).transaction(["sessions", "sets"], "readwrite");
+  const record = await tx.objectStore("sessions").get(sessionId);
+  if (!record) return;
+  const state = joined(record, await tx.objectStore("sets").index("sessionId").getAll(sessionId));
+  if (state.sessionUpdatedAt === record.state.sessionUpdatedAt) return;
+  await tx.objectStore("sessions").put({
+    id: sessionId,
+    state: withoutSets(state),
+    ...keepStatus(record, false),
+    finishedThere: finishedThere(record),
+    reopened: false,
   });
   await tx.done;
   changed();
@@ -249,30 +279,41 @@ export async function currentSessionId(sessionId: string): Promise<string> {
 }
 
 /**
- * Drop a workout and its sets from this device, and the `renamed:` pointers to any of them:
- * nothing is left for an old id to point at. With `onlySent`, not if any of it is unsent. That is
- * read in the transaction that deletes, so nothing can be saved in between; it waits for nothing
- * but its own requests, or it would close early.
+ * Drop a workout and its sets from this device, and note why: its screen may still be open and
+ * save again (`saveSession`). "sent": not if any of it is unsent. That is read in the transaction
+ * that deletes, so nothing can be saved in between; it waits for nothing but its own requests, or
+ * it would close early.
  */
-async function drop(sessionId: string, onlySent: boolean): Promise<void> {
+async function drop(sessionId: string, why: Left): Promise<void> {
   const tx = (await db()).transaction(["sessions", "sets", "meta"], "readwrite");
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, sessionId);
   const session = await tx.objectStore("sessions").get(id);
   const sets = await tx.objectStore("sets").index("sessionId").getAll(id);
-  if (onlySent && (session?.synced === 0 || sets.some((s) => s.synced === 0))) return;
+  if (why === "sent" && (session?.synced === 0 || sets.some((s) => s.synced === 0))) return;
   await tx.objectStore("sessions").delete(id);
   for (const set of sets) await tx.objectStore("sets").delete(set.id);
-  const gone = new Set<unknown>([id, ...sets.map((s) => s.id)]);
-  for await (const cursor of meta.iterate(IDBKeyRange.bound("renamed:", "renamed:\uffff"))) {
-    if (gone.has(cursor.value)) await cursor.delete();
+  // Not here any more: what was noted when it left stands.
+  if (session || why === "deleted") await meta.put(why, leftKey(id));
+  // The `renamed:` pointers to a sent workout stay: saved again under an old id, it would be
+  // another workout. To a deleted one there is nothing left to point at.
+  if (why === "deleted") {
+    const gone = new Set<unknown>([id, ...sets.map((s) => s.id)]);
+    for await (const cursor of meta.iterate(IDBKeyRange.bound("renamed:", "renamed:\uffff"))) {
+      if (!gone.has(cursor.value)) continue;
+      if (cursor.value === id) await meta.put(why, leftKey(cursor.key.slice("renamed:".length)));
+      await cursor.delete();
+    }
   }
   await tx.done;
   changed();
 }
 
-/** The user deleted this workout: drop it, whatever of it was not sent. */
-export const forgetSession = (sessionId: string): Promise<void> => drop(sessionId, false);
+/**
+ * The user deleted this workout: drop it, whatever of it was not sent. Call it in turn (it does
+ * not wait for one itself), so that it never lands inside a save.
+ */
+export const forgetSession = (sessionId: string): Promise<void> => drop(sessionId, "deleted");
 
 /**
  * Tidy a workout away once the server has it, or deleted it. With anything unsent (waiting or
@@ -280,7 +321,7 @@ export const forgetSession = (sessionId: string): Promise<void> => drop(sessionI
  * as a change is saved in steps, the workout first and then its sets.
  */
 export const forgetIfSent = (sessionId: string): Promise<void> =>
-  inTurn(() => drop(sessionId, true));
+  inTurn(() => drop(sessionId, "sent"));
 
 const PAIN_KEYS = new Set(["pain", "max_pain", "last_max_pain"]);
 
