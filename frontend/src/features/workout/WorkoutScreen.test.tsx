@@ -29,7 +29,7 @@ vi.mock("../../offline/queue", async (importOriginal) => {
 const SESSION = "00000000-0000-4000-8000-00000000c001";
 
 const noPlan = () =>
-  json({ plan_id: null, workouts: [], week: [], next: null, done_this_week: 0, active_session_id: null });
+  json({ plan_id: null, workouts: [], week: [], next: null, done_this_week: 0, done_sessions: [], rotated_from: null, active_session_id: null });
 
 function themeColor() {
   return document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content;

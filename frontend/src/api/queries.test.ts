@@ -3,7 +3,7 @@ import { QueryClient } from "@tanstack/react-query";
 
 import { createWorkout, reduce } from "../features/workout/workoutMachine";
 import { saveChange } from "../features/workout/workoutStore";
-import { cachedPrepared, cachePrepared, db, rememberedUser, setMeta } from "../offline/db";
+import { cachedPrepared, cachePrepared, db, rememberedUser, setMeta, rememberUser } from "../offline/db";
 import { counts, loadSession, saveSession, saveSet } from "../offline/queue";
 import { fakeMe, json, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
@@ -134,6 +134,8 @@ test("without signal, Today answers with what it said earlier the same day", asy
     week: [],
     next: null,
     done_this_week: 2,
+    done_sessions: [],
+    rotated_from: null,
     active_session_id: null,
   };
   stubFetch({ "GET /api/v1/today": () => json(today) });
@@ -155,6 +157,8 @@ test("without signal, a Today answer kept by an older version still opens", asyn
     week: [],
     next: null,
     done_this_week: 0,
+    done_sessions: [],
+    rotated_from: null,
   });
 });
 
@@ -300,6 +304,7 @@ test("a deleted workout leaves this device too, so a later sync cannot bring it 
 });
 
 test("a deleted workout no longer counts in the kept prepared workouts", async () => {
+  await rememberUser(fakeMe);
   await cachePrepared("plan-1", "w-a", benchWorkout());
   let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
@@ -335,6 +340,8 @@ test("deleting a plan drops it from the cache and asks for today again", async (
     week: [],
     next: null,
     done_this_week: 0,
+    done_sessions: [],
+    rotated_from: null,
     active_session_id: null });
 
   await deletePlan("p-1");

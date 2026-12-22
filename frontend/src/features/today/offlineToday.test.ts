@@ -68,6 +68,8 @@ function today(parts: Partial<Today> = {}): Today {
     week: [day("A", 0, "done", "2026-12-14"), day("B", 2, "today"), day("C", 4, "upcoming")],
     next: { workout_id: "C", date: "2026-12-18" },
     done_this_week: 1,
+    done_sessions: [],
+    rotated_from: null,
     active_session_id: null,
     ...parts,
   };
@@ -174,7 +176,50 @@ describe("a workout finished on this phone since the answer", () => {
     expect(next(finished("C", noon(WEDNESDAY)), finished("B", noon("2026-12-15")))).toEqual([
       offer("A", "next_in_rotation"),
     ]);
-    expect(next(finished("gone", noon(WEDNESDAY)))).toEqual(kept.workouts);
+    // It has left the plan: the server starts again from the first.
+    expect(next(finished("gone", noon(WEDNESDAY)))).toEqual([offer("A", "next_in_rotation")]);
+  });
+
+  describe("a rotation goes on from the latest by start, as the server orders them", () => {
+    const week = ["A", "B", "C"].map((id) => day(id, null, "open"));
+    // The server counts B, done on another phone at noon on Tuesday, and offers C.
+    const r = { session_id: "0000-r", started_at: "2026-12-15T12:00:00Z" };
+    const kept = today({
+      workouts: [offer("C", "next_in_rotation")],
+      week,
+      next: null,
+      rotated_from: r,
+    });
+    const next = (f: FinishedToday, date = WEDNESDAY) => after(kept, [f], date).workouts[0]!.name;
+
+    test("one started before it changes nothing offered; one after it does", () => {
+      expect(next(finished("A", noon("2026-12-14")))).toBe("Day C");
+      expect(next(finished("A", noon(WEDNESDAY)))).toBe("Day B");
+    });
+
+    test("one of last week counts for the order too, not for this week", () => {
+      const monday = "2026-12-21";
+      const sunday = finished("A", noon("2026-12-20"));
+      expect(next(sunday, monday)).toBe("Day B");
+      expect(after(kept, [sunday], monday).done_this_week).toBe(kept.done_this_week);
+    });
+
+    test("started at the same moment: the higher id is the later one", () => {
+      const same = finished("A", noon("2026-12-15"));
+      expect(next({ ...same, sessionId: "0000-a" })).toBe("Day C");
+      expect(next({ ...same, sessionId: "0000-z" })).toBe("Day B");
+      const two = [
+        { ...finished("A", noon(WEDNESDAY)), sessionId: "0000-z" },
+        { ...finished("B", noon(WEDNESDAY)), sessionId: "0000-y" },
+      ];
+      expect(after(kept, two).workouts[0]!.name).toBe("Day B");
+    });
+  });
+
+  test("a weekday done again earlier keeps the later day the server gave", () => {
+    const kept = today({ week: [day("A", 0, "done", WEDNESDAY), day("B", 2, "today")] });
+    const done = after(kept, [finished("A", noon("2026-12-14"))]);
+    expect(done.week[0]!.done_on).toBe(WEDNESDAY);
   });
 
   test("on a later day it is marked in the list, and still nothing is offered", () => {

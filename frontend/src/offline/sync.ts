@@ -39,6 +39,7 @@ import {
   settleSession,
   settleSet,
 } from "./queue";
+import { renameFinished } from "./today";
 
 type Schemas = components["schemas"];
 export type SessionUpsert = Schemas["SessionUpsert"];
@@ -222,8 +223,10 @@ export function createSyncer(deps: SyncDeps) {
       const code = codes.get(id)?.[0] ?? null;
       if (accepted.has(id) && state.status === "finished") finishedAccepted = true;
       if (accepted.has(id)) await settleSession(id, state.sessionUpdatedAt, null);
-      else if (code === "id_conflict") await renameSession(id, deps.newId());
-      else if (code) await settleSession(id, state.sessionUpdatedAt, code);
+      else if (code === "id_conflict") {
+        const newId = deps.newId();
+        if (await renameSession(id, newId)) await renameFinished(id, newId);
+      } else if (code) await settleSession(id, state.sessionUpdatedAt, code);
     }
     for (const { id, set, sessionId } of batch.sets) {
       const got = codes.get(id) ?? [];

@@ -6,24 +6,28 @@
 // 2. Another device, or cleared storage: the session is read back from the server
 //    (GET /sessions/{id}), its workout prepared again, and the logged sets matched onto it.
 import { api, ApiErrorClass, getQueryClient, NETWORK_ERROR } from "../../api/client";
-import { prepareQuery } from "../../api/queries";
+import { askedFor, prepareQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { unknownAsk } from "../../offline/asks";
+import { clearings } from "../../offline/clearings";
 import { cachedPrepared, cachePrepared, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
 import {
   forgetSession,
   inTurn,
   listWorkouts,
   loadSession,
+  saveFetched,
   saveSession,
   saveSet,
   sessionSent,
 } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
 import {
-  finishedWorkout,
   finishedWorkouts,
   foldFinished,
   refreshShown,
+  unfold,
+  upgradeToday,
 } from "../../offline/today";
 import {
   blockSteps,
@@ -54,10 +58,8 @@ export function saveChange(before: WorkoutState | null, after: WorkoutState): Pr
   const saved = inTurn(async () => {
     await saveSession(after);
     for (const set of sets) await saveSet(after.sessionId, set);
-    if (after.status === "finished" || before?.status === "finished") {
-      // The workout is saved; a cache that could not be updated is not a failed save.
-      await foldIntoCache(after).catch(() => undefined);
-    }
+    // The workout is saved; a cache that could not be updated is not a failed save.
+    await foldIntoCache(before, after).catch(() => undefined);
   });
   // The badge says when saving on the phone failed.
   void saved.then(
@@ -85,13 +87,23 @@ const isNetworkError = (error: unknown) =>
   error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
 
 /**
- * Count this workout once in every kept answer that cannot count it yet, so the next workout
- * without signal starts from its marks and Today says the same. Runs when a workout finishes and
- * again when it is fixed; a reopened workout is taken out until it finishes again.
+ * Count a finished workout once in every kept answer that does not count it yet, so the next workout
+ * without signal starts from its marks and Today says the same. Runs when it finishes and again
+ * when it is fixed; a reopened workout is taken out until it finishes again. Saved as a whole
+ * (`before` null: opened, or moved here from an older version) it is counted only if the server
+ * has not got it: one it has is in the kept answers, or beside them since it was finished.
  */
-export async function foldIntoCache(state: WorkoutState): Promise<void> {
-  if (state.status !== "finished") return foldFinished(state.sessionId, null);
-  return foldFinished(state.sessionId, finishedWorkout(state, await sessionSent(state.sessionId)));
+export async function foldIntoCache(
+  before: WorkoutState | null,
+  after: WorkoutState,
+): Promise<void> {
+  if (after.status !== "finished") {
+    if (before?.status === "finished") await unfold(after.sessionId, "reopened");
+  } else if (before?.status === "finished") {
+    await foldFinished(after, "fixed");
+  } else if (before || !(await sessionSent(after.sessionId))) {
+    await foldFinished(after, "finished");
+  }
 }
 
 /**
@@ -107,10 +119,15 @@ export async function preparedWorkout(
     const client = getQueryClient();
     const query = prepareQuery(planId, workoutId);
     const answer = await client.fetchQuery(query);
-    const receivedAt = client.getQueryState(query.queryKey)?.dataUpdatedAt ?? Date.now();
     // In turn: a workout finished a moment ago is saved (and folded) before it is read.
     return await inTurn(async () =>
-      cachePrepared(planId, workoutId, answer, receivedAt, await finishedWorkouts()),
+      cachePrepared(
+        planId,
+        workoutId,
+        answer,
+        askedFor.get(answer) ?? unknownAsk(),
+        await finishedWorkouts(),
+      ),
     );
   } catch (error) {
     const kept = isNetworkError(error) ? await cachedPrepared(planId, workoutId) : null;
@@ -173,6 +190,7 @@ async function serverStatus(sessionId: string): Promise<ServerStatus> {
  * saved again, so one that only reads as finished (an older version's "all done") is sent.
  */
 export async function findResumable(): Promise<string | null> {
+  await upgradeToday();
   const local = await listWorkouts();
   for (const { state, unsynced } of local) {
     if (state.status !== "finished") continue;
@@ -182,12 +200,13 @@ export async function findResumable(): Promise<string | null> {
   const active = local
     .filter(({ state }) => state.status === "active")
     .sort((a, b) => (b.state.startedAt ?? 0) - (a.state.startedAt ?? 0));
-  for (const { state, unsynced } of active) {
+  for (const { state, unsynced, sent } of active) {
     const status = await serverStatus(state.sessionId);
     if (status === "active" || status === "unreachable") return state.sessionId;
     if (!unsynced) await forgetSession(state.sessionId);
-    // Never reached the server yet (started offline): still this device's to resume.
-    else if (status === "unknown") return state.sessionId;
+    // Never reached the server yet (started offline), or reopened here, which it has not heard
+    // yet: still this device's to resume.
+    else if (status === "unknown" || !sent) return state.sessionId;
   }
   return null;
 }
@@ -300,9 +319,13 @@ export function restoreSession(detail: SessionDetail, prepared: PreparedWorkout)
 export async function loadWorkout(sessionId: string): Promise<WorkoutState> {
   const local = await loadSession(sessionId);
   if (local) return local;
+  const since = clearings();
   const detail = await api<SessionDetail>(`/api/v1/sessions/${sessionId}`);
   if (!detail.plan_id) throw new Error("session without a plan cannot be resumed");
-  return restoreSession(detail, await preparedWorkout(detail.plan_id, detail.workout_id));
+  const state = restoreSession(detail, await preparedWorkout(detail.plan_id, detail.workout_id));
+  // The server has it as it is: nothing to send, and nothing to count again.
+  if (state.status === detail.status) await saveFetched(since, state);
+  return state;
 }
 
 /** Which workout of the plan a session is: from this device's copy, else from the server. */

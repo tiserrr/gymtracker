@@ -50,22 +50,42 @@ class NextWorkout(BaseModel):
     date: date | None
 
 
+class RotatedFrom(BaseModel):
+    """The latest finished session of the plan, which a rotation goes on from."""
+
+    session_id: UUID
+    started_at: datetime
+
+
 class Today(BaseModel):
     plan_id: UUID | None
     workouts: list[TodayWorkout]
     week: list[WeekWorkout]  # every workout of the plan, with where it stands this week
     next: NextWorkout | None  # None for a rotation, which has no dates
     done_this_week: int  # finished sessions of any plan since Monday
+    # Which sessions this answer knows of, so that the phone adds only those it does not. The
+    # phone orders its own against `rotated_from` as `_last_finished` does.
+    done_sessions: list[UUID]  # those of `done_this_week`, oldest first
+    rotated_from: RotatedFrom | None  # maybe of an earlier week; None without a rotation
     active_session_id: UUID | None  # a session still going on, to offer resuming it
 
 
-async def _next_in_rotation(db: AsyncSession, plan_id: UUID, doc: PlanDocument) -> Workout:
-    last_done = await db.scalar(
-        select(WorkoutSession.workout_id)
-        .where(WorkoutSession.plan_id == plan_id, WorkoutSession.status == "finished")
-        .order_by(WorkoutSession.started_at.desc())
-        .limit(1)
-    )
+async def _last_finished(db: AsyncSession, plan_id: UUID) -> tuple[RotatedFrom, str] | None:
+    """The plan's latest finished session and its workout; the higher id of two at once."""
+    row = (
+        await db.execute(
+            select(WorkoutSession.id, WorkoutSession.started_at, WorkoutSession.workout_id)
+            .where(WorkoutSession.plan_id == plan_id, WorkoutSession.status == "finished")
+            .order_by(WorkoutSession.started_at.desc(), WorkoutSession.id.desc())
+            .limit(1)
+        )
+    ).first()
+    if row is None:
+        return None
+    return RotatedFrom(session_id=row.id, started_at=row.started_at), row.workout_id
+
+
+def _next_in_rotation(doc: PlanDocument, last_done: str | None) -> Workout:
     ids = [w.id for w in doc.workouts]
     if last_done not in ids:  # nothing done yet, or that workout has left the plan
         return doc.workouts[0]
@@ -86,16 +106,21 @@ async def today(db: AsyncSession, now: datetime) -> Today:
     # zone (a clock change makes that week 167 or 169 hours, which is why it is not a timedelta).
     sessions = (
         await db.execute(
-            select(WorkoutSession.plan_id, WorkoutSession.workout_id, WorkoutSession.started_at)
+            select(
+                WorkoutSession.id,
+                WorkoutSession.plan_id,
+                WorkoutSession.workout_id,
+                WorkoutSession.started_at,
+            )
             .where(
                 WorkoutSession.status == "finished",
                 WorkoutSession.started_at >= _midnight(monday, timezone),
                 WorkoutSession.started_at < _midnight(monday + timedelta(days=7), timezone),
             )
-            .order_by(WorkoutSession.started_at)
+            .order_by(WorkoutSession.started_at, WorkoutSession.id)
         )
     ).all()
-    done_this_week = len(sessions)
+    done_sessions = [row.id for row in sessions]
 
     plan = await db.scalar(select(Plan).where(Plan.is_active))  # archiving deactivates
     if plan is None:
@@ -104,7 +129,9 @@ async def today(db: AsyncSession, now: datetime) -> Today:
             workouts=[],
             week=[],
             next=None,
-            done_this_week=done_this_week,
+            done_this_week=len(done_sessions),
+            done_sessions=done_sessions,
+            rotated_from=None,
             active_session_id=active_session_id,
         )
     doc = plans.document_of(await plans.current_revision(db, plan))
@@ -114,11 +141,12 @@ async def today(db: AsyncSession, now: datetime) -> Today:
     chosen: list[tuple[Workout, Literal["weekday", "waiting", "next_in_rotation"]]] = []
     states: dict[str, tuple[State, date | None]] = {}
     following: NextWorkout | None = None
+    rotated_from: RotatedFrom | None = None
     # The plan's `schedule` decides rotation; a weekdays plan without any day falls back to
     # rotation too (spec §3 rule 6).
     if doc.schedule == "weekdays" and any(w.weekday is not None for w in doc.workouts):
         done: dict[str, date] = {}  # sessions are in time order, so the latest day wins
-        for plan_id, workout_id, started_at in sessions:
+        for _, plan_id, workout_id, started_at in sessions:
             if plan_id == plan.id:
                 done[workout_id] = started_at.astimezone(timezone).date()
         followed_from = plan.followed_since and plan.followed_since.astimezone(timezone).date()
@@ -132,7 +160,8 @@ async def today(db: AsyncSession, now: datetime) -> Today:
         if result.next:
             following = NextWorkout(workout_id=result.next[0], date=result.next[1])
     elif doc.workouts:
-        chosen = [(await _next_in_rotation(db, plan.id, doc), "next_in_rotation")]
+        rotated_from, last_done = await _last_finished(db, plan.id) or (None, None)
+        chosen = [(_next_in_rotation(doc, last_done), "next_in_rotation")]
 
     return Today(
         plan_id=plan.id,
@@ -154,7 +183,9 @@ async def today(db: AsyncSession, now: datetime) -> Today:
             for w in doc.workouts
         ],
         next=following,
-        done_this_week=done_this_week,
+        done_this_week=len(done_sessions),
+        done_sessions=done_sessions,
+        rotated_from=rotated_from,
         active_session_id=active_session_id,
     )
 

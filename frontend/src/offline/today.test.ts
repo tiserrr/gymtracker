@@ -7,8 +7,10 @@ import { ME_KEY, setQueryClient } from "../api/client";
 import {
   boardQuery,
   type Board,
+  deleteAccount,
   deleteSession,
   meQuery,
+  signOut,
   type Today,
   todayQuery,
 } from "../api/queries";
@@ -21,12 +23,13 @@ import {
   preparedWorkout,
   saveChange,
 } from "../features/workout/workoutStore";
-import { fakeMe, json, stubFetch } from "../test/render";
+import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../test/workoutFixtures";
-import { db, getMeta, setMeta } from "./db";
+import { db, getMeta, rememberUser, setMeta } from "./db";
 import keptToday from "./kept/today.json";
-import { settleSession, settleSet } from "./queue";
-import { onSynced } from "./sync";
+import { currentSessionId, inTurn, settleSession, settleSet } from "./queue";
+import { onSynced, syncNow } from "./sync";
+import { refreshShown } from "./today";
 
 const PLAN = "00000000-0000-4000-8000-0000000000b1";
 const RDL = "romanian_deadlift";
@@ -72,6 +75,8 @@ const today: Today = {
   ],
   next: { workout_id: "w-a", date: "2026-12-23" },
   done_this_week: 0,
+  done_sessions: [],
+  rotated_from: null,
   active_session_id: null,
 };
 
@@ -172,12 +177,15 @@ const figures = (shown: Board | undefined) => {
   return { ...rest, plates: values, goal: { ...goal, next, now, to_go: toGo } };
 };
 
+/** Let what is under way go on: requests start, answers are kept. */
+const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
+
 const inMemory = () => client.getQueryData(boardQuery(chosen).queryKey);
 
 test("before anything is finished Today says what Lift says, with and without signal", async () => {
   await openToday();
   const online = await askBoard();
-  expect(online).toEqual(board);
+  expect(figures(online)).toEqual(figures(board));
   expect(Number(online.goal.to_go)).toBe((await liftGoal()).toGo);
   reopen();
   noSignal();
@@ -233,19 +241,35 @@ test("the 80 won offline: Today aims at the 90 like Lift, through the sync, coun
     plates_total: 6,
   };
   server({ board: counted, prepared: withFolds(answer, [foldOf(done)]) });
+  await prefetchPrepared(PLAN, ["w-a"]);
   const fresh = await askBoard();
-  expect(fresh).toEqual(counted);
+  expect(figures(fresh)).toEqual(figures(counted));
   await expectSameAsLift(fresh);
   noSignal();
   reopen();
   expect(figures(await askBoard())).toEqual(figures(counted));
 });
 
-test("an answer from before the workout, received after it was sent, still gets it", async () => {
+test("answers worked out before the sync and received after it still get the workout", async () => {
   await openToday();
   noSignal();
-  await accepted(await workOut("80.000"));
-  server(); // neither the board nor the prepared workout has it
+  const done = await workOut("80.000");
+  const [oldBoard, oldPrepared] = [onItsWay(board), onItsWay(answer)];
+  stubFetch({
+    "GET /api/v1/progress/board": oldBoard.answer,
+    "POST /api/v1/workouts/prepare": oldPrepared.answer,
+  });
+  reopen();
+  const asked = [askBoard(), preparedWorkout(PLAN, "w-a")] as const;
+  await Promise.all([oldBoard.asked, oldPrepared.asked]);
+  await accepted(done);
+  expect(await findResumable()).toBeNull(); // the phone has let go of it
+  oldPrepared.arrive();
+  await asked[1];
+  oldBoard.arrive();
+  await expectSameAsLift(await asked[0]);
+  noSignal();
+  reopen();
   await expectSameAsLift(await askBoard());
 });
 
@@ -255,34 +279,59 @@ test("a fresh answer that has the workout is not added to while the phone still 
   const done = await workOut("80.000");
   await accepted(done);
   vi.setSystemTime(NOW + 10 * MIN);
-  const listed: Board = { ...board, stacks: [foldOf(done).stack!], plates_total: 6 };
+  // The server's own figures, with the lift at 80.
+  const listed: Board = {
+    ...board,
+    goal: { ...board.goal, next: "90", now: "80.000", to_go: "10.000", fraction: 0 },
+    stacks: [foldOf(done).stack!],
+    plates_total: 6,
+  };
   const doneToday: Today = {
     ...today,
     workouts: [],
     week: [{ ...today.week[0]!, state: "done", done_on: "2026-12-16" }],
     done_this_week: 1,
+    done_sessions: ["s-1"],
   };
   server({ board: listed, today: doneToday });
   expect(await (await db()).count("sessions")).toBe(1);
-  expect(await askBoard()).toEqual(listed);
+  expect(figures(await askBoard())).toEqual(figures(listed));
   expect(await askToday()).toEqual(doneToday);
 });
 
-test("the board lists six workouts: an older one it leaves out is counted, with five it is not", async () => {
+test("an answer asked after the workout was sent has the last word, also if it leaves it out", async () => {
   await openToday();
   noSignal();
-  await accepted(await workOut("80.000"));
-  vi.setSystemTime(NOW + 7 * DAY);
-  const newer = [17, 18, 19, 20, 21, 22].map((d) => ({
-    session_id: `new-${d}`,
-    date: `2026-12-${d}`,
-    workout_name: "Day B",
-    blocks: [false],
-  }));
-  server({ board: { ...board, stacks: newer, plates_total: 9 } });
+  await accepted(await workOut("80.000")); // then deleted on another phone, or older than the list
+  await findResumable();
+  server({ board: { ...board, plates_total: 9 } });
   expect((await askBoard()).plates_total).toBe(9);
-  server({ board: { ...board, stacks: newer.slice(1), plates_total: 9 } });
-  expect((await askBoard()).plates_total).toBe(10);
+  expect((await askToday()).done_this_week).toBe(0);
+  noSignal();
+  reopen();
+  expect((await askBoard()).plates_total).toBe(9);
+  expect((await askToday()).done_this_week).toBe(0);
+});
+
+test("an answer asked before a newer one, but received after it, is not kept", async () => {
+  await openToday();
+  const old = [onItsWay(today), onItsWay(board)] as const;
+  stubFetch({ "GET /api/v1/today": old[0].answer, "GET /api/v1/progress/board": old[1].answer });
+  const late = [askToday(), askBoard()] as const;
+  await Promise.all([old[0].asked, old[1].asked]);
+  reopen(); // the first requests are still on their way
+  server({ today: { ...today, done_this_week: 4 }, board: { ...board, plates_total: 9 } });
+  await askToday();
+  await askBoard();
+  old[0].arrive();
+  old[1].arrive();
+  // Whoever still waits for the late ones gets what is newest.
+  expect((await late[0]).done_this_week).toBe(4);
+  expect((await late[1]).plates_total).toBe(9);
+  noSignal();
+  reopen();
+  expect((await askToday()).done_this_week).toBe(4);
+  expect((await askBoard()).plates_total).toBe(9);
 });
 
 test("figures asked while the finished workout is still being saved count it", async () => {
@@ -344,7 +393,7 @@ test("the figures for another workout, or none, are worked out from what was kep
     [RDL, (await liftGoal()).toGo],
   ]);
   // Not prepared on this phone: Lift cannot open it either; the figures stay.
-  expect(await askBoard({ planId: PLAN, workoutId: "w-z" })).toEqual(board);
+  expect(figures(await askBoard({ planId: PLAN, workoutId: "w-z" }))).toEqual(figures(board));
 });
 
 test("both ids are asked for the workout shown, neither without one", async () => {
@@ -396,8 +445,9 @@ test("a workout finished offline is done the same day, also once it is sent", as
 
   // The server's answer after the sync counts it; the phone adds nothing.
   vi.setSystemTime(NOW + 10 * MIN);
-  server({ today: expected as Today });
-  expect(await askToday()).toEqual(expected);
+  const counted = { ...expected, done_sessions: ["s-1"] };
+  server({ today: counted as Today });
+  expect(await askToday()).toEqual(counted);
 });
 
 test("an online answer from before the sync has the finished workout done too", async () => {
@@ -454,18 +504,18 @@ test("Today kept by the previous version opens, and takes a workout finished aft
   await (await db()).delete("meta", "board");
   noSignal();
   reopen();
-  expect(await askToday()).toEqual(keptToday.today);
+  expect(await askToday()).toMatchObject(keptToday.today);
   await workOut("80.000");
   expect((await askToday()).week[0]!.state).toBe("done");
   expect(await getMeta("board")).toBeUndefined(); // no figures were kept: none are made up
 });
 
 test("someone else signing in clears Today, its figures and the prepared workouts", async () => {
+  stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe) });
+  await client.fetchQuery({ ...meQuery, staleTime: 0 });
   await openToday();
   noSignal();
   await workOut("80.000");
-  stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe) });
-  await client.fetchQuery({ ...meQuery, staleTime: 0 });
   expect(await getMeta("board")).toBeDefined();
   stubFetch({ "GET /api/v1/auth/me": () => json({ ...fakeMe, id: "someone-else" }) });
   await client.fetchQuery({ ...meQuery, staleTime: 0 });
@@ -474,4 +524,305 @@ test("someone else signing in clears Today, its figures and the prepared workout
   for (const name of ["prepared", "sessions", "sets"] as const) {
     expect(await store.count(name)).toBe(0);
   }
+});
+
+// ---- What a Today answer counts, by the ids it names
+
+const rotation: Today = {
+  ...today,
+  workouts: [{ workout_id: "w-a", name: "Day A", predicted_s: 3600, reason: "next_in_rotation" }],
+  week: ["w-a", "w-b"].map((id) => ({
+    workout_id: id,
+    name: id === "w-a" ? "Day A" : "Day B",
+    weekday: null,
+    predicted_s: 3600,
+    state: "open",
+    done_on: null,
+  })),
+  next: null,
+};
+const plans = {
+  weekdays: {
+    before: today,
+    counted: {
+      ...today,
+      workouts: [],
+      week: [{ ...today.week[0]!, state: "done" as const, done_on: "2026-12-16" }],
+      done_this_week: 1,
+      done_sessions: ["s-1"],
+    },
+  },
+  rotation: {
+    before: rotation,
+    counted: {
+      ...rotation,
+      workouts: [{ ...rotation.workouts[0]!, workout_id: "w-b", name: "Day B" }],
+      done_this_week: 1,
+      done_sessions: ["s-1"],
+      rotated_from: { session_id: "s-1", started_at: "2026-12-16T18:00:00Z" },
+    },
+  },
+};
+/** What the user sees of it: the count, what is offered, what is done. */
+const seen = (shown: Today | undefined) => ({
+  count: shown!.done_this_week,
+  offered: shown!.workouts.map((w) => w.workout_id),
+  done: shown!.week.filter((w) => w.state === "done").map((w) => w.workout_id),
+});
+const shownToday = () => client.getQueryData(todayQuery.queryKey);
+const again = async () => {
+  noSignal();
+  reopen();
+  return seen(await askToday());
+};
+
+describe.each(Object.entries(plans))("the ids of a Today answer, %s", (_, { before, counted }) => {
+  async function keepAnswer(body: Today) {
+    server({ today: body });
+    await askToday();
+    await prefetchPrepared(PLAN, ["w-a", "w-b"]);
+    noSignal();
+  }
+
+  /** Finished, sent, and in the kept answer; the phone has let go of it. */
+  async function countedAnswer(): Promise<WorkoutState> {
+    await keepAnswer(before);
+    const done = await workOut("80.000");
+    await accepted(done);
+    await findResumable();
+    await keepAnswer(counted);
+    expect(seen(await askToday())).toEqual(seen(counted));
+    return done;
+  }
+
+  test("an old answer that arrives after the sync does not offer it again", async () => {
+    await keepAnswer(before);
+    const done = await workOut("80.000");
+    const old = onItsWay(before);
+    stubFetch({ "GET /api/v1/today": old.answer });
+    const asked = askToday();
+    await old.asked;
+    await accepted(done);
+    await findResumable();
+    old.arrive();
+    expect(seen(await asked)).toEqual(seen(counted));
+    expect(await again()).toEqual(seen(counted));
+  });
+
+  test("opened again after it was counted, it is not counted twice", async () => {
+    const done = await countedAnswer();
+    await saveChange(null, done); // as WorkoutScreen does with a workout read from the server
+    expect(seen(shownToday())).toEqual(seen(counted));
+    expect(await again()).toEqual(seen(counted));
+    server({ today: counted });
+    expect(seen(await askToday())).toEqual(seen(counted));
+  });
+
+  test("fixed after it was counted, it is still counted once", async () => {
+    const done = await countedAnswer();
+    await saveChange(null, done);
+    const edit = { type: "SET_EDIT", setId: "s-1-set", values: { kg: "70.000" } } as const;
+    await saveChange(done, reduce(done, edit, NOW + 5 * MIN));
+    expect(seen(shownToday())).toEqual(seen(counted));
+    expect(await again()).toEqual(seen(counted));
+  });
+
+  test("reopened it is not done and nothing is offered as today's; finished again, once", async () => {
+    const done = await countedAnswer();
+    const reopened = reduce(done, { type: "ADD_SET", setKey: "extra" }, NOW + 6 * MIN);
+    await saveChange(done, reopened);
+    const open = { count: 0, offered: [], done: [] };
+    expect(seen(shownToday())).toEqual(open);
+    server({ today: counted }); // the server has not heard of it yet
+    expect(seen(await askToday())).toEqual(open);
+    expect(await again()).toEqual(open);
+
+    const refinished = reduce(reopened, { type: "FINISH" }, NOW + 9 * MIN);
+    await saveChange(reopened, refinished);
+    expect(seen(shownToday())).toEqual(seen(counted));
+    server({ today: counted });
+    expect(seen(await askToday())).toEqual(seen(counted));
+    expect(await again()).toEqual(seen(counted));
+  });
+
+  test("reopened, sent, then finished on another phone: the answer that names it is right", async () => {
+    const done = await countedAnswer();
+    const reopened = reduce(done, { type: "ADD_SET", setKey: "extra" }, NOW + 6 * MIN);
+    await saveChange(done, reopened);
+    await accepted(reopened);
+    server({ today: counted });
+    expect(seen(await askToday())).toEqual(seen(counted));
+  });
+
+  test("deleted after it was counted: out at once, and the fresh answer is asked for", async () => {
+    await countedAnswer();
+    const old = onItsWay(counted); // asked before the delete, received after it
+    stubFetch({ "GET /api/v1/today": old.answer });
+    const asked = askToday();
+    await old.asked;
+    const fresh = onItsWay(before);
+    stubFetch({
+      "GET /api/v1/auth/me": offline,
+      "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
+      "GET /api/v1/today": fresh.answer,
+      "GET /api/v1/progress/board": offline,
+      "POST /api/v1/workouts/prepare": offline,
+    });
+    await deleteSession("s-1");
+    const gone = { count: 0, offered: [], done: [] };
+    expect(seen(shownToday())).toEqual(gone);
+    await fresh.asked;
+    old.arrive();
+    void asked.catch(() => undefined);
+    await tick();
+    expect(seen(shownToday())).toEqual(gone);
+    fresh.arrive();
+    await vi.waitFor(() => expect(seen(shownToday())).toEqual(seen(before)));
+    expect(await again()).toEqual(seen(before));
+  });
+
+  test("a record of the previous version may count too much, never too little", async () => {
+    await keepAnswer(before);
+    const done = await workOut("80.000");
+    await accepted(done);
+    const old: Record<string, unknown> = { ...before };
+    delete old.done_sessions;
+    delete old.rotated_from;
+    await setMeta("today", { date: "2026-12-16", today: old });
+    await findResumable(); // Today opens: the sent workout is let go
+    expect(await again()).toEqual(seen(counted));
+  });
+});
+
+test("a workout given a new id by the sync is counted once, also when fixed under the old one", async () => {
+  await rememberUser(fakeMe);
+  await openToday();
+  noSignal();
+  const done = await workOut("80.000");
+  stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "GET /api/v1/sessions/s-1": offline,
+    // The id is taken: the workout gets a new one, which is refused for now.
+    "POST /api/v1/sync": () =>
+      json({ accepted_ids: [], rejected: [{ id: "s-1", code: "id_conflict", detail: null }] }),
+  });
+  await syncNow();
+  noSignal();
+  const newId = await currentSessionId("s-1");
+  expect(newId).not.toBe("s-1");
+  await saveChange(done, reduce(done, { type: "SET_EDIT", setId: "s-1-set", values: { reps: 5 } }, NOW + 5 * MIN));
+  expect((await askToday()).done_this_week).toBe(1);
+  const shown = await askBoard();
+  expect(shown.stacks.map((s) => s.session_id)).toEqual([newId]);
+  expect(shown.plates_total).toBe(6);
+  expect((await preparedWorkout(PLAN, "w-a")).totals!.workouts).toBe(41);
+
+  // An answer that has it under the new id.
+  server({ today: { ...plans.weekdays.counted, done_sessions: [newId] } });
+  expect((await askToday()).done_this_week).toBe(1);
+});
+
+// ---- Signing out with answers on their way
+
+describe("answers on their way when the device is cleared", () => {
+  const empty = async () => {
+    const store = await db();
+    return [await store.getAllKeys("meta"), await store.count("prepared")];
+  };
+
+  test.each(["sign-out", "account deletion"])("%s: none is kept", async (how) => {
+    await openToday();
+    const late = [onItsWay(today), onItsWay(board), onItsWay(answer)] as const;
+    stubFetch({
+      "GET /api/v1/today": late[0].answer,
+      "GET /api/v1/progress/board": late[1].answer,
+      "POST /api/v1/workouts/prepare": late[2].answer,
+      "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }),
+      "DELETE /api/v1/me": () => new Response(null, { status: 204 }),
+    });
+    reopen();
+    const asked = Promise.allSettled([askToday(), askBoard(), preparedWorkout(PLAN, "w-a")]);
+    await Promise.all(late.map((one) => one.asked));
+    await (how === "sign-out" ? signOut() : deleteAccount(fakeMe.email));
+    for (const one of late) one.arrive();
+    await asked;
+    await tick();
+    expect(await empty()).toEqual([[], 0]);
+  });
+
+  test("a finished workout being counted when the device is cleared leaves nothing", async () => {
+    await openToday();
+    noSignal();
+    const working = workOut("80.000");
+    await tick();
+    await working;
+    const { clearOfflineData } = await import("./db");
+    const again = workOut("90.000", "s-2").catch(() => undefined);
+    await clearOfflineData();
+    await again;
+    expect((await empty())[0]).not.toContain("board");
+    expect((await empty())[0]).not.toContain("today");
+  });
+
+  test("answers of nobody known go when someone signs in; workouts still to send stay", async () => {
+    await openToday(); // no `me` remembered here
+    noSignal();
+    await workOut("80.000");
+    stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe) });
+    await client.fetchQuery({ ...meQuery, staleTime: 0 });
+    expect(await empty()).toEqual([["me"], 0]);
+    expect(await (await db()).count("sessions")).toBe(1);
+  });
+});
+
+test("figures asked before a delete and received after it are not kept", async () => {
+  await rememberUser(fakeMe);
+  await openToday();
+  noSignal();
+  await accepted(await workOut("80.000"));
+  const listed: Board = { ...board, plates_total: 6 };
+  const old = onItsWay(listed);
+  stubFetch({
+    "GET /api/v1/progress/board": old.answer,
+    "GET /api/v1/auth/me": offline,
+    "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
+    "GET /api/v1/today": offline,
+    "POST /api/v1/workouts/prepare": offline,
+  });
+  reopen();
+  const asked = askBoard().catch(() => undefined);
+  await old.asked;
+  await deleteSession("s-1");
+  old.arrive();
+  await asked;
+  noSignal();
+  reopen();
+  expect((await askBoard()).plates_total).toBe(5);
+});
+
+test("figures shown again wait for what is being kept, so older ones never cover newer", async () => {
+  await openToday();
+  const kept = (await getMeta<{ board: Board }>("board"))!;
+  void inTurn(async () => {
+    await tick();
+    await setMeta("board", { ...kept, board: { ...board, plates_total: 9 } });
+  });
+  await refreshShown();
+  expect(client.getQueryData<Board>(boardQuery(chosen).queryKey)!.plates_total).toBe(9);
+});
+
+test("a prepared workout asked before a newer one, but received after it, is not kept", async () => {
+  const old = onItsWay(answer);
+  stubFetch({ "POST /api/v1/workouts/prepare": old.answer });
+  const late = preparedWorkout(PLAN, "w-a");
+  await old.asked;
+  reopen();
+  const newer = { ...answer, totals: { ...answer.totals!, workouts: 44 } };
+  stubFetch({ "POST /api/v1/workouts/prepare": () => json(newer) });
+  await preparedWorkout(PLAN, "w-a");
+  old.arrive();
+  expect((await late).totals!.workouts).toBe(44);
+  noSignal();
+  reopen();
+  expect((await preparedWorkout(PLAN, "w-a")).totals!.workouts).toBe(44);
 });

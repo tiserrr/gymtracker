@@ -21,6 +21,8 @@ import type {
   PreparedWorkout,
   WorkoutState,
 } from "../features/workout/workoutMachine";
+import { type Ask, isOlder, nowKept, unknownAsk } from "./asks";
+import { ClearedMeanwhile, clearings, deviceCleared } from "./clearings";
 import { readPrepared } from "./upgrade";
 
 type Me = components["schemas"]["Me"];
@@ -41,6 +43,8 @@ export interface SessionRecord extends SyncFields {
   state: StoredWorkout;
   /** Sent again once already because the server had lost it (`unknown_session`). */
   resent?: boolean;
+  /** The server has it as finished, whatever changed here since (absent: see `synced`). */
+  finishedThere?: boolean;
 }
 
 export interface SetRecord extends SyncFields {
@@ -53,7 +57,7 @@ export interface PreparedRecord {
   key: string;
   /** The server's answer as it came. */
   prepared: PreparedWorkout;
-  /** When the answer arrived (versions before plan 2: when it was kept). */
+  /** When the answer arrived (versions before plan 2: when it was kept); orders the copies. */
   savedAt: number;
   /** Finished workouts on this device the answer cannot count, by session id. */
   folds?: Record<string, Fold>;
@@ -107,62 +111,73 @@ export interface FinishedWorkout {
   fold: Fold;
   /** What it won, as Finish shows it (for the board). */
   plates: Plate[];
-  endedAt: number;
-  /** The server has its session record (status and times) as it is now. */
-  sent: boolean;
 }
-
-/** The stacks a prepared answer carries at most (the server's last five workouts). */
-const STACKS = 5;
 
 /**
- * Whether a kept answer already counts this workout. The answer's stacks list every workout it
- * counts, up to its newest `limit` (a prepared workout has 5, the board 6): listed, it counts it;
- * not listed, it does not, even if it arrived after the workout was sent (it may have been worked
- * out before). Only a workout older than all of a full list may be counted without being listed:
- * then it counts if it had reached the server as finished before the answer arrived (`savedAt`).
- * A workout without a working set adds nothing either way.
+ * Whether an answer counts this workout, by what the answer itself shows: its stacks list the
+ * newest workouts it counts. A workout without a working set adds nothing either way. (One older
+ * than all it lists may be counted unseen: see `Ask.sent` for that.)
  */
-export function answerCounts(
-  { stacks, savedAt, limit }: { stacks: Stack[]; savedAt: number; limit: number },
-  workout: FinishedWorkout,
-): boolean {
-  const { stack, sessionId } = workout.fold;
-  if (stack === null) return true;
-  if (stacks.some((s) => s.session_id === sessionId)) return true;
-  const offTheList = stacks.length >= limit && stacks.every((s) => s.date >= stack.date);
-  return offTheList && workout.sent && workout.endedAt <= savedAt;
+export function listed(stacks: Stack[], { stack, sessionId }: Fold): boolean {
+  return stack === null || stacks.some((s) => s.session_id === sessionId);
 }
 
-const preparedCounts = ({ prepared, savedAt }: PreparedRecord, workout: FinishedWorkout) =>
-  answerCounts({ stacks: readPrepared(prepared).stacks, savedAt, limit: STACKS }, workout);
+/**
+ * The folds of a new answer, from the workouts finished on this phone and the folds of the answer
+ * before it (a workout is let go of once sent, while an older answer can still arrive). `counts`
+ * says which ones the new answer has.
+ */
+export function carried<T>(
+  before: Record<string, T>,
+  here: Record<string, T>,
+  counts: (id: string, entry: T) => boolean,
+): Record<string, T> {
+  const all = Object.entries({ ...before, ...here });
+  return Object.fromEntries(all.filter(([id, entry]) => !counts(id, entry)));
+}
 
 function folded(record: PreparedRecord): PreparedWorkout {
   return withFolds(readPrepared(record.prepared), Object.values(record.folds ?? {}));
 }
 
 /**
- * Keep a fresh answer (received at `receivedAt`) with the finished workouts it cannot count yet
- * folded in; returns the prepared workout as the phone uses it.
+ * Keep a fresh answer with the finished workouts it does not count folded in; returns the
+ * prepared workout as the phone uses it. `asked` is what was known when it was asked for. An
+ * answer older than the one kept is not kept.
  */
 export async function cachePrepared(
   planId: string,
   workoutId: string,
   prepared: PreparedWorkout,
-  receivedAt = Date.now(),
+  asked: Ask = unknownAsk(),
   finished: FinishedWorkout[] = [],
 ): Promise<PreparedWorkout> {
+  const key = preparedKey(planId, workoutId);
+  const database = await db();
+  const before = await database.get("prepared", key);
+  if (asked.clearing !== clearings()) throw new ClearedMeanwhile();
+  if (before && isOlder(key, asked)) return folded(before);
+  const { stacks } = readPrepared(prepared);
   const record: PreparedRecord = {
-    key: preparedKey(planId, workoutId),
+    key,
     prepared,
-    savedAt: receivedAt,
-    folds: {},
+    savedAt: Date.now(),
+    folds: carried(
+      before?.folds ?? {},
+      Object.fromEntries(finished.map(({ fold }) => [fold.sessionId, fold])),
+      (id, fold) => asked.sent.has(id) || listed(stacks, fold),
+    ),
   };
-  for (const workout of finished) {
-    if (!preparedCounts(record, workout)) record.folds![workout.fold.sessionId] = workout.fold;
-  }
-  await (await db()).put("prepared", record);
+  nowKept(key, asked);
+  // No await since the check: a clearing from here on comes after this write.
+  await database.put("prepared", record);
   return folded(record);
+}
+
+/** The workouts folded into any kept prepared workout, by session id. */
+export async function foldedIds(): Promise<string[]> {
+  const records = await (await db()).getAll("prepared");
+  return records.flatMap((record) => Object.keys(record.folds ?? {}));
 }
 
 export async function cachedPrepared(
@@ -198,22 +213,16 @@ export async function keepOnlyPrepared(planId: string, workoutIds: string[]): Pr
   await tx.done;
 }
 
-/**
- * Fold one workout into every kept prepared workout that cannot count it yet, in place of its
- * earlier fold; `null` takes its fold out (a finished workout reopened).
- */
-export async function foldPrepared(
-  sessionId: string,
-  workout: FinishedWorkout | null,
+/** Change the folds of every kept prepared workout; `change` returns the same object for none. */
+export async function changeFolds(
+  change: (folds: Record<string, Fold>, stacks: Stack[]) => Record<string, Fold>,
 ): Promise<void> {
   const tx = (await db()).transaction("prepared", "readwrite");
   for await (const cursor of tx.store) {
     const record = cursor.value;
-    const folds = { ...record.folds };
-    const had = sessionId in folds;
-    if (workout === null) delete folds[sessionId];
-    else if (had || !preparedCounts(record, workout)) folds[sessionId] = workout.fold;
-    if (had || sessionId in folds) await cursor.update({ ...record, folds });
+    const folds = record.folds ?? {};
+    const changed = change(folds, readPrepared(record.prepared).stacks);
+    if (changed !== folds) await cursor.update({ ...record, folds: changed });
   }
   await tx.done;
 }
@@ -226,15 +235,24 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
   await (await db()).put("meta", value, key);
 }
 
+/** As `setMeta`, for something read before a wait: not if the device was cleared `since`. */
+export async function setMetaSince(since: number, key: string, value: unknown): Promise<void> {
+  const database = await db();
+  if (since !== clearings()) throw new ClearedMeanwhile();
+  await database.put("meta", value, key);
+}
+
 /**
  * Remember who is signed in, so the app opens without signal. Kept without the CSRF token: no
  * token is stored on the device, and a fresh one is fetched before anything is sent.
  * If someone else signed in on this device, the previous user's offline data goes first, so it
- * can never be synced into the wrong account.
+ * can never be synced into the wrong account. Answers kept with nobody remembered have no known
+ * owner and go too; workouts then stay (an older version's, moved here on start, are this user's).
  */
 export async function rememberUser(me: Me): Promise<void> {
   const previous = await getMeta<Me>("me");
   if (previous && previous.id !== me.id) await clearOfflineData();
+  else if (!previous) await forgetAnswers();
   await setMeta("me", { ...me, csrf_token: "" });
 }
 
@@ -250,8 +268,20 @@ function removeLegacyCopies(): void {
   for (const key of keys) localStorage.removeItem(key);
 }
 
+/** The kept answers alone: prepared workouts, Today and its board. */
+async function forgetAnswers(): Promise<void> {
+  const tx = (await db()).transaction(["prepared", "meta"], "readwrite");
+  await Promise.all([
+    tx.objectStore("prepared").clear(),
+    tx.objectStore("meta").delete("today"),
+    tx.objectStore("meta").delete("board"),
+    tx.done,
+  ]);
+}
+
 /** Forget every workout, set and cached answer on this device (sign-out, demo, deletion). */
 export async function clearOfflineData(): Promise<void> {
+  deviceCleared(); // first: an answer or a fold still under way is not written behind this
   const database = await db();
   const tx = database.transaction(["prepared", "sessions", "sets", "meta"], "readwrite");
   await Promise.all([

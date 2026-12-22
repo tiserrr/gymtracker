@@ -7,11 +7,13 @@ import { setQueryClient } from "../../api/client";
 import type { components } from "../../api/schema";
 import type { Marks } from "../../lib/bests";
 import { milestoneGoal, weightGoal } from "../../lib/plates";
+import { ask } from "../../offline/asks";
 import { cachedPrepared, cachePrepared, db, type PreparedRecord } from "../../offline/db";
 import keptPrepared from "../../offline/kept/prepared.json";
 import { settleSession } from "../../offline/queue";
+import { finishedWorkouts } from "../../offline/today";
 import { readPrepared } from "../../offline/upgrade";
-import { json, stubFetch } from "../../test/render";
+import { json, onItsWay, stubFetch } from "../../test/render";
 import {
   benchWorkout,
   exerciseItem,
@@ -762,8 +764,8 @@ describe("kept prepared workouts", () => {
   test("folding twice counts once; a fix folds the fixed workout instead", async () => {
     await keepAnswer();
     let done = await workOut("s-1", ["80.000", "80.000", "80.000"], T0);
-    await foldIntoCache(done);
-    await foldIntoCache(done);
+    await foldIntoCache(null, done);
+    await foldIntoCache(null, done);
     expect((await cachedPrepared(PLAN, "w-a"))!.totals).toEqual({
       workouts: 41,
       sets: 703,
@@ -829,11 +831,15 @@ describe("kept prepared workouts", () => {
     const done = await workOut("s-1", ["80.000", "80.000", "80.000"], T0);
     // The sync is accepted while a prepare request is on its way; its answer, worked out
     // before the server had the workout, arrives after: it neither lists nor counts it.
-    await settleSession("s-1", done.sessionUpdatedAt, null);
     freshClient();
-    stubFetch({ "POST /api/v1/workouts/prepare": () => json(answer) });
+    const old = onItsWay(answer);
+    stubFetch({ "POST /api/v1/workouts/prepare": old.answer });
+    const asked = preparedWorkout(PLAN, "w-a");
+    await old.asked;
+    await settleSession("s-1", done.sessionUpdatedAt, null);
+    old.arrive();
 
-    const fresh = await preparedWorkout(PLAN, "w-a");
+    const fresh = await asked;
     expect(fresh.totals!.workouts).toBe(41);
     expect(fresh.items[0]!.marks!.left_kg).toBe("80.000");
   });
@@ -850,15 +856,23 @@ describe("kept prepared workouts", () => {
       blocks: [false],
     }));
     const counted = { ...withFolds(answer, [foldOf(done)]), stacks: newer };
-    await cachePrepared(PLAN, "w-a", counted, done.endedAt! + DAY, []);
+    await cachePrepared(PLAN, "w-a", counted, await ask());
 
     const fixed = reduce(done, { type: "SET_EDIT", setId: "s-1-0", values: { reps: 5 } }, T0 + DAY);
     await saveChange(done, fixed);
     expect((await cachedPrepared(PLAN, "w-a"))!.totals).toEqual(counted.totals);
 
+    // Reopened and finished again, not sent yet: the server still has it as it was.
+    const reopened = reduce(fixed, { type: "ADD_SET", setKey: "extra" }, T0 + DAY);
+    await saveChange(fixed, reopened);
+    const again = reduce(reopened, { type: "FINISH" }, T0 + DAY + MIN);
+    await saveChange(reopened, again);
+    await cachePrepared(PLAN, "w-a", counted, await ask(), await finishedWorkouts());
+    expect((await cachedPrepared(PLAN, "w-a"))!.totals).toEqual(counted.totals);
+
     // An answer that lists fewer than five workouts and not this one does not count it.
-    await cachePrepared(PLAN, "w-a", answer, done.endedAt! + DAY, []);
-    await foldIntoCache(fixed);
+    await cachePrepared(PLAN, "w-a", answer);
+    await foldIntoCache(reopened, again);
     expect((await cachedPrepared(PLAN, "w-a"))!.totals!.workouts).toBe(41);
   });
 

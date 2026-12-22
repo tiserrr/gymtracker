@@ -3,6 +3,7 @@
 //
 //   offlineToday   the kept answer on its own day; on any other day only the plan's workouts, to
 //                  choose from: yesterday's workout is never called today's
+//   withoutGone    an answer that counts a workout since reopened or deleted here
 //   withFinished   marks what was finished on this phone since the answer, by the rules of
 //                  `backend/src/gymtracker/training/week.py`
 //   chooseGoals    which plate Today shows and which are nearly yours: the same rules as
@@ -45,6 +46,32 @@ function mondayOf(day: string): string {
 
 // ---- The workouts
 
+/** The plan's workouts to choose from, without a word on which is today's, done or next. */
+const listOnly = (today: Today): Today => ({
+  ...today,
+  workouts: [],
+  week: today.week.map((w) => ({ ...w, state: "open", done_on: null })),
+  next: null,
+});
+
+/**
+ * An answer without the sessions `gone` since: reopened or deleted on this phone. They leave the
+ * count. What their day was before (waiting? not yet followed?) the answer does not say, so if it
+ * counted any of them it only lists the workouts, until the next answer.
+ */
+export function withoutGone(today: Today, gone: string[]): Today {
+  const counted = gone.filter((id) => counts(today, id));
+  if (counted.length === 0) return today;
+  const done_sessions = today.done_sessions.filter((id) => !counted.includes(id));
+  const taken = today.done_sessions.length - done_sessions.length;
+  return { ...listOnly(today), done_sessions, done_this_week: today.done_this_week - taken };
+}
+
+/** Whether the answer counts this session, by the ids it names. */
+export function counts(today: Today, sessionId: string): boolean {
+  return today.done_sessions.includes(sessionId) || today.rotated_from?.session_id === sessionId;
+}
+
 /**
  * The kept answer for `date`. On another day than its own, what it said about "today", "waiting"
  * and "next" no longer holds: it offers nothing, and the week only lists the plan's workouts.
@@ -53,15 +80,12 @@ export function offlineToday(kept: { date: string; today: Today }, date: string)
   const { today } = kept;
   if (kept.date === date) return today;
   return {
-    ...today,
-    workouts: [],
-    week: today.week.map((w) => ({ ...w, state: "open", done_on: null })),
-    next: null,
+    ...listOnly(today),
     done_this_week: mondayOf(kept.date) === mondayOf(date) ? today.done_this_week : 0,
   };
 }
 
-/** A workout finished on this phone that the kept Today answer cannot know of. */
+/** A workout finished on this phone that the kept Today answer does not count. */
 export interface FinishedToday {
   sessionId: string;
   planId: string | null;
@@ -115,24 +139,42 @@ export function withFinished(
     active_session_id: active !== null && ids.has(active) ? null : active,
     done_this_week: today.done_this_week + thisWeek.length,
   };
-  const mine = thisWeek.filter((f) => f.planId === today.plan_id);
-  if (mine.length === 0) return after;
 
-  // A rotation has no days: it offers the workout after the last one done.
+  // A rotation has no days: it goes on from the workout started last, whatever week that was in.
   if (today.workouts[0]?.reason === "next_in_rotation") {
-    const at = today.week.findIndex((w) => w.workout_id === mine.at(-1)!.workoutId);
-    if (at < 0) return after; // that workout has left the plan
+    const last = latest([
+      ...finished.filter((f) => f.planId === today.plan_id),
+      ...rotatedFrom(today),
+    ]);
+    if (!last || !("workoutId" in last)) return after; // the answer's own is still the last
+    // As the server: a workout that has left the plan is at -1, so the first one is next.
+    const at = today.week.findIndex((w) => w.workout_id === last.workoutId);
     const next = today.week[(at + 1) % today.week.length]!;
     return { ...after, workouts: [offer(next, "next_in_rotation")] };
   }
 
+  const mine = thisWeek.filter((f) => f.planId === today.plan_id);
+  if (mine.length === 0) return after;
   const doneOn = new Map(mine.map((f) => [f.workoutId, f.day])); // the latest day wins
   const week = today.week.map((w): WeekWorkout => {
     const day = doneOn.get(w.workout_id);
-    return day === undefined ? w : { ...w, state: "done", done_on: day };
+    if (day === undefined || (w.done_on !== null && w.done_on > day)) return w;
+    return { ...w, state: "done", done_on: day };
   });
-  // Without a next workout this is an answer kept from another day: nothing is offered.
+  // Without a next workout this answer only lists the workouts: nothing is offered.
   return { ...after, week, ...(today.next ? offered(week, date) : {}) };
+}
+
+type Started = Pick<FinishedToday, "sessionId" | "startedAt">;
+
+const rotatedFrom = ({ rotated_from: from }: Today): Started[] =>
+  from ? [{ sessionId: from.session_id, startedAt: Date.parse(from.started_at) }] : [];
+
+/** The one started last; of two at the same moment the higher id (`_last_finished` in today.py). */
+function latest(sessions: (FinishedToday | Started)[]): FinishedToday | Started | undefined {
+  return [...sessions]
+    .sort((a, b) => a.startedAt - b.startedAt || (a.sessionId < b.sessionId ? -1 : 1))
+    .at(-1);
 }
 
 // ---- The goals
@@ -181,7 +223,7 @@ export function chooseGoals(
 // ---- The board
 
 /** As the server sends them (`STACKS` and `PLATES` in `today_board.py`). */
-export const BOARD_STACKS = 6;
+const BOARD_STACKS = 6;
 const BOARD_PLATES = 24;
 const SAME_DAY: Record<WonPlate["family"], number> = { weight: 0, workouts: 1, lifted: 2 };
 

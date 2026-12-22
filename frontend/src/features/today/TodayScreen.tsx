@@ -28,7 +28,7 @@ import { Icon } from "../../components/Icon";
 import { roundedMinutes } from "../../lib/time";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { keepOnlyPrepared } from "../../offline/db";
-import { userDate } from "../../offline/today";
+import { startNewDay, userDate } from "../../offline/today";
 import { Page } from "../placeholders/Page";
 import { formatItem, joinNames } from "../workout/format";
 import {
@@ -275,7 +275,10 @@ function RestDay({ today, planId }: { today: Today; planId: string }) {
   );
 }
 
-/** A later day without signal: which workout is today's is not known, so the user chooses. */
+/**
+ * A later day without signal, or a counted workout deleted just now: which workout is today's is
+ * not known, so the user chooses.
+ */
 function ChooseWorkout({ today, planId }: { today: Today; planId: string }) {
   const { t, i18n } = useTranslation();
   const start = useStart(planId);
@@ -376,6 +379,11 @@ export function TodayScreen() {
   const { t } = useTranslation();
   const today = useQuery(todayQuery);
   const date = useUserDate();
+  // An answer still in memory from yesterday is not today's, whatever the network does.
+  const answered = today.data ? userDate(today.dataUpdatedAt) : date;
+  useEffect(() => {
+    if (answered !== date) void startNewDay();
+  }, [answered, date]);
   const activeLocal = useLocalWorkout();
   usePrefetchWorkouts(today.data);
 
@@ -389,14 +397,13 @@ export function TodayScreen() {
       </Page>
     );
   }
-  // An answer still in memory from yesterday is not today's, whatever the network does.
-  const data = offlineToday({ date: userDate(today.dataUpdatedAt), today: today.data }, date);
+  const data = offlineToday({ date: answered, today: today.data }, date);
   const planId = data.plan_id;
   const active = data.active_session_id ?? activeLocal;
   if (!planId) return <NoPlan active={active} />;
   if (!active && data.workouts.length === 0 && !nextWorkout(data)) {
-    // The server always says what is next in a plan with workouts: only another day's answer
-    // has workouts and no next one.
+    // The server always says what is next in a plan with workouts: only an answer that can no
+    // longer say what is today's has workouts and no next one.
     return data.week.length > 0 && data.next === null ? (
       <ChooseWorkout today={data} planId={planId} />
     ) : (

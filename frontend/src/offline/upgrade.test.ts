@@ -14,6 +14,9 @@ import { readKeptToday, readPrepared, readSet, readToday, readWorkout } from "./
 
 const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
 
+/** What an answer from before the server named the sessions it counted reads as. */
+const NO_IDS = { done_sessions: [], rotated_from: null };
+
 const PLAN_ID = "00000000-0000-4000-8000-0000000000b1";
 
 test("a Today answer kept by an older version gets an empty week", () => {
@@ -23,7 +26,7 @@ test("a Today answer kept by an older version gets an empty week", () => {
     active_session_id: null,
   };
 
-  expect(readToday(old)).toEqual({ ...old, week: [], next: null, done_this_week: 0 });
+  expect(readToday(old)).toEqual({ ...old, week: [], next: null, done_this_week: 0, ...NO_IDS });
 });
 
 test("a Today answer kept by this version is read as it is", () => {
@@ -42,17 +45,25 @@ test("a Today answer kept by this version is read as it is", () => {
     ],
     next: { workout_id: "A", date: "2026-12-21" },
     done_this_week: 1,
+    done_sessions: ["s-1"],
+    rotated_from: null,
     active_session_id: null,
   };
 
   expect(readToday(current)).toEqual(current);
 });
 
-// `kept/today.json` is the `today` record as the version before plan 3 wrote it.
-test("a Today record kept before finished workouts were kept beside it has none", () => {
-  expect(readKeptToday(keptToday)).toEqual({ ...keptToday, savedAt: 0, finished: {} });
+// `kept/today.json` is the `today` record as the version before plan 3 wrote it. Which workouts it
+// counts is not known (`finished: null`); `offline/today.ts` then takes it to count none here.
+test("a Today record kept by the previous version names no sessions", () => {
+  expect(readKeptToday(keptToday)).toEqual({
+    date: keptToday.date,
+    today: { ...keptToday.today, ...NO_IDS },
+    finished: null,
+    gone: {},
+  });
   const finished = { "s-1": { sessionId: "s-1", planId: PLAN_ID, workoutId: "A", startedAt: T0 } };
-  const current = { ...keptToday, savedAt: T0, finished };
+  const current = { ...readKeptToday(keptToday), finished, gone: { "s-2": "deleted" } };
   expect(readKeptToday(current)).toEqual(current);
 });
 

@@ -5,32 +5,39 @@
 // while an older answer is still kept (the workout itself is then gone from this device), and
 // once a fresh answer has it.
 //
+// What an answer counts is read from the answer: the session ids /today names, the stacks of the
+// board, and what the server had when it was asked (asks.ts). Never from when it arrived.
+//
 // The rules are pure functions in features/today/offlineToday.ts.
 import { getQueryClient, ME_KEY, type Me } from "../api/client";
 import {
   type Board,
-  BOARD_STACKS,
   type BoardFold,
+  counts,
   dayIn,
   type FinishedToday,
   foldIntoBoard,
   offlineToday,
   type Today,
   withFinished,
+  withoutGone,
 } from "../features/today/offlineToday";
 import { foldOf, sessionReward } from "../features/workout/rewards";
 import type { WorkoutState } from "../features/workout/workoutMachine";
 import type { Units } from "../lib/units";
+import { type Ask, isOlder, nowKept } from "./asks";
+import { ClearedMeanwhile, clearings } from "./clearings";
 import {
   allPrepared,
-  answerCounts,
+  carried,
+  changeFolds,
   type FinishedWorkout,
-  foldPrepared,
   getMeta,
+  listed,
   preparedIds,
-  setMeta,
+  setMetaSince,
 } from "./db";
-import { inTurn, listWorkouts } from "./queue";
+import { currentSessionId, inTurn, listWorkouts } from "./queue";
 import { readKeptToday } from "./upgrade";
 
 const TODAY = "today";
@@ -49,18 +56,20 @@ export interface KeptToday {
   /** The user's date when it was asked. */
   date: string;
   today: Today;
-  /** When the answer arrived. */
-  savedAt: number;
-  /** Workouts finished on this device that the answer cannot count, by session id. */
+  /** Workouts finished on this device that the answer does not count, by session id. */
   finished: Record<string, FinishedToday>;
+  /** Sessions the answer may count that no longer do, since they were reopened or deleted here. */
+  gone: Record<string, Gone>;
 }
+
+type Gone = "reopened" | "deleted";
 
 /** The `board` record. */
 export interface KeptBoard {
   /** The weights in it are in this unit. */
   units: Units;
   board: Board;
-  savedAt: number;
+  /** What each workout finished on this device adds that the answer does not count. */
   folds: Record<string, BoardFold>;
 }
 
@@ -78,14 +87,12 @@ export function userDate(at = Date.now()): string {
 
 // ---- Finished workouts
 
-export function finishedWorkout(state: WorkoutState, sent: boolean): FinishedWorkout {
+function finishedWorkout(state: WorkoutState): FinishedWorkout {
   return {
     planId: state.planId,
     workoutId: state.prepared.session_template.workout.id,
     fold: foldOf(state),
     plates: sessionReward(state, userSettings().units).plates,
-    endedAt: state.endedAt ?? state.sessionUpdatedAt,
-    sent,
   };
 }
 
@@ -93,15 +100,8 @@ export function finishedWorkout(state: WorkoutState, sent: boolean): FinishedWor
 export async function finishedWorkouts(): Promise<FinishedWorkout[]> {
   return (await listWorkouts())
     .filter(({ state }) => state.status === "finished")
-    .map(({ state, sent }) => finishedWorkout(state, sent));
+    .map(({ state }) => finishedWorkout(state));
 }
-
-// The Today answer does not say which sessions it counts, so the time decides.
-const todayCounts = ({ savedAt }: KeptToday, workout: FinishedWorkout) =>
-  workout.sent && workout.endedAt <= savedAt;
-
-const boardCounts = ({ board, savedAt }: KeptBoard, workout: FinishedWorkout) =>
-  answerCounts({ stacks: board.stacks, savedAt, limit: BOARD_STACKS }, workout);
 
 const finishedToday = ({ planId, workoutId, fold }: FinishedWorkout): FinishedToday => ({
   sessionId: fold.sessionId,
@@ -112,58 +112,114 @@ const finishedToday = ({ planId, workoutId, fold }: FinishedWorkout): FinishedTo
 
 const boardFold = ({ fold, plates }: FinishedWorkout): BoardFold => ({ fold, plates });
 
+function byId<T>(workouts: FinishedWorkout[], entry: (w: FinishedWorkout) => T): Record<string, T> {
+  return Object.fromEntries(workouts.map((w) => [w.fold.sessionId, entry(w)]));
+}
+
 // ---- Keeping and reading the answers
 
-/** Keep a fresh answer; returns Today as the phone shows it. */
-export function keepToday(date: string, today: Today): Promise<Today> {
-  const savedAt = Date.now();
+/**
+ * The `today` record. One of the previous version does not say what it counts, so it is taken to
+ * count none of the workouts finished here: the week may say one too many until the next answer,
+ * never one too few.
+ */
+async function readToday(): Promise<KeptToday | null> {
+  const kept = await getMeta<unknown>(TODAY);
+  if (!kept) return null;
+  const record = readKeptToday(kept);
+  const finished = record.finished ?? byId(await finishedWorkouts(), finishedToday);
+  return { ...record, finished };
+}
+
+/** Before finished workouts are let go of: have a record of the previous version know them. */
+export function upgradeToday(): Promise<void> {
+  const since = clearings();
   return inTurn(async () => {
-    const record: KeptToday = { date, today, savedAt, finished: {} };
-    for (const workout of await finishedWorkouts()) {
-      if (!todayCounts(record, workout)) {
-        record.finished[workout.fold.sessionId] = finishedToday(workout);
-      }
-    }
-    await setMeta(TODAY, record);
+    const record = await readToday();
+    if (record) await setMetaSince(since, TODAY, record);
+  });
+}
+
+/** Keep the answer to `asked`; returns Today as the phone shows it. */
+export function keepToday(asked: Ask, date: string, today: Today): Promise<Today> {
+  return inTurn(async () => {
+    if (asked.clearing !== clearings()) throw new ClearedMeanwhile();
+    const before = await readToday();
+    if (before && isOlder(TODAY, asked)) return shownToday(before, userDate());
+    const workouts = await listWorkouts();
+    const active = workouts.filter(({ state }) => state.status === "active");
+    // Going on here although the answer has it finished: reopened, which the server had not
+    // heard when it was asked. If it had, the workout was finished again on another phone.
+    const reopened = active
+      .map(({ state }) => state.sessionId)
+      .filter((id) => !asked.sentActive.has(id));
+    const deleted = Object.entries(before?.gone ?? {}).filter(([, why]) => why === "deleted");
+    const gone: Record<string, Gone> = {
+      ...Object.fromEntries(reopened.map((id) => [id, "reopened" as const])),
+      ...Object.fromEntries(deleted),
+    };
+    const record: KeptToday = {
+      date,
+      today,
+      finished: carried(
+        before?.finished ?? {},
+        byId(await finishedWorkouts(), finishedToday),
+        (id) => asked.sent.has(id) || counts(today, id),
+      ),
+      gone: Object.fromEntries(Object.entries(gone).filter(([id]) => counts(today, id))),
+    };
+    await setMetaSince(asked.clearing, TODAY, record);
+    nowKept(TODAY, asked);
     return shownToday(record, date);
   });
 }
 
 const shownToday = (record: KeptToday, date: string) =>
   withFinished(
-    offlineToday(record, date),
+    offlineToday({ ...record, today: withoutGone(record.today, Object.keys(record.gone)) }, date),
     Object.values(record.finished),
     date,
     userSettings().timeZone,
   );
 
 /**
- * Today on `date` from the kept answer; null if nothing kept can be shown. On a later day it
- * lists the plan's workouts that are kept on this phone, since only those can start.
+ * Today on `date` from the kept answer; null if nothing kept can be shown. When it can only list
+ * the plan's workouts (a later day), those are the ones kept on this phone: only they can start.
  */
 export async function keptToday(date: string): Promise<Today | null> {
-  const kept = await getMeta<unknown>(TODAY);
-  if (!kept) return null;
-  const record = readKeptToday(kept);
+  const record = await readToday();
+  if (!record) return null;
   const today = shownToday(record, date);
-  if (record.date === date || today.plan_id === null) return today;
+  if (today.plan_id === null || today.workouts.length > 0 || today.next) return today;
+  if (record.date === date && record.today.week.length === 0) return today; // an empty plan
   const ids = await preparedIds(today.plan_id);
   const week = today.week.filter((w) => ids.includes(w.workout_id));
   return week.length > 0 ? { ...today, week } : null;
 }
 
-/** Keep fresh figures; returns them as the phone shows them. */
-export function keepBoard(chosen: Chosen | null, board: Board): Promise<Board> {
-  const savedAt = Date.now();
+/** Keep the figures of `asked`; returns them as the phone shows them. */
+export function keepBoard(asked: Ask, chosen: Chosen | null, board: Board): Promise<Board> {
   return inTurn(async () => {
+    if (asked.clearing !== clearings()) throw new ClearedMeanwhile();
     const { units } = userSettings();
-    const record: KeptBoard = { units, board, savedAt, folds: {} };
-    for (const workout of await finishedWorkouts()) {
-      if (!boardCounts(record, workout)) record.folds[workout.fold.sessionId] = boardFold(workout);
-    }
-    await setMeta(BOARD, record);
-    // Nothing to add: exactly as the server said.
-    return Object.keys(record.folds).length === 0 ? board : shownBoard(record, chosen);
+    const before = await getMeta<KeptBoard>(BOARD);
+    if (before?.units === units && isOlder(BOARD, asked)) return shownBoard(before, chosen);
+    // Plates kept in the other unit are not those of this one.
+    const folds = Object.entries(before?.folds ?? {}).map(
+      ([id, entry]) => [id, before!.units === units ? entry : { ...entry, plates: [] }] as const,
+    );
+    const record: KeptBoard = {
+      units,
+      board,
+      folds: carried(
+        Object.fromEntries(folds),
+        byId(await finishedWorkouts(), boardFold),
+        (id, { fold }) => asked.sent.has(id) || listed(board.stacks, fold),
+      ),
+    };
+    await setMetaSince(asked.clearing, BOARD, record);
+    nowKept(BOARD, asked);
+    return shownBoard(record, chosen);
   });
 }
 
@@ -183,40 +239,99 @@ export async function keptBoard(chosen: Chosen | null): Promise<Board | null> {
   return record?.units === userSettings().units ? shownBoard(record, chosen) : null;
 }
 
-// ---- When a workout finishes
+// ---- When a workout finishes, is fixed, is reopened or is deleted
+//
+// These run inside `inTurn`, as every write to these records does. Each kept answer either counts a
+// finished workout or has it beside it, so only finishing adds one; a fix replaces what is there.
 
-/** The record with this workout added or replaced, or taken out (`entry` null). */
-function changed<T>(entries: Record<string, T>, sessionId: string, entry: T | null) {
+function without<T>(entries: Record<string, T>, id: string): Record<string, T> {
+  if (!(id in entries)) return entries;
   const next = { ...entries };
-  if (entry === null) delete next[sessionId];
-  else next[sessionId] = entry;
+  delete next[id];
   return next;
 }
 
+/** Change the kept answers, then what is on screen. */
+async function change(changes: {
+  prepared: Parameters<typeof changeFolds>[0];
+  today: (record: KeptToday) => KeptToday;
+  board: (record: KeptBoard) => KeptBoard;
+}): Promise<void> {
+  const since = clearings();
+  await changeFolds(changes.prepared);
+  const today = await readToday();
+  if (today) await setMetaSince(since, TODAY, changes.today(today));
+  const board = await getMeta<KeptBoard>(BOARD);
+  if (board) await setMetaSince(since, BOARD, changes.board(board));
+  await refresh();
+}
+
 /**
- * Count one workout in every kept answer that cannot count it yet, in place of its earlier self;
- * `null` takes it out (reopened or deleted). What is on screen follows at once. Runs inside
- * `inTurn`, as every write to these records does.
+ * Count a finished workout once in every kept answer. `event` "finished": in those that do not
+ * count it yet. "fixed": only in place of its earlier self; an answer that counts it has it as it
+ * was, until the next one.
  */
 export async function foldFinished(
-  sessionId: string,
-  workout: FinishedWorkout | null,
+  finishedState: WorkoutState,
+  event: "finished" | "fixed",
 ): Promise<void> {
-  await foldPrepared(sessionId, workout);
-  const kept = await getMeta<unknown>(TODAY);
-  if (kept) {
-    const record = readKeptToday(kept);
-    if (!workout || sessionId in record.finished || !todayCounts(record, workout)) {
-      const entry = workout && finishedToday(workout);
-      await setMeta(TODAY, { ...record, finished: changed(record.finished, sessionId, entry) });
-    }
-  }
-  const board = await getMeta<KeptBoard>(BOARD);
-  if (board && (!workout || sessionId in board.folds || !boardCounts(board, workout))) {
-    const entry = workout && boardFold(workout);
-    await setMeta(BOARD, { ...board, folds: changed(board.folds, sessionId, entry) });
-  }
-  await refreshShown();
+  // The screen may still hold the id from before an `id_conflict`.
+  const id = await currentSessionId(finishedState.sessionId);
+  const workout = finishedWorkout({ ...finishedState, sessionId: id });
+  const put = <T>(entries: Record<string, T>, entry: T, counted: boolean) =>
+    id in entries || (event === "finished" && !counted) ? { ...entries, [id]: entry } : entries;
+  await change({
+    prepared: (folds, stacks) => put(folds, workout.fold, listed(stacks, workout.fold)),
+    today: (record) => ({
+      ...record,
+      finished: put(record.finished, finishedToday(workout), counts(record.today, id)),
+      gone: without(record.gone, id),
+    }),
+    board: (record) => ({
+      ...record,
+      folds: put(record.folds, boardFold(workout), listed(record.board.stacks, workout.fold)),
+    }),
+  });
+}
+
+/** Stop counting a workout: reopened (until it finishes again) or deleted. */
+export async function unfold(sessionId: string, why: Gone): Promise<void> {
+  const id = await currentSessionId(sessionId);
+  await change({
+    prepared: (folds) => without(folds, id),
+    today: (record) => ({
+      ...record,
+      finished: without(record.finished, id),
+      gone: { ...record.gone, [id]: why },
+    }),
+    board: (record) => ({ ...record, folds: without(record.folds, id) }),
+  });
+}
+
+/** After an `id_conflict`: what was counted under the old id is counted under the new one. */
+export function renameFinished(oldId: string, newId: string): Promise<void> {
+  const move = <T>(entries: Record<string, T>, renamed: (entry: T) => T) =>
+    oldId in entries
+      ? { ...without(entries, oldId), [newId]: renamed(entries[oldId]!) }
+      : entries;
+  const fold = (f: BoardFold["fold"]) => ({
+    ...f,
+    sessionId: newId,
+    stack: f.stack && { ...f.stack, session_id: newId },
+  });
+  return inTurn(() =>
+    change({
+      prepared: (folds) => move(folds, fold),
+      today: (record) => ({
+        ...record,
+        finished: move(record.finished, (f) => ({ ...f, sessionId: newId })),
+      }),
+      board: (record) => ({
+        ...record,
+        folds: move(record.folds, (f) => ({ ...f, fold: fold(f.fold) })),
+      }),
+    }),
+  );
 }
 
 /**
@@ -224,15 +339,25 @@ export async function foldFinished(
  * otherwise show the old "to go" until the server answers or the request fails. Both queries are
  * always stale, so they are still asked again when Today opens.
  */
-export async function refreshShown(): Promise<void> {
+async function refresh(): Promise<void> {
   const client = getQueryClient();
-  if (client.getQueryData(TODAY_KEY)) {
-    const today = await keptToday(userDate());
-    if (today) client.setQueryData(TODAY_KEY, today);
+  const since = clearings();
+  const put = (queryKey: readonly unknown[], shown: Today | Board | null) => {
+    // Looked at again after the reads: signing out empties the cache.
+    const there = client.getQueryState(queryKey)?.data !== undefined;
+    if (shown && there && since === clearings()) client.setQueryData(queryKey, shown);
+  };
+  put(TODAY_KEY, await keptToday(userDate()));
+  for (const { queryKey } of client.getQueryCache().findAll({ queryKey: BOARD_KEY })) {
+    put(queryKey, await keptBoard(queryKey[BOARD_KEY.length] as Chosen | null));
   }
-  for (const { queryKey, state } of client.getQueryCache().findAll({ queryKey: BOARD_KEY })) {
-    if (state.data === undefined) continue;
-    const board = await keptBoard(queryKey[BOARD_KEY.length] as Chosen | null);
-    if (board) client.setQueryData(queryKey, board);
-  }
+}
+
+/** In turn, so that no answer or workout is stored between reading the records and showing them. */
+export const refreshShown = () => inTurn(refresh);
+
+/** The date changed while the app was open: show the new day from what is kept, then ask. */
+export async function startNewDay(): Promise<void> {
+  await refreshShown().catch(() => undefined);
+  await getQueryClient().invalidateQueries({ queryKey: TODAY_KEY });
 }

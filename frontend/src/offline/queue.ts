@@ -15,6 +15,7 @@ import {
   settleLoaded,
   type WorkoutState,
 } from "../features/workout/workoutMachine";
+import { ClearedMeanwhile, clearings, deviceCleared } from "./clearings";
 import { db, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
 import { readSet, readWorkout } from "./upgrade";
 
@@ -67,6 +68,10 @@ function withoutSets(state: WorkoutState): StoredWorkout {
   return stored as StoredWorkout;
 }
 
+/** Whether the server's copy is a finished workout (records of older versions: as last sent). */
+const finishedThere = (record: SessionRecord): boolean =>
+  record.finishedThere ?? (record.synced === 1 && record.state.status === "finished");
+
 /** Save the workout's state (not its sets: see `saveSet`). */
 export async function saveSession(state: WorkoutState): Promise<void> {
   const tx = (await db()).transaction(["sessions", "meta"], "readwrite");
@@ -84,7 +89,12 @@ export async function saveSession(state: WorkoutState): Promise<void> {
   };
   const old = await tx.objectStore("sessions").get(id);
   const same = old?.state.sessionUpdatedAt === state.sessionUpdatedAt;
-  await tx.objectStore("sessions").put({ id, state: stored, ...keepStatus(old, same) });
+  await tx.objectStore("sessions").put({
+    id,
+    state: stored,
+    ...keepStatus(old, same),
+    finishedThere: old ? finishedThere(old) : false,
+  });
   await tx.done;
   changed();
 }
@@ -100,6 +110,26 @@ export async function saveSet(sessionId: string, set: LoggedSet): Promise<void> 
   await tx
     .objectStore("sets")
     .put({ id, sessionId: session, set: { ...set, id }, ...keepStatus(old, same) });
+  await tx.done;
+  changed();
+}
+
+/**
+ * Keep a workout just read from the server: it is synced. One already here is left alone. Not if
+ * the device was cleared `since` it was asked for: it may be the previous person's.
+ */
+export async function saveFetched(since: number, state: WorkoutState): Promise<void> {
+  const database = await db();
+  if (since !== clearings()) throw new ClearedMeanwhile();
+  const tx = database.transaction(["sessions", "sets"], "readwrite");
+  if (!(await tx.objectStore("sessions").get(state.sessionId))) {
+    const status = { synced: 1, failed: null, renamed: false } as const;
+    const { sessionId } = state;
+    await tx.objectStore("sessions").put({ id: sessionId, state: withoutSets(state), ...status });
+    for (const set of Object.values(state.sets)) {
+      await tx.objectStore("sets").put({ id: set.id, sessionId, set, ...status });
+    }
+  }
   await tx.done;
   changed();
 }
@@ -154,10 +184,11 @@ export async function loadSession(sessionId: string): Promise<WorkoutState | nul
 
 /**
  * Every workout on this device; whether any of it has not reached the server (`unsynced`), and
- * whether its session record has (`sent`: the server knows its status and times).
+ * whether its session record has (`sent`: the server knows its status and times), and whether the
+ * server's copy is finished (`finishedThere`: also while a later change here waits to be sent).
  */
 export async function listWorkouts(): Promise<
-  { state: WorkoutState; unsynced: boolean; sent: boolean }[]
+  { state: WorkoutState; unsynced: boolean; sent: boolean; finishedThere: boolean }[]
 > {
   const database = await db();
   const sessions = await database.getAll("sessions");
@@ -168,7 +199,8 @@ export async function listWorkouts(): Promise<
       // Read as finished although kept active (an older version's "all done"): not sent yet.
       const upgraded = state.sessionUpdatedAt !== record.state.sessionUpdatedAt;
       const sent = !upgraded && record.synced === 1;
-      return { state, unsynced: !sent || sets.some((s) => s.synced === 0), sent };
+      const unsynced = !sent || sets.some((s) => s.synced === 0);
+      return { state, unsynced, sent, finishedThere: finishedThere(record) };
     }),
   );
 }
@@ -245,6 +277,7 @@ function withoutPain<T>(value: T): T {
  * (Today prepares them again); stored workouts keep theirs, with pain removed.
  */
 export async function dropAllHealthData(): Promise<void> {
+  deviceCleared(); // a prepared workout still on its way may carry pain: it is not kept
   const tx = (await db()).transaction(["sets", "sessions", "prepared"], "readwrite");
   for await (const cursor of tx.objectStore("sets")) {
     await cursor.update(withoutPain(cursor.value));
@@ -280,7 +313,8 @@ export async function settleSession(id: string, stamp: number, failed: string | 
   const tx = (await db()).transaction("sessions", "readwrite");
   const record = await tx.store.get(id);
   if (record && record.state.sessionUpdatedAt === stamp) {
-    await tx.store.put({ ...record, synced: failed ? 0 : 1, failed });
+    const there = failed ? finishedThere(record) : record.state.status === "finished";
+    await tx.store.put({ ...record, synced: failed ? 0 : 1, failed, finishedThere: there });
   }
   await tx.done;
 }
@@ -293,7 +327,9 @@ export async function resendSession(sessionId: string): Promise<boolean> {
   const tx = (await db()).transaction("sessions", "readwrite");
   const record = await tx.store.get(sessionId);
   const again = !!record && !record.resent && record.failed === null;
-  if (record && again) await tx.store.put({ ...record, synced: 0, resent: true });
+  if (record && again) {
+    await tx.store.put({ ...record, synced: 0, resent: true, finishedThere: false });
+  }
   await tx.done;
   return again;
 }
@@ -381,6 +417,7 @@ export async function renameSession(oldId: string, newId: string): Promise<boole
     synced: 0,
     failed: null,
     renamed: true,
+    finishedThere: false,
   });
   const sets = tx.objectStore("sets");
   for (const set of await sets.index("sessionId").getAll(oldId)) {

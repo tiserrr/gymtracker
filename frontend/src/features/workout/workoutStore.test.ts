@@ -1,9 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
 
 import { setQueryClient } from "../../api/client";
-import { cachedPrepared, db, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
+import { cachedPrepared, clearOfflineData, db, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
 import { counts, loadSession, pending, saveSession } from "../../offline/queue";
-import { json, stubFetch } from "../../test/render";
+import { json, onItsWay, stubFetch } from "../../test/render";
 import { benchWorkout } from "../../test/workoutFixtures";
 import { createWorkout, currentStep, reduce, type WorkoutState } from "./workoutMachine";
 import {
@@ -69,6 +69,42 @@ test("a session's workout comes from this device's copy, else from the server", 
       json({ id: other, workout_id: "w-c", workout_name: "Day C" }),
   });
   expect(await sessionWorkout(other)).toEqual({ id: "w-c", name: "Day C" });
+});
+
+const detail = {
+  id: SESSION,
+  plan_id: "plan-1",
+  workout_id: "w-a",
+  status: "finished",
+  started_at: new Date(T0).toISOString(),
+  ended_at: new Date(T0 + 60_000).toISOString(),
+  client_updated_at: new Date(T0 + 60_000).toISOString(),
+  sets: [],
+};
+
+test("a workout read from the server is kept as sent: nothing goes back", async () => {
+  stubFetch({
+    [`GET /api/v1/sessions/${SESSION}`]: () => json(detail),
+    "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+  });
+  const state = await loadWorkout(SESSION);
+  await saveChange(null, state); // as the screen does when it opens
+  expect((await loadSession(SESSION))!.status).toBe("finished");
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("a workout on its way when the device is cleared is not kept", async () => {
+  const late = onItsWay(detail);
+  stubFetch({
+    [`GET /api/v1/sessions/${SESSION}`]: late.answer,
+    "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+  });
+  const loading = loadWorkout(SESSION).catch(() => undefined);
+  await late.asked;
+  await clearOfflineData();
+  late.arrive();
+  await loading;
+  expect(await loadSession(SESSION)).toBeNull();
 });
 
 test("workouts kept in localStorage by the previous version move to IndexedDB once", async () => {

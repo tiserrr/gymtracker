@@ -30,18 +30,30 @@ type KeptWorkout = Omit<Kept<StoredWorkout, "restSetId" | "rewardedSetId">, "blo
   blocks: KeptBlock[];
 };
 
-/** A kept Today answer; versions before the waiting workout kept no week. */
+/**
+ * A kept Today answer; versions before the waiting workout kept no week, and versions before
+ * plan 3 not which sessions it counts.
+ */
 export function readToday(kept: unknown): Today {
-  return { week: [], next: null, done_this_week: 0, ...(kept as Partial<Today>) } as Today;
+  return {
+    week: [],
+    next: null,
+    done_this_week: 0,
+    done_sessions: [],
+    rotated_from: null,
+    ...(kept as Partial<Today>),
+  } as Today;
 }
 
 /**
- * The `today` record; versions before plan 3 kept only the answer and its date: not when it
- * arrived (0: it counts nothing finished here since) nor the workouts finished after it.
+ * The `today` record; versions before plan 3 kept only the answer and its date. `finished` is then
+ * null: not known, and filled in from this phone by offline/today.ts.
  */
-export function readKeptToday(kept: unknown): KeptToday {
-  const record = kept as Kept<KeptToday, "savedAt" | "finished">;
-  return { savedAt: 0, finished: {}, ...record, today: readToday(record.today) };
+export function readKeptToday(
+  kept: unknown,
+): Omit<KeptToday, "finished"> & { finished: KeptToday["finished"] | null } {
+  const record = kept as Kept<KeptToday, "finished" | "gone">;
+  return { finished: null, gone: {}, ...record, today: readToday(record.today) };
 }
 
 /**

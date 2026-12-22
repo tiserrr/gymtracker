@@ -1608,6 +1608,22 @@ export interface components {
             undoes_revision_id: string | null;
         };
         /**
+         * RotatedFrom
+         * @description The latest finished session of the plan, which a rotation goes on from.
+         */
+        RotatedFrom: {
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /**
          * Section
          * @description A named part of a workout ("Warm-up", "Main"). `name` None: one unnamed block, no header.
          */
@@ -2152,11 +2168,14 @@ export interface components {
         Today: {
             /** Active Session Id */
             active_session_id: string | null;
+            /** Done Sessions */
+            done_sessions: string[];
             /** Done This Week */
             done_this_week: number;
             next: components["schemas"]["NextWorkout"] | null;
             /** Plan Id */
             plan_id: string | null;
+            rotated_from: components["schemas"]["RotatedFrom"] | null;
             /** Week */
             week: components["schemas"]["WeekWorkout"][];
             /** Workouts */

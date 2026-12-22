@@ -43,7 +43,7 @@ export function renderScreen(ui: ReactNode, path = "/screen", url = path) {
 }
 
 /** A fetch stub answering by "METHOD path". Unknown requests fail the test loudly. */
-export function stubFetch(answers: Record<string, () => Response>) {
+export function stubFetch(answers: Record<string, () => Response | Promise<Response>>) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     const key = `${init?.method ?? "GET"} ${url.pathname}`;
@@ -55,6 +55,26 @@ export function stubFetch(answers: Record<string, () => Response>) {
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
+}
+
+/**
+ * An answer the server has worked out but that is still on its way until `arrive()`; `asked`
+ * resolves once the request was made.
+ */
+export function onItsWay(body: unknown) {
+  let arrive!: () => void;
+  let wasAsked!: () => void;
+  const asked = new Promise<void>((resolve) => {
+    wasAsked = resolve;
+  });
+  const response = new Promise<Response>((resolve) => {
+    arrive = () => resolve(json(body));
+  });
+  const answer = () => {
+    wasAsked();
+    return response;
+  };
+  return { answer, arrive, asked };
 }
 
 export function json(body: unknown, status = 200): Response {

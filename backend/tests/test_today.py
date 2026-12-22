@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 from conftest import FakeClock, SignedInClient
 from workouts_support import (
@@ -102,6 +103,8 @@ async def test_today_without_an_active_plan(signed_in_client: SignedInClient) ->
         "week": [],
         "next": None,
         "done_this_week": 0,
+        "done_sessions": [],
+        "rotated_from": None,
         "active_session_id": None,
     }
 
@@ -292,3 +295,67 @@ async def test_no_plan_has_an_empty_week(signed_in_client: SignedInClient) -> No
 
 async def test_today_signed_out_is_401(api: Any) -> None:
     assert (await api.get(TODAY)).status_code == 401
+
+
+async def test_the_sessions_counted_are_named(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    other_plan = await create_plan(http, plan_document())
+    await activate(http, plan["id"])
+    clock.current = at(16)  # Wednesday
+    last_week = session_payload(plan, 2, started_at=at(11))
+    second = session_payload(other_plan, 0, started_at=at(15))  # any plan counts for the week
+    first = session_payload(plan, 0, started_at=at(14))
+    active = session_payload(plan, 1, started_at=at(16, 11), status="active")
+    await sync(http, [last_week, second, first, active])
+
+    # Another user's workouts are not among them.
+    stranger = await signed_in_client("bo@example.org")
+    theirs = await create_plan(stranger, plan_document())
+    await sync(stranger, [session_payload(theirs, 0, started_at=at(15))])
+
+    body = (await http.get(TODAY)).json()
+    assert body["done_sessions"] == [first["id"], second["id"]]
+    assert body["done_this_week"] == 2
+    assert body["rotated_from"] is None  # a plan with weekdays goes by the week
+
+
+async def test_a_rotation_names_the_session_it_went_on_from(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document(schedule="rotation"))
+    await activate(http, plan["id"])
+    clock.current = at(16)
+    stranger = await signed_in_client("bo@example.org")
+    theirs = await create_plan(stranger, plan_document(schedule="rotation"))
+    await activate(stranger, theirs["id"])
+    await sync(stranger, [session_payload(theirs, 0, started_at=at(15))])
+    assert (await http.get(TODAY)).json()["rotated_from"] is None  # nothing done yet
+
+    last_week = session_payload(plan, 0, started_at=at(11))
+    other_plan = await create_plan(http, plan_document())
+    await sync(http, [last_week, session_payload(other_plan, 1, started_at=at(15))])
+    body = (await http.get(TODAY)).json()
+    assert body["rotated_from"]["session_id"] == last_week["id"]
+    assert datetime.fromisoformat(body["rotated_from"]["started_at"]) == at(11)
+    assert last_week["id"] not in body["done_sessions"]  # it was not this week
+    assert body["workouts"][0]["workout_id"] == "day-b"
+
+
+async def test_a_rotation_goes_on_from_the_higher_id_of_two_started_together(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document(schedule="rotation"))
+    await activate(http, plan["id"])
+    clock.current = at(16)
+    a = {**session_payload(plan, 0, started_at=at(15)), "id": str(UUID(int=2))}
+    b = {**session_payload(plan, 1, started_at=at(15)), "id": str(UUID(int=1))}
+    await sync(http, [a])
+    await sync(http, [b])
+    body = (await http.get(TODAY)).json()
+    assert body["rotated_from"]["session_id"] == a["id"]
+    assert body["workouts"][0]["workout_id"] == "day-b"  # after Day A

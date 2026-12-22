@@ -7,16 +7,24 @@ import {
   rememberedUser,
   rememberUser,
 } from "../offline/db";
-import { dropAllHealthData, forgetSession, hasUnsynced, inTurn, unsynced } from "../offline/queue";
+import {
+  currentSessionId,
+  dropAllHealthData,
+  forgetSession,
+  hasUnsynced,
+  inTurn,
+  unsynced,
+} from "../offline/queue";
+import { type Ask, ask, outdateAsks } from "../offline/asks";
 import { syncer, TRAINING_KEYS } from "../offline/sync";
 import {
   BOARD_KEY,
   type Chosen,
-  foldFinished,
   keepBoard,
   keepToday,
   keptBoard,
   keptToday,
+  unfold,
   userDate,
 } from "../offline/today";
 import { forgetPlanQueues } from "./planQueues";
@@ -179,7 +187,8 @@ export const todayQuery = queryOptions({
   queryFn: async (): Promise<Today> => {
     const date = userDate();
     try {
-      return await keepToday(date, await api<Today>("/api/v1/today"));
+      const asked = await ask();
+      return await keepToday(asked, date, await api<Today>("/api/v1/today"));
     } catch (error) {
       const kept = isNetworkError(error) ? await keptToday(date) : null;
       if (kept) return kept;
@@ -202,8 +211,9 @@ export const boardQuery = (chosen: Chosen | null) =>
         chosen ? { plan_id: chosen.planId, workout_id: chosen.workoutId } : {},
       );
       try {
+        const asked = await ask();
         const board = await api<Board>(`/api/v1/progress/board${chosen ? `?${params}` : ""}`);
-        return await keepBoard(chosen, board);
+        return await keepBoard(asked, chosen, board);
       } catch (error) {
         const kept = isNetworkError(error) ? await keptBoard(chosen) : null;
         if (kept) return kept;
@@ -218,15 +228,23 @@ export const planQuery = (planId: string) =>
     queryFn: () => api<PlanOut>(`/api/v1/plans/${planId}`),
   });
 
+/** What was known when each prepared workout in memory was asked for (`preparedWorkout`). */
+export const askedFor = new WeakMap<PreparedWorkout, Ask>();
+
 /** Everything the phone needs for one workout. A POST, but it changes nothing on the server. */
 export const prepareQuery = (planId: string, workoutId: string) =>
   queryOptions({
     queryKey: ["prepare", planId, workoutId],
-    queryFn: () =>
-      api<PreparedWorkout>("/api/v1/workouts/prepare", {
+    queryFn: async () => {
+      const asked = await ask();
+      const answer = await api<PreparedWorkout>("/api/v1/workouts/prepare", {
         method: "POST",
         json: { plan_id: planId, workout_id: workoutId },
-      }),
+      });
+      askedFor.set(answer, asked);
+      return answer;
+    },
+    structuralSharing: false, // `askedFor` goes by the answer itself, not a merged copy
     staleTime: 60_000,
   });
 
@@ -397,13 +415,20 @@ async function deleteOnServer(path: string): Promise<void> {
  */
 export async function deleteSession(sessionId: string): Promise<void> {
   if (await hasUnsynced(sessionId)) await syncer.syncNow();
-  await deleteOnServer(`/api/v1/sessions/${sessionId}`);
-  await forgetSession(sessionId);
-  await inTurn(() => foldFinished(sessionId, null)); // the kept answers stop counting it
+  const id = await currentSessionId(sessionId); // the sync may have given it a new one
+  await deleteOnServer(`/api/v1/sessions/${id}`);
+  outdateAsks();
+  await inTurn(() => unfold(id, "deleted")); // the kept answers stop counting it
+  await forgetSession(id);
   const client = getQueryClient();
-  // Today's next workout, "last time" and suggestions, and progress are all computed from it.
+  // Today cannot say what this day is without the workout: ask now, not when Today opens. Nobody
+  // has to wait for it here.
+  void client.invalidateQueries({ queryKey: todayQuery.queryKey, refetchType: "all" });
+  // "Last time", suggestions, and progress are all computed from it as well.
   await Promise.all(
-    [...TRAINING_KEYS, ["local-workout"]].map((queryKey) => client.invalidateQueries({ queryKey })),
+    [...TRAINING_KEYS, ["local-workout"]]
+      .filter(([key]) => key !== todayQuery.queryKey[0])
+      .map((queryKey) => client.invalidateQueries({ queryKey })),
   );
 }
 
