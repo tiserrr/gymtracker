@@ -650,6 +650,9 @@ export interface paths {
          *       user has not consented to health data. Its id is *also* in `accepted_ids`; the phone
          *       drops the pain score locally.
          *
+         *     `sessions` says the status each of these workouts has now. A finished one stays finished
+         *     unless the request says a person `reopens` it, so the status may differ from the one sent.
+         *
          *     More than 500 sets in one request is 422 `too_many_sets`: send them in batches.
          */
         post: operations["sync_from_device_api_v1_sync_post"];
@@ -1742,6 +1745,21 @@ export interface components {
             /** Sets */
             sets: components["schemas"]["SetRow"][];
         };
+        /** SessionStatus */
+        SessionStatus: {
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "finished" | "abandoned";
+        };
         /** SessionSummary */
         SessionSummary: {
             /** Duration S */
@@ -1794,6 +1812,8 @@ export interface components {
             plan_revision_id?: string | null;
             /** Predicted S */
             predicted_s?: number | null;
+            /** Reopens */
+            reopens?: boolean | null;
             snapshot: components["schemas"]["Workout-Input"];
             /**
              * Started At
@@ -2148,6 +2168,8 @@ export interface components {
             accepted_ids: string[];
             /** Rejected */
             rejected: components["schemas"]["Rejected"][];
+            /** Sessions */
+            sessions: components["schemas"]["SessionStatus"][];
         };
         /**
          * TimeTarget

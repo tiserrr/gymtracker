@@ -228,8 +228,13 @@ async def test_board_with_another_users_plan_is_not_found(
     assert response.json()["error"]["code"] == "plan_not_found"
 
 
+@pytest.mark.parametrize(
+    "change",
+    [{}, {"reopens": False}, {"status": "active", "ended_at": None, "reopens": True}],
+    ids=["finished", "finished-says-so", "reopened"],
+)
 async def test_sync_cannot_touch_another_users_session_or_plan(
-    owner: Owner, intruder: httpx2.AsyncClient
+    owner: Owner, intruder: httpx2.AsyncClient, change: dict[str, Any]
 ) -> None:
     before = await owner.snapshot()
     # B reuses A's session id (with a newer edit time), names A's plan, and logs a set into
@@ -239,13 +244,14 @@ async def test_sync_cannot_touch_another_users_session_or_plan(
         started_at=MONDAY,
         session_id=owner.ids["session_id"],
         updated_at=MONDAY + timedelta(days=1),
-    ) | {"plan_id": None, "plan_revision_id": None}
+    ) | {"plan_id": None, "plan_revision_id": None, **change}
     foreign_plan = session_payload(owner.plan, started_at=MONDAY + timedelta(days=2))
     stray_set = set_payload(owner.ids["session_id"], started_at=MONDAY + timedelta(minutes=10))
 
     result = await sync(intruder, [hijack, foreign_plan], [stray_set])
 
     assert result["accepted_ids"] == []
+    assert result["sessions"] == []  # nor is A's finished workout described, by status or times
     codes = {item["id"]: item["code"] for item in result["rejected"]}
     assert codes == {
         hijack["id"]: "id_conflict",

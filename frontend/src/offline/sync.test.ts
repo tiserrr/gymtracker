@@ -101,7 +101,7 @@ function fakeServer() {
         server.loseAnswer = false;
         throw new Error("answer lost");
       }
-      return { accepted_ids: accepted, rejected };
+      return { accepted_ids: accepted, rejected, sessions: [] };
     },
   };
   return server;

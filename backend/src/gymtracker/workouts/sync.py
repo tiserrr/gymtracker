@@ -11,12 +11,19 @@ client-made id with last-write-wins on `client_updated_at`:
 * an id that belongs to another user is refused with `id_conflict`, and that row is never
   touched or described.
 
+One thing is not last write wins: a finished session stays finished until a person reopens it
+(ADR 0007). Two devices can have one workout open, and a change on the one that has not heard of
+the finish says "active" without meaning it. So its status and `ended_at` go by `_status_rule`:
+"active" leaves a finished session finished unless it says `reopens`, and "finished" finishes an
+active one also when that was changed later. Every other field is last write wins. The answer says
+the status each session has now, so the phone need not guess it.
+
 How `id_conflict` is detected when row-level security hides the other user's row
 ---------------------------------------------------------------------------------
 The statement is `INSERT ... ON CONFLICT (id) DO UPDATE ... WHERE stored.client_updated_at <
-new.client_updated_at RETURNING id`, run as the caller under row-level security. The primary
-key is checked against *every* row, hidden or not, so a foreign id always takes the conflict
-path. Then one of two things happens:
+new.client_updated_at RETURNING id` (for a session also where this finishes it), run as the
+caller under row-level security. The primary key is checked against *every* row, hidden or not,
+so a foreign id always takes the conflict path. Then one of two things happens:
 
 1. PostgreSQL checks the existing row against the policy's USING clause and, since it is not
    the caller's, raises "new row violates row-level security policy" (SQLSTATE 42501). That
@@ -42,7 +49,7 @@ from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, case, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -77,6 +84,9 @@ class SessionUpsert(_In):
     ended_at: AwareDatetime | None = None
     predicted_s: Annotated[int, Field(ge=0, le=86_400)] | None = None
     client_updated_at: AwareDatetime
+    # Only for `active`: a person reopened the finished workout. None: an app version from
+    # before this field, which cannot say.
+    reopens: bool | None = None
 
 
 class SetUpsert(_In):
@@ -118,9 +128,19 @@ class Rejected(BaseModel):
     code: RejectCode
 
 
+class SessionStatus(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    status: Literal["active", "finished", "abandoned"]
+    ended_at: datetime | None
+
+
 class SyncResult(BaseModel):
     accepted_ids: list[UUID]
     rejected: list[Rejected]
+    # What the server has now, for each session accepted and each that an accepted set is in.
+    sessions: list[SessionStatus]
 
 
 def _sqlstate(error: DBAPIError) -> str | None:
@@ -132,16 +152,49 @@ def _sqlstate(error: DBAPIError) -> str | None:
     return None
 
 
+type Columns = dict[str, ColumnElement[Any]]
+
+
+def _status_rule(
+    sent: Columns, newer: ColumnElement[bool], reopens: bool | None
+) -> tuple[Columns, ColumnElement[bool]]:
+    """What an update of a session writes, and when: a finished one stays finished (see above).
+
+    PostgreSQL locks the stored row and then works this out from what it holds, so it is also
+    right when two devices send at the same moment.
+    """
+    stored = WorkoutSession
+    finishes = and_(stored.status == "active", sent["status"] == "finished")
+    # Not when unknown (None): an older app version, whose reopening must not be lost.
+    says_no = literal(reopens is False)
+    stays = and_(stored.status == "finished", sent["status"] == "active", says_no)
+    changes: Columns = {
+        name: case((newer, value), else_=getattr(stored, name)) for name, value in sent.items()
+    }
+    for name in ("status", "ended_at"):
+        changes[name] = case((stays, getattr(stored, name)), else_=sent[name])
+    changes["server_updated_at"] = sent["server_updated_at"]
+    return changes, or_(newer, finishes)
+
+
 async def _upsert(
-    db: AsyncSession, model: type[WorkoutSession] | type[PerformedSet], values: dict[str, Any]
+    db: AsyncSession,
+    model: type[WorkoutSession] | type[PerformedSet],
+    values: dict[str, Any],
+    *,
+    reopens: bool | None = None,
 ) -> Outcome:
     """Insert or, if newer, update one row by id. See the module docstring for the cases."""
     new_row = insert(model).values(**values)
+    # Everything but the id and the owner, which never change.
+    changes: Columns = {
+        name: new_row.excluded[name] for name in values if name not in ("id", "user_id")
+    }
+    where = model.client_updated_at < new_row.excluded.client_updated_at
+    if model is WorkoutSession:
+        changes, where = _status_rule(changes, where, reopens)
     statement = new_row.on_conflict_do_update(
-        index_elements=[model.id],
-        # Everything but the id and the owner, which never change.
-        set_={name: new_row.excluded[name] for name in values if name not in ("id", "user_id")},
-        where=model.client_updated_at < new_row.excluded.client_updated_at,
+        index_elements=[model.id], set_=changes, where=where
     ).returning(model.id)
     try:
         # A savepoint per item: one refused row must not abort the whole batch.
@@ -191,12 +244,13 @@ async def sync(db: AsyncSession, user_id: UUID, body: SyncIn, now: datetime) -> 
             db,
             WorkoutSession,
             {
-                **session.model_dump(exclude={"snapshot"}),
+                **session.model_dump(exclude={"snapshot", "reopens"}),
                 "plan_id": plan_id,
                 "snapshot": session.snapshot.model_dump(mode="json"),
                 "user_id": user_id,
                 "server_updated_at": now,
             },
+            reopens=session.reopens,
         )
         if outcome == "id_conflict":
             rejected.append(Rejected(id=session.id, code="id_conflict"))
@@ -213,6 +267,7 @@ async def sync(db: AsyncSession, user_id: UUID, body: SyncIn, now: datetime) -> 
     has_consent = consent_at is not None
     wanted = {s.session_id for s in body.sets}
     known = set(await db.scalars(select(WorkoutSession.id).where(WorkoutSession.id.in_(wanted))))
+    told = known.union(accepted)  # only sessions so far, and only the caller's own
     for performed in body.sets:
         if performed.session_id not in known:
             rejected.append(Rejected(id=performed.id, code="unknown_session"))
@@ -231,4 +286,13 @@ async def sync(db: AsyncSession, user_id: UUID, body: SyncIn, now: datetime) -> 
 
     for session_id in to_finish:
         await finish_session(db, user_id, session_id)
-    return SyncResult(accepted_ids=accepted, rejected=rejected)
+    has_now = await db.execute(
+        select(WorkoutSession.id, WorkoutSession.status, WorkoutSession.ended_at)
+        .where(WorkoutSession.id.in_(told))
+        .order_by(WorkoutSession.id)
+    )
+    return SyncResult(
+        accepted_ids=accepted,
+        rejected=rejected,
+        sessions=[SessionStatus.model_validate(row) for row in has_now],
+    )
