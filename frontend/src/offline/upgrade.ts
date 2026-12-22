@@ -12,6 +12,7 @@ import type {
   PreparedWorkout,
 } from "../features/workout/workoutMachine";
 import type { StoredWorkout } from "./db";
+import type { KeptToday } from "./today";
 
 /** A record as an older version may have kept it: the fields added since may be missing. */
 type Kept<T, Added extends keyof T> = Omit<T, Added> & Partial<Pick<T, Added>>;
@@ -32,6 +33,15 @@ type KeptWorkout = Omit<Kept<StoredWorkout, "restSetId" | "rewardedSetId">, "blo
 /** A kept Today answer; versions before the waiting workout kept no week. */
 export function readToday(kept: unknown): Today {
   return { week: [], next: null, done_this_week: 0, ...(kept as Partial<Today>) } as Today;
+}
+
+/**
+ * The `today` record; versions before plan 3 kept only the answer and its date: not when it
+ * arrived (0: it counts nothing finished here since) nor the workouts finished after it.
+ */
+export function readKeptToday(kept: unknown): KeptToday {
+  const record = kept as Kept<KeptToday, "savedAt" | "finished">;
+  return { savedAt: 0, finished: {}, ...record, today: readToday(record.today) };
 }
 
 /**

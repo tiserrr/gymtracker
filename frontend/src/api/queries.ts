@@ -4,15 +4,21 @@ import { queryOptions } from "@tanstack/react-query";
 
 import {
   clearOfflineData,
-  foldPrepared,
-  getMeta,
   rememberedUser,
   rememberUser,
-  setMeta,
 } from "../offline/db";
-import { dropAllHealthData, forgetSession, hasUnsynced, unsynced } from "../offline/queue";
+import { dropAllHealthData, forgetSession, hasUnsynced, inTurn, unsynced } from "../offline/queue";
 import { syncer, TRAINING_KEYS } from "../offline/sync";
-import { readToday } from "../offline/upgrade";
+import {
+  BOARD_KEY,
+  type Chosen,
+  foldFinished,
+  keepBoard,
+  keepToday,
+  keptBoard,
+  keptToday,
+  userDate,
+} from "../offline/today";
 import { forgetPlanQueues } from "./planQueues";
 import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
 import type { components } from "./schema";
@@ -21,6 +27,7 @@ export type Settings = components["schemas"]["SettingsOut"];
 export type SettingsIn = components["schemas"]["SettingsIn"];
 export type Providers = components["schemas"]["Providers"];
 export type Today = components["schemas"]["Today"];
+export type Board = components["schemas"]["Board"];
 export type PlanOut = components["schemas"]["PlanOut"];
 export type PreparedWorkout = components["schemas"]["PreparedWorkout"];
 
@@ -162,31 +169,48 @@ export async function completeOnboarding(current: Settings, choices: OnboardingC
 
 // ---- Training
 
-/** The user's calendar date, in their time zone (spec: the user's zone decides "today"). */
-function userDate(): string {
-  const timeZone = getQueryClient().getQueryData<Me | null>(ME_KEY)?.settings.timezone ?? "UTC";
-  return new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
-}
-
-/** Today's workouts. Without signal: the answer kept earlier the same day, if any. */
+/**
+ * Today's workouts, with those finished on this phone that the answer cannot know of. Without
+ * signal: the answer kept last. On a later day it offers nothing as today's; the plan's workouts
+ * kept on the phone are there to choose from (`features/today/offlineToday.ts`).
+ */
 export const todayQuery = queryOptions({
   queryKey: ["today"],
   queryFn: async (): Promise<Today> => {
     const date = userDate();
     try {
-      const today = await api<Today>("/api/v1/today");
-      await setMeta("today", { date, today });
-      return today;
+      return await keepToday(date, await api<Today>("/api/v1/today"));
     } catch (error) {
-      const kept = isNetworkError(error)
-        ? await getMeta<{ date: string; today: unknown }>("today")
-        : undefined;
-      // Kept perhaps by an older version of the app, without the fields added since.
-      if (kept?.date === date) return readToday(kept.today);
+      const kept = isNetworkError(error) ? await keptToday(date) : null;
+      if (kept) return kept;
       throw error;
     }
   },
 });
+
+/**
+ * Today's figures: the plate, nearly yours, the last workouts and the plates won. `chosen` is the
+ * workout Today shows, also one ahead of its day; null when it shows none. Without signal: the
+ * figures kept last, whatever workout they were asked for, with everything finished on this
+ * phone counted in and the goal worked out for `chosen`.
+ */
+export const boardQuery = (chosen: Chosen | null) =>
+  queryOptions({
+    queryKey: [...BOARD_KEY, chosen],
+    queryFn: async (): Promise<Board> => {
+      const params = new URLSearchParams(
+        chosen ? { plan_id: chosen.planId, workout_id: chosen.workoutId } : {},
+      );
+      try {
+        const board = await api<Board>(`/api/v1/progress/board${chosen ? `?${params}` : ""}`);
+        return await keepBoard(chosen, board);
+      } catch (error) {
+        const kept = isNetworkError(error) ? await keptBoard(chosen) : null;
+        if (kept) return kept;
+        throw error;
+      }
+    },
+  });
 
 export const planQuery = (planId: string) =>
   queryOptions({
@@ -375,7 +399,7 @@ export async function deleteSession(sessionId: string): Promise<void> {
   if (await hasUnsynced(sessionId)) await syncer.syncNow();
   await deleteOnServer(`/api/v1/sessions/${sessionId}`);
   await forgetSession(sessionId);
-  await foldPrepared(sessionId, null); // the kept prepared workouts stop counting it
+  await inTurn(() => foldFinished(sessionId, null)); // the kept answers stop counting it
   const client = getQueryClient();
   // Today's next workout, "last time" and suggestions, and progress are all computed from it.
   await Promise.all(

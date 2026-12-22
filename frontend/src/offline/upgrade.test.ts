@@ -4,12 +4,13 @@ import { saveChange } from "../features/workout/workoutStore";
 import { benchWorkout, exerciseSummary } from "../test/workoutFixtures";
 import { cachedPrepared, db, type PreparedRecord, type SessionRecord, type SetRecord } from "./db";
 import keptPrepared from "./kept/prepared.json";
+import keptToday from "./kept/today.json";
 import keptSets from "./kept/sets.json";
 import keptWorkout from "./kept/workout.json";
 import keptBeforePrefill from "./kept/workout-before-prefill.json";
 import { listWorkouts, loadSession, pending } from "./queue";
 import { toSessionUpsert, toSetUpsert } from "./sync";
-import { readPrepared, readSet, readToday, readWorkout } from "./upgrade";
+import { readKeptToday, readPrepared, readSet, readToday, readWorkout } from "./upgrade";
 
 const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
 
@@ -45,6 +46,14 @@ test("a Today answer kept by this version is read as it is", () => {
   };
 
   expect(readToday(current)).toEqual(current);
+});
+
+// `kept/today.json` is the `today` record as the version before plan 3 wrote it.
+test("a Today record kept before finished workouts were kept beside it has none", () => {
+  expect(readKeptToday(keptToday)).toEqual({ ...keptToday, savedAt: 0, finished: {} });
+  const finished = { "s-1": { sessionId: "s-1", planId: PLAN_ID, workoutId: "A", startedAt: T0 } };
+  const current = { ...keptToday, savedAt: T0, finished };
+  expect(readKeptToday(current)).toEqual(current);
 });
 
 // ---- The workout stores (plan 2 Task 4)

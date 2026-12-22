@@ -6,7 +6,8 @@
 // last two weeks and plates won come in plan 3. Without a plan: start one, or try the sample.
 //
 // Offline (spec §9.3): Today prepares the plan's workouts ahead and keeps them on the device,
-// so a workout can start at the gym without signal.
+// so a workout can start at the gym without signal. On a later day without signal nothing is
+// known to be today's, so it lists the kept workouts under "Choose a workout".
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -26,6 +27,8 @@ import { WIDE } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { roundedMinutes } from "../../lib/time";
 import { useMediaQuery } from "../../lib/useMediaQuery";
+import { keepOnlyPrepared } from "../../offline/db";
+import { userDate } from "../../offline/today";
 import { Page } from "../placeholders/Page";
 import { formatItem, joinNames } from "../workout/format";
 import {
@@ -35,7 +38,9 @@ import {
   sessionWorkout,
   startWorkout,
 } from "../workout/workoutStore";
-import { OtherDaySheet } from "./OtherDaySheet";
+import { offlineToday } from "./offlineToday";
+import { OtherDaySheet, WorkoutChoices } from "./OtherDaySheet";
+import { useUserDate } from "./useUserDate";
 import { dayName, weekLine } from "./weekLine";
 
 type WeekWorkout = Today["week"][number];
@@ -270,6 +275,25 @@ function RestDay({ today, planId }: { today: Today; planId: string }) {
   );
 }
 
+/** A later day without signal: which workout is today's is not known, so the user chooses. */
+function ChooseWorkout({ today, planId }: { today: Today; planId: string }) {
+  const { t, i18n } = useTranslation();
+  const start = useStart(planId);
+  return (
+    <Page title={t("nav.today")} tools={<SettingsLink />}>
+      <h2>{t("today.choose")}</h2>
+      <WorkoutChoices
+        week={today.week}
+        current={null}
+        locale={i18n.language}
+        busy={start.isPending}
+        onStart={(id) => start.mutate(id)}
+      />
+      {start.isError && <ErrorState body={t("today.start_failed")} />}
+    </Page>
+  );
+}
+
 /** No plan yet, or the active one was deleted: a workout still going on can be resumed. */
 function NoPlan({ active }: { active: string | null }) {
   const { t } = useTranslation();
@@ -318,29 +342,40 @@ function useLocalWorkout(): string | null {
 /**
  * Prepare the plan's workouts ahead and keep them on the device, so any of them can start at
  * the gym without signal: today's first, then the others (the next one in the rotation is
- * among them; a plan has a handful).
+ * among them; a plan has a handful). Copies of workouts no longer in the plan are dropped.
  */
 function usePrefetchWorkouts(today: Today | undefined) {
   const queryClient = useQueryClient();
   const planId = today?.plan_id;
   const todays = today?.workouts.map((w) => w.workout_id).join(",") ?? "";
+  // A workout added to the plan or taken out of it: prepare and tidy up again.
+  const all = today?.week.map((w) => w.workout_id).join(",") ?? "";
   useEffect(() => {
     if (!planId) return;
+    let current = true;
     const first = todays ? todays.split(",") : [];
     void (async () => {
       await prefetchPrepared(planId, first);
       const plan = await queryClient.fetchQuery(planQuery(planId)).catch(() => null);
-      const others = (plan?.document.workouts ?? [])
-        .map((w) => w.id)
-        .filter((id) => !first.includes(id));
-      await prefetchPrepared(planId, others);
+      // Without signal the plan is not known now, so nothing is dropped.
+      if (!plan) return;
+      const ids = (plan.document.workouts ?? []).map((w) => w.id);
+      if (current) await keepOnlyPrepared(planId, ids); // else perhaps another plan by now
+      await prefetchPrepared(
+        planId,
+        ids.filter((id) => !first.includes(id)),
+      );
     })();
-  }, [queryClient, planId, todays]);
+    return () => {
+      current = false;
+    };
+  }, [queryClient, planId, todays, all]);
 }
 
 export function TodayScreen() {
   const { t } = useTranslation();
   const today = useQuery(todayQuery);
+  const date = useUserDate();
   const activeLocal = useLocalWorkout();
   usePrefetchWorkouts(today.data);
 
@@ -354,11 +389,19 @@ export function TodayScreen() {
       </Page>
     );
   }
-  const planId = today.data.plan_id;
-  const active = today.data.active_session_id ?? activeLocal;
+  // An answer still in memory from yesterday is not today's, whatever the network does.
+  const data = offlineToday({ date: userDate(today.dataUpdatedAt), today: today.data }, date);
+  const planId = data.plan_id;
+  const active = data.active_session_id ?? activeLocal;
   if (!planId) return <NoPlan active={active} />;
-  if (!active && today.data.workouts.length === 0 && !nextWorkout(today.data)) {
-    return <RestDay today={today.data} planId={planId} />;
+  if (!active && data.workouts.length === 0 && !nextWorkout(data)) {
+    // The server always says what is next in a plan with workouts: only another day's answer
+    // has workouts and no next one.
+    return data.week.length > 0 && data.next === null ? (
+      <ChooseWorkout today={data} planId={planId} />
+    ) : (
+      <RestDay today={data} planId={planId} />
+    );
   }
-  return <PlannedToday today={today.data} planId={planId} active={active} />;
+  return <PlannedToday today={data} planId={planId} active={active} />;
 }

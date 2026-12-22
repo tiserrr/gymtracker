@@ -1,0 +1,22 @@
+{
+  "date": "2026-12-16",
+  "today": {
+    "plan_id": "00000000-0000-4000-8000-0000000000b1",
+    "workouts": [
+      { "workout_id": "w-a", "name": "Day A", "predicted_s": 3600, "reason": "weekday" }
+    ],
+    "week": [
+      {
+        "workout_id": "w-a",
+        "name": "Day A",
+        "weekday": 2,
+        "predicted_s": 3600,
+        "state": "today",
+        "done_on": null
+      }
+    ],
+    "next": { "workout_id": "w-a", "date": "2026-12-23" },
+    "done_this_week": 0,
+    "active_session_id": null
+  }
+}

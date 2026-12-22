@@ -31,6 +31,20 @@ function changed(): void {
   for (const listener of listeners) listener();
 }
 
+let last: Promise<unknown> = Promise.resolve();
+
+/**
+ * Run a job on this device's storage after the ones asked for before it. Saves go through here,
+ * so a quick second tap never lands before the first; so does keeping an answer together with
+ * the finished workouts it lacks, so no workout can finish between reading them and keeping it.
+ * A job must not wait for `inTurn` itself, nor for the network. One that fails stops no other.
+ */
+export function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const run = last.then(job);
+  last = run.catch(() => undefined);
+  return run;
+}
+
 const aliasKey = (id: string) => `renamed:${id}`;
 
 type MetaStore = { get(key: string): Promise<unknown> };

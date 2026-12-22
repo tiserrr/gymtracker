@@ -65,7 +65,7 @@ export type PlateView =
   | { kind: "work"; done: number; total: number };
 
 /** Reasons a weight was held (spec §5.3): such a lift has no goal. */
-const HELD = new Set<string>(["hold_pain", "deload"]);
+export const HELD: ReadonlySet<string> = new Set(["hold_pain", "deload"]);
 /** The stacks a prepared workout carries, as the server sends them. */
 const STACKS = 5;
 const NOTHING: Reward = { plates: [], goal: null, goalBefore: null, blocks: [], records: [] };
@@ -436,7 +436,7 @@ export function stackOf(state: WorkoutState): Stack | null {
 }
 
 /** The stacks with `stack` in: in place of the same workout's, else added as the newest. */
-function withStack(stacks: Stack[], stack: Stack): Stack[] {
+export function withStack(stacks: Stack[], stack: Stack): Stack[] {
   const at = stacks.findIndex((s) => s.session_id === stack.session_id);
   return at < 0 ? [...stacks, stack] : stacks.map((s, i) => (i === at ? stack : s));
 }
@@ -474,7 +474,7 @@ export function foldOf(state: WorkoutState): Fold {
 }
 
 /** Each plan item's exercise, from the workout itself (an item's `exercise` may be gone). */
-function plannedSlugs(prepared: PreparedWorkout): Map<string, string> {
+export function plannedSlugs(prepared: PreparedWorkout): Map<string, string> {
   const slugs = new Map<string, string>();
   for (const section of prepared.session_template.workout.sections ?? []) {
     for (const item of section.items ?? []) {

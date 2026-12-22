@@ -4,7 +4,8 @@
 //             the finished workouts its answer cannot count yet (see "Folding" below)
 //   sessions  by id: a workout's state (reducer state without its sets) plus its sync status
 //   sets      by id: each logged set plus its sync status; indexes `synced` and `sessionId`
-//   meta      key-value: the signed-in user (no tokens), today's answer, renamed ids
+//   meta      key-value: the signed-in user (no tokens), renamed ids, and the last answers of
+//             Today and its board with the finished workouts they cannot count (offline/today.ts)
 //
 // `synced` is 0 or 1 rather than a boolean because IndexedDB cannot index booleans. An item the
 // server refused for good keeps `synced: 0` and gets a `failed` code; it is not sent again.
@@ -14,7 +15,7 @@
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
 
 import type { components } from "../api/schema";
-import { type Fold, withFolds } from "../features/workout/rewards";
+import { type Fold, type Plate, type Stack, withFolds } from "../features/workout/rewards";
 import type {
   LoggedSet,
   PreparedWorkout,
@@ -101,7 +102,11 @@ export const preparedKey = (planId: string, workoutId: string) => `${planId}:${w
 
 /** A finished workout on this device, as folding needs it. */
 export interface FinishedWorkout {
+  planId: string | null;
+  workoutId: string;
   fold: Fold;
+  /** What it won, as Finish shows it (for the board). */
+  plates: Plate[];
   endedAt: number;
   /** The server has its session record (status and times) as it is now. */
   sent: boolean;
@@ -112,20 +117,25 @@ const STACKS = 5;
 
 /**
  * Whether a kept answer already counts this workout. The answer's stacks list every workout it
- * counts, up to its newest five: listed, it counts it; not listed, it does not, even if it
- * arrived after the workout was sent (it may have been worked out before). Only a workout older
- * than all five of a full list may be counted without being listed: then it counts if it had
- * reached the server as finished before the answer arrived (`savedAt`). A workout without a
- * working set adds nothing either way.
+ * counts, up to its newest `limit` (a prepared workout has 5, the board 6): listed, it counts it;
+ * not listed, it does not, even if it arrived after the workout was sent (it may have been worked
+ * out before). Only a workout older than all of a full list may be counted without being listed:
+ * then it counts if it had reached the server as finished before the answer arrived (`savedAt`).
+ * A workout without a working set adds nothing either way.
  */
-function answerCounts(record: PreparedRecord, workout: FinishedWorkout): boolean {
+export function answerCounts(
+  { stacks, savedAt, limit }: { stacks: Stack[]; savedAt: number; limit: number },
+  workout: FinishedWorkout,
+): boolean {
   const { stack, sessionId } = workout.fold;
   if (stack === null) return true;
-  const { stacks } = readPrepared(record.prepared);
   if (stacks.some((s) => s.session_id === sessionId)) return true;
-  const offTheList = stacks.length >= STACKS && stacks.every((s) => s.date >= stack.date);
-  return offTheList && workout.sent && workout.endedAt <= record.savedAt;
+  const offTheList = stacks.length >= limit && stacks.every((s) => s.date >= stack.date);
+  return offTheList && workout.sent && workout.endedAt <= savedAt;
 }
+
+const preparedCounts = ({ prepared, savedAt }: PreparedRecord, workout: FinishedWorkout) =>
+  answerCounts({ stacks: readPrepared(prepared).stacks, savedAt, limit: STACKS }, workout);
 
 function folded(record: PreparedRecord): PreparedWorkout {
   return withFolds(readPrepared(record.prepared), Object.values(record.folds ?? {}));
@@ -149,7 +159,7 @@ export async function cachePrepared(
     folds: {},
   };
   for (const workout of finished) {
-    if (!answerCounts(record, workout)) record.folds![workout.fold.sessionId] = workout.fold;
+    if (!preparedCounts(record, workout)) record.folds![workout.fold.sessionId] = workout.fold;
   }
   await (await db()).put("prepared", record);
   return folded(record);
@@ -161,6 +171,31 @@ export async function cachedPrepared(
 ): Promise<PreparedWorkout | null> {
   const record = await (await db()).get("prepared", preparedKey(planId, workoutId));
   return record ? folded(record) : null;
+}
+
+/** Every kept prepared workout (of one plan, if given), the oldest answer first. */
+export async function allPrepared(planId: string | null): Promise<PreparedWorkout[]> {
+  const records = await (await db()).getAll("prepared");
+  return records
+    .filter((r) => planId === null || r.key.startsWith(preparedKey(planId, "")))
+    .sort((a, b) => a.savedAt - b.savedAt)
+    .map(folded);
+}
+
+/** The workouts of a plan that can start without signal. */
+export async function preparedIds(planId: string): Promise<string[]> {
+  const prefix = preparedKey(planId, "");
+  const keys = await (await db()).getAllKeys("prepared");
+  return keys.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+}
+
+/** Drop the prepared workouts that are not among these of the plan: it is followed no longer, or
+ * the workout was taken out of it. */
+export async function keepOnlyPrepared(planId: string, workoutIds: string[]): Promise<void> {
+  const keep = new Set(workoutIds.map((id) => preparedKey(planId, id)));
+  const tx = (await db()).transaction("prepared", "readwrite");
+  for (const key of await tx.store.getAllKeys()) if (!keep.has(key)) await tx.store.delete(key);
+  await tx.done;
 }
 
 /**
@@ -177,7 +212,7 @@ export async function foldPrepared(
     const folds = { ...record.folds };
     const had = sessionId in folds;
     if (workout === null) delete folds[sessionId];
-    else if (had || !answerCounts(record, workout)) folds[sessionId] = workout.fold;
+    else if (had || !preparedCounts(record, workout)) folds[sessionId] = workout.fold;
     if (had || sessionId in folds) await cursor.update({ ...record, folds });
   }
   await tx.done;

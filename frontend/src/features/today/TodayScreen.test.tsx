@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ME_KEY } from "../../api/client";
 import type { Today } from "../../api/queries";
-import { cachedPrepared } from "../../offline/db";
+import { allPrepared, cachedPrepared, cachePrepared, setMeta } from "../../offline/db";
+import { userDate } from "../../offline/today";
 import { fakeMe, json, renderScreen, stubFetch } from "../../test/render";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
 import { TodayScreen } from "./TodayScreen";
@@ -247,4 +248,74 @@ test("prepares every workout of the plan ahead, for starting without signal", as
     expect(await cachedPrepared(PLAN_ID, "w-b")).toEqual(benchOnly);
     expect(await cachedPrepared(PLAN_ID, "w-c")).toEqual(benchOnly);
   });
+});
+
+test("workouts no longer in the plan are dropped from the phone", async () => {
+  await cachePrepared(PLAN_ID, "w-gone", benchOnly);
+  await cachePrepared("another-plan", "w-a", benchOnly);
+  renderToday(answer({ week: [dayA("open"), dayB("open"), dayC], next: toFriday }));
+
+  await vi.waitFor(async () => {
+    expect(await cachedPrepared(PLAN_ID, "w-c")).toEqual(benchOnly);
+    expect(await allPrepared(null)).toHaveLength(3);
+  });
+  expect(await cachedPrepared(PLAN_ID, "w-gone")).toBeNull();
+});
+
+const wednesday = answer({
+  workouts: [{ workout_id: "w-b", name: "Day B", predicted_s: 3480, reason: "weekday" }],
+  week: [dayA("done", "2026-12-14"), dayB("today"), dayC],
+  next: toFriday,
+  done_this_week: 1,
+});
+
+/** No signal at all: every request fails. */
+function renderOffline() {
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  const result = renderScreen(<TodayScreen />);
+  result.queryClient.setQueryData(ME_KEY, fakeMe);
+  return result;
+}
+
+test("on a later day without signal: choose a workout, and it starts", async () => {
+  const user = userEvent.setup();
+  for (const id of ["w-a", "w-b", "w-c"]) await cachePrepared(PLAN_ID, id, benchOnly);
+  await setMeta("today", { date: userDate(Date.now() - 24 * 3_600_000), today: wednesday });
+  const { router } = renderOffline();
+
+  expect(await screen.findByRole("heading", { name: "Choose a workout" })).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+  const rows = screen.getAllByRole("button", { name: /^Day/ });
+  expect(rows.map((row) => row.textContent)).toEqual([
+    "Day AMonday, 62 minutes",
+    "Day BWednesday, 58 minutes",
+    "Day CFriday, 44 minutes",
+  ]);
+  expect(screen.queryByRole("button", { name: "Start workout" })).not.toBeInTheDocument();
+
+  await user.click(rows[1]!);
+  await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
+});
+
+test("without signal and with nothing kept: the error screen", async () => {
+  renderOffline();
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeVisible();
+  expect(screen.queryByText("Choose a workout")).not.toBeInTheDocument();
+});
+
+test("the app left open past midnight stops calling yesterday's workout today's", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-16T20:00:00Z") });
+  try {
+    renderToday(wednesday);
+    expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+
+    vi.stubGlobal("fetch", () => new Promise(() => {})); // the network hangs
+    vi.setSystemTime(Date.parse("2026-12-17T07:00:00Z"));
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+
+    expect(screen.getByRole("heading", { name: "Choose a workout" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Start workout" })).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });
