@@ -106,6 +106,7 @@ const ONLY_WHEN = [
   "Deload week: same weight, fewer sets.",
   "Not synced yet",
   "This beats it",
+  "Type your warm-up weight.",
 ];
 
 test("no predicted time left: the minutes are left out, never 0 min left (spec §1)", async () => {
@@ -222,6 +223,29 @@ test("a superset names the partner", async () => {
 
   // The picture's words (lift-superset-phone), with the name as stored (ruling R9).
   expect(await screen.findByText("Set 1 of 3, superset with Lateral raise")).toBeVisible();
+});
+
+test("a warm-up with no weight yet says it is the first time and asks for the weight", async () => {
+  // First session, no starting weight in the plan: the server sends the warm-up's reps only.
+  const first = rdl({
+    marks: null,
+    last: null,
+    suggestion: { reason: "no_history", sets: [0, 1, 2].map(() => ({ kg: null, reps: 8 })) },
+    warmups: [{ kg: null, reps: 10 }],
+  });
+  renderLift(begin(first));
+
+  expect(await screen.findByText("Warm-up 1 of 1")).toBeVisible();
+  expect(screen.getByText("First time for this lift")).toBeVisible();
+  expect(screen.getByText("Type your warm-up weight.")).toBeVisible();
+});
+
+test("a warm-up of a lift done before neither asks for a weight nor says first time", async () => {
+  renderLift(begin(rdl({ warmups: [{ kg: "30.000", reps: 10 }] })));
+
+  expect(await screen.findByText("Warm-up 1 of 1")).toBeVisible();
+  expect(screen.queryByText("First time for this lift")).not.toBeInTheDocument();
+  expect(screen.queryByText("Type your warm-up weight.")).not.toBeInTheDocument();
 });
 
 test("a weight held because of pain says why, only with health consent, on a plain plate", async () => {

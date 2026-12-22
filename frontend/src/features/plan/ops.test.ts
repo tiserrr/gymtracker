@@ -3,6 +3,7 @@ import {
   addExercise,
   addExerciseToWorkout,
   addSubstitution,
+  copyItem,
   dropExercise,
   editTarget,
   moveItem,
@@ -200,4 +201,100 @@ test("dropExercise keeps a drop inside the section as it is now, or adds to the 
   expect(op).toMatchObject({ op: "insert", parent_id: "s-1", index: 2 });
   const gone = dropExercise(plan, "w-1", "s-gone", 0, "lat_pulldown", "new");
   expect(gone[0]).toMatchObject({ op: "insert", parent_id: "s-1", index: 2 });
+});
+
+// ---- Copying an item -------------------------------------------------------------------
+
+function withSecondDay(): PlanDocument {
+  const plan = doc();
+  const bench = plan.workouts![0]!.sections![0]!.items![0]!;
+  if (bench.type === "exercise") {
+    bench.warmup = { enabled: true, sets: [{ percent: 40, reps: 10 }] };
+    bench.cues = "Shoulders down";
+  }
+  plan.workouts!.push({
+    id: "w-2",
+    name: "Thursday",
+    notes: "",
+    weekday: 3,
+    sections: [{ id: "s-9", name: null, items: [exerciseItem("i-9", "squat", [repsSet("p9", 90)])] }],
+  });
+  return plan;
+}
+
+/** Everything but the ids, to compare a copy with its original. */
+function withoutIds(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutIds);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).filter(([key]) => key !== "id").map(([k, v]) => [k, withoutIds(v)]),
+    );
+  return value;
+}
+
+test("copyItem puts a full copy of an exercise at the end of another workout, every id new", () => {
+  const plan = withSecondDay();
+  const after = applyOps(plan, copyItem(plan, "i-1", { workoutId: "w-2" }, "copy-1"));
+
+  const items = after.workouts![1]!.sections![0]!.items!;
+  expect(items.map((i) => i.id)).toEqual(["i-9", "copy-1"]);
+  const original = plan.workouts![0]!.sections![0]!.items![0]!;
+  const copy = items[1]!;
+  // Sets, reps, weights, rest, warm-up, cues: all kept.
+  expect(withoutIds(copy)).toEqual(withoutIds(original));
+  if (copy.type !== "exercise" || original.type !== "exercise") throw new Error("not an exercise");
+  const oldIds = new Set(original.sets.map((s) => s.id));
+  expect(copy.sets.every((s) => !oldIds.has(s.id))).toBe(true);
+  expect(new Set(copy.sets.map((s) => s.id)).size).toBe(copy.sets.length);
+  // The original stays where it was.
+  expect(after.workouts![0]!.sections![0]!.items!.map((i) => i.id)).toEqual(["i-1", "i-2"]);
+});
+
+test("copyItem copies a superset with new ids for its members", () => {
+  const plan = withSecondDay();
+  const section = plan.workouts![0]!.sections![0]!;
+  section.items!.push({
+    type: "group",
+    id: "g-1",
+    kind: "superset",
+    rounds: 3,
+    rest_after_round_s: 90,
+    members: [
+      { id: "m-1", exercise: "curl", target: { kind: "reps", min: 10, max: 12 }, weight_kg: "12.000", side: null, cues: "" },
+      { id: "m-2", exercise: "pushdown", target: { kind: "reps", min: 10, max: 12 }, weight_kg: null, side: null, cues: "" },
+    ],
+  } as never);
+
+  const after = applyOps(plan, copyItem(plan, "g-1", { workoutId: "w-2" }, "copy-g"));
+  const copy = after.workouts![1]!.sections![0]!.items!.at(-1)!;
+
+  expect(copy.id).toBe("copy-g");
+  expect(withoutIds(copy)).toEqual(withoutIds(section.items!.at(-1)));
+  if (copy.type !== "group") throw new Error("not a group");
+  expect(copy.members.map((m) => m.id)).not.toContain("m-1");
+  expect(copy.members.map((m) => m.id)).not.toContain("m-2");
+});
+
+test("copyItem with a section and position puts the copy there, also in the same workout", () => {
+  const plan = withSecondDay();
+  const after = applyOps(plan, copyItem(plan, "i-2", { workoutId: "w-1", sectionId: "s-1", index: 0 }, "c"));
+  expect(after.workouts![0]!.sections![0]!.items!.map((i) => i.id)).toEqual(["c", "i-1", "i-2"]);
+  // A position past the end is clamped, as for a dropped exercise.
+  const end = applyOps(plan, copyItem(plan, "i-2", { workoutId: "w-1", sectionId: "s-1", index: 99 }, "c"));
+  expect(end.workouts![0]!.sections![0]!.items!.map((i) => i.id)).toEqual(["i-1", "i-2", "c"]);
+});
+
+test("copyItem gives a workout with no sections an unnamed one", () => {
+  const plan = withSecondDay();
+  plan.workouts![1]!.sections = [];
+  const after = applyOps(plan, copyItem(plan, "i-1", { workoutId: "w-2" }, "copy-1"));
+  const sections = after.workouts![1]!.sections!;
+  expect(sections).toHaveLength(1);
+  expect(sections[0]!.items!.map((i) => i.id)).toEqual(["copy-1"]);
+});
+
+test("copyItem does nothing when the item or the workout is gone", () => {
+  const plan = withSecondDay();
+  expect(copyItem(plan, "nope", { workoutId: "w-2" }, "c")).toEqual([]);
+  expect(copyItem(plan, "i-1", { workoutId: "nope" }, "c")).toEqual([]);
 });

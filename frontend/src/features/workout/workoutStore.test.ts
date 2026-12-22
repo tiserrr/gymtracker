@@ -5,7 +5,7 @@ import { cachedPrepared, db, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
 import { counts, loadSession, pending, saveSession } from "../../offline/queue";
 import { json, stubFetch } from "../../test/render";
 import { benchWorkout } from "../../test/workoutFixtures";
-import { createWorkout, reduce, type WorkoutState } from "./workoutMachine";
+import { createWorkout, currentStep, reduce, type WorkoutState } from "./workoutMachine";
 import {
   findResumable,
   loadWorkout,
@@ -210,5 +210,19 @@ describe("a workout read back from the server", () => {
     const state = restoreSession(detail("active", [serverSet(0, 2)]), benchWorkout());
     expect(state).toMatchObject({ status: "active", phase: "lift" });
     expect(state.cursor?.setIndex).toBe(1);
+  });
+
+  test("the next set starts from the set logged before it, as on the phone that logged it", () => {
+    // No suggestion and no last time: set 2 follows set 1 (60 kg x 10), not the plan's 50 x 8.
+    const noHistory = benchWorkout({ last: null, suggestion: { reason: "no_history", sets: [] } });
+    const logged = { ...serverSet(0, 2), weight_kg: "60.000", reps: 10 };
+    const state = restoreSession(detail("active", [logged]), noHistory);
+
+    expect(currentStep(state)).toMatchObject({
+      number: 2,
+      values: { kg: "60.000", reps: 10, duration_s: null, distance_m: null },
+    });
+    const next = reduce(state, { type: "SET_DONE", setId: "set-next" }, T0 + 10 * 60_000);
+    expect(next.sets["set-next"]).toMatchObject({ kg: "60.000", reps: 10 });
   });
 });
