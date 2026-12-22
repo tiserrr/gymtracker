@@ -16,7 +16,7 @@ test("withdrawing asks first and says the pain scores will be deleted", async ()
   const { queryClient } = renderScreen(<ConsentSection me={consenting} />);
   queryClient.setQueryData(ME_KEY, consenting);
 
-  await user.click(await screen.findByRole("button", { name: "Withdraw consent" }));
+  await user.click(await screen.findByRole("switch", { name: "Pain scores", checked: true }));
   const dialog = screen.getByRole("alertdialog");
   expect(dialog).toHaveTextContent(
     "Your pain scores will be deleted, here and on the server. This cannot be undone.",
@@ -36,7 +36,7 @@ test("keeping closes the question without a request", async () => {
   const user = userEvent.setup();
   const fetchMock = stubFetch({});
   renderScreen(<ConsentSection me={consenting} />);
-  await user.click(await screen.findByRole("button", { name: "Withdraw consent" }));
+  await user.click(await screen.findByRole("switch", { name: "Pain scores", checked: true }));
   await user.click(screen.getByRole("button", { name: "Keep pain scores" }));
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   expect(fetchMock).not.toHaveBeenCalled();
@@ -50,7 +50,7 @@ test("without consent, offers to give it", async () => {
   });
   const { queryClient } = renderScreen(<ConsentSection me={fakeMe} />);
   queryClient.setQueryData(ME_KEY, fakeMe);
-  await user.click(await screen.findByRole("button", { name: "Allow pain scores" }));
+  await user.click(await screen.findByRole("switch", { name: "Pain scores", checked: false }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   const calls = fetchMock.mock.calls.map(
     ([url, init]) => `${init?.method ?? "GET"} ${new URL(String(url), "http://localhost").pathname}`,

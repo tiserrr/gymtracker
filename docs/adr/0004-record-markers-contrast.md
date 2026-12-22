@@ -1,7 +1,7 @@
 # 0004. Personal-record markers: sand fill with a dusk-blue ring
 
 Date: 2026-12-11
-Status: Accepted
+Status: Accepted; colours changed on 2026-12-16 (see the end)
 
 ## Context
 
@@ -38,3 +38,7 @@ table column, note) stay as they are.
   wide, so it still reads as a separate mark.
 - Any later chart (stage 4 dashboard) that marks records follows the same rule: sand fill, a
   ring of at least 3:1 against its background.
+
+## Update, 2026-12-16
+
+The redesign replaces sand by brass `#E0BE52` and dusk blue by ink `#1A1C1E`. Brass has a contrast of 1.67:1 on the new background `#F6F6F7`, so the same rule holds: the record point is a 10 px brass dot with a 2 px ink outline. Ink is 15.8:1 on the background and 9.5:1 against the brass inside it. The size, the words "Personal best" and the table column stay.

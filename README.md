@@ -5,9 +5,9 @@ the gym in a few seconds (even with no signal), and always see last time's weigh
 to today's. It is built so that people and, from stage 2, their own AI agents over MCP can plan
 and adjust training, with every change visible and undoable.
 
-<img src="docs/images/lift-screen.png" alt="The Lift screen on a phone: Barbell Squat, set 1 of 3, 90 kg for 8 reps, same as last time, with the sets sheet below showing last time and today, and a sand Set done button" width="320">
+<img src="docs/images/lift-screen.png" alt="The Lift screen on a phone, dark: Barbell Squat, set 1 of 3, an iron plate reading Next plate 90 kg, 85 kg for 5 reps with minus and plus buttons, last time 80 × 5 and This beats it, then All sets and a white Set done button" width="320">
 
-*The Lift screen, from the demo account (invented data).*
+*The Lift screen of an invented account's second workout (invented data).*
 
 **Try it:** `https://<domain>` (the link is filled in at go-live), then "Try the demo". Each
 visitor gets a private copy of an invented account that is deleted after 24 hours.

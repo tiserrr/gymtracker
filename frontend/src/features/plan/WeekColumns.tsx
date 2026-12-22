@@ -7,15 +7,18 @@
 //   ← / →        the same row in the workout to the left / right
 //   Alt + ↑ / ↓  move the item up / down (into the neighbouring section at an edge)
 //   Delete       remove it (with an Undo note)
-// Mouse: drag an item to another place or workout, or drag an exercise in from the library.
+// Mouse: drag an item to another place or workout (hold Option, Alt on Windows, to copy it
+// there instead), or drag an exercise in from the library.
 import { type DragEvent, type KeyboardEvent, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { PlanOut } from "../../api/queries";
 import { itemName, itemSummary, minutes, weekdayName } from "./format";
+import type { CopyHandler } from "./ItemEditor";
 import { EXERCISE_DRAG } from "./LibraryPanel";
 import {
   addExerciseToWorkout,
+  copyItem,
   dropExercise,
   findItem,
   itemsOf,
@@ -38,6 +41,8 @@ interface WeekColumnsProps {
   onSelectItem: (itemId: string, workoutId: string) => void;
   onSelectWorkout: (workoutId: string) => void;
   onRemove: (intent: PlanIntent, name: string) => void;
+  /** Copy with an Undo note: an item dropped with Option held. */
+  onCopy: CopyHandler;
 }
 
 /** Item ids of a workout, top to bottom, across its sections. */
@@ -53,6 +58,7 @@ export function WeekColumns({
   onSelectItem,
   onSelectWorkout,
   onRemove,
+  onCopy,
 }: WeekColumnsProps) {
   const { t, i18n } = useTranslation();
   const { plan, change, nameOf, units } = usePlan();
@@ -132,7 +138,10 @@ export function WeekColumns({
     if (lastSection) drop(event, workout.id, lastSection.id, itemsOf(lastSection).length);
   };
 
-  /** Drop at `index` of `sectionId`: an exercise from the library, or an item moved here. */
+  /**
+   * Drop at `index` of `sectionId`: an exercise from the library, or an item moved here (copied
+   * here with Option held, everything on it kept).
+   */
   const drop = (event: DragEvent, workoutId: string, sectionId: string, index: number) => {
     const slug = event.dataTransfer.getData(EXERCISE_DRAG);
     const itemId = event.dataTransfer.getData(ITEM_DRAG);
@@ -142,6 +151,12 @@ export function WeekColumns({
     if (slug) {
       const itemId = newId();
       void change((now) => dropExercise(now, workoutId, sectionId, index, slug, itemId));
+      return;
+    }
+    if (event.altKey) {
+      const copyId = newId();
+      const name = workouts.find((w) => w.id === workoutId)?.name ?? "";
+      onCopy((now) => copyItem(now, itemId, { workoutId, sectionId, index }, copyId), name);
       return;
     }
     void change((now): PlanOp[] => {
@@ -156,7 +171,10 @@ export function WeekColumns({
   };
   const allowDrop = (event: DragEvent) => {
     const kinds = dragKinds(event);
-    if (kinds.includes(EXERCISE_DRAG) || kinds.includes(ITEM_DRAG)) event.preventDefault();
+    if (!kinds.includes(EXERCISE_DRAG) && !kinds.includes(ITEM_DRAG)) return;
+    event.preventDefault();
+    // The pointer shows a copy while Option is held over the week.
+    if (kinds.includes(ITEM_DRAG)) event.dataTransfer.dropEffect = event.altKey ? "copy" : "move";
   };
 
   return (
@@ -207,7 +225,7 @@ export function WeekColumns({
                         draggable
                         onDragStart={(event) => {
                           event.dataTransfer.setData(ITEM_DRAG, item.id);
-                          event.dataTransfer.effectAllowed = "move";
+                          event.dataTransfer.effectAllowed = "copyMove";
                         }}
                         onDragOver={allowDrop}
                         onDrop={(event) => drop(event, workout.id, section.id, index)}

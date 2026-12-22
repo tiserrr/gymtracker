@@ -36,7 +36,8 @@ async def test_today_uses_user_timezone(signed_in_client: SignedInClient, clock:
     la_today = (await http.get(TODAY)).json()
 
     assert utc_today["plan_id"] == plan["id"]
-    assert utc_today["workouts"] == []  # Tuesday: a rest day in this plan
+    # Tuesday: no workout of its own, so Monday's Day A, not done, waits.
+    assert [(w["workout_id"], w["reason"]) for w in utc_today["workouts"]] == [("day-a", "waiting")]
     assert la_today["workouts"] == [
         {
             "workout_id": "day-a",
@@ -59,8 +60,9 @@ async def test_today_just_before_midnight(
 
     assert [w["workout_id"] for w in (await http.get(TODAY)).json()["workouts"]] == ["day-b"]
 
-    clock.advance(minutes=20)  # Thursday 00:10 in Helsinki
-    assert (await http.get(TODAY)).json()["workouts"] == []
+    clock.advance(minutes=20)  # Thursday 00:10 in Helsinki: Monday's Day A still waits
+    thursday = (await http.get(TODAY)).json()["workouts"]
+    assert [(w["workout_id"], w["reason"]) for w in thursday] == [("day-a", "waiting")]
 
 
 async def test_today_rotation_next_after_last_finished(
@@ -97,5 +99,196 @@ async def test_today_without_an_active_plan(signed_in_client: SignedInClient) ->
     assert (await http.get(TODAY)).json() == {
         "plan_id": None,
         "workouts": [],
+        "week": [],
+        "next": None,
+        "done_this_week": 0,
         "active_session_id": None,
     }
+
+
+def at(day: int, hour: int = 12, minute: int = 0, month: int = 12) -> datetime:
+    return datetime(2026, month, day, hour, minute, tzinfo=UTC)
+
+
+async def start_plan(
+    http: Any, clock: FakeClock, started: datetime, **overrides: Any
+) -> dict[str, Any]:
+    """Create a plan and start following it at `started`, then leave the clock there."""
+    plan = await create_plan(http, plan_document(**overrides))
+    clock.current = started
+    await activate(http, plan["id"])
+    return plan
+
+
+def offered(body: dict[str, Any]) -> list[tuple[str, str]]:
+    return [(w["workout_id"], w["reason"]) for w in body["workouts"]]
+
+
+def states(body: dict[str, Any]) -> dict[str, str]:
+    return {w["workout_id"]: w["state"] for w in body["week"]}
+
+
+async def test_waiting_workout_is_offered(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await start_plan(http, clock, at(6))  # the Sunday before
+    await sync(http, [session_payload(plan, 0, started_at=MONDAY)])
+    clock.current = at(10)  # Thursday
+
+    body = (await http.get(TODAY)).json()
+
+    assert offered(body) == [("day-b", "waiting")]
+    assert states(body) == {"day-a": "done", "day-b": "waiting", "day-c": "upcoming"}
+    done_a = body["week"][0]
+    assert (done_a["weekday"], done_a["done_on"]) == (0, "2026-12-07")
+    assert done_a["predicted_s"] == plan["prediction"]["workouts"]["day-a"]["total_s"]
+    assert body["next"] == {"workout_id": "day-c", "date": "2026-12-11"}
+    assert body["done_this_week"] == 1
+
+
+async def test_deleted_workout_waits_again(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await start_plan(http, clock, at(6))
+    day_b = session_payload(plan, 1, started_at=MONDAY + timedelta(days=2))
+    await sync(http, [session_payload(plan, 0, started_at=MONDAY), day_b])
+    clock.current = at(10)
+
+    assert (await http.get(TODAY)).json()["workouts"] == []  # Monday and Wednesday are done
+
+    assert (await http.delete(f"/api/v1/sessions/{day_b['id']}")).status_code == 204
+    assert offered((await http.get(TODAY)).json()) == [("day-b", "waiting")]
+
+
+async def test_week_follows_the_users_zone(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await start_plan(http, clock, at(1))
+    await sync(http, [session_payload(plan, 0, started_at=at(6, 15, 30))])  # Sunday 15:30 UTC
+    clock.current = at(10)
+
+    assert states((await http.get(TODAY)).json())["day-a"] == "waiting"  # UTC: last week's
+
+    await set_timezone(http, "Asia/Tokyo")  # Monday 00:30 there: this week's
+    assert states((await http.get(TODAY)).json())["day-a"] == "done"
+
+
+async def test_week_turns_at_local_midnight(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    await set_timezone(http, "Europe/Berlin")
+    plan = await start_plan(http, clock, at(1))
+    await sync(http, [session_payload(plan, 0, started_at=MONDAY)])
+
+    clock.current = at(13, 22, 30)  # Sunday 23:30 in Berlin: the old week
+    body = (await http.get(TODAY)).json()
+    assert states(body)["day-a"] == "done"
+    assert body["done_this_week"] == 1
+
+    clock.current = at(13, 23, 30)  # Monday 00:30 in Berlin: a new week, Day A is today's
+    body = (await http.get(TODAY)).json()
+    assert states(body) == {"day-a": "today", "day-b": "upcoming", "day-c": "upcoming"}
+    assert offered(body) == [("day-a", "weekday")]
+    assert body["done_this_week"] == 0
+
+
+async def test_week_with_a_clock_change_has_its_boundaries(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    # In Europe/Berlin the clocks went back on Sunday 25 October 2026: that week has 7 days
+    # of 24 hours plus one, and Monday 19 October starts at 22:00 UTC the evening before.
+    http = await signed_in_client("ada@example.org")
+    await set_timezone(http, "Europe/Berlin")
+    plan = await start_plan(http, clock, at(1, month=10))
+    before = session_payload(plan, 0, started_at=at(18, 21, 30, month=10))  # Sunday, last week
+    after = session_payload(plan, 1, started_at=at(18, 22, 30, month=10))  # Monday 00:30
+    # The upper bound is the one the clock change moves: Monday 26 October 00:00 in Berlin is
+    # 23:00 UTC on the 25th, not 22:00.
+    last = session_payload(plan, 2, started_at=at(25, 22, 30, month=10))  # Sunday 23:30
+    next_week = session_payload(plan, 0, started_at=at(25, 23, 30, month=10))  # Monday 00:30
+    await sync(http, [before, after, last, next_week])
+
+    clock.current = at(25, 22, 45, month=10)  # Sunday 23:45 in Berlin
+    body = (await http.get(TODAY)).json()
+
+    assert states(body)["day-a"] == "waiting"  # neither Sunday's session nor next week's is A's
+    assert states(body)["day-b"] == "done"
+    assert states(body)["day-c"] == "done"  # Sunday 23:30 in Berlin is still this week
+    assert body["done_this_week"] == 2  # the 23:30 UTC one belongs to the next week
+
+
+async def test_sessions_of_another_plan_do_not_count_as_done(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    other = await create_plan(http, plan_document(name="Other plan"))
+    await start_plan(http, clock, at(6))
+    await sync(http, [session_payload(other, 0, started_at=MONDAY)])
+    clock.current = at(10)
+
+    body = (await http.get(TODAY)).json()
+
+    assert states(body)["day-a"] == "waiting"
+    assert offered(body) == [("day-a", "waiting")]
+    assert body["done_this_week"] == 1  # it still counts as training this week
+
+
+async def test_unfinished_session_is_not_done(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await start_plan(http, clock, at(6))
+    await sync(http, [session_payload(plan, 0, started_at=MONDAY, status="active")])
+    clock.current = at(10)
+
+    body = (await http.get(TODAY)).json()
+
+    assert states(body)["day-a"] == "waiting"
+    assert body["done_this_week"] == 0
+
+
+async def test_rotation_as_before(signed_in_client: SignedInClient, clock: FakeClock) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await start_plan(http, clock, at(6), schedule="rotation")
+    await sync(http, [session_payload(plan, 0, started_at=MONDAY)])
+    clock.current = at(10)
+
+    body = (await http.get(TODAY)).json()
+
+    assert offered(body) == [("day-b", "next_in_rotation")]
+    assert states(body) == {"day-a": "open", "day-b": "open", "day-c": "open"}
+    assert body["next"] is None
+    assert body["done_this_week"] == 1
+
+
+async def test_weekdays_plan_without_any_day_falls_back_to_rotation(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    """Spec §3 rule 6: a weekdays plan where no workout has a day is offered in rotation."""
+    http = await signed_in_client("ada@example.org")
+    document = plan_document(schedule="weekdays")
+    for workout in document["workouts"]:
+        workout["weekday"] = None
+    plan = await create_plan(http, document)
+    clock.current = at(6)
+    await activate(http, plan["id"])
+
+    body = (await http.get(TODAY)).json()
+
+    assert offered(body) == [("day-a", "next_in_rotation")]
+    assert body["next"] is None
+    assert states(body) == {"day-a": "open", "day-b": "open", "day-c": "open"}
+
+
+async def test_no_plan_has_an_empty_week(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("ada@example.org")
+    body = (await http.get(TODAY)).json()
+    assert (body["week"], body["next"], body["workouts"]) == ([], None, [])
+
+
+async def test_today_signed_out_is_401(api: Any) -> None:
+    assert (await api.get(TODAY)).status_code == 401

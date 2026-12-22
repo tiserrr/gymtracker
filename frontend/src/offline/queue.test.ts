@@ -5,8 +5,10 @@ import {
   counts,
   dropAllHealthData,
   forgetSession,
+  isFinished,
   loadSession,
   pending,
+  renameSession,
   renameSet,
   saveSession,
   saveSet,
@@ -80,7 +82,7 @@ test("clearing offline data empties every store and the old localStorage copies"
   await saveSession(state);
   await saveSet("s-1", state.sets["set-1"]!);
   localStorage.setItem(`${LEGACY_WORKOUT_PREFIX}s-1`, "{}");
-  localStorage.setItem("gt.rest-sound-off", "1");
+  localStorage.setItem("gt.sounds", "{}");
 
   await clearOfflineData();
   const store = await db();
@@ -89,7 +91,7 @@ test("clearing offline data empties every store and the old localStorage copies"
   }
   expect(localStorage.getItem(`${LEGACY_WORKOUT_PREFIX}s-1`)).toBeNull();
   // Not workout data: a device preference stays.
-  expect(localStorage.getItem("gt.rest-sound-off")).toBe("1");
+  expect(localStorage.getItem("gt.sounds")).toBe("{}");
 });
 
 test("an edit saved while the server's answer is being recorded stays pending", async () => {
@@ -121,4 +123,27 @@ test("a renamed id's pointer goes when its workout is forgotten", async () => {
   await forgetSession("s-1");
   const keys = await (await db()).getAllKeys("meta");
   expect(keys.filter((k) => String(k).startsWith("renamed:"))).toEqual([]);
+});
+
+test("the rewarded set id is kept with the workout and follows a renamed set", async () => {
+  let state = oneSetLogged();
+  state = reduce(state, { type: "REWARD_SHOWN", setId: "set-1" }, T0 + 31_000);
+  await saveSession(state);
+  await saveSet("s-1", state.sets["set-1"]!);
+  expect((await loadSession("s-1"))?.rewardedSetId).toBe("set-1");
+
+  await renameSet("set-1", "set-1b");
+
+  expect((await loadSession("s-1"))?.rewardedSetId).toBe("set-1b");
+});
+
+test("a finished workout is still finished under its renamed id", async () => {
+  const state: WorkoutState = { ...oneSetLogged(), status: "finished" };
+  await saveSession(state);
+  expect(await isFinished("s-1")).toBe(true);
+
+  await renameSession("s-1", "s-1b");
+
+  expect(await isFinished("s-1")).toBe(true);
+  expect(await isFinished("s-1b")).toBe(true);
 });

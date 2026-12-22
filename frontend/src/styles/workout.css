@@ -1,0 +1,1144 @@
+/* The workout (spec §2.1, §4; pictures lift-*, rest-*, allsets-*, finish-*): full screen and
+   dark, with no menu, so it reads as a mode of its own. One thing at a time on the phone, a
+   workspace on the desktop. Sizes from the spec; where it is silent, from the pictures' source
+   (docs/design/redesign/source/gym.js, ui.css, kit.css). */
+
+.workout {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Overscroll and the sides of a wide window stay dark too. The body sits outside `.dark`, where
+   `--bg` is still the light one, so this is the dark `--bg` (tokens.css) written out. */
+body:has(.workout) {
+  background: #111315;
+  color-scheme: dark;
+}
+
+/* ---- Lift (§4.1): the plate is 228 on a phone and 170 at 375 × 667; it shrinks first, down
+   to 140, when names or lines need the room. Figures and buttons never do. Set done stays on
+   screen: when even a 140 plate leaves too little room (large text), the rest scrolls under it. */
+
+.lift {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 600px;
+  margin-inline: auto;
+  padding: var(--top-gap) 20px
+    max(20px, calc(env(safe-area-inset-bottom) + 16px));
+  overflow-y: auto;
+}
+
+.lift > * {
+  flex: none;
+}
+
+/* The leave button 8 from the side edge, the minutes left 16 (source `.top`). */
+.lift__top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  margin: 0 -4px 0 -12px;
+}
+
+.lift__sync {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.lift__left {
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+/* Title 1. */
+.lift__name {
+  margin-top: var(--space-1);
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 2.125rem;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.lift__set,
+.lift__last,
+.lift__why {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.lift__set,
+.lift__last {
+  color: var(--ink-2);
+}
+
+/* The plate's box takes what is left: 228 at most, 140 at least. The drawing fills the box's
+   shorter side (container units), so it scales with no layout work in script. */
+.lift > .lift__plate {
+  flex: 0 1 228px;
+  min-height: 140px;
+  max-height: 228px;
+  margin: 22px 0 18px;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+.lift__plate .plate__drawing {
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+}
+
+@media (max-height: 700px) {
+  .lift > .lift__plate {
+    flex-basis: 170px;
+    max-height: 170px;
+    margin: 12px 0 8px;
+  }
+}
+
+/* Figure rows of 72 (source `.nm`): the figure at the left, − and + at the right. */
+.lift .stepper {
+  min-height: 72px;
+}
+
+.lift__last {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 14px;
+  margin-top: 10px;
+}
+
+.lift__beats {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.lift__why {
+  margin-top: var(--space-1);
+}
+
+/* At the foot; with no room left it sticks to the bottom of the screen. */
+.lift__actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: var(--space-6);
+  background: var(--bg);
+}
+
+.lift__all {
+  flex: none;
+  width: 112px;
+  padding-inline: 0;
+}
+
+.lift__done {
+  flex: 1;
+}
+
+/* The keys only matter on the desktop. */
+.lift__keys {
+  display: none;
+}
+
+/* Desktop (§2.3, picture lift-desktop): the plate at the left, the lift at the right, centred;
+   empty rows above and below take the spare height. */
+@media (min-width: 1100px) {
+  .lift {
+    position: relative;
+    display: grid;
+    grid-template-columns: 440px 500px;
+    grid-template-rows: minmax(64px, 1fr) repeat(7, auto) 1fr;
+    grid-template-areas:
+      "plate ."
+      "plate name"
+      "plate set"
+      "plate figures"
+      "plate last"
+      "plate why"
+      "plate actions"
+      "plate keys"
+      "plate .";
+    column-gap: 140px;
+    justify-content: center;
+    max-width: none;
+    /* Centred in the top 860 px of 900, as in the picture: the bar above is drawn over it.
+       When the window is short or the text large, the first row still keeps the bar's 64 px. */
+    padding: 0 40px 40px;
+  }
+
+  .lift__top {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    right: 40px;
+    margin: 0;
+  }
+
+  .lift__name {
+    grid-area: name;
+  }
+
+  .lift__set {
+    grid-area: set;
+    margin-bottom: 26px;
+  }
+
+  /* Centred in its column; when the window is short it starts below the leave bar, not
+     behind it (the margins are even, so centring is as in the picture when there is room). */
+  .lift > .lift__plate {
+    grid-area: plate;
+    align-self: safe center;
+    width: 440px;
+    height: 440px;
+    max-height: none;
+    margin: 64px 0;
+  }
+
+  .lift__figures {
+    grid-area: figures;
+  }
+
+  .lift__last {
+    grid-area: last;
+    margin: 12px 0 0;
+  }
+
+  .lift__why {
+    grid-area: why;
+  }
+
+  .lift__actions {
+    grid-area: actions;
+    position: static;
+    gap: 12px;
+    margin-top: 30px;
+    padding-top: 0;
+  }
+
+  .lift__all {
+    width: 140px;
+  }
+
+  .lift__keys {
+    display: block;
+    grid-area: keys;
+    margin-top: var(--space-4);
+    color: var(--ink-2);
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+  }
+}
+
+/* ---- Rest (§4.2, pictures rest-*; values from source gym.js `rest`, ui.css, kit.css): the
+   clock, the bar, what comes next, the reward, the set just logged and pain; +30 sec and Skip
+   rest at the foot. The plate is 164 and shrinks first, down to 100, when the phone is short;
+   the buttons stay on screen. */
+
+.rest {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 600px;
+  margin-inline: auto;
+  padding: var(--top-gap) 24px
+    max(20px, calc(env(safe-area-inset-bottom) + 16px));
+  overflow-y: auto;
+}
+
+.rest > * {
+  flex: none;
+}
+
+/* The source's 40 px round sound button, with a 44 px target. */
+.rest__sound {
+  width: 40px;
+  height: 40px;
+  margin-left: var(--space-2);
+}
+
+.rest__sound::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+}
+
+/* Title 3. */
+.rest__title {
+  margin-top: 5px;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.625rem;
+}
+
+/* Rest clock 112/120 on the phone (§2.2); with large text it grows only as far as the phone is
+   wide (29vw is 108 px at 375). */
+.rest__clock {
+  margin: 0 0 12px -4px;
+  font-size: min(7rem, 29vw);
+  font-weight: 500;
+  line-height: 1.07;
+  letter-spacing: -0.04em;
+}
+
+.rest__bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.rest__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ink);
+  transform-origin: left;
+  transition: transform 0.25s linear;
+}
+
+/* Title 2. */
+.rest__then {
+  margin-top: 18px;
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+/* The plate's box takes what is left: 164 at most, 100 at least (as Lift's, container units). */
+.rest__reward {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  margin: 24px 0 18px;
+  text-align: center;
+}
+
+.rest__reward > .plate {
+  width: 100%;
+  height: clamp(100px, 22dvh - 20px, 164px);
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+.rest__reward .plate__drawing {
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+}
+
+.rest__caption {
+  margin-top: var(--space-2);
+  font-size: 1.0625rem;
+  font-weight: 500;
+  line-height: 1.375rem;
+}
+
+/* Other plates the same round won, named under the highest one. */
+.rest__also {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* Rows of 54 with hairlines between them and above the first (source `.row`, `.first`). */
+.rest__row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 54px;
+  border-top: 0.5px solid var(--separator);
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.rest__figures {
+  flex: 1;
+  min-width: 0;
+}
+
+.rest__set .wall {
+  flex: none;
+}
+
+.rest__count {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.rest__edit {
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0 -6px 0 -4px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.rest__pain {
+  width: 100%;
+  justify-content: space-between;
+  padding: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rest__pain-value {
+  color: var(--ink-2);
+}
+
+.rest__pain .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* At the foot (source `.foot`); with no room left it sticks to the bottom of the screen. */
+.rest__actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 10px;
+  margin: auto -8px 0;
+  padding-top: var(--space-6);
+  background: var(--bg);
+}
+
+.rest__actions .button {
+  flex: 1;
+}
+
+/* Desktop (picture rest-desktop): the rest at the left, the plate at the right, centred; the
+   two buttons under what comes next. */
+@media (min-width: 1100px) {
+  .rest {
+    position: relative;
+    display: grid;
+    grid-template-columns: 520px 360px;
+    grid-template-rows: minmax(64px, 1fr) repeat(7, auto) 1fr;
+    grid-template-areas:
+      ". reward"
+      "title reward"
+      "clock reward"
+      "bar reward"
+      "then reward"
+      "actions reward"
+      "set reward"
+      "pain reward"
+      ". reward";
+    column-gap: 160px;
+    justify-content: center;
+    max-width: none;
+    /* Centred as Lift is (picture rest-desktop). */
+    padding: 0 40px 40px;
+  }
+
+  .rest .lift__top {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    right: 40px;
+    margin: 0;
+  }
+
+  .rest__title {
+    grid-area: title;
+    margin: 0;
+  }
+
+  /* Rest clock 200/210 on the desktop (§2.2). With large text it grows only as far as its
+     520 px column holds a clock (40cqi is 208 px): larger, a wide device font such as DejaVu Sans
+     would run it into the plate. */
+  .rest__clock-box {
+    grid-area: clock;
+    container-type: inline-size;
+  }
+
+  .rest__clock {
+    margin: 0 0 0 -8px;
+    font-size: min(12.5rem, 40cqi);
+    line-height: 1.05;
+  }
+
+  .rest__bar {
+    grid-area: bar;
+    margin: 14px 0 22px;
+  }
+
+  .rest__then {
+    grid-area: then;
+    margin: 0 0 26px;
+    font-size: 1.25rem;
+    line-height: 1.625rem;
+  }
+
+  /* As Lift's plate: centred, and below the leave bar when the window is short. */
+  .rest__reward {
+    grid-area: reward;
+    align-self: safe center;
+    margin: 64px 0;
+  }
+
+  .rest__reward > .plate {
+    width: 360px;
+    height: 360px;
+  }
+
+  .rest__actions {
+    grid-area: actions;
+    position: static;
+    gap: 12px;
+    margin: 0 0 30px;
+    padding-top: 0;
+  }
+
+  .rest__set {
+    grid-area: set;
+    border-top: 0;
+  }
+
+  .rest__pain {
+    grid-area: pain;
+  }
+
+  .rest__row {
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+  }
+}
+
+/* Pain (picture rest-pain-phone): the scores in rows of six, 48 high. */
+.pain__question {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.pain__scale {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.pain__scores {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin: 18px 0 var(--space-6);
+}
+
+.pain__scores .button {
+  height: 48px;
+  padding: 0;
+}
+
+/* The dark tokens for the older shared pieces (sheets, selected rows) inside the workout. */
+
+.workout.dark {
+  --on-dusk: var(--ink);
+  --on-dusk-mute: var(--ink-2);
+  --select-edge: var(--ink-2);
+}
+
+/* ---- Finish (§4.4, pictures finish-*; values from source gym.js `finM`, `finM0`, `finD` and
+   more.js `finEnd`): the title and one line, the plate won, the wall, what beat last time, the
+   rows for pain and Fix a set, the plan question, and Done at the foot. */
+
+.finish {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  max-width: 600px;
+  margin-inline: auto;
+  padding: max(96px, calc(env(safe-area-inset-top) + 48px)) 24px 0;
+}
+
+.finish__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.finish__main > * {
+  flex: none;
+}
+
+/* Large title. */
+.finish__title {
+  font-size: 2.125rem;
+  font-weight: 600;
+  line-height: 2.5625rem;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.finish__line,
+.finish__so-far {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.finish__so-far {
+  color: var(--ink-2);
+}
+
+.finish__won {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin: 22px 0 26px;
+  text-align: center;
+}
+
+.finish__plates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.finish__more {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+/* Title 2. */
+.finish__caption {
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+}
+
+.finish__wall {
+  --wall-gap: 8px;
+}
+
+.finish--wall .finish__wall {
+  --wall-gap: 14px;
+  margin: 60px 0 14px;
+}
+
+/* Footnote under the wall; Title 2 when the wall leads. */
+.finish__added {
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.finish__added--lead {
+  margin-top: 0;
+  color: var(--ink);
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+}
+
+/* Title 3. */
+.finish__heading {
+  margin: 0 0 4px;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.625rem;
+}
+
+.finish__beat {
+  margin-top: 26px;
+}
+
+.finish__beaten,
+.finish__changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Rows of 44 with hairlines: the name, last time, and today in a column of 70. */
+.finish__lift {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.finish__lift + .finish__lift {
+  border-top: 0.5px solid var(--separator);
+}
+
+.finish__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.finish__last {
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.finish__today {
+  min-width: 70px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Pain and Fix a set: the grouped rows All sets uses (source `tail`). */
+.finish__rows {
+  margin-top: 22px;
+}
+
+.finish__save {
+  margin-top: 30px;
+}
+
+.finish__changes {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.finish__error {
+  margin-top: var(--space-2);
+  color: var(--danger);
+}
+
+/* Save to plan and Not now, two secondaries side by side (picture finish-end-phone). */
+.finish__buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+/* At the foot; the page scrolls under it. */
+.finish__done {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: var(--space-6) 0 max(20px, calc(env(safe-area-inset-bottom) + 16px));
+  background: var(--bg);
+}
+
+/* Desktop (picture finish-desktop): the plate at the left, everything else at the right, both
+   centred in the window. */
+@media (min-width: 1100px) {
+  .finish {
+    padding: 48px 40px;
+    justify-content: center;
+  }
+
+  .finish--plate {
+    display: grid;
+    /* The plate's column grows when smaller plates stand beside it. */
+    grid-template-columns: minmax(400px, auto) 580px;
+    column-gap: 120px;
+    align-items: center;
+    justify-content: center;
+    max-width: none;
+  }
+
+  .finish--wall {
+    max-width: 660px;
+  }
+
+  .finish__main {
+    flex: none;
+  }
+
+  .finish__aside .finish__won {
+    margin: 0;
+  }
+
+  .finish__aside .finish__plates {
+    flex-wrap: nowrap;
+  }
+
+  /* Desktop body, 15/20. */
+  .finish__line,
+  .finish__lift,
+  .finish__so-far {
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+  }
+
+  .finish--plate .finish__line {
+    margin-bottom: 24px;
+  }
+
+  .finish__wall {
+    --wall-gap: 14px;
+  }
+
+  .finish__done {
+    position: static;
+    margin-top: 22px;
+    padding: 0;
+  }
+}
+
+/* ---- "Nothing logged yet" (§4.4): the leave button and minutes left as on Lift, the title in
+   the middle, the two choices at the foot. */
+
+.nothing {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 600px;
+  margin-inline: auto;
+  padding: var(--top-gap) 20px
+    max(20px, calc(env(safe-area-inset-bottom) + 16px));
+}
+
+.nothing__title {
+  margin-top: auto;
+  font-size: 2.125rem;
+  font-weight: 600;
+  line-height: 2.5625rem;
+  letter-spacing: -0.02em;
+}
+
+.nothing__actions {
+  display: grid;
+  gap: 10px;
+  margin-top: auto;
+}
+
+@media (min-width: 1100px) {
+  .nothing {
+    max-width: 520px;
+  }
+}
+
+/* ---- All sets (spec §4.3, pictures allsets-*): every exercise with its sets, the changes for
+   the exercise you are on, Finish workout now. Rows of 44 with hairlines (source `setRow`), the
+   changes in a rounded --fill group of rows with chevrons (source `tail`). */
+
+.allsets__exercise + .allsets__exercise,
+.allsets__change {
+  margin-top: var(--space-6);
+}
+
+.allsets__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: 28px;
+  margin: var(--space-1) 0;
+}
+
+.allsets__name {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.375rem;
+  overflow-wrap: anywhere;
+}
+
+/* A skipped exercise reads quieter, with "Skipped" and Bring back (spec §8). */
+.allsets__exercise--skipped .allsets__name,
+.allsets__exercise--skipped .allsets__figures,
+.allsets__skipped {
+  color: var(--ink-2);
+}
+
+.allsets__skipped {
+  font-size: 0.9375rem;
+}
+
+.allsets__bring-back {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.allsets__sets {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.allsets__set {
+  position: relative;
+}
+
+.allsets__set + .allsets__set::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.allsets__row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+
+button.allsets__row {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.allsets__row:focus-visible {
+  outline-offset: -3px;
+}
+
+.allsets__number {
+  flex: none;
+  width: 16px;
+  color: var(--ink-2);
+}
+
+/* Not logged yet: quiet. Logged: ink. The set to do now: ink and 600. */
+.allsets__figures {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.allsets__set--done .allsets__figures {
+  color: var(--ink);
+}
+
+.allsets__set--now .allsets__figures,
+.allsets__set--now .allsets__trailing,
+.allsets__row[aria-expanded="true"] .allsets__figures {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.allsets__trailing {
+  flex: none;
+  max-width: 55%;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  text-align: right;
+}
+
+.allsets__tick {
+  display: flex;
+  flex: none;
+  width: 20px;
+  color: var(--ink);
+}
+
+.allsets__tick .icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* A logged set open in place: its steppers in one row, then Save and Remove set, 44 high. */
+.set-editor {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-1) 0 var(--space-4);
+}
+
+.set-editor__figures {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* Two steppers side by side on a 390 phone (picture allsets-phone); they wrap when they must. */
+.set-editor .stepper__value {
+  min-width: 56px;
+}
+
+/* The row being changed says "Editing" in place of its tick. */
+.allsets__row[aria-expanded="true"] .allsets__tick .icon {
+  visibility: hidden;
+}
+
+.set-editor__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.set-editor__actions .button {
+  min-height: 44px;
+}
+
+.allsets__actions {
+  margin-top: var(--space-3);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-group);
+  background: var(--fill);
+}
+
+.allsets__finish {
+  margin-top: var(--space-5);
+}
+
+.allsets__action {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.allsets__actions > * + *::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.allsets__actions > * {
+  position: relative;
+}
+
+.allsets__action .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ink);
+}
+
+.allsets__action:disabled {
+  color: var(--ink-2);
+  cursor: default;
+}
+
+.allsets__action:disabled .icon {
+  visibility: hidden;
+}
+
+.allsets__action:focus-visible {
+  outline-offset: -3px;
+}
+
+.allsets__note,
+.allsets__confirm {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+}
+
+.allsets__note input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-row);
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+}
+
+.allsets__buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+/* Swap (picture swap-phone): "Instead of …", a quiet line, rows with a 44 px photo. */
+.swap__heading {
+  margin-bottom: 2px;
+}
+
+.swap__note {
+  margin-bottom: var(--space-2);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.swap__list .row {
+  min-height: 64px;
+}
+
+/* The hairlines start after the photo (source `.in44`). */
+.swap__list .row + .row::before {
+  left: 58px;
+}
+
+/* A saved note under its set's figures: one quiet line (Footnote, --ink-2). */
+.allsets__note-text {
+  display: block;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Titles and rows that only hold the focus for a moment (after a set is removed) draw no ring
+   after a tap or click; for a keyboard user the ring shows (spec §2.1). */
+.rest__title:focus:not(:focus-visible),
+div.allsets__row:focus:not(:focus-visible) {
+  outline: none;
+}

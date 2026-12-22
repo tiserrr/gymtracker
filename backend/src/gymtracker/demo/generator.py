@@ -37,6 +37,7 @@ from gymtracker.plans.document import (
     TimeTarget,
     Workout,
 )
+from gymtracker.progress.facts import LastSetOut
 from gymtracker.training.prediction import (
     WARMUP_REPS,
     WARMUP_REST_S,
@@ -48,7 +49,6 @@ from gymtracker.training.progression import SetSuggestion, Suggestion, suggest
 from gymtracker.training.warmup import WarmupSet, compute_warmups
 from gymtracker.workouts.prepare import (
     LastSession,
-    LastSetOut,
     deloaded,
     for_progression,
     is_deload_week,
@@ -208,12 +208,14 @@ class _Session:
                 continue
             last = self.last_time.get(planned.slug)
             heaviest = max((s.kg for s in last.sets if s.kg), default=None) if last else None
-            found[planned.item_id] = compute_warmups(
+            computed = compute_warmups(
                 planned.warmup,
                 working_kg=heaviest or _first_weight(s.weight_kg for s in planned.sets),
                 first_working_kg=_first_weight(s.kg for s in suggestions[planned.item_id].sets),
                 step=WARMUP_STEP,
             )
+            # The invented visitor logs a warm-up only when the app gave it a weight.
+            found[planned.item_id] = [w for w in computed if w.kg is not None]
         return found
 
     # --- Doing the items -----------------------------------------------------------------

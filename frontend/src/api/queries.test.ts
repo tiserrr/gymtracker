@@ -2,17 +2,22 @@
 import { QueryClient } from "@tanstack/react-query";
 
 import { createWorkout, reduce } from "../features/workout/workoutMachine";
-import { cachePrepared, db, rememberedUser } from "../offline/db";
+import { saveChange } from "../features/workout/workoutStore";
+import { cachedPrepared, cachePrepared, db, rememberedUser, setMeta } from "../offline/db";
 import { counts, loadSession, saveSession, saveSet } from "../offline/queue";
 import { fakeMe, json, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
 import { ApiErrorClass, ME_KEY, setQueryClient } from "./client";
 import {
   deleteAccount,
+  deletePlan,
+  deleteSession,
   type ExerciseProgress,
   exerciseProgressQuery,
   meQuery,
   prepareQuery,
+  saveSettings,
+  type SettingsIn,
   signOut,
   todayQuery,
   UnsyncedWork,
@@ -123,12 +128,34 @@ test("another user signing in on this device clears the previous user's data", a
 
 test("without signal, Today answers with what it said earlier the same day", async () => {
   client.setQueryData(ME_KEY, fakeMe);
-  const today = { plan_id: "plan-1", workouts: [], active_session_id: null };
+  const today = {
+    plan_id: "plan-1",
+    workouts: [],
+    week: [],
+    next: null,
+    done_this_week: 2,
+    active_session_id: null,
+  };
   stubFetch({ "GET /api/v1/today": () => json(today) });
   await client.fetchQuery(todayQuery);
 
   stubFetch({ "GET /api/v1/today": offline });
   expect(await client.fetchQuery({ ...todayQuery, staleTime: 0 })).toEqual(today);
+});
+
+test("without signal, a Today answer kept by an older version still opens", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC" }).format(new Date());
+  const old = { plan_id: "plan-1", workouts: [], active_session_id: null };
+  await setMeta("today", { date, today: old });
+
+  stubFetch({ "GET /api/v1/today": offline });
+  expect(await client.fetchQuery({ ...todayQuery, staleTime: 0 })).toEqual({
+    ...old,
+    week: [],
+    next: null,
+    done_this_week: 0,
+  });
 });
 
 test("signing out refuses while sets have not reached the server", async () => {
@@ -244,4 +271,120 @@ test("a server error on sign-out is reported, and this device is still cleared",
   const failed = await signOut().catch((error: unknown) => error);
   expect(failed).toBeInstanceOf(ApiErrorClass);
   expect(await everythingStored()).toBe("[[],[],[],[]]");
+});
+
+test("a deleted workout leaves this device too, so a later sync cannot bring it back", async () => {
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
+  await saveSession(state);
+  await saveSet("s-1", state.sets["set-1"]!);
+  const order: string[] = [];
+  stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "POST /api/v1/sync": () => {
+      order.push("sync");
+      return json({ accepted_ids: ["s-1", "set-1"], rejected: [] });
+    },
+    "DELETE /api/v1/sessions/s-1": () => {
+      order.push("delete");
+      return new Response(null, { status: 204 });
+    },
+  });
+
+  await deleteSession("s-1");
+
+  expect(order).toEqual(["sync", "delete"]); // nothing left waiting that could recreate it
+  expect(await loadSession("s-1")).toBeNull();
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("a deleted workout no longer counts in the kept prepared workouts", async () => {
+  await cachePrepared("plan-1", "w-a", benchWorkout());
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  state = reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
+  state = reduce(state, { type: "FINISH" }, T0 + 60_000);
+  await saveChange(null, state);
+  expect((await cachedPrepared("plan-1", "w-a"))!.totals!.workouts).toBe(1);
+  stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "POST /api/v1/sync": () => json({ accepted_ids: ["s-1", "set-1"], rejected: [] }),
+    "DELETE /api/v1/sessions/s-1": () => new Response(null, { status: 204 }),
+  });
+
+  await deleteSession("s-1");
+
+  const kept = (await cachedPrepared("plan-1", "w-a"))!;
+  expect(kept.totals!.workouts).toBe(0);
+  expect(kept.stacks).toEqual([]);
+});
+
+test("a workout already deleted elsewhere counts as deleted", async () => {
+  stubFetch({
+    "DELETE /api/v1/sessions/s-9": () => json({ error: { code: "session_not_found" } }, 404),
+  });
+
+  await expect(deleteSession("s-9")).resolves.toBeUndefined();
+});
+
+test("deleting a plan drops it from the cache and asks for today again", async () => {
+  stubFetch({ "DELETE /api/v1/plans/p-1": () => new Response(null, { status: 204 }) });
+  client.setQueryData(["plans", "p-1"], { id: "p-1" });
+  client.setQueryData(todayQuery.queryKey, { plan_id: "p-1", workouts: [],
+    week: [],
+    next: null,
+    done_this_week: 0,
+    active_session_id: null });
+
+  await deletePlan("p-1");
+
+  expect(client.getQueryData(["plans", "p-1"])).toBeUndefined();
+  expect(client.getQueryState(todayQuery.queryKey)?.isInvalidated).toBe(true);
+});
+
+test("settings saves go one at a time, so the last change is the one kept", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  const answers: ((r: Response) => void)[] = [];
+  const fetchMock = vi.fn(
+    (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((resolve) => {
+        const sent = JSON.parse(String(init?.body));
+        answers.push(() => resolve(json({ ...fakeMe.settings, units: sent.units })));
+      }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const settings: SettingsIn = { ...fakeMe.settings, locale: "en", units: "kg" };
+
+  const first = saveSettings({ ...settings, units: "lb" });
+  const second = saveSettings({ ...settings, units: "kg" });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  // The second waits for the first, so a slow first answer cannot land last.
+  await new Promise((r) => setTimeout(r, 10));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  answers[0]!(new Response());
+  await first;
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  answers[1]!(new Response());
+  await second;
+
+  expect(client.getQueryData<typeof fakeMe>(ME_KEY)?.settings.units).toBe("kg");
+});
+
+test("a failed settings save does not stop the next one", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError("Failed to fetch");
+      return json({ ...fakeMe.settings, units: "lb" });
+    }),
+  );
+
+  const settings: SettingsIn = { ...fakeMe.settings, locale: "en", units: "kg" };
+  await expect(saveSettings(settings)).rejects.toBeInstanceOf(ApiErrorClass);
+  await saveSettings({ ...settings, units: "lb" });
+  expect(client.getQueryData<typeof fakeMe>(ME_KEY)?.settings.units).toBe("lb");
 });

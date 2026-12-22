@@ -39,7 +39,7 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
     firstItem ? { kind: "item", id: firstItem.id } : { kind: "plan" },
   );
   const [activeId, setActiveId] = useState<string | null>(workouts[0]?.id ?? null);
-  const { remove, toast } = useRemoveWithUndo(change, undo);
+  const { remove, copy, toast } = useRemoveWithUndo(change, undo);
   const revisions = useQuery(revisionsQuery(plan.id));
   const latest = revisions.data?.at(-1);
 
@@ -89,7 +89,7 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
         >
           {t("plan.settings")}
         </Button>
-        <Button variant="main" className="plan-ws__button" onClick={addWorkoutNamed}>
+        <Button variant="primary" className="plan-ws__button" onClick={addWorkoutNamed}>
           {t("plan.add_workout")}
         </Button>
       </header>
@@ -139,6 +139,7 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
                 setSelection({ kind: "workout", id });
               }}
               onRemove={(intent, name) => void remove(intent, name)}
+              onCopy={(intent, workout) => void copy(intent, workout)}
             />
           )}
           <MuscleFooter setsByMuscle={plan.prediction.sets_by_muscle} />
@@ -149,6 +150,7 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
             if (selection?.kind === "workout") setSelection(null);
             void remove(intent, name);
           }}
+          onCopy={(intent, workout) => void copy(intent, workout)}
         />
       </div>
       {toast}

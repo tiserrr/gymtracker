@@ -4,7 +4,10 @@ import httpx2
 from fastapi import FastAPI
 from starlette.requests import Request
 
+from conftest import FakeClock
 from gymtracker.clientip import client_ip
+from gymtracker.config import Settings
+from gymtracker.main import create_app
 from gymtracker.ratelimit import RateLimiter
 
 START = "/api/v1/auth/email/start"
@@ -198,3 +201,19 @@ async def test_verify_limited_per_ip(api: httpx2.AsyncClient) -> None:
     ]
 
     assert codes == [400] * 20 + [429]
+
+
+async def test_the_per_ip_email_limit_is_a_setting(settings: Settings, clock: FakeClock) -> None:
+    app = create_app(
+        settings.model_copy(update={"email_per_ip_limit": 22}),
+        now=clock,
+        maintenance_interval_s=None,
+    )
+    transport = httpx2.ASGITransport(app=app, client=("203.0.113.9", 1))
+    async with httpx2.AsyncClient(transport=transport, base_url="https://testserver") as http:
+        codes = [
+            (await http.post(START, json={"email": f"u{n}@example.org"})).status_code
+            for n in range(23)
+        ]
+
+    assert codes == [202] * 22 + [429]

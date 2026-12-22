@@ -23,3 +23,5 @@ coverage/
 
 # Intermediate file of `make gen-api`
 /frontend/openapi.json
+.coverage
+coverage.json

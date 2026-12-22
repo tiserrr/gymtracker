@@ -1,0 +1,56 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-0000000000d1",
+    "sessionId": "00000000-0000-4000-8000-0000000000c1",
+    "set": {
+      "id": "00000000-0000-4000-8000-0000000000d1",
+      "stepKey": "i-bench:p1|both",
+      "itemId": "i-bench",
+      "sectionId": "s-main",
+      "slug": "bench_press",
+      "setIndex": 0,
+      "kind": "working",
+      "side": null,
+      "kg": "52.500",
+      "reps": 8,
+      "duration_s": null,
+      "distance_m": null,
+      "pain": null,
+      "note": null,
+      "restTakenS": 90,
+      "startedAt": 1796666400000,
+      "completedAt": 1796666440000,
+      "updatedAt": 1796666530000
+    },
+    "synced": 0,
+    "failed": null,
+    "renamed": false
+  },
+  {
+    "id": "00000000-0000-4000-8000-0000000000d2",
+    "sessionId": "00000000-0000-4000-8000-0000000000c1",
+    "set": {
+      "id": "00000000-0000-4000-8000-0000000000d2",
+      "stepKey": "i-bench:p2|both",
+      "itemId": "i-bench",
+      "sectionId": "s-main",
+      "slug": "bench_press",
+      "setIndex": 1,
+      "kind": "working",
+      "side": null,
+      "kg": "52.500",
+      "reps": 8,
+      "duration_s": null,
+      "distance_m": null,
+      "pain": null,
+      "note": null,
+      "restTakenS": null,
+      "startedAt": 1796666530000,
+      "completedAt": 1796666570000,
+      "updatedAt": 1796666570000
+    },
+    "synced": 0,
+    "failed": null,
+    "renamed": false
+  }
+]

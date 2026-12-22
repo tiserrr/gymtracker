@@ -154,6 +154,7 @@ test("swap keeps logged sets and changes slug for remaining", () => {
     substitutes: [
       {
         ...preparedItem("x", "dumbbell_bench_press", "Dumbbell bench press").exercise!,
+        reason: null,
       },
     ],
   });
@@ -181,7 +182,7 @@ test("swap keeps logged sets and changes slug for remaining", () => {
 });
 
 test("swap to a bodyweight substitute clears the weight of the sets still to do", () => {
-  const pushups = preparedItem("x", "pushups", "Push-ups").exercise!;
+  const pushups = { ...preparedItem("x", "pushups", "Push-ups").exercise!, reason: null };
   const workout = benchWorkout({ substitutes: [{ ...pushups, measure: "reps" }] });
   let state = done(start(workout), T0 + 30_000);
   state = reduce(state, { type: "REST_SKIP" }, T0 + 60_000);
@@ -202,7 +203,10 @@ test("swap to a bodyweight substitute clears the weight of the sets still to do"
 });
 
 test("swap to a weighted substitute asks for a new weight, and swapping back restores it", () => {
-  const dumbbells = preparedItem("x", "dumbbell_bench_press", "Dumbbell bench press").exercise!;
+  const dumbbells = {
+    ...preparedItem("x", "dumbbell_bench_press", "Dumbbell bench press").exercise!,
+    reason: null,
+  };
   const workout = benchWorkout({ substitutes: [dumbbells] });
   let state = reduce(
     start(workout),
@@ -237,7 +241,7 @@ test("finish with unlogged items marks them skipped", () => {
   expect(state.plannedChanges).toEqual([]);
 });
 
-test("no rest after last set of workout → done", () => {
+test("the last set logged finishes the workout, without a rest", () => {
   const workout = prepared(
     [exerciseItem("i-bench", "bench_press", [repsSet("p1", 90)])],
     [preparedItem("i-bench", "bench_press", "Bench press")],
@@ -246,7 +250,8 @@ test("no rest after last set of workout → done", () => {
 
   expect(state.phase).toBe("done");
   expect(state.restEndsAt).toBeUndefined();
-  expect(state.status).toBe("active"); // finishing is the user's call
+  expect(state.status).toBe("finished"); // one tap fewer: no Finish to press
+  expect(state.endedAt).toBe(T0 + 30_000);
 });
 
 test("a superset walks member A, member B, then rests after the round", () => {
@@ -394,4 +399,21 @@ test("a superset or circuit cannot grow past the plan's 20 rounds", () => {
   const capped = reduce(state, { type: "ADD_SET", setKey: "r21" }, T0 + 2_000);
   expect(capped).toBe(state);
   expect(MAX_GROUP_ROUNDS).toBe(20);
+});
+
+// ---- The reward on Rest plays once per rest (spec §4.2; plan 2 Task 9)
+
+test("REWARD_SHOWN remembers the rest's set, once, without touching the session's stamp", () => {
+  const resting = done(start(), T0 + 40_000);
+  expect(resting.rewardedSetId).toBeNull();
+
+  const shown = reduce(resting, { type: "REWARD_SHOWN", setId: resting.restSetId! }, T0 + 41_000);
+
+  expect(shown.rewardedSetId).toBe(resting.restSetId);
+  // Only this phone's memory: nothing new for the server.
+  expect(shown.sessionUpdatedAt).toBe(resting.sessionUpdatedAt);
+  expect(changedSets(resting, shown)).toEqual([]);
+  expect(reduce(shown, { type: "REWARD_SHOWN", setId: resting.restSetId! }, T0 + 42_000)).toBe(
+    shown,
+  );
 });

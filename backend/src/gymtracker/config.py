@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     demo_enabled: bool = True
     # Most demo accounts alive at once; more visitors get 503 `demo_busy` until some expire.
     demo_max_live: int = 500
+    # Email sign-in requests (start, and verify) allowed per IP in 15 minutes. Only the e2e API
+    # raises it, so retried runs of many sign-ups do not meet a 429.
+    email_per_ip_limit: int = 20
     trusted_proxy_cidr: str = "172.30.77.0/24"
 
 

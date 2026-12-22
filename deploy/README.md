@@ -16,6 +16,7 @@ server's address and `<domain>` is GymTracker's host name (`gymtracker.` on the 
 | `docker-compose.yml` | The `gymtracker` compose project in `/opt/gymtracker`: `postgres`, `api`, `web`, and the one-off `seed`. No host ports; only `web` joins the external `edge` network, as `gymtracker-web`. |
 | `api.Dockerfile`, `api-entrypoint.sh` | The API image: migrations as the owner role, then uvicorn with one worker. |
 | `web.Dockerfile`, `Caddyfile` | The web image: the built PWA served by Caddy, with the security headers. |
+| `caddy/` | Caddy built from its official source with patched Go and libraries, until a release includes them (why and when to remove it: `web.Dockerfile`). |
 | `postgres-roles.sh` | Creates the production database roles on the first start (with `backend/src/gymtracker/db/roles.sql`). |
 | `edge-site/gymtracker.caddy` | Our site on the edge: `/opt/edge/sites/gymtracker.caddy`. |
 | `remote-deploy.sh` | Runs on the server for each deploy. Tests: `bash deploy/tests/test_remote_deploy.sh`. |
@@ -101,8 +102,11 @@ site file.
    **You: the key pair, on the Mac** (`brew install age` first if needed):
    ```
    mkdir -p ~/.config/gymtracker && chmod 700 ~/.config/gymtracker
-   age-keygen -o ~/.config/gymtracker/backup.key    # prints the public key, age1...
+   age-keygen -pq=false -o ~/.config/gymtracker/backup.key    # prints the public key, age1...
    ```
+   `-pq=false` makes a classic key: newer versions of `age` default to a post-quantum one
+   (`age1pq1...`), which the server's `age` 1.2 cannot encrypt to. Versions before that default do
+   not know the option; leave it out there.
    Keep a second copy of `backup.key` somewhere safe and offline (a password manager): without it
    the backups cannot be read. Give Claude the public key (`age1...`); it is not a secret.
 
@@ -155,12 +159,13 @@ site file.
    gh run list -R tiserrr/gymtracker --branch main --limit 1
    gh run watch -R tiserrr/gymtracker <run-id> --exit-status
    bash deploy/smoke.sh --headers https://<domain>
-   ssh ubuntu@<server> 'cd /opt/gymtracker && sudo -u deploy docker compose --env-file .env --env-file image.env --env-file edge.env ps'
+   ssh ubuntu@<server> 'sudo -u deploy sh -c "cd /opt/gymtracker && docker compose --env-file .env --env-file image.env --env-file edge.env ps"'
    ```
    The run must end green (its own smoke step included), the local smoke test must print only
    `ok` lines, and `postgres`, `api` and `web` must be `healthy`. Then open `https://<domain>`,
    try the demo, and check the certificate in the browser. If anything fails, stop: see
-   Rollback.
+   Rollback. One known exception: the very first push can end in `error from registry: denied`
+   while ghcr.io creates the package. Run `gh run rerun <run-id> --failed` once.
 
 7. **You: image packages.** The first push creates `ghcr.io/tiserrr/gymtracker-api` and
    `gymtracker-web`. In GitHub (Packages > each package > settings) check that the repository has
@@ -170,8 +175,8 @@ site file.
 8. **You: exercise library.** After the first deploy (it starts the database and runs the
    migrations), load the exercises and their pictures into the `media` volume:
    ```
-   ssh -t ubuntu@<server> 'cd /opt/gymtracker && sudo -u deploy docker compose --env-file .env \
-     --env-file image.env --env-file edge.env --profile tools run --rm seed'
+   ssh -t ubuntu@<server> 'sudo -u deploy sh -c "cd /opt/gymtracker && docker compose --env-file .env \
+     --env-file image.env --env-file edge.env --profile tools run --rm seed"'
    ```
    Safe to repeat (rows are upserted, pictures already present are skipped).
 
@@ -218,9 +223,8 @@ Rollback never touches the edge's own files or other apps.
   ssh -t ubuntu@<server>
   echo IMAGE_TAG=<good-sha> | sudo -u deploy tee /opt/gymtracker/image.env
   sudo -u deploy docker login ghcr.io -u <github-user>
-  cd /opt/gymtracker
-  dc="sudo -u deploy docker compose --env-file .env --env-file image.env --env-file edge.env -f docker-compose.yml"
-  $dc pull && $dc up -d --no-build --remove-orphans --wait
+  dc() { sudo -u deploy sh -c 'cd /opt/gymtracker && exec docker compose --env-file .env --env-file image.env --env-file edge.env "$@"' dc "$@"; }
+  dc pull && dc up -d --no-build --remove-orphans --wait
   sudo -u deploy docker logout ghcr.io
   ```
 
@@ -256,19 +260,19 @@ schema, or restore a backup.
   age -d -i ~/.config/gymtracker/backup.key ~/GymTrackerBackups/gymtracker-<UTC>.dump.age \
     | ssh ubuntu@<server> 'umask 077; cat > /tmp/restore.dump'
   ssh -t ubuntu@<server>
-  cd /opt/gymtracker
-  dc="sudo -u deploy docker compose --env-file .env --env-file image.env --env-file edge.env -f docker-compose.yml"
-  $dc stop web api
-  $dc exec -T postgres psql -U postgres -c 'DROP DATABASE gymtracker' -c 'CREATE DATABASE gymtracker OWNER gymtracker'
-  $dc exec -T postgres pg_restore -U postgres -d gymtracker --exit-on-error < /tmp/restore.dump
-  $dc up -d --no-build --wait
+  dc() { sudo -u deploy sh -c 'cd /opt/gymtracker && exec docker compose --env-file .env --env-file image.env --env-file edge.env "$@"' dc "$@"; }
+  dc stop web api
+  dc exec -T postgres psql -U postgres -c 'DROP DATABASE gymtracker' -c 'CREATE DATABASE gymtracker OWNER gymtracker'
+  dc exec -T postgres pg_restore -U postgres -d gymtracker --exit-on-error < /tmp/restore.dump
+  dc up -d --no-build --wait
   shred -u /tmp/restore.dump
   ```
 
 ## Settings in `/opt/gymtracker/.env`
 
 Every value is described in `.env.example`. After a change, apply it with
-`cd /opt/gymtracker && sudo -u deploy docker compose --env-file .env --env-file image.env --env-file edge.env up -d --no-build`.
+`sudo -u deploy sh -c 'cd /opt/gymtracker && docker compose --env-file .env --env-file image.env --env-file edge.env up -d --no-build'`
+(only `deploy` can enter the directory, so every compose command here runs its `cd` as `deploy` too).
 
 - **You: Google sign-in.** In Google Cloud Console create an OAuth client (type "Web application")
   with the authorised redirect URI `https://<domain>/api/v1/auth/google/callback`. Put its ID and
@@ -284,11 +288,10 @@ Every value is described in `.env.example`. After a change, apply it with
   created only. To change `GT_DB_APP_PASSWORD` later, edit `.env`, then recreate Postgres so it sees
   the new value, set it on the role (the password never appears on a command line) and restart:
   ```
-  cd /opt/gymtracker
-  dc="sudo -u deploy docker compose --env-file .env --env-file image.env --env-file edge.env -f docker-compose.yml"
-  $dc up -d --no-build --wait postgres
-  $dc exec -T postgres bash -c 'echo "ALTER ROLE gymtracker_app PASSWORD :'\''pw'\'';" | psql -U postgres -d gymtracker -v pw="$GT_DB_APP_PASSWORD"'
-  $dc up -d --no-build --wait
+  dc() { sudo -u deploy sh -c 'cd /opt/gymtracker && exec docker compose --env-file .env --env-file image.env --env-file edge.env "$@"' dc "$@"; }
+  dc up -d --no-build --wait postgres
+  dc exec -T postgres bash -c 'echo "ALTER ROLE gymtracker_app PASSWORD :'\''pw'\'';" | psql -U postgres -d gymtracker -v pw="$GT_DB_APP_PASSWORD"'
+  dc up -d --no-build --wait
   ```
   The owner password works the same way (role `gymtracker`, variable `GT_DB_OWNER_PASSWORD`).
 

@@ -1,13 +1,16 @@
-// Creating a private exercise (spec §9.1): its name, equipment, body region, how it is measured,
-// its main muscle and whether it is done one side at a time. Only its owner sees it.
+// Creating a private exercise (create-exercise-phone, spec §9.1): its name, equipment, main
+// muscle, how it is measured, its body region and whether it is done one side at a time. Only
+// its owner sees it. A sheet on the phone, a 480 px dialog on a computer.
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { createExercise, equipmentQuery, type ExerciseIn, musclesQuery } from "../../api/queries";
 import { Button } from "../../components/Button";
-import { Dialog } from "../../components/Dialog";
 import { Field } from "../../components/Field";
+import { Icon } from "../../components/Icon";
+import { Sheet } from "../../components/Sheet";
+import { Switch } from "../../components/Switch";
 import { muscleName } from "../plan/format";
 import { equipmentName } from "./equipment";
 
@@ -76,28 +79,28 @@ export function CustomExerciseForm({ initialName = "", onClose, onCreated }: Cus
       <label className="form-field__label" htmlFor={`${id}-${key}`}>
         {label}
       </label>
-      <select
-        id={`${id}-${key}`}
-        className="form-field__input"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      <span className="select">
+        <select
+          id={`${id}-${key}`}
+          className="form-field__input select__input"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <Icon name="chevron-down" />
+      </span>
     </div>
   );
 
   return (
-    <Dialog labelledBy={`${id}-heading`} onClose={onClose} full>
-      <form className="settings__form" onSubmit={submit}>
-        <h2 id={`${id}-heading`} className="section-title">
-          {t("exercises.form.heading")}
-        </h2>
-        <p className="mute">{t("exercises.form.intro")}</p>
+    <Sheet title={t("exercises.form.heading")} cancel full onClose={onClose}>
+      <form className="create-exercise" onSubmit={submit}>
+        <p className="create-exercise__intro">{t("exercises.form.intro")}</p>
         <Field
           label={t("exercises.form.name")}
           value={name}
@@ -113,11 +116,11 @@ export function CustomExerciseForm({ initialName = "", onClose, onCreated }: Cus
           (value) => setForm({ ...form, equipment: value }),
         )}
         {select(
-          "region",
-          t("exercises.form.body_region"),
-          form.body_region,
-          REGIONS.map((r) => ({ value: r, label: t(`exercises.form.region.${r}`) })),
-          (value) => setForm({ ...form, body_region: value as ExerciseIn["body_region"] }),
+          "muscle",
+          t("exercises.form.primary"),
+          chosenMuscle,
+          (muscles.data ?? []).map((m) => ({ value: m, label: muscleName(m) })),
+          (value) => setForm({ ...form, primary: value }),
         )}
         {select(
           "measure",
@@ -127,32 +130,26 @@ export function CustomExerciseForm({ initialName = "", onClose, onCreated }: Cus
           (value) => setForm({ ...form, measure: value as ExerciseIn["measure"] }),
         )}
         {select(
-          "muscle",
-          t("exercises.form.primary"),
-          chosenMuscle,
-          (muscles.data ?? []).map((m) => ({ value: m, label: muscleName(m) })),
-          (value) => setForm({ ...form, primary: value }),
+          "region",
+          t("exercises.form.body_region"),
+          form.body_region,
+          REGIONS.map((r) => ({ value: r, label: t(`exercises.form.region.${r}`) })),
+          (value) => setForm({ ...form, body_region: value as ExerciseIn["body_region"] }),
         )}
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={form.is_unilateral}
-            onChange={(event) => setForm({ ...form, is_unilateral: event.target.checked })}
-          />
-          <span>{t("exercises.form.unilateral")}</span>
-        </label>
+        <Switch
+          label={t("exercises.form.unilateral")}
+          checked={form.is_unilateral}
+          onChange={(is_unilateral) => setForm({ ...form, is_unilateral })}
+        />
         {create.isError && (
           <p className="form-field__error" role="alert">
             {t("exercises.form.failed")}
           </p>
         )}
-        <div className="settings__actions">
-          <Button type="submit" variant="main" busy={create.isPending}>
-            {t("exercises.form.save")}
-          </Button>
-          <Button onClick={onClose}>{t("exercises.form.cancel")}</Button>
-        </div>
+        <Button type="submit" variant="primary" block busy={create.isPending} className="create-exercise__go">
+          {t("exercises.form.save")}
+        </Button>
       </form>
-    </Dialog>
+    </Sheet>
   );
 }

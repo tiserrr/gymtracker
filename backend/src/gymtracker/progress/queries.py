@@ -109,7 +109,8 @@ class RecentSession(BaseModel):
 
 
 class Overview(BaseModel):
-    weeks: list[WeekCount]  # oldest first, the last one is the current week
+    # Oldest first, from the week of the first finished workout to the current one.
+    weeks: list[WeekCount]
     recent_sessions: list[RecentSession]  # newest first
 
 
@@ -357,11 +358,22 @@ async def _planned_per_week(db: AsyncSession) -> int:
 
 async def overview(db: AsyncSession, now: datetime, weeks: int) -> Overview:
     """Done against planned per week. `planned` uses the user's *current* active plan for every
-    week, past ones included: plan changes are not replayed back in time."""
+    week, past ones included: plan changes are not replayed back in time.
+
+    Weeks before the user's first finished workout are left out (a new account has not missed
+    them); a week without a workout after it is kept, with 0 done."""
     zone = await user_timezone(db)
     today = now.astimezone(zone).date()
     this_monday = today - timedelta(days=today.weekday())  # weekday(): 0 is Monday
-    week_starts = [this_monday - timedelta(weeks=n) for n in reversed(range(weeks))]
+    first_monday = this_monday
+    first_started = await db.scalar(
+        select(func.min(WorkoutSession.started_at)).where(WorkoutSession.status == "finished")
+    )
+    if first_started is not None:
+        first_day = first_started.astimezone(zone).date()
+        first_monday = min(this_monday, first_day - timedelta(days=first_day.weekday()))
+    window = [this_monday - timedelta(weeks=n) for n in reversed(range(weeks))]
+    week_starts = [monday for monday in window if monday >= first_monday]
     done = dict.fromkeys(week_starts, 0)
 
     # One query for every finished session in the window; the weeks are counted in Python so

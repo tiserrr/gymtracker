@@ -23,8 +23,8 @@ const pwa = VitePWA({
     start_url: "/",
     scope: "/",
     display: "standalone",
-    theme_color: "#1c2e46",
-    background_color: "#fbfcfd",
+    theme_color: "#F6F6F7",
+    background_color: "#F6F6F7",
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -37,12 +37,18 @@ const pwa = VitePWA({
     ],
   },
   workbox: {
-    globPatterns: ["**/*.{html,js,css,woff2,png,svg,webmanifest}"],
+    globPatterns: ["**/*.{html,js,css,woff2,png,svg,ico,webmanifest}"],
     navigateFallback: "/index.html",
     navigateFallbackDenylist: [/^\/api\//, /^\/media\//],
     // No runtime caching at all: nothing from the API is ever stored by the service worker.
     runtimeCaching: [],
     cleanupOutdatedCaches: true,
+    // Take the page the worker was installed from, so a first visit is served by it too. For
+    // autoUpdate the plugin sets this (and skipWaiting) only when it injects the registration,
+    // which main.tsx does instead. skipWaiting stays off on purpose: with it, an update would
+    // reload the page in the middle of a workout; without it, the claim only ever applies to a
+    // first install.
+    clientsClaim: true,
   },
 });
 
@@ -63,5 +69,27 @@ export default defineConfig(({ mode }) => ({
     setupFiles: ["./src/test-setup.ts"],
     // Playwright owns e2e/*.spec.ts; Vitest runs only the unit and component tests.
     include: ["src/**/*.test.{ts,tsx}"],
+    // Measured only when asked (`pnpm test --coverage`, which `make check` does). The floors are
+    // the totals when they were introduced, rounded down: they stop coverage from sliding back.
+    coverage: {
+      provider: "v8",
+      include: ["src/**"],
+      exclude: ["src/api/schema.d.ts", "src/main.tsx", "src/**/*.test.{ts,tsx}", "src/test/**", "src/test-setup.ts"],
+      thresholds: {
+        lines: 62,
+        branches: 48,
+        // Rule modules that must stay at 100% are listed here, one entry per file, e.g.
+        // "src/training/week.ts": { lines: 100, branches: 100 },
+        "src/features/today/weekLine.ts": { lines: 100, branches: 100 },
+        "src/offline/upgrade.ts": { lines: 100, branches: 100 },
+        "src/lib/plates.ts": { lines: 100, branches: 100 },
+        "src/lib/bests.ts": { lines: 100, branches: 100 },
+        "src/features/workout/rewards.ts": { lines: 100, branches: 100 },
+        "src/components/photoCrops.ts": { lines: 100, branches: 100 },
+        "src/lib/sound/recipes.ts": { lines: 100, branches: 100 },
+        "src/lib/sound/settings.ts": { lines: 100, branches: 100 },
+        "src/lib/sound/player.ts": { lines: 100, branches: 100 },
+      },
+    },
   },
 }));
