@@ -294,7 +294,12 @@ export async function foldFinished(
   });
 }
 
-/** Stop counting a workout: reopened (until it finishes again) or deleted. */
+/**
+ * Stop counting a workout: reopened (until it finishes again) or deleted. Today leaves it out at
+ * once, and so do the other answers if it was beside them. One that a kept board or prepared
+ * workout counts itself stays in its stacks, plates and totals until the next answer, also when it
+ * is the newest listed: what they were without it the answer does not say.
+ */
 export async function unfold(sessionId: string, why: Gone): Promise<void> {
   const id = await currentSessionId(sessionId);
   await change({

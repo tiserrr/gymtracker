@@ -200,13 +200,14 @@ export async function findResumable(): Promise<string | null> {
   const active = local
     .filter(({ state }) => state.status === "active")
     .sort((a, b) => (b.state.startedAt ?? 0) - (a.state.startedAt ?? 0));
-  for (const { state, unsynced, sent } of active) {
+  for (const { state, unsynced, finishedThere } of active) {
     const status = await serverStatus(state.sessionId);
     if (status === "active" || status === "unreachable") return state.sessionId;
     if (!unsynced) await forgetSession(state.sessionId);
-    // Never reached the server yet (started offline), or reopened here, which it has not heard
-    // yet: still this device's to resume.
-    else if (status === "unknown" || !sent) return state.sessionId;
+    // Never reached the server yet (started offline), or finished from here and reopened, which it
+    // has not heard yet: still this device's to resume. Finished elsewhere: not, also with a
+    // change here still to send (a later one could make the finished workout active again).
+    else if (status === "unknown" || finishedThere) return state.sessionId;
   }
   return null;
 }

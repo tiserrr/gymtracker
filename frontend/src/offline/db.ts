@@ -57,7 +57,7 @@ export interface PreparedRecord {
   key: string;
   /** The server's answer as it came. */
   prepared: PreparedWorkout;
-  /** When the answer arrived (versions before plan 2: when it was kept); orders the copies. */
+  /** When the answer was asked for (older versions: when it arrived); orders the copies. */
   savedAt: number;
   /** Finished workouts on this device the answer cannot count, by session id. */
   folds?: Record<string, Fold>;
@@ -161,7 +161,7 @@ export async function cachePrepared(
   const record: PreparedRecord = {
     key,
     prepared,
-    savedAt: Date.now(),
+    savedAt: asked.at,
     folds: carried(
       before?.folds ?? {},
       Object.fromEntries(finished.map(({ fold }) => [fold.sessionId, fold])),

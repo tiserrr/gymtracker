@@ -225,7 +225,10 @@ export function createSyncer(deps: SyncDeps) {
       if (accepted.has(id)) await settleSession(id, state.sessionUpdatedAt, null);
       else if (code === "id_conflict") {
         const newId = deps.newId();
-        if (await renameSession(id, newId)) await renameFinished(id, newId);
+        if (await renameSession(id, newId)) {
+          // The workout has its new id; a cache that could not be updated is not a failed sync.
+          await renameFinished(id, newId).catch(() => undefined);
+        }
       } else if (code) await settleSession(id, state.sessionUpdatedAt, code);
     }
     for (const { id, set, sessionId } of batch.sets) {

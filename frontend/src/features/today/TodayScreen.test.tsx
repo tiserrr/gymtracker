@@ -7,6 +7,7 @@ import { allPrepared, cachedPrepared, cachePrepared, keepOnlyPrepared, rememberU
 import { userDate } from "../../offline/today";
 import { fakeMe, json, onItsWay, renderScreen, stubFetch } from "../../test/render";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
+import { settleSession } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
 import { createWorkout, reduce, type WorkoutState } from "../workout/workoutMachine";
 import { saveChange } from "../workout/workoutStore";
@@ -448,8 +449,9 @@ test("a counted workout reopened on this phone is resumed, not called done", asy
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, now + 60_000);
   const done = reduce(state, { type: "FINISH" }, now + 120_000);
   await saveChange(state, done);
+  await settleSession(SESSION_ID, done.sessionUpdatedAt, null); // the server has it, finished
   await saveChange(done, reduce(done, { type: "ADD_SET", setKey: "extra" }, now + 180_000));
-  // The server has not heard of it: it still counts the finished workout.
+  // The server has not heard of the reopening: it still counts the finished workout.
   renderToday(
     answer({
       week: [dayA("open"), dayB("done", "2026-12-16"), dayC],

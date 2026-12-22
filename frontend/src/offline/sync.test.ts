@@ -10,6 +10,7 @@ import {
 } from "../features/workout/workoutMachine";
 import { saveChange } from "../features/workout/workoutStore";
 import { benchWorkout } from "../test/workoutFixtures";
+import { db } from "./db";
 import { counts, loadSession, pending, saveSession, saveSet } from "./queue";
 import {
   BACKOFF_MAX_MS,
@@ -226,6 +227,23 @@ test("id_conflict re-queues with new id once", async () => {
   expect(Object.keys(local!.sets).sort()).toEqual(["new-1", "set-2"]);
   // The set logged last was the renamed one? It points at its new id either way.
   expect(local!.sets[local!.lastSetId!]).toBeDefined();
+});
+
+test("a kept answer that cannot be updated for a new id does not stop the sync", async () => {
+  const server = fakeServer();
+  server.foreign.add("s-1");
+  await queueWorkout(workout(1));
+  const other = { ...workout(0), sessionId: "s-2" };
+  await queueWorkout(other);
+  // A copy that cannot be read: working it out again under the new id throws.
+  await (await db()).put("prepared", { key: "broken", prepared: null as never, savedAt: 0 });
+
+  const outcome = await syncerFor(server).syncNow();
+
+  expect(outcome).toEqual({ reached: true, pending: 0, failed: 0 });
+  expect([...server.sessions.keys()].sort()).toEqual(["new-1", "s-2"]);
+  // Each workout and set was settled by the answer that had it: s-2 went once.
+  expect(server.bodies.flatMap((b) => b.sessions).filter((s) => s.id === "s-2")).toHaveLength(1);
 });
 
 test("an id that conflicts twice is given up, not retried forever", async () => {

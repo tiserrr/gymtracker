@@ -1,8 +1,15 @@
 import { QueryClient } from "@tanstack/react-query";
 
 import { setQueryClient } from "../../api/client";
-import { cachedPrepared, clearOfflineData, db, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
-import { counts, loadSession, pending, saveSession } from "../../offline/queue";
+import { allPrepared, cachedPrepared, clearOfflineData, db, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
+import {
+  counts,
+  dropAllHealthData,
+  loadSession,
+  pending,
+  saveSession,
+  settleSession,
+} from "../../offline/queue";
 import { json, onItsWay, stubFetch } from "../../test/render";
 import { benchWorkout } from "../../test/workoutFixtures";
 import { createWorkout, currentStep, reduce, type WorkoutState } from "./workoutMachine";
@@ -107,6 +114,43 @@ test("a workout on its way when the device is cleared is not kept", async () => 
   expect(await loadSession(SESSION)).toBeNull();
 });
 
+test("a workout prepared before health consent was withdrawn, and received after, is not kept", async () => {
+  const late = onItsWay(benchWorkout()); // it may carry last time's pain
+  stubFetch({ "POST /api/v1/workouts/prepare": late.answer });
+  const preparing = preparedWorkout("plan-1", "w-a").catch(() => undefined);
+  await late.asked;
+  await dropAllHealthData();
+  late.arrive();
+  await preparing;
+  expect(await cachedPrepared("plan-1", "w-a")).toBeNull();
+});
+
+test("a copy kept again from memory is as old as its answer, not the newest", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: T0 });
+  try {
+    const copy = (id: string) => {
+      const workout = structuredClone(benchWorkout());
+      workout.session_template.workout.id = id;
+      return workout;
+    };
+    const order = async () =>
+      (await allPrepared("plan-1")).map((w) => w.session_template.workout.id);
+    stubFetch({ "POST /api/v1/workouts/prepare": () => json(copy("w-a")) });
+    await preparedWorkout("plan-1", "w-a");
+    vi.setSystemTime(T0 + 20_000);
+    stubFetch({ "POST /api/v1/workouts/prepare": () => json(copy("w-b")) });
+    await preparedWorkout("plan-1", "w-b");
+    expect(await order()).toEqual(["w-a", "w-b"]);
+
+    vi.setSystemTime(T0 + 40_000);
+    stubFetch({}); // the first is still fresh in memory: nothing is asked
+    await preparedWorkout("plan-1", "w-a");
+    expect(await order()).toEqual(["w-a", "w-b"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("workouts kept in localStorage by the previous version move to IndexedDB once", async () => {
   const state = reduce(begun(), { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
   localStorage.setItem(LEGACY_WORKOUT_PREFIX + SESSION, JSON.stringify({ version: 1, state }));
@@ -137,6 +181,19 @@ describe("which unfinished workout Today offers to resume", () => {
     });
     expect(await findResumable()).toBeNull();
     expect(await loadSession(SESSION)).toBeNull();
+  });
+
+  test("not one finished on another device, though a change here still waits to be sent", async () => {
+    const started = begun();
+    await saveChange(null, started);
+    await settleSession(SESSION, started.sessionUpdatedAt, null); // the server has it, active
+    // A set added without signal; meanwhile a tablet finishes the workout.
+    await saveChange(started, reduce(started, { type: "ADD_SET", setKey: "extra" }, T0 + 60_000));
+    stubFetch({
+      [`GET /api/v1/sessions/${SESSION}`]: () => json({ id: SESSION, status: "finished" }),
+    });
+    expect(await findResumable()).toBeNull();
+    expect(await loadSession(SESSION)).not.toBeNull(); // not sent yet, so not thrown away
   });
 
   test("not one deleted on the server with nothing left to send", async () => {

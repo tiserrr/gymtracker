@@ -16,6 +16,8 @@ import type { KeptBoard, KeptToday } from "./today";
 export interface Ask {
   /** Later asks have higher numbers (within this page: no request outlives it). */
   order: number;
+  /** When it was asked, to order copies kept of different workouts, also from earlier visits. */
+  at: number;
   clearing: number;
   /** Finished workouts, by session id, that the server had. */
   sent: ReadonlySet<string>;
@@ -27,7 +29,7 @@ let asked = 0;
 
 /** Call it right before the request. */
 export async function ask(): Promise<Ask> {
-  const mine = { order: ++asked, clearing: clearings() };
+  const mine = { order: ++asked, at: Date.now(), clearing: clearings() };
   // The kept answers first: a workout sent and let go of between the two reads is then still
   // known here, never the other way round.
   const [today, board, inPrepared] = await Promise.all([
@@ -57,7 +59,13 @@ export async function ask(): Promise<Ask> {
 /** For an answer nobody noted the asking of: it is new, and nothing is known to be in it. */
 export function unknownAsk(): Ask {
   const nothing = new Set<string>();
-  return { order: ++asked, clearing: clearings(), sent: nothing, sentActive: nothing };
+  return {
+    order: ++asked,
+    at: Date.now(),
+    clearing: clearings(),
+    sent: nothing,
+    sentActive: nothing,
+  };
 }
 
 const kept = new Map<string, number>();
