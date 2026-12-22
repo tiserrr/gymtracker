@@ -26,7 +26,7 @@ import type {
 } from "../features/workout/workoutMachine";
 import { type Ask, isOlder, nowKept } from "./asks";
 import { ClearedMeanwhile, clearings, deviceEmptied } from "./clearings";
-import { beingDeleted } from "./marks";
+import { deletedByUser } from "./marks";
 import { onlyIfOf } from "./owner";
 import { clearAllUnsaved, keepUnsavedOf } from "./unsaved";
 import { giveOwners, OWNERS_GIVEN, readPrepared } from "./upgrade";
@@ -160,15 +160,24 @@ export function carried<T>(
   return Object.fromEntries(all.filter(([id, entry]) => !counts(id, entry)));
 }
 
-/** The folds of the workouts that are not being deleted (`leaving`: `beingDeleted`). */
+/** The folds of the workouts the user did not delete (`leaving`: `deletedByUser`). */
 export function staying<T>(folds: Record<string, T>, leaving: ReadonlySet<string>): T[] {
   return Object.entries(folds)
     .filter(([id]) => !leaving.has(id))
     .map(([, fold]) => fold);
 }
 
+/**
+ * A deleted workout leaves the stacks at once, also when the answer counts it. Not the marks,
+ * totals and plates: what they are without it only the next answer can say.
+ */
+export const stacksWithout = (stacks: Stack[], leaving: ReadonlySet<string>): Stack[] =>
+  stacks.filter((stack) => !leaving.has(stack.session_id));
+
 function folded(record: PreparedRecord, leaving: ReadonlySet<string>): PreparedWorkout {
-  return withFolds(readPrepared(record.prepared), staying(record.folds ?? {}, leaving));
+  const prepared = readPrepared(record.prepared);
+  const stacks = stacksWithout(prepared.stacks, leaving);
+  return withFolds({ ...prepared, stacks }, staying(record.folds ?? {}, leaving));
 }
 
 /**
@@ -187,7 +196,7 @@ export async function cachePrepared(
   const database = await db();
   const before = await database.get("prepared", key);
   if (asked.clearing !== clearings()) throw new ClearedMeanwhile();
-  if (before && isOlder(key, asked)) return folded(before, await beingDeleted());
+  if (before && isOlder(key, asked)) return folded(before, await deletedByUser());
   const { stacks } = readPrepared(prepared);
   const record: PreparedRecord = {
     key,
@@ -205,7 +214,7 @@ export async function cachePrepared(
   await onlyIfOf(asked.user, tx.objectStore("meta"));
   await tx.objectStore("prepared").put(record);
   await tx.done;
-  return folded(record, await beingDeleted());
+  return folded(record, await deletedByUser());
 }
 
 /** The workouts folded into any kept prepared workout, by session id. */
@@ -219,13 +228,13 @@ export async function cachedPrepared(
   workoutId: string,
 ): Promise<PreparedWorkout | null> {
   const record = await (await db()).get("prepared", preparedKey(planId, workoutId));
-  return record ? folded(record, await beingDeleted()) : null;
+  return record ? folded(record, await deletedByUser()) : null;
 }
 
 /** Every kept prepared workout (of one plan, if given), the oldest answer first. */
 export async function allPrepared(planId: string | null): Promise<PreparedWorkout[]> {
   const records = await (await db()).getAll("prepared");
-  const leaving = await beingDeleted();
+  const leaving = await deletedByUser();
   return records
     .filter((r) => planId === null || r.key.startsWith(preparedKey(planId, "")))
     .sort((a, b) => a.savedAt - b.savedAt)

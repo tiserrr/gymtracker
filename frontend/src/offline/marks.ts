@@ -8,7 +8,7 @@
 //   deleting   the user deleted it, and the server has not confirmed it (`Deleting`). A save is
 //              refused as well. The workout is kept inside the mark, not in the stores, so
 //              nothing that sends, counts or lists workouts can see it. What was worked out from
-//              it before, and answers of a server that still has it, ask `beingDeleted`.
+//              it before, and answers of a server that still has it, ask `deletedByUser`.
 //
 //   here --tap--> deleting --204, 404--> "deleted"       (sync.ts sends the DELETE)
 //     ^              |  no answer, signed out, busy, broken: it stays, also after a restart

@@ -37,9 +37,10 @@ import {
   preparedIds,
   rememberedUser,
   setMetaSince,
+  stacksWithout,
   staying,
 } from "./db";
-import { beingDeleted, onServerAgain } from "./marks";
+import { deletedByUser, onServerAgain } from "./marks";
 import { currentSessionId, hear, inTurn, listWorkouts, statesHere } from "./queue";
 import { readKeptToday } from "./upgrade";
 import type { State } from "./workoutState";
@@ -215,6 +216,7 @@ export function keepBoard(asked: Ask, chosen: Chosen | null, board: Board): Prom
     const { units } = userSettings();
     const before = await getMeta<KeptBoard>(BOARD);
     if (before?.units === units && isOlder(BOARD, asked)) return shownBoard(before, chosen);
+    await onServerAgain(board.stacks.map((stack) => stack.session_id), asked.deleted);
     // Plates kept in the other unit are not those of this one.
     const folds = Object.entries(before?.folds ?? {}).map(
       ([id, entry]) => [id, before!.units === units ? entry : { ...entry, plates: [] }] as const,
@@ -237,8 +239,9 @@ export function keepBoard(asked: Ask, chosen: Chosen | null, board: Board): Prom
 async function shownBoard({ board, folds }: KeptBoard, chosen: Chosen | null): Promise<Board> {
   const prepared = await allPrepared(chosen?.planId ?? null);
   const workoutId = chosen?.workoutId ?? null;
-  const counted = staying(folds, await beingDeleted());
-  return foldIntoBoard(board, counted, prepared, { ...userSettings(), workoutId });
+  const deleted = await deletedByUser();
+  const left = { ...board, stacks: stacksWithout(board.stacks, deleted) };
+  return foldIntoBoard(left, staying(folds, deleted), prepared, { ...userSettings(), workoutId });
 }
 
 /**
@@ -310,8 +313,8 @@ export async function foldFinished(
 /**
  * Stop counting a workout: reopened (until it finishes again) or deleted. Today leaves it out at
  * once, and so do the other answers if it was beside them. One that a kept board or prepared
- * workout counts itself stays in its stacks, plates and totals until the next answer, also when it
- * is the newest listed: what they were without it the answer does not say.
+ * workout counts itself stays in its plates and totals until the next answer: what they were
+ * without it the answer does not say. So do the stacks if it was reopened (`stacksWithout`).
  */
 export async function unfold(sessionId: string): Promise<void> {
   const id = await currentSessionId(sessionId);

@@ -20,6 +20,7 @@ import {
   preparedWorkout,
   saveChange,
 } from "../features/workout/workoutStore";
+import { weightGoal } from "../lib/plates";
 import { clearNotices, useNotice } from "../lib/notices";
 import { fakeMe, json } from "../test/render";
 import { type SessionRow, syncRows } from "../test/syncServer";
@@ -35,6 +36,7 @@ import { OWNERS_GIVEN } from "./upgrade";
 
 const T0 = Date.UTC(2026, 11, 16, 17, 0, 0); // a Wednesday
 const NOW = T0 + 30 * 60_000;
+const NO_MARKS = { reps: null, seconds: null, meters: null };
 const ID = "s-1";
 const OTHER = "s-2";
 
@@ -82,12 +84,27 @@ function fakeServer() {
       active_session_id: rows.find((row) => row.status === "active")?.id ?? null,
     };
   };
-  const board = {
+  /** Each finished workout is a stack, a plate and 2.5 kg more on the bench. */
+  const stacks = () =>
+    today().done_sessions.map((session_id) => ({
+      session_id,
+      date: "2026-12-16",
+      workout_name: "Day A",
+      blocks: [true],
+    }));
+  const board = () => ({
     goal: { family: "workouts", slug: null, name: null, next: "10", now: "0", to_go: "10", fraction: 0 },
     nearly: [],
-    stacks: [],
+    stacks: stacks(),
     plates: [],
-    plates_total: 0,
+    plates_total: stacks().length,
+  });
+  const prepare = () => {
+    const workouts = stacks().length;
+    const left_kg = String(50 + 2.5 * workouts);
+    const marks = { ...NO_MARKS, start_kg: "50", left_kg, right_kg: left_kg, sessions: workouts };
+    const totals = { workouts, sets: workouts, volume_kg: "0" };
+    return { ...benchWorkout({ marks }), stacks: stacks(), totals };
   };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), "http://localhost").pathname;
@@ -114,9 +131,9 @@ function fakeServer() {
     if (path === "/api/v1/me" || path === "/api/v1/me/consent/health") {
       return new Response(null, { status: 204 });
     }
-    if (path === "/api/v1/workouts/prepare") return json(benchWorkout());
+    if (path === "/api/v1/workouts/prepare") return json(prepare());
     if (path === "/api/v1/today") return json(today());
-    if (path === "/api/v1/progress/board") return json(board);
+    if (path === "/api/v1/progress/board") return json(board());
     if (path === "/api/v1/progress/overview") {
       const recent_sessions = [...server.sessions.values()].map((row) => ({ id: row.id }));
       return json({ weeks: [], recent_sessions });
@@ -457,6 +474,82 @@ describe("without signal", () => {
     expect(server.log.filter((line) => line === `sync ${ID}`)).toEqual([]);
     expect([...server.sessions.keys()]).toEqual([OTHER]);
     expect(await counts()).toEqual({ pending: 0, failed: 0 });
+  });
+
+  /** One finished workout that every answer kept here counts, and what the phone shows of it. */
+  async function counted() {
+    await saveChange(null, finish(withSet(begun(), "a", 1)));
+    await syncer.syncNow();
+    expect(await figures()).toEqual({ ...LISTED, ...COUNTED });
+  }
+  async function figures() {
+    const client = getQueryClient();
+    const lift = await preparedWorkout("plan-1", "w-a");
+    const shown = await client.fetchQuery(boardQuery({ planId: "plan-1", workoutId: "w-a" }));
+    const goal = weightGoal(lift.items[0]!.marks!, lift.items[0]!.exercise!.equipment, "kg")!;
+    // Today and Lift say the same "to go".
+    expect([shown.goal, ...shown.nearly].map((g) => g.to_go)).toContain(String(goal.toGo));
+    return {
+      week: (await client.fetchQuery(todayQuery)).done_this_week,
+      blocks: shown.stacks.length,
+      wall: lift.stacks.length,
+      plates: shown.plates_total,
+      workouts: lift.totals!.workouts,
+      best: lift.items[0]!.marks!.left_kg,
+    };
+  }
+  const LISTED = { week: 1, blocks: 1, wall: 1 };
+  const LEFT_OUT = { week: 0, blocks: 0, wall: 0 };
+  /** The answers do not say what these would be without it: they stay until the next ones. */
+  const COUNTED = { plates: 1, workouts: 1, best: "52.5" };
+
+  test("one the kept answers count leaves the week and the blocks at once, and stays out", async () => {
+    await counted();
+    server.offline = true;
+    await deleteSession(ID);
+    expect(await figures()).toEqual({ ...LEFT_OUT, ...COUNTED });
+    reopen();
+    expect(await figures()).toEqual({ ...LEFT_OUT, ...COUNTED });
+
+    // Confirmed, and the signal is gone again before the next answers.
+    server.offline = false;
+    server.onDelete.push(async (store) => {
+      const answer = await store();
+      server.offline = true;
+      return answer;
+    });
+    await syncer.retryNow();
+    expect(server.sessions.size).toBe(0);
+    expect(await figures()).toEqual({ ...LEFT_OUT, ...COUNTED });
+    reopen();
+    expect(await figures()).toEqual({ ...LEFT_OUT, ...COUNTED });
+
+    server.offline = false;
+    reopen();
+    expect(await figures()).toEqual({ ...LEFT_OUT, plates: 0, workouts: 0, best: "50" });
+  });
+
+  test("refused, it is back in the week and the blocks", async () => {
+    await counted();
+    server.offline = true;
+    await deleteSession(ID);
+    expect(await figures()).toEqual({ ...LEFT_OUT, ...COUNTED });
+    server.offline = false;
+    server.onDelete.push(() => refused(409));
+    await syncer.retryNow();
+    server.offline = true;
+    expect(await figures()).toEqual({ ...LISTED, ...COUNTED });
+  });
+
+  test("made again by another device, its blocks are back with the next figures", async () => {
+    await counted();
+    const row = server.sessions.get(ID)!;
+    await deleteSession(ID);
+    expect(await figures()).toMatchObject(LEFT_OUT); // what the delete asked again has come
+    server.sync({ sessions: [row], sets: [] });
+    reopen();
+    const { stacks } = await getQueryClient().fetchQuery(boardQuery(null));
+    expect(stacks.map((s) => s.session_id)).toEqual([ID]);
   });
 
   test("an answer that still has it does not bring it back", async () => {
