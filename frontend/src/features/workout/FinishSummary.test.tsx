@@ -26,6 +26,20 @@ import { saveChange } from "./workoutStore";
 
 vi.mock("../../lib/sound/player", () => ({ play: vi.fn(), unlock: vi.fn() }));
 
+// What happens on this phone right after Done has read that everything was sent, set per test.
+const afterCheck = vi.hoisted(() => ({ run: null as (() => Promise<void>) | null }));
+vi.mock("../../offline/queue", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../offline/queue")>();
+  return {
+    ...real,
+    hasUnsynced: async (sessionId: string) => {
+      const unsynced = await real.hasUnsynced(sessionId);
+      await afterCheck.run?.();
+      return unsynced;
+    },
+  };
+});
+
 type PreparedItem = components["schemas"]["PreparedItem"];
 type Stack = components["schemas"]["Stack"];
 type SessionSummary = components["schemas"]["SessionSummary"];
@@ -239,7 +253,10 @@ const plateNamed = (name: string) => screen.getByRole("img", { name });
 const stacks = () => [...document.querySelectorAll(".finish .wall__stack")];
 
 beforeEach(() => vi.mocked(play).mockClear());
-afterEach(() => clearNotices());
+afterEach(() => {
+  clearNotices();
+  afterCheck.run = null;
+});
 
 // ---- From the phone alone
 
@@ -603,6 +620,29 @@ test("Done is busy once, and on a hung connection goes to Today after 1.5 s, kee
     for (const release of waiting.splice(0)) release();
     vi.useRealTimers();
   }
+});
+
+test.each([
+  { name: "Done lets go of a workout the server has", fix: false },
+  { name: "Done keeps a workout fixed just after it was sent", fix: true },
+])("$name", async ({ fix }) => {
+  const state = finished(dayB(), DAY_B);
+  stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "POST /api/v1/sync": () =>
+      json({ accepted_ids: ["s-9", ...Object.keys(state.sets)], rejected: [] }),
+    "GET /api/v1/sessions/s-9/summary": offline,
+  });
+  const { user, router } = await renderFinish(state);
+  const note: WorkoutEvent = { type: "SET_NOTE", setId: "set-1", note: "Belt" };
+  if (fix) afterCheck.run = () => saveChange(state, reduce(state, note, Date.now()));
+
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+
+  const kept = await loadSession("s-9");
+  if (fix) expect(kept?.sets["set-1"]?.note).toBe("Belt");
+  else expect(kept).toBeNull();
 });
 
 // ---- Nothing logged yet

@@ -34,7 +34,7 @@ import { play } from "../../lib/sound/player";
 import { roundedMinutes } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { useMediaQuery } from "../../lib/useMediaQuery";
-import { currentSessionId, forgetSession, hasUnsynced } from "../../offline/queue";
+import { currentSessionId, forgetIfSent, hasUnsynced } from "../../offline/queue";
 import { syncNow } from "../../offline/sync";
 import { AllSets, type UiEvent } from "./AllSets";
 import { joinNames, lastFigures } from "./format";
@@ -380,7 +380,7 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
     try {
       // On weak signal the tap waits SEND_WAIT_MS at most, then goes to Today anyway.
       // Nothing is lost: the copy stays on this phone, and the queue sends it later.
-      if (await sentInTime(state)) await forgetSession(state.sessionId);
+      if (await sentInTime(state)) await forgetIfSent(state.sessionId);
       await navigate({ to: "/" });
     } finally {
       // Still here (a failure): Done works again.

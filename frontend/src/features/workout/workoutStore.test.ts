@@ -5,7 +5,9 @@ import { allPrepared, cachedPrepared, clearOfflineData, db, LEGACY_WORKOUT_PREFI
 import {
   counts,
   dropAllHealthData,
+  forgetIfSent,
   loadSession,
+  onQueueChange,
   pending,
   saveSession,
   settleSession,
@@ -239,6 +241,87 @@ describe("which unfinished workout Today offers to resume", () => {
     const kept = await loadSession(SESSION);
     expect(kept).toMatchObject({ status: "finished", endedAt: T0 + 3 * 60_000 });
     expect((await pending()).sessions.map((r) => r.state.status)).toEqual(["finished"]);
+  });
+});
+
+describe("a set logged while a workout is let go of", () => {
+  const second = (state: WorkoutState) =>
+    reduce(state, { type: "SET_DONE", setId: "set-2" }, T0 + 120_000);
+
+  /** A workout with one set, all of it on the server. */
+  async function sentWorkout(sessionId = SESSION): Promise<WorkoutState> {
+    let state = reduce(begun(sessionId), { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
+    state = reduce(state, { type: "REST_SKIP" }, T0 + 60_000);
+    await saveChange(null, state);
+    await markAllSynced();
+    return state;
+  }
+
+  /** Runs `job` once, at the next change to the queue. */
+  function atNextChange(job: () => Promise<unknown>): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const stop = onQueueChange(() => {
+        stop();
+        job().then(resolve, reject);
+      });
+    });
+  }
+
+  test("while the server is slow to say it was finished elsewhere: kept, to be sent", async () => {
+    const state = await sentWorkout();
+    const late = onItsWay({ id: SESSION, status: "finished" });
+    stubFetch({ [`GET /api/v1/sessions/${SESSION}`]: late.answer });
+
+    const finding = findResumable();
+    await late.asked;
+    await saveChange(state, second(state));
+    late.arrive();
+
+    expect(await finding).toBeNull(); // it is still done elsewhere: not offered
+    expect(Object.keys((await loadSession(SESSION))?.sets ?? {})).toEqual(["set-1", "set-2"]);
+    expect((await pending()).sets.map((r) => r.id)).toEqual(["set-2"]);
+  });
+
+  test("a finished workout fixed while the one before it is let go of: kept", async () => {
+    const finish = async (sessionId: string, setId: string) => {
+      const logged = reduce(begun(sessionId), { type: "SET_DONE", setId }, T0 + 30_000);
+      const finished = reduce(logged, { type: "FINISH" }, T0 + 60_000);
+      await saveChange(null, finished);
+      return finished;
+    };
+    await finish("s-1", "set-1");
+    const fixed = await finish("s-2", "set-2");
+    await markAllSynced();
+    stubFetch({});
+    const note = { type: "SET_NOTE", setId: "set-2", note: "Belt" } as const;
+
+    // Letting go of the first is the next change; the second was read as sent before it.
+    const fixing = atNextChange(() => saveChange(fixed, reduce(fixed, note, T0 + 90_000)));
+    await findResumable();
+    await fixing;
+
+    expect(await loadSession("s-1")).toBeNull();
+    expect((await loadSession("s-2"))?.sets["set-2"]?.note).toBe("Belt");
+    expect((await pending()).sets.map((r) => r.id)).toEqual(["set-2"]);
+  });
+
+  test("between saving the workout and saving its set: both are kept", async () => {
+    const state = await sentWorkout();
+    // The first change a save makes is the workout's own record; its set comes after.
+    const forgetting = atNextChange(() => forgetIfSent(SESSION));
+    await saveChange(state, second(state));
+    await forgetting;
+
+    expect(Object.keys((await loadSession(SESSION))?.sets ?? {})).toEqual(["set-1", "set-2"]);
+    expect((await pending()).sets.map((r) => r.id)).toEqual(["set-2"]);
+  });
+
+  test("just after it: the set is stored with its workout, to be sent", async () => {
+    const state = await sentWorkout();
+    await Promise.all([forgetIfSent(SESSION), saveChange(state, second(state))]);
+
+    expect((await loadSession(SESSION))?.sets).toHaveProperty("set-2");
+    expect((await pending()).sets.map((r) => r.id)).toEqual(["set-2"]);
   });
 });
 

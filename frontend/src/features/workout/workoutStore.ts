@@ -12,7 +12,7 @@ import { unknownAsk } from "../../offline/asks";
 import { clearings } from "../../offline/clearings";
 import { cachedPrepared, cachePrepared, LEGACY_WORKOUT_PREFIX } from "../../offline/db";
 import {
-  forgetSession,
+  forgetIfSent,
   inTurn,
   listWorkouts,
   loadSession,
@@ -186,7 +186,8 @@ async function serverStatus(sessionId: string): Promise<ServerStatus> {
 /**
  * The unfinished workout Today offers to resume, if any. Tidies up on the way: a finished
  * workout the server has is forgotten here, and so is an unfinished one the server says was
- * finished or deleted, once nothing of it is left to send. A finished one still to send is
+ * finished or deleted, once nothing of it is left to send (asked again as it is forgotten: a set
+ * may be logged while the server answers). A finished one still to send is
  * saved again, so one that only reads as finished (an older version's "all done") is sent.
  */
 export async function findResumable(): Promise<string | null> {
@@ -195,7 +196,7 @@ export async function findResumable(): Promise<string | null> {
   for (const { state, unsynced } of local) {
     if (state.status !== "finished") continue;
     if (unsynced) await saveSession(state);
-    else await forgetSession(state.sessionId);
+    else await forgetIfSent(state.sessionId);
   }
   const active = local
     .filter(({ state }) => state.status === "active")
@@ -203,7 +204,7 @@ export async function findResumable(): Promise<string | null> {
   for (const { state, unsynced, reopened } of active) {
     const status = await serverStatus(state.sessionId);
     if (status === "active" || status === "unreachable") return state.sessionId;
-    if (!unsynced) await forgetSession(state.sessionId);
+    if (!unsynced) await forgetIfSent(state.sessionId);
     // Never reached the server yet (started offline), or reopened here, which it has not heard
     // yet: still this device's to resume. Finished elsewhere: not, also with a change here still
     // to send (a later one could make the finished workout active again).

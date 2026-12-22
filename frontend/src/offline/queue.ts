@@ -249,23 +249,38 @@ export async function currentSessionId(sessionId: string): Promise<string> {
 }
 
 /**
- * Drop a workout and its sets from this device (the server has them, or deleted them), and the
- * `renamed:` pointers to any of them: nothing is left for an old id to point at.
+ * Drop a workout and its sets from this device, and the `renamed:` pointers to any of them:
+ * nothing is left for an old id to point at. With `onlySent`, not if any of it is unsent. That is
+ * read in the transaction that deletes, so nothing can be saved in between; it waits for nothing
+ * but its own requests, or it would close early.
  */
-export async function forgetSession(sessionId: string): Promise<void> {
+async function drop(sessionId: string, onlySent: boolean): Promise<void> {
   const tx = (await db()).transaction(["sessions", "sets", "meta"], "readwrite");
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, sessionId);
-  const setIds = await tx.objectStore("sets").index("sessionId").getAllKeys(id);
+  const session = await tx.objectStore("sessions").get(id);
+  const sets = await tx.objectStore("sets").index("sessionId").getAll(id);
+  if (onlySent && (session?.synced === 0 || sets.some((s) => s.synced === 0))) return;
   await tx.objectStore("sessions").delete(id);
-  for (const setId of setIds) await tx.objectStore("sets").delete(setId);
-  const gone = new Set<unknown>([id, ...setIds]);
+  for (const set of sets) await tx.objectStore("sets").delete(set.id);
+  const gone = new Set<unknown>([id, ...sets.map((s) => s.id)]);
   for await (const cursor of meta.iterate(IDBKeyRange.bound("renamed:", "renamed:\uffff"))) {
     if (gone.has(cursor.value)) await cursor.delete();
   }
   await tx.done;
   changed();
 }
+
+/** The user deleted this workout: drop it, whatever of it was not sent. */
+export const forgetSession = (sessionId: string): Promise<void> => drop(sessionId, false);
+
+/**
+ * Tidy a workout away once the server has it, or deleted it. With anything unsent (waiting or
+ * refused) it stays, whatever the caller read before: a set may have been logged since. In turn,
+ * as a change is saved in steps, the workout first and then its sets.
+ */
+export const forgetIfSent = (sessionId: string): Promise<void> =>
+  inTurn(() => drop(sessionId, true));
 
 const PAIN_KEYS = new Set(["pain", "max_pain", "last_max_pain"]);
 

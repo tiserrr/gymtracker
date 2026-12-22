@@ -8,7 +8,8 @@ import {
   reduce,
   type WorkoutState,
 } from "../features/workout/workoutMachine";
-import { saveChange } from "../features/workout/workoutStore";
+import { findResumable, saveChange } from "../features/workout/workoutStore";
+import { json, onItsWay, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
 import { db } from "./db";
 import { counts, loadSession, pending, saveSession, saveSet } from "./queue";
@@ -385,6 +386,34 @@ test("a set for a session deleted on the server sends the session again, once", 
   expect(await syncer.syncNow()).toEqual({ reached: true, pending: 0, failed: 0 });
   expect([...server.sessions.keys()]).toEqual(["s-1"]);
   expect([...server.sets.keys()]).toEqual(["set-1"]);
+});
+
+test("a set logged while Today hears the workout was finished elsewhere is sent, then let go", async () => {
+  setQueryClient(new QueryClient());
+  const server = fakeServer();
+  const syncer = syncerFor(server);
+  const state = workout(1);
+  await queueWorkout(state);
+  await syncer.syncNow();
+
+  // Finished on a tablet. On weak signal the answer about it is slow; a set is logged meanwhile.
+  const finished = { id: "s-1", status: "finished" };
+  const late = onItsWay(finished);
+  stubFetch({ "GET /api/v1/sessions/s-1": late.answer });
+  const finding = findResumable();
+  await late.asked;
+  await saveChange(state, reduce(state, { type: "SET_DONE", setId: "set-2" }, T0 + 60_000));
+  late.arrive();
+  await finding;
+
+  expect(await syncer.syncNow()).toEqual({ reached: true, pending: 0, failed: 0 });
+  expect([...server.sets.keys()]).toEqual(["set-1", "set-2"]);
+
+  // Everything is on the server: the next time Today opens, the phone lets go of the workout.
+  stubFetch({ "GET /api/v1/sessions/s-1": () => json(finished) });
+  expect(await findResumable()).toBeNull();
+  expect(await loadSession("s-1")).toBeNull();
+  expect(await (await db()).count("sets")).toBe(0);
 });
 
 // ---- Fixing and removing logged sets (plan 2 Task 4)

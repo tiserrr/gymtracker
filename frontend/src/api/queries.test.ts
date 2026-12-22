@@ -5,7 +5,7 @@ import { createWorkout, reduce } from "../features/workout/workoutMachine";
 import { saveChange } from "../features/workout/workoutStore";
 import { cachedPrepared, cachePrepared, db, rememberedUser, setMeta, rememberUser } from "../offline/db";
 import { counts, loadSession, saveSession, saveSet } from "../offline/queue";
-import { fakeMe, json, stubFetch } from "../test/render";
+import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
 import { ApiErrorClass, ME_KEY, setQueryClient } from "./client";
 import {
@@ -299,6 +299,28 @@ test("a deleted workout leaves this device too, so a later sync cannot bring it 
   await deleteSession("s-1");
 
   expect(order).toEqual(["sync", "delete"]); // nothing left waiting that could recreate it
+  expect(await loadSession("s-1")).toBeNull();
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("a workout the user deletes goes with a set logged while the server is asked", async () => {
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  await saveChange(null, state);
+  const late = onItsWay(null);
+  stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "POST /api/v1/sync": () => json({ accepted_ids: ["s-1"], rejected: [] }),
+    "DELETE /api/v1/sessions/s-1": late.answer,
+  });
+
+  const deleting = deleteSession("s-1");
+  await late.asked;
+  await saveChange(state, reduce(state, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000));
+  expect((await counts()).pending).toBe(1);
+  late.arrive();
+  await deleting;
+
   expect(await loadSession("s-1")).toBeNull();
   expect(await counts()).toEqual({ pending: 0, failed: 0 });
 });

@@ -4,6 +4,7 @@ import { clearOfflineData, db, LEGACY_WORKOUT_PREFIX } from "./db";
 import {
   counts,
   dropAllHealthData,
+  forgetIfSent,
   forgetSession,
   isFinished,
   loadSession,
@@ -12,6 +13,7 @@ import {
   renameSet,
   saveSession,
   saveSet,
+  settleSession,
   settleSet,
 } from "./queue";
 
@@ -75,6 +77,28 @@ test("forgetting a session drops its sets too", async () => {
   await forgetSession("s-1");
   expect(await loadSession("s-1")).toBeNull();
   expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("a workout is let go of only once the server has all of it", async () => {
+  const state = oneSetLogged();
+  const set = state.sets["set-1"]!;
+  const sent = { stamp: set.updatedAt, sessionId: "s-1" };
+  await saveSession(state);
+  await saveSet("s-1", set);
+
+  await settleSet("set-1", sent, { failed: null, dropPain: false });
+  await forgetIfSent("s-1"); // the workout itself still waits
+  expect(await loadSession("s-1")).toEqual(state);
+
+  await settleSession("s-1", state.sessionUpdatedAt, null);
+  await settleSet("set-1", sent, { failed: "invalid", dropPain: false });
+  await forgetIfSent("s-1"); // the server refused the set: only this phone has it
+  expect(await loadSession("s-1")).toEqual(state);
+
+  await settleSet("set-1", sent, { failed: null, dropPain: false });
+  await forgetIfSent("s-1");
+  expect(await loadSession("s-1")).toBeNull();
+  expect(await (await db()).count("sets")).toBe(0);
 });
 
 test("clearing offline data empties every store and the old localStorage copies", async () => {
