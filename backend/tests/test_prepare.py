@@ -72,7 +72,11 @@ async def test_prepare_no_history(signed_in_client: SignedInClient, seeded_libra
 
     squat = item(prepared, "b-squat")
     assert squat["last"] is None
-    assert squat["warmups"] == []  # no planned weight and no history: nothing to scale
+    # No planned weight and no history: the warm-up keeps its reps, the user types the weight.
+    assert squat["warmups"] == [{"kg": None, "reps": 10}]
+    # ...and it counts in the time, as in the plan's own estimate.
+    plan_squat = plan["prediction"]["workouts"]["day-b"]["by_item"]["b-squat"]
+    assert prepared["prediction"]["by_item"]["b-squat"] == plan_squat
     assert squat["suggestion"]["reason"] == "no_history"
     assert squat["suggestion"]["sets"] == [{"kg": None, "reps": 8}]
     plank = item(prepared, "b-plank")

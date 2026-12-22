@@ -152,9 +152,11 @@ Screens: `lift-*`, `rest-*`, `allsets-*`, `swap-phone`, `finish-*`. It wins over
 
 ### 4.1 Lift
 
-Always: a button to leave the workout open and go to Today, "42 min left", exercise, set number, plate, the figures with minus and plus, last time, All sets, Set done. At most one line each, only when it applies: side, warm-up set, superset partner, why a weight was held, "Not synced yet", "This beats it" (the figures on screen are better than last time by §5.5).
+Always: a button to leave the workout open and go to Today, "42 min left", exercise, set number, plate, the figures with minus and plus, last time, All sets, Set done. At most one line each, only when it applies: side, warm-up set, superset partner, why a weight was held, "Type your warm-up weight." (a warm-up with no weight yet, original spec §9.4), "Not synced yet", "This beats it" (the figures on screen are better than last time by §5.5). "First time for this lift" stands in for last time only when the lift has no history at all.
 
 The plate is the lift's next plate. It is the `work` plate (sets done of the whole workout) for exercises without weight, for warm-up sets, and for a lift never finished before, which has no starting weight yet. It is `plain` when the lift is held.
+
+**Prefill** (extends the original spec's §9.3 line; ADR 0006). A working set starts with, in this order: today's suggestion for it; else last time's set at the same position; else the previous set of the same exercise and side logged in this workout, as logged or as fixed later; else the plan's weight and the target's lower reps (or seconds, metres); else no weight. A suggestion, last time's figures and anything the user changed on the set itself are never overwritten, except when the exercise is swapped, where the sets not started yet start over for the new exercise. A set added during the workout starts from the previous set logged, else from the set before it (never from last time). Warm-ups keep their own figures and never fill a working set; sets logged before a swap do not fill the substitute.
 
 The plate is 228 px on a phone and 170 px at 375 × 667; it shrinks first, down to 140 when names or lines need the room; figures and buttons never do. Keys on desktop: Enter is Set done, up and down change the weight, Shift with them the reps.
 
@@ -249,7 +251,7 @@ Plan opens the active week; All plans shows the active plan with its days and th
 
 - "Week 12" counts Mondays since you started following the plan, this week included. "32 workouts done" are finished workouts of this plan. A day's state ("done", "today", "waiting") is Today's.
 - The weight in a row is what the app will suggest next: the best of the next suggested sets; before the first workout, while it loads, or without signal and a kept copy, the planned weight; else none. The same holds for plans you do not follow.
-- **Edit exercise**: Sets, reps, starting weight and rest as steppers that change all sets of the exercise at once, saved at each step as today, with the Undo toast. "Starting weight" is the plan's own weight, used until the exercise has history; the line under the name tells where you are now. If the sets differ from each other, the steppers of the differing values are replaced by "Different in each set", which opens the rows per set. "Warm-up, increase, single sets" holds everything else the editor has now. On the desktop a row opens its stepper in place. Supersets keep their own editor in the new look.
+- **Edit exercise**: Sets, reps (two steppers, fewest and most, each for all sets; raising fewest above most raises most with it, lowering most below fewest lowers fewest), starting weight and rest as steppers that change all sets of the exercise at once, saved at each step as today, with the Undo toast. "Starting weight" is the plan's own weight, used until the exercise has history; the line under the name tells where you are now. If the sets differ from each other, the steppers of the differing values are replaced by "Different in each set", which opens the rows per set. "Warm-up, increase, single sets" holds everything else the editor has now. On the desktop a row opens its stepper in place. Supersets keep their own editor in the new look. "Copy to…" (beside Move and Remove, in both editors) lists the plan's workouts and puts a copy of the exercise or superset, with everything set on it, at the end of the one chosen, with the Undo toast ("Copied to Day B"). On the desktop, holding Option (Alt) while dragging copies instead of moving. (Added 2026-12-21.)
 - "Start Day B" starts the workout Today offers; with none offered it is left out. "Edit" on the phone switches the week to moving, adding and removing exercises and to the plan's settings.
 - History says who, what and when, and the assistant's reason if it gave one.
 
@@ -298,3 +300,4 @@ The pictures are right about look, order and copy. Their numbers are invented an
 5. Compare keeps its own period, because "all" has nothing to compare with.
 6. Rowing and other distance work shows metres: the app does not log its time.
 7. "Add an exercise during a workout" (follow-up O9a) stays a follow-up.
+8. A set with no suggestion and no last time takes the previous set of this workout, not 0 kg (§4.1 Prefill, owner's yes 2026-12-18).
