@@ -67,6 +67,17 @@ Rules, spec §3: the goal is today's lift with the highest fraction, not held; t
 
 ---
 
+### Added while building: workouts that are saved, sent and deleted safely
+
+Not foreseen by this plan. Found in review after Task 2, and done before Task 3, because Today shows what these keep.
+
+- [x] **L1:** The phone lets go of a workout only once the server has every set of it.
+- [x] **L2:** A change the phone could not store is held, shown as not saved, and tried again (`offline/unsaved.ts`).
+- [x] **L3:** A deleted workout stays deleted, with or without signal (`offline/marks.ts`).
+- [x] **L4:** Everything kept on the phone belongs to who is signed in, and reaches nobody else (`offline/owner.ts`).
+- [x] **2b:** A finished workout stays finished until a person reopens it; one function says what state a workout is in ([ADR 0007](../../adr/0007-finished-stays-finished.md)).
+- [ ] **2c:** The same code read as a whole and made plainer, with no change in behaviour, and one page on how a workout is saved, sent and deleted.
+
 ### Task 3: Today
 
 **Files:** Rewrite `features/today/TodayScreen.tsx`; create `features/today/{WorkoutRows,GoalPlate,NearlyYours,LastWorkouts,PlatesWon}.tsx`, `styles/today.css`. Tests.

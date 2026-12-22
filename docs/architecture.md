@@ -62,7 +62,7 @@ and publish no ports (spec §16). TLS ends at the edge Caddy. Details and comman
 | `exercises/` | The library (seeded from free-exercise-db plus our own rehab exercises), search, custom exercises |
 | `plans/` | The plan document, id-addressed operations, revisions and undo ([ADR 0003](adr/0003-plans-as-documents.md)), time prediction for a plan |
 | `training/` | Pure rules with no database: rounding to increments, warm-ups, estimated one-rep max, double progression, time prediction, weekly sets |
-| `workouts/` | Preparing today's workout, offline sync (idempotent, newest edit wins), finishing and the summary |
+| `workouts/` | Preparing today's workout, offline sync (idempotent, newest edit wins; a finished workout stays finished, [ADR 0007](adr/0007-finished-stays-finished.md)), finishing and the summary |
 | `progress/` | Per-exercise series, records and the weekly overview; plates and personal bests as pure rules (`plates.py`, `bests.py`) |
 | `demo/` | Private demo copies with invented history, expiring after 24 hours |
 | `audit/` | The append-only security log |
@@ -173,3 +173,6 @@ sign-in links or tokens (`.semgrep.yml` rule `gymtracker-no-secrets-or-health-in
 - [0002](adr/0002-single-process-rate-limits.md) In-memory rate limits in a single process
 - [0003](adr/0003-plans-as-documents.md) Plans as validated documents, changed only through id-addressed ops
 - [0004](adr/0004-record-markers-contrast.md) Personal-record markers: sand fill with a dusk-blue ring
+- [0005](adr/0005-achievement-rules.md) How plates, blocks and records are earned
+- [0006](adr/0006-set-prefill-order.md) Where a set's starting figures come from
+- [0007](adr/0007-finished-stays-finished.md) A finished workout stays finished until a person reopens it
