@@ -464,3 +464,25 @@ test("a counted workout reopened on this phone is resumed, not called done", asy
   expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
   expect(screen.queryByText(/Day B done/)).not.toBeInTheDocument();
 });
+
+test("a workout finished on another device is done here, though a change still waits", async () => {
+  const workout = structuredClone(benchOnly);
+  workout.session_template.workout.id = "w-b";
+  const now = Date.now();
+  let state = createWorkout({ sessionId: SESSION_ID, planId: PLAN_ID, prepared: workout });
+  state = reduce(state, { type: "START" }, now);
+  await saveChange(null, state);
+  await settleSession(SESSION_ID, state.sessionUpdatedAt, null);
+  await saveChange(state, reduce(state, { type: "ADD_SET", setKey: "extra" }, now + 60_000));
+  renderToday(
+    answer({
+      week: [dayA("open"), dayB("done", "2026-12-16"), dayC],
+      next: toFriday,
+      done_this_week: 1,
+      done_sessions: [SESSION_ID],
+    }),
+  );
+  expect(await screen.findByText(/Day B done/)).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Choose a workout" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+});

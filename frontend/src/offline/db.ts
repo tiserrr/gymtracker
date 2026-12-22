@@ -45,6 +45,8 @@ export interface SessionRecord extends SyncFields {
   resent?: boolean;
   /** The server has it as finished, whatever changed here since (absent: see `synced`). */
   finishedThere?: boolean;
+  /** It was finished on this phone and reopened, which the server has not heard yet. */
+  reopened?: boolean;
 }
 
 export interface SetRecord extends SyncFields {

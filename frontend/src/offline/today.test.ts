@@ -654,6 +654,70 @@ describe.each(Object.entries(plans))("the ids of a Today answer, %s", (_, { befo
     expect(seen(await askToday())).toEqual(seen(counted));
   });
 
+  /** Started and sent from here, then changed here without signal: still active on this phone. */
+  async function unsentChange(): Promise<WorkoutState> {
+    await keepAnswer(before);
+    let state = createWorkout({ sessionId: "s-1", planId: PLAN, prepared: answer });
+    state = reduce(state, { type: "START" }, NOW);
+    await saveChange(null, state);
+    await accepted(state);
+    const changed = reduce(state, { type: "ADD_SET", setKey: "extra" }, NOW + MIN);
+    await saveChange(state, changed);
+    return changed;
+  }
+
+  test("finished on another device while a change here waits to be sent, it is done", async () => {
+    const state = await unsentChange();
+    // Every answer counts it: the figures stay the server's too.
+    const stack = {
+      session_id: "s-1",
+      date: "2026-12-16",
+      workout_name: "Day A",
+      blocks: [true],
+    };
+    const listed: Board = { ...board, stacks: [stack], plates_total: 6 };
+    const total = { ...answer, totals: { ...answer.totals!, workouts: 41 } };
+    server({ today: counted, board: listed, prepared: total });
+    reopen();
+    expect(seen(await askToday())).toEqual(seen(counted));
+    expect((await askBoard()).plates_total).toBe(6);
+    expect((await askBoard()).stacks).toHaveLength(1);
+    expect((await preparedWorkout(PLAN, "w-a")).totals!.workouts).toBe(41);
+    expect(await again()).toEqual(seen(counted));
+    // A further change here does not take it out either.
+    await saveChange(state, reduce(state, { type: "ADD_SET", setKey: "more" }, NOW + 2 * MIN));
+    expect(await again()).toEqual(seen(counted));
+    expect((await askBoard()).plates_total).toBe(6);
+    expect((await preparedWorkout(PLAN, "w-a")).totals!.workouts).toBe(41);
+  });
+
+  test("an answer asked before a reopening was sent, and received after, does not count it", async () => {
+    const done = await countedAnswer();
+    await saveChange(null, done);
+    await accepted(done);
+    const reopened = reduce(done, { type: "ADD_SET", setKey: "extra" }, NOW + 6 * MIN);
+    await saveChange(done, reopened);
+    const old = onItsWay(counted);
+    stubFetch({ "GET /api/v1/today": old.answer });
+    const asked = askToday();
+    await old.asked;
+    await accepted(reopened);
+    old.arrive();
+    expect(seen(await asked)).toEqual({ count: 0, offered: [], done: [] });
+  });
+
+  test("reopened while its finish was being sent: taken out, and offered to resume", async () => {
+    await keepAnswer(before);
+    const done = await workOut("80.000");
+    const reopened = reduce(done, { type: "ADD_SET", setKey: "extra" }, NOW + 6 * MIN);
+    await saveChange(done, reopened);
+    await accepted(done); // the answer to the finish, which this phone has moved on from
+    server({ today: counted });
+    expect(seen(await askToday())).toEqual({ count: 0, offered: [], done: [] });
+    stubFetch({ "GET /api/v1/sessions/s-1": () => json({ status: "finished" }) });
+    expect(await findResumable()).toBe("s-1");
+  });
+
   test("deleted after it was counted: out at once, and the fresh answer is asked for", async () => {
     await countedAnswer();
     const old = onItsWay(counted); // asked before the delete, received after it

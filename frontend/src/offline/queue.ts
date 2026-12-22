@@ -72,8 +72,11 @@ function withoutSets(state: WorkoutState): StoredWorkout {
 const finishedThere = (record: SessionRecord): boolean =>
   record.finishedThere ?? (record.synced === 1 && record.state.status === "finished");
 
-/** Save the workout's state (not its sets: see `saveSet`). */
-export async function saveSession(state: WorkoutState): Promise<void> {
+/**
+ * Save the workout's state (not its sets: see `saveSet`). `reopens`: this change reopens it after
+ * it was finished here.
+ */
+export async function saveSession(state: WorkoutState, reopens = false): Promise<void> {
   const tx = (await db()).transaction(["sessions", "meta"], "readwrite");
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, state.sessionId);
@@ -94,6 +97,7 @@ export async function saveSession(state: WorkoutState): Promise<void> {
     state: stored,
     ...keepStatus(old, same),
     finishedThere: old ? finishedThere(old) : false,
+    reopened: state.status === "active" && (reopens || old?.reopened === true),
   });
   await tx.done;
   changed();
@@ -186,9 +190,14 @@ export async function loadSession(sessionId: string): Promise<WorkoutState | nul
  * Every workout on this device; whether any of it has not reached the server (`unsynced`), and
  * whether its session record has (`sent`: the server knows its status and times), and whether the
  * server's copy is finished (`finishedThere`: also while a later change here waits to be sent).
+ *
+ * `reopened` is the one rule for a workout still active here that the server calls finished: true
+ * if that is its finish from this phone, reopened since, which the server has not heard yet (it
+ * goes on here); false if it was finished on another device (it is done, whatever change of it
+ * still waits here).
  */
 export async function listWorkouts(): Promise<
-  { state: WorkoutState; unsynced: boolean; sent: boolean; finishedThere: boolean }[]
+  { state: WorkoutState; unsynced: boolean; sent: boolean; finishedThere: boolean; reopened: boolean }[]
 > {
   const database = await db();
   const sessions = await database.getAll("sessions");
@@ -200,7 +209,13 @@ export async function listWorkouts(): Promise<
       const upgraded = state.sessionUpdatedAt !== record.state.sessionUpdatedAt;
       const sent = !upgraded && record.synced === 1;
       const unsynced = !sent || sets.some((s) => s.synced === 0);
-      return { state, unsynced, sent, finishedThere: finishedThere(record) };
+      return {
+        state,
+        unsynced,
+        sent,
+        finishedThere: finishedThere(record),
+        reopened: state.status === "active" && record.reopened === true,
+      };
     }),
   );
 }
@@ -314,7 +329,14 @@ export async function settleSession(id: string, stamp: number, failed: string | 
   const record = await tx.store.get(id);
   if (record && record.state.sessionUpdatedAt === stamp) {
     const there = failed ? finishedThere(record) : record.state.status === "finished";
-    await tx.store.put({ ...record, synced: failed ? 0 : 1, failed, finishedThere: there });
+    const reopened = failed ? record.reopened : false;
+    await tx.store.put({
+      ...record,
+      synced: failed ? 0 : 1,
+      failed,
+      finishedThere: there,
+      reopened,
+    });
   }
   await tx.done;
 }

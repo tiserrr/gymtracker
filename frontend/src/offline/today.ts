@@ -146,13 +146,12 @@ export function keepToday(asked: Ask, date: string, today: Today): Promise<Today
     if (asked.clearing !== clearings()) throw new ClearedMeanwhile();
     const before = await readToday();
     if (before && isOlder(TODAY, asked)) return shownToday(before, userDate());
-    const workouts = await listWorkouts();
-    const active = workouts.filter(({ state }) => state.status === "active");
-    // Going on here although the answer has it finished: reopened, which the server had not
-    // heard when it was asked. If it had, the workout was finished again on another phone.
-    const reopened = active
-      .map(({ state }) => state.sessionId)
-      .filter((id) => !asked.sentActive.has(id));
+    // Going on here although the answer has it finished: reopened here, which the server had not
+    // heard when it was asked. Any other was finished on another device, and is done.
+    const reopened = (await listWorkouts())
+      .filter((w) => w.state.status === "active")
+      .filter((w) => w.reopened || asked.reopened.has(w.state.sessionId))
+      .map(({ state }) => state.sessionId);
     const deleted = Object.entries(before?.gone ?? {}).filter(([, why]) => why === "deleted");
     const gone: Record<string, Gone> = {
       ...Object.fromEntries(reopened.map((id) => [id, "reopened" as const])),

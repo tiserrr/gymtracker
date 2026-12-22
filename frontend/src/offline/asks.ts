@@ -21,8 +21,8 @@ export interface Ask {
   clearing: number;
   /** Finished workouts, by session id, that the server had. */
   sent: ReadonlySet<string>;
-  /** Workouts still going on here that the server knew to be going on. */
-  sentActive: ReadonlySet<string>;
+  /** Workouts reopened here that the server still had as finished (`listWorkouts`). */
+  reopened: ReadonlySet<string>;
 }
 
 let asked = 0;
@@ -48,11 +48,10 @@ export async function ask(): Promise<Ask> {
   const idsOf = (found: typeof here) => found.map(({ state }) => state.sessionId);
   // Finished again after a reopening the server has not heard of: it still has the workout.
   const finished = here.filter((w) => w.state.status === "finished" && w.finishedThere);
-  const active = here.filter((w) => w.state.status === "active" && w.sent);
   return {
     ...mine,
     sent: new Set([...idsOf(finished), ...counted.filter((id) => !ids.has(id))]),
-    sentActive: new Set(idsOf(active)),
+    reopened: new Set(idsOf(here.filter((w) => w.reopened))),
   };
 }
 
@@ -64,7 +63,7 @@ export function unknownAsk(): Ask {
     at: Date.now(),
     clearing: clearings(),
     sent: nothing,
-    sentActive: nothing,
+    reopened: nothing,
   };
 }
 
