@@ -467,6 +467,9 @@ describe("leaving with changes this phone could not store", () => {
     await act(() => router.navigate({ to: "/" }));
     await openAgain(router);
     await waitFor(async () => expect(await setsStored()).toBe(1));
+    // Opening it saves it too: not on the phone of the next test.
+    await screen.findByRole("heading", { name: "Rest" });
+    await allSavesEnded();
     router.history.destroy();
   });
 
