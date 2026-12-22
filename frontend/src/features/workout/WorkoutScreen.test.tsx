@@ -363,6 +363,102 @@ describe("leaving with changes this phone could not store", () => {
     });
   });
 
+  test("the workout's keys do nothing behind the question: Enter presses Stay", async () => {
+    const user = userEvent.setup();
+    await openWorkout();
+    storageFails("sessions", "sets");
+    await user.click(screen.getByRole("button", { name: "More weight" }));
+    await unsaved();
+    await user.click(screen.getByRole("link", { name: "Leave workout" })); // with the mouse
+    expect(within(await question()).getByRole("button", { name: "Stay" })).toHaveFocus();
+    const weight = screen.getByLabelText<HTMLInputElement>("weight").value;
+    const reps = screen.getByLabelText<HTMLInputElement>("reps").value;
+
+    await user.keyboard("{ArrowUp}{Shift>}{ArrowDown}{/Shift}");
+    expect(screen.getByLabelText("weight")).toHaveValue(weight);
+    expect(screen.getByLabelText("reps")).toHaveValue(reps);
+
+    await user.keyboard("{Enter}");
+    await waitFor(noQuestion);
+    expect(play).not.toHaveBeenCalled(); // no Set done
+    expect(screen.getByText("Set 1 of 3")).toBeVisible();
+  });
+
+  let free = () => {};
+  afterEach(() => free()); // a failed test does not hold up the next one
+  /** This phone's storage is busy with something else until `go`. */
+  function storageBusy() {
+    const busy = new Promise<void>((resolve) => (free = resolve));
+    void inTurn(() => busy);
+    return () => act(async () => free());
+  }
+  const longer = { timeout: 3000 }; // than the tap waits
+
+  test("storage is slow but everything is saved: it leaves without a question", async () => {
+    const user = userEvent.setup();
+    const { router } = await openWorkout();
+    await act(() => inTurn(async () => undefined));
+    const go = storageBusy();
+
+    await user.click(screen.getByRole("link", { name: "Leave workout" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"), longer);
+    noQuestion();
+    await go();
+  });
+
+  test("a slow save: it asks, and once the save works it leaves as asked", async () => {
+    const user = userEvent.setup();
+    const { router } = await openWorkout();
+    await act(() => inTurn(async () => undefined));
+    const go = storageBusy();
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+
+    await user.click(screen.getByRole("link", { name: "Leave workout" }));
+    await screen.findByRole("alertdialog", { name: "Your last changes are not saved" }, longer);
+    expect(router.state.location.pathname).toBe(`/workout/${SESSION}`);
+
+    await go();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    noQuestion();
+    expect(await setsStored()).toBe(1);
+  });
+
+  test("a save still under way that then fails: it asks", async () => {
+    const user = userEvent.setup();
+    const { router } = await openWorkout();
+    await act(() => inTurn(async () => undefined));
+    const go = storageBusy();
+    storageFails("sessions", "sets");
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+    await user.click(screen.getByRole("link", { name: "Leave workout" }));
+    await go();
+
+    expect(await question()).toBeVisible();
+    expect(router.state.location.pathname).toBe(`/workout/${SESSION}`);
+  });
+
+  test("a double tap on Leave asks once", async () => {
+    const { router } = await openWorkout();
+    storageFails("sessions", "sets");
+    fireEvent.click(screen.getByRole("button", { name: "Set done" }));
+    await unsaved();
+    const leave = screen.getByRole("link", { name: "Leave workout" });
+    fireEvent.click(leave);
+    const dialog = await question();
+    const go = storageBusy(); // the second tap is still being looked at when Stay is pressed
+    fireEvent.click(leave);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+    await waitFor(noQuestion);
+    await go();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    noQuestion();
+
+    fireEvent.click(leave); // the next tap asks again, and its answer counts
+    fireEvent.click(within(await question()).getByRole("button", { name: "Leave anyway" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+
   test("the browser's Back asks too", async () => {
     // Today, then the workout, numbered as the router numbers the pages it opens.
     window.history.replaceState({ __TSR_index: 0, __TSR_key: "today" }, "", "/");
@@ -377,6 +473,27 @@ describe("leaving with changes this phone could not store", () => {
 
     await waitFor(noQuestion);
     await waitFor(() => expect(window.location.pathname).toBe(`/workout/${SESSION}`));
+    expect(router.state.location.pathname).toBe(`/workout/${SESSION}`);
+    router.history.destroy();
+  });
+
+  test("Back twice is one question, and Stay puts the address back", async () => {
+    window.history.replaceState({ __TSR_index: 0, __TSR_key: "plan" }, "", "/plan");
+    window.history.pushState({ __TSR_index: 1, __TSR_key: "today" }, "", "/");
+    window.history.pushState({ __TSR_index: 2, __TSR_key: "workout" }, "", `/workout/${SESSION}`);
+    const { router } = await openWorkout(benchWorkout(), "Bench press", createBrowserHistory());
+    storageFails("sessions", "sets");
+    fireEvent.click(screen.getByRole("button", { name: "Set done" }));
+    await unsaved();
+
+    window.history.back();
+    await question();
+    window.history.back();
+    await waitFor(() => expect(window.location.pathname).toBe("/plan"));
+    fireEvent.click(within(await question()).getByRole("button", { name: "Stay" }));
+
+    await waitFor(() => expect(window.location.pathname).toBe(`/workout/${SESSION}`));
+    noQuestion();
     expect(router.state.location.pathname).toBe(`/workout/${SESSION}`);
     router.history.destroy();
   });

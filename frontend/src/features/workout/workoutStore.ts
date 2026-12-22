@@ -60,6 +60,10 @@ type SetOut = components["schemas"]["SetOut"];
 // workout (`useUnsaved`).
 onUnsavedChange(() => syncer.saved(!anyUnsaved()));
 
+/** The workouts with saves asked for and not ended yet, and how many. */
+const saving = new Map<string, number>();
+const countSaving = (id: string, by: 1 | -1) => saving.set(id, (saving.get(id) ?? 0) + by);
+
 /**
  * Save a change: the workout's state and each set that changed (all of them when `before` is
  * null), in one go and after the saves before it. A finished workout (or one reopened) is then
@@ -71,6 +75,7 @@ onUnsavedChange(() => syncer.saved(!anyUnsaved()));
 export function saveChange(before: WorkoutState | null, after: WorkoutState): Promise<void> {
   const since = emptyings();
   const id = after.sessionId;
+  countSaving(id, 1);
   return inTurn(async () => {
     const failed = unsavedOf(id);
     const from = before && failed ? failed.from : before;
@@ -81,6 +86,8 @@ export function saveChange(before: WorkoutState | null, after: WorkoutState): Pr
       // Not once the device was emptied: the workout is gone on purpose.
       if (since === emptyings()) setUnsaved(id, { from, reopened });
       throw error;
+    } finally {
+      countSaving(id, -1);
     }
     if (failed) clearUnsaved(id);
     // The workout is saved; a cache that could not be updated is not a failed save.
@@ -113,6 +120,10 @@ export async function savedForLeaving(state: WorkoutState): Promise<boolean> {
   if (isUnsaved(state.sessionId)) await saveChange(null, state);
   return true;
 }
+
+/** Whether a change to the workout is not on this phone: it could not be saved, or not yet. */
+export const mayLoseChanges = (sessionId: string) =>
+  isUnsaved(sessionId) || (saving.get(sessionId) ?? 0) > 0;
 
 /** A new workout, started now and saved on this device. */
 export async function startWorkout(

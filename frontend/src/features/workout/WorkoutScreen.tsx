@@ -25,6 +25,7 @@ import { LiftField } from "./LiftField";
 import { RestField, restClock, useSpokenRest } from "./RestField";
 import { SwapSheet } from "./SwapSheet";
 import { AllSets, type UiEvent } from "./AllSets";
+import { useLeaving } from "./useLeaving";
 import { useRestTimer } from "./useRestTimer";
 import { useWakeLock } from "./useWakeLock";
 import {
@@ -76,6 +77,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const me = useQuery(meQuery).data;
   const units: Units = me?.settings.units === "lb" ? "lb" : "kg";
   const [state, dispatch, latest] = useWorkout(initial);
+  const leaving = useLeaving(latest);
   // What covers Lift: All sets, or the swap opened from it.
   const [cover, setCover] = useState<"all-sets" | "swap" | null>(null);
   // "Rest over" is said after the Rest field has gone, so the live line lives here.
@@ -123,7 +125,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           healthConsent={healthConsent}
           onEvent={onEvent}
         />
-        <LeaveQuestion latest={latest} />
+        <LeaveQuestion leaving={leaving} />
       </main>
     );
   }
@@ -163,7 +165,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           step={step}
           units={units}
           healthConsent={healthConsent}
-          keys={!sheetOpen}
+          keys={!sheetOpen && !leaving.asking}
           onAdjust={(field, value) =>
             dispatch(
               field === "kg"
@@ -208,7 +210,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
       )}
       {state.phase === "empty" && <NothingLogged state={state} onEvent={onEvent} />}
       {cover !== "all-sets" && <Notices />}
-      <LeaveQuestion latest={latest} />
+      <LeaveQuestion leaving={leaving} />
     </main>
   );
 }
