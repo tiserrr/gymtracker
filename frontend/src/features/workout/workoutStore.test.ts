@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 
-import { setQueryClient } from "../../api/client";
-import { allPrepared, cachedPrepared, clearOfflineData, db, LEGACY_WORKOUT_PREFIX, rememberUser } from "../../offline/db";
+import { getQueryClient, ME_KEY, setQueryClient } from "../../api/client";
+import { allPrepared, cachedPrepared, clearOfflineData, db, LEGACY_WORKOUT_PREFIX, rememberUser, setMeta } from "../../offline/db";
 import {
   counts,
   dropAllHealthData,
@@ -17,6 +17,7 @@ import {
   settleSession,
 } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
+import { isUnsaved } from "../../offline/unsaved";
 import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
 import { benchWorkout } from "../../test/workoutFixtures";
 import { createWorkout, currentStep, reduce, type WorkoutState } from "./workoutMachine";
@@ -362,7 +363,8 @@ describe("a workout let go of while its screen is open", () => {
     await forgetIfSent(SESSION); // Today had listed it before, and tidies up after
     await expect(saveChange(state, second(state))).rejects.toThrow(); // and it is not called saved
 
-    expect(syncer.status().unsaved).toBe(true);
+    expect(isUnsaved(SESSION)).toBe(true); // the workout says so; no other screen has to
+    expect(syncer.status().unsaved).toBe(false);
     expect(await loadSession(SESSION)).toBeNull();
     expect(await counts()).toEqual({ pending: 0, failed: 0 });
   });
@@ -588,6 +590,229 @@ describe("a save is whole or not at all", () => {
     // Not one of its own changes, but saying "saved" now would hide that the set is missing.
     await saveChange(failing, reduce(failing, { type: "REST_ADD_30" }, T0 + 130_000));
     expect(Object.keys((await loadSession(SESSION))!.sets)).toEqual(["set-1", "set-2"]);
+    expect(syncer.status().unsaved).toBe(false);
+  });
+});
+
+describe("a change this phone could not store is held until it can", () => {
+  const PAUSE_MS = 5_000;
+  const noPlan = {
+    plan_id: null,
+    workouts: [],
+    week: [],
+    next: null,
+    done_this_week: 0,
+    done_sessions: [],
+    rotated_from: null,
+    active_session_id: null,
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function storageFull() {
+    return vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+  }
+  /** The pause passes, and whatever was asked for then has ended. */
+  async function pause() {
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    await inTurn(async () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  /** One set stored; the save of the next one has failed. */
+  async function heldSet() {
+    const state = await sentWorkout();
+    const next = second(state);
+    const full = storageFull();
+    await expect(saveChange(state, next)).rejects.toThrow("full");
+    return { state, next, full };
+  }
+  const storedSets = async () => Object.keys((await loadSession(SESSION))?.sets ?? {}).sort();
+
+  test("it is tried again after a pause, again while that fails, and not once it is saved", async () => {
+    const { next, full } = await heldSet();
+    const tries = () => full.mock.calls.length;
+    const first = tries();
+    await inTurn(async () => undefined);
+    expect(tries()).toBe(first); // not at once
+
+    await pause();
+    expect(tries()).toBe(first + 1);
+    await pause();
+    expect(tries()).toBe(first + 2);
+    expect(syncer.status().unsaved).toBe(true);
+
+    full.mockRestore();
+    await pause();
+    expect(await loadSession(SESSION)).toEqual(next);
+    expect((await pending()).sets.map((r) => r.id)).toContain("set-2");
+    expect(syncer.status().unsaved).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("a try writes the newest state, and leaves it to a newer save that waits", async () => {
+    const { next, full } = await heldSet();
+    full.mockRestore();
+    let go!: () => void;
+    void inTurn(() => new Promise<void>((resolve) => (go = resolve)));
+    await vi.advanceTimersByTimeAsync(PAUSE_MS); // the try waits its turn
+    const longer = reduce(next, { type: "REST_ADD_30" }, T0 + 130_000);
+    const saving = saveChange(next, longer);
+    const written: unknown[] = [];
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+      this: IDBObjectStore,
+      ...args
+    ) {
+      if (this.name === "sessions") {
+        written.push((args[0] as { state: WorkoutState }).state.restEndsAt);
+      }
+      return put.apply(this, args);
+    });
+    go();
+    await saving;
+    await pause();
+
+    expect(written).toEqual([longer.restEndsAt]);
+    expect(await loadSession(SESSION)).toEqual(longer);
+  });
+
+  test("opening the workout, its name and Resume come from what is held", async () => {
+    const { next } = await heldSet();
+    stubFetch({ [`GET /api/v1/sessions/${SESSION}`]: offline });
+
+    expect(await loadWorkout(SESSION)).toEqual(next);
+    expect(await sessionWorkout(SESSION)).toMatchObject({ id: "w-a" });
+    // Also with Today kept, which is written again first: that fails too, and nothing else does.
+    await vi.advanceTimersByTimeAsync(0);
+    vi.restoreAllMocks();
+    await setMeta("today", { date: "2026-12-07", today: noPlan, finished: {}, gone: {} });
+    const full = storageFull();
+    expect(await findResumable()).toBe(SESSION);
+    expect(full).toHaveBeenCalled();
+  });
+
+  test("also under the id the sync gave it meanwhile", async () => {
+    const { next } = await heldSet();
+    vi.restoreAllMocks();
+    await renameSession(SESSION, "s-new");
+    stubFetch({ "GET /api/v1/sessions/s-new": offline });
+
+    expect(await findResumable()).toBe("s-new");
+    expect(await loadWorkout("s-new")).toEqual(next);
+  });
+
+  test("the server saying it was finished elsewhere takes nothing of it away", async () => {
+    const { next, full } = await heldSet();
+    full.mockRestore();
+    stubFetch({ [`GET /api/v1/sessions/${SESSION}`]: () => json(detail) });
+
+    expect(await findResumable()).toBeNull(); // as for any change still to send
+    expect(await loadSession(SESSION)).not.toBeNull();
+    expect(await loadWorkout(SESSION)).toEqual(next);
+    await pause();
+    expect(await storedSets()).toEqual(["set-1", "set-2"]);
+  });
+
+  test("a finish that is held is not offered to resume, and a reopened one is", async () => {
+    const state = await sentWorkout();
+    const finished = reduce(state, { type: "FINISH" }, T0 + 90_000);
+    const full = storageFull();
+    await saveChange(state, finished).catch(() => undefined);
+    stubFetch({ [`GET /api/v1/sessions/${SESSION}`]: () => json({ ...detail, status: "active" }) });
+    expect(await findResumable()).toBeNull();
+    expect((await loadWorkout(SESSION)).status).toBe("finished");
+
+    full.mockRestore();
+    await pause();
+    await markAllSynced();
+    const reopened = reduce(finished, { type: "ADD_SET", setKey: "extra" }, T0 + 100_000);
+    storageFull();
+    await saveChange(finished, reopened).catch(() => undefined);
+    stubFetch({ [`GET /api/v1/sessions/${SESSION}`]: () => json(detail) });
+    expect(reopened.status).toBe("active");
+    expect(await findResumable()).toBe(SESSION);
+  });
+
+  test("deleted by the user meanwhile: no try brings it back, and nothing is unsaved", async () => {
+    const { full } = await heldSet();
+    full.mockRestore();
+    await inTurn(() => forgetSession(SESSION)); // say, in another tab
+    await pause();
+    await pause();
+
+    expect(await (await db()).count("sessions")).toBe(0);
+    expect(await (await db()).count("sets")).toBe(0);
+    expect(syncer.status().unsaved).toBe(false);
+    expect(await findResumable()).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("the device emptied, also while a try waits its turn: it is never written", async () => {
+    const { full } = await heldSet();
+    full.mockRestore();
+    let go!: () => void;
+    void inTurn(() => new Promise<void>((resolve) => (go = resolve)));
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    await clearOfflineData();
+    go();
+    await pause();
+
+    expect(await (await db()).count("sessions")).toBe(0);
+    expect(syncer.status().unsaved).toBe(false);
+    stubFetch({});
+    await expect(loadWorkout(SESSION)).rejects.toThrow();
+  });
+
+  test("someone else signed in from another tab: it is not stored for them, nor shown", async () => {
+    await rememberUser(fakeMe);
+    getQueryClient().setQueryData(ME_KEY, fakeMe);
+    const { full } = await heldSet();
+    full.mockRestore();
+    const next = { ...fakeMe, id: "00000000-0000-4000-8000-000000000002" };
+    // What the other tab did to the storage both share; this one still holds the change.
+    const store = await db();
+    await Promise.all([store.clear("sessions"), store.clear("sets"), store.clear("meta")]);
+    await pause();
+    expect(await store.count("sessions")).toBe(0); // signed out: whose it would be is not known
+    await store.put("meta", next, "me");
+    getQueryClient().setQueryData(ME_KEY, next);
+    stubFetch({});
+    await expect(loadWorkout(SESSION)).rejects.toThrow();
+    expect(await findResumable()).toBeNull();
+    await pause();
+
+    expect(await store.count("sessions")).toBe(0);
+    expect(await store.count("sets")).toBe(0);
+    expect(syncer.status().unsaved).toBe(false);
+  });
+
+  test("health consent withdrawn: its pain scores go too", async () => {
+    const state = await sentWorkout();
+    const hurt = second(state);
+    hurt.sets["set-2"] = { ...hurt.sets["set-2"]!, pain: 4 };
+    const full = storageFull();
+    await saveChange(state, hurt).catch(() => undefined);
+    full.mockRestore();
+    await dropAllHealthData();
+    await pause();
+
+    expect((await loadSession(SESSION))!.sets["set-2"]!.pain).toBeNull();
+  });
+
+  test("a workout that could not start is not held: the user saw that it failed", async () => {
+    const full = storageFull();
+    await expect(startWorkout(SESSION, "plan-1", benchWorkout())).rejects.toThrow("full");
+    full.mockRestore();
+    await pause();
+
+    expect(await (await db()).count("sessions")).toBe(0);
     expect(syncer.status().unsaved).toBe(false);
   });
 });

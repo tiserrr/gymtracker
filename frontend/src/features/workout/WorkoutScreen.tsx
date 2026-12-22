@@ -20,12 +20,10 @@ import { formatClock } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { syncNow } from "../../offline/sync";
 import { FinishSummary, NothingLogged } from "./FinishSummary";
-import { LeaveQuestion } from "./LeaveQuestion";
 import { LiftField } from "./LiftField";
 import { RestField, restClock, useSpokenRest } from "./RestField";
 import { SwapSheet } from "./SwapSheet";
 import { AllSets, type UiEvent } from "./AllSets";
-import { useLeaving } from "./useLeaving";
 import { useRestTimer } from "./useRestTimer";
 import { useWakeLock } from "./useWakeLock";
 import {
@@ -58,7 +56,8 @@ export function useWorkout(initial: WorkoutState) {
     if (after === before) return;
     latest.current = after;
     setState(after);
-    // A failed save shows in the badge ("Could not save on this phone"); nothing to do here.
+    // A failed save shows in the top line ("Could not save on this phone") and is tried again, also
+    // after this screen has gone (workoutStore.ts); nothing to do here.
     const saved = saveChange(before, after).then(
       () => true,
       () => false,
@@ -77,7 +76,6 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const me = useQuery(meQuery).data;
   const units: Units = me?.settings.units === "lb" ? "lb" : "kg";
   const [state, dispatch, latest] = useWorkout(initial);
-  const leaving = useLeaving(latest);
   // What covers Lift: All sets, or the swap opened from it.
   const [cover, setCover] = useState<"all-sets" | "swap" | null>(null);
   // "Rest over" is said after the Rest field has gone, so the live line lives here.
@@ -125,7 +123,6 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           healthConsent={healthConsent}
           onEvent={onEvent}
         />
-        <LeaveQuestion leaving={leaving} />
       </main>
     );
   }
@@ -165,7 +162,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           step={step}
           units={units}
           healthConsent={healthConsent}
-          keys={!sheetOpen && !leaving.asking}
+          keys={!sheetOpen}
           onAdjust={(field, value) =>
             dispatch(
               field === "kg"
@@ -210,7 +207,6 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
       )}
       {state.phase === "empty" && <NothingLogged state={state} onEvent={onEvent} />}
       {cover !== "all-sets" && <Notices />}
-      <LeaveQuestion leaving={leaving} />
     </main>
   );
 }
@@ -223,8 +219,10 @@ export function WorkoutScreen() {
     setThemeColor("dark");
     return () => setThemeColor("light");
   }, []);
+  // Left and opened again at once, the copy of the visit before can still be in the cache.
+  const [visit] = useState(() => crypto.randomUUID());
   const workout = useQuery({
-    queryKey: ["workout", sessionId],
+    queryKey: ["workout", sessionId, visit],
     queryFn: () => loadWorkout(sessionId),
     // The device copy is the truth while the screen is open; read it again on every visit.
     staleTime: Infinity,

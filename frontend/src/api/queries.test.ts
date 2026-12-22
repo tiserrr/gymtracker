@@ -378,6 +378,25 @@ test("a workout with a failed save is not unsaved any more once the user deleted
   expect(syncer.status().unsaved).toBe(false);
 });
 
+test("signing out asks first while a change could not be stored on this phone", async () => {
+  client.setQueryData(ME_KEY, fakeMe);
+  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  const full = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  await saveChange(null, state).catch(() => undefined);
+  full.mockRestore();
+  stubFetch({ "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }) });
+
+  const refused = await signOut().catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(UnsyncedWork);
+  expect(refused).toMatchObject({ sets: 0, workouts: 1 });
+
+  await signOut({ discardUnsynced: true });
+  expect(syncer.status().unsaved).toBe(false);
+});
+
 test("a save still waiting when the user signs out is dropped without a word", async () => {
   client.setQueryData(ME_KEY, fakeMe);
   let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });

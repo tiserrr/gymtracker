@@ -1,12 +1,28 @@
-// The workouts whose last change this phone could not store (storage full or blocked), by session
-// id. A workout is on the list until a save of it works, the user deletes it or leaves it anyway,
-// or the device is emptied. It lives in memory: what is on it is nowhere else.
+// The workouts with changes that are not stored on this phone yet, by session id: each from the
+// moment a save is asked for until it works. Most stay for some milliseconds. When a save fails
+// (storage full or blocked), what is held here is nowhere else, so it is shown when the workout
+// is opened again and tried again after a pause (workoutStore.ts), also once its screen is gone.
+// Dropped when the user deletes the workout or the device is emptied. In memory only: closing or
+// reloading the tab loses it.
 import type { WorkoutState } from "../features/workout/workoutMachine";
 
 export interface Unsaved {
-  /** The workout as last stored: the next save writes every set that changed since (null: all). */
+  /** The last change asked for: `after` is the newest state of the workout. */
+  before: WorkoutState | null;
+  after: WorkoutState;
+  /** Who was signed in when it was first held, if known: it is never shown to, or stored for, anyone else. */
+  owner: string | undefined;
+  /** Saves asked for and not ended yet. */
+  waiting: number;
+  /**
+   * Why the last save failed: "storage", so it is worth another try, or "deleted", as the user
+   * deleted the workout (say, in another tab) and it must not come back.
+   */
+  failed: "storage" | "deleted" | null;
+  /** After a failure, the workout as last stored: the next save writes every set changed since
+   * (null: all). */
   from: WorkoutState | null;
-  /** A change that failed made it active again after it was finished here. */
+  /** After a failure: a change that failed made it active again after it was finished here. */
   reopened: boolean;
 }
 
@@ -17,13 +33,55 @@ function changed(): void {
   for (const listener of listeners) listener();
 }
 
-export const unsavedOf = (sessionId: string) => list.get(sessionId);
-export const isUnsaved = (sessionId: string) => list.has(sessionId);
-export const anyUnsaved = () => list.size > 0;
+/** A save of this change is asked for: hold it until `saveEnded`. */
+export function hold(
+  before: WorkoutState | null,
+  after: WorkoutState,
+  owner: string | undefined,
+): Unsaved {
+  const id = after.sessionId;
+  const old = list.get(id) ?? { owner, waiting: 0, failed: null, from: null, reopened: false };
+  const entry: Unsaved = Object.assign(old, { before, after });
+  entry.waiting += 1;
+  list.set(id, entry);
+  return entry;
+}
 
-export function setUnsaved(sessionId: string, unsaved: Unsaved): void {
-  list.set(sessionId, unsaved);
+/** A save of it worked (`failed` null) or not. Stored, with no newer one waiting, it goes. */
+export function saveEnded(entry: Unsaved, failed: Unsaved["failed"]): void {
+  entry.waiting -= 1;
+  entry.failed = failed;
+  if (!failed && entry.waiting === 0 && isHeld(entry)) list.delete(entry.after.sessionId);
   changed();
+}
+
+/** False once it was dropped. */
+export const isHeld = (entry: Unsaved) => list.get(entry.after.sessionId) === entry;
+
+/** What can still be saved, so what opening a workout shows; without any that is not `user`'s. */
+export const heldFor = (user: string | undefined): Unsaved[] =>
+  [...list.values()].filter(
+    ({ failed, owner }) => failed !== "deleted" && (!owner || !user || owner === user),
+  );
+
+/** Those worth another try: the last save failed, and no newer one waits. */
+export const toRetry = (): Unsaved[] =>
+  [...list.values()].filter(({ failed, waiting }) => failed === "storage" && waiting === 0);
+
+/** Whether the last change to this workout could not be stored. */
+export const isUnsaved = (sessionId: string) => Boolean(list.get(sessionId)?.failed);
+
+/** How many workouts have changes that could not be stored, and still may be. */
+export const countUnsaved = () =>
+  [...list.values()].filter(({ failed }) => failed === "storage").length;
+
+/** Change every state held, as the stored ones are (health consent withdrawn). */
+export function changeHeld(change: (state: WorkoutState) => WorkoutState): void {
+  for (const entry of list.values()) {
+    entry.before = entry.before && change(entry.before);
+    entry.after = change(entry.after);
+    entry.from = entry.from && change(entry.from);
+  }
 }
 
 export function clearUnsaved(...sessionIds: string[]): void {

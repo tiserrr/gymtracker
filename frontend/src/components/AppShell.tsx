@@ -3,6 +3,7 @@ import { Outlet } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { meQuery } from "../api/queries";
+import { useSyncStatus } from "../offline/useSyncStatus";
 import { BottomNav } from "./BottomNav";
 import { DemoBanner } from "./DemoBanner";
 import { Notices } from "./Notices";
@@ -17,6 +18,7 @@ import { Sidebar } from "./Sidebar";
 export function AppShell() {
   const { t } = useTranslation();
   const { data: me } = useQuery(meQuery);
+  const { unsaved } = useSyncStatus();
   return (
     <div className="shell">
       <a className="skip-link" href="#main">
@@ -24,6 +26,13 @@ export function AppShell() {
       </a>
       <Sidebar />
       <div className="shell__content">
+        {unsaved && (
+          // Said on every screen while a workout's change is held in memory only. The quiet line of
+          // the demo, with the words the workout uses.
+          <p className="demo-line" role="alert">
+            {t("sync.unsaved")}
+          </p>
+        )}
         {me?.is_demo && <DemoBanner />}
         <main id="main" className="shell__main" tabIndex={-1}>
           <Outlet />

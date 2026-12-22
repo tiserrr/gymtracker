@@ -366,13 +366,12 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
     setLeaving(true);
     try {
       // On weak signal the tap waits for the send a moment (`inTime`), then goes to Today anyway:
-      // the copy stays on this phone, and the queue sends it later. If this phone has no copy (the
-      // save failed), leaving would lose the changes: LeaveQuestion asks first.
+      // the copy stays on this phone, and the queue sends it later. If this phone could not store
+      // it, it is held and tried again (offline/unsaved.ts).
       if (await inTime(synced(state))) await forgetIfSent(state.sessionId);
-      // Not awaited: with the answer Stay it never ends.
-      void navigate({ to: "/" });
+      await navigate({ to: "/" });
     } finally {
-      // Still here (a failure, or Stay): Done works again.
+      // Still here (a failure): Done works again.
       setLeaving(false);
     }
   };

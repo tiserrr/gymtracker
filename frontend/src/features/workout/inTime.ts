@@ -1,4 +1,4 @@
-/** How long a tap that leaves the workout waits: for the send (Done), or for the phone to save. */
+/** How long Done waits for the workout to be sent. */
 const WAIT_MS = 1500;
 
 /** What `work` answers; false if it fails or takes longer than that. */

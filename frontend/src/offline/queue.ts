@@ -16,9 +16,11 @@ import {
   settleLoaded,
   type WorkoutState,
 } from "../features/workout/workoutMachine";
+import type { Me } from "../api/client";
 import { ClearedMeanwhile, clearings, deviceCleared, emptyings } from "./clearings";
 import { db, type OfflineDB, type SessionRecord, type SetRecord, type StoredWorkout } from "./db";
 import { clearMark, type Mark, readMark, WorkoutDeleted, writeMark } from "./marks";
+import { changeHeld, countUnsaved } from "./unsaved";
 import { readSet, readWorkout } from "./upgrade";
 
 type Listener = () => void;
@@ -143,15 +145,20 @@ async function save(write: (tx: Saving) => Promise<void>, since = emptyings()): 
  * Save a workout with the sets that changed since `from` (all of them if that is null, or if the
  * phone had let go of it). `reopens`: it was finished here and is active again. Refused if the
  * user deleted it (marks.ts), or if the device was emptied `since` the save was asked for: it may
- * be another person's by now.
+ * be another person's by now. With `owner`, also if anyone else, or nobody, is signed in on this
+ * phone (a save tried again later: another tab may have changed that).
  */
 export function saveWorkout(
   from: WorkoutState | null,
   after: WorkoutState,
   reopens: boolean,
   since: number,
+  owner?: string,
 ): Promise<void> {
   return save(async (tx) => {
+    // Read in the same transaction: another tab may sign someone else in at any moment.
+    const user = owner && ((await tx.objectStore("meta").get("me")) as Me | undefined);
+    if (owner && (!user || user.id !== owner)) throw new ClearedMeanwhile();
     const mark = await putSession(tx, after, reopens);
     const all = from === null || mark === "sent";
     for (const set of all ? Object.values(after.sets) : changedSets(from, after)) {
@@ -392,6 +399,7 @@ function withoutPain<T>(value: T): T {
  */
 export async function dropAllHealthData(): Promise<void> {
   deviceCleared(); // a prepared workout still on its way may carry pain: it is not kept
+  changeHeld(withoutPain);
   const tx = (await db()).transaction(["sets", "sessions", "prepared"], "readwrite");
   for await (const cursor of tx.objectStore("sets")) {
     await cursor.update(withoutPain(cursor.value));
@@ -406,14 +414,15 @@ export async function dropAllHealthData(): Promise<void> {
 
 /**
  * What would be lost if this device were cleared now: logged sets not on the server (waiting or
- * refused), and workouts whose latest state (say, finished offline) is still waiting to go.
+ * refused), and workouts whose latest state (say, finished offline) is still waiting to go or
+ * could not even be stored.
  */
 export async function unsynced(): Promise<{ sets: number; workouts: number }> {
   const database = await db();
   const sessions = await database.getAllFromIndex("sessions", "synced", 0);
   return {
     sets: await database.countFromIndex("sets", "synced", 0),
-    workouts: sessions.filter((s) => s.failed === null).length,
+    workouts: sessions.filter((s) => s.failed === null).length + countUnsaved(),
   };
 }
 
