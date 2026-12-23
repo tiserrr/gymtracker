@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -25,8 +26,13 @@ from gymtracker.users.models import User
 # The dev compose database (and the CI service) from `deploy/`. `gymtracker` is the owner role
 # and is used only to migrate and to set up and clean the test database. `gymtracker_app` is the
 # role the API uses, created by `db/roles.sql`. Both passwords are throwaway values.
-TEST_OWNER_URL = "postgresql://gymtracker:dev@localhost:5432/gymtracker_test"
-TEST_APP_URL = "postgresql://gymtracker_app:dev@localhost:5432/gymtracker_test"
+# Every run rebuilds the database, so two checkouts tested at once need a copy of the services
+# each: start a second one on other ports and name them here.
+DB_PORT = int(os.environ.get("GT_TEST_DB_PORT", "5432"))
+SMTP_PORT = int(os.environ.get("GT_TEST_SMTP_PORT", "1025"))
+MAILPIT_PORT = int(os.environ.get("GT_TEST_MAILPIT_PORT", "8025"))
+TEST_OWNER_URL = f"postgresql://gymtracker:dev@localhost:{DB_PORT}/gymtracker_test"
+TEST_APP_URL = f"postgresql://gymtracker_app:dev@localhost:{DB_PORT}/gymtracker_test"
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -42,7 +48,7 @@ def settings() -> Settings:
         # The dev compose's Mailpit catches the mail; tests read it back over its HTTP API.
         email_backend="smtp",
         smtp_host="localhost",
-        smtp_port=1025,
+        smtp_port=SMTP_PORT,
         smtp_starttls=False,
         smtp_from_address="gymtracker@example.org",
     )
@@ -118,7 +124,7 @@ async def two_users(make_user: MakeUser) -> tuple[User, User]:
     return await make_user("a@example.org"), await make_user("b@example.org")
 
 
-MAILPIT_API = "http://localhost:8025/api/v1"
+MAILPIT_API = f"http://localhost:{MAILPIT_PORT}/api/v1"
 TOKEN_IN_LINK = re.compile(r"/auth/verify#token=([A-Za-z0-9_-]+)")
 
 
