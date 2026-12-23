@@ -22,7 +22,7 @@ Span = Literal["month", "4w", "12w", "1y"]
 _WEEKS: dict[Span, int] = {"4w": 4, "12w": 12, "1y": 52}
 
 # What measures a lift in a range: which figure of `SetFigures` it is, and its value.
-_Figure = tuple[str, Decimal]
+Figure = tuple[str, Decimal]
 
 
 class Range(BaseModel):
@@ -81,7 +81,7 @@ def _totals(log: TrainingLog, facts: list[LoggedFact]) -> Totals4:
     )
 
 
-def figure_of(lift: list[LoggedFact]) -> _Figure | None:
+def figure_of(lift: list[LoggedFact]) -> Figure | None:
     """The heaviest weight on the weaker side, None if a side has none. A lift never weighted in
     the range has its most reps, else longest time, else farthest, of either side, as records
     count them."""
@@ -94,7 +94,7 @@ def figure_of(lift: list[LoggedFact]) -> _Figure | None:
     return None
 
 
-def as_figures(figure: _Figure) -> SetFigures:
+def as_figures(figure: Figure) -> SetFigures:
     kind, value = figure
     return SetFigures.model_validate(
         {"kg": None, "reps": None, "seconds": None, "meters": None, kind: value}

@@ -200,6 +200,23 @@ def test_only_past_months_with_a_workout_have_a_line_and_a_page() -> None:
         assert month_page(log, month) is None
 
 
+def test_months_are_newest_first_across_a_new_year() -> None:
+    log = replace(
+        log_of(
+            (date(2026, 11, 30), [done("squat", "100")]),
+            (date(2026, 12, 31), [done("squat", "110")]),
+            (date(2027, 1, 4), [done("squat", "120")]),
+        ),
+        today=date(2027, 2, 1),
+    )
+
+    assert [line.month for line in records_view(log).months] == ["2027-01", "2026-12", "2026-11"]
+    view = page(log, "2027-01")
+    assert (view.month, view.workouts) == ("2027-01", 1)
+    [squat] = view.improved
+    assert (squat.first, squat.now) == (figures(kg="110", reps=1), figures(kg="120", reps=1))
+
+
 def november() -> TrainingLog:
     return log_of(
         (SEP, [done("squat", "60", 5)]),  # 70.0, the best before November
@@ -444,6 +461,30 @@ async def test_the_month_is_over_by_the_users_own_day(
     await http.put("/api/v1/me/settings", json={**settings, "timezone": "Europe/Helsinki"})
 
     assert (await http.get(f"{MONTHS}/2026-11")).status_code == 200
+
+
+@pytest.mark.usefixtures("seeded_library")
+async def test_workouts_at_a_months_edge_go_by_the_users_own_day(
+    signed_in_client: SignedInClient,
+) -> None:
+    """Helsinki is two hours ahead of UTC then: 23:30 on 31 October and 00:30 on 1 November
+    there are both 31 October in UTC."""
+    http = await signed_in_client("ada@example.org")
+    settings = (await http.get("/api/v1/me/settings")).json()
+    await http.put("/api/v1/me/settings", json={**settings, "timezone": "Europe/Helsinki"})
+    plan = await create_plan(http, plan_document())
+    await log_session(http, plan, datetime(2026, 10, 31, 21, 30, tzinfo=UTC), [("60", 5)])
+    await log_session(http, plan, datetime(2026, 10, 31, 22, 30, tzinfo=UTC), [("70", 5)])
+
+    view = RecordsView.model_validate((await http.get(RECORDS)).json())
+
+    assert [(x.month, x.workouts, x.volume_kg) for x in view.months] == [
+        ("2026-11", 1, Decimal(350)),
+        ("2026-10", 1, Decimal(300)),
+    ]
+    for month, volume in [("2026-10", 300), ("2026-11", 350)]:
+        found = MonthPage.model_validate((await http.get(f"{MONTHS}/{month}")).json())
+        assert (found.workouts, found.volume_kg) == (1, Decimal(volume))
 
 
 @pytest.mark.parametrize("url", [RECORDS, f"{MONTHS}/2026-11"])

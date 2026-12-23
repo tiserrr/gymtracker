@@ -20,7 +20,7 @@ import httpx2
 import pytest
 from test_route_inventory import AUTHENTICATED, ApiRoute
 
-from conftest import FakeClock, SignedInClient
+from conftest import SignedInClient
 from workouts_support import (
     MONDAY,
     create_plan,
@@ -33,6 +33,8 @@ from workouts_support import (
 )
 
 pytestmark = pytest.mark.usefixtures("seeded_library")
+
+PAST = MONDAY - timedelta(days=28)  # in November; the clock says 10 December
 
 CUSTOM_NAME = "Owner Only Sled Pull"
 CUSTOM_EXERCISE: dict[str, Any] = {
@@ -102,15 +104,16 @@ class Owner:
 
 
 @pytest.fixture
-async def owner(signed_in_client: SignedInClient, clock: FakeClock) -> Owner:
-    # The month of A's workout is over, so it has a page that B could ask for.
-    clock.current = MONDAY + timedelta(days=28)
+async def owner(signed_in_client: SignedInClient) -> Owner:
     http = await signed_in_client("owner@example.org")
     exercise = await http.post("/api/v1/exercises", json=CUSTOM_EXERCISE)
     assert exercise.status_code == 201, exercise.text
     slug = exercise.json()["slug"]
 
     plan = await create_plan(http, plan_document(name="Owner plan"))
+    # A month that is over, so it has a page that B could ask for. The MONDAY workout stays in
+    # this week, where `/today` lists it.
+    await log_session(http, plan, PAST, [("50", 8)])
     session_id = await log_session(http, plan, MONDAY, [("60", 8), ("60", 8)])
     # One set of the custom exercise, so A has progress history for it too.
     await sync(
@@ -130,7 +133,7 @@ async def owner(signed_in_client: SignedInClient, clock: FakeClock) -> Owner:
         "revision_id": plan["revision_id"],
         "session_id": session_id,
         "slug": slug,
-        "month": f"{MONDAY:%Y-%m}",
+        "month": f"{PAST:%Y-%m}",
     }
     return Owner(http=http, ids=ids, plan=plan)
 
@@ -194,6 +197,7 @@ async def test_the_owner_sees_the_markers_in_their_own_listings(owner: Owner) ->
     for path, marker in [
         ("/api/v1/plans", owner.ids["plan_id"]),
         ("/api/v1/sessions", owner.ids["session_id"]),
+        ("/api/v1/today", owner.ids["session_id"]),
         ("/api/v1/progress/strength", owner.ids["slug"]),
         ("/api/v1/auth/me", "owner@example.org"),
     ]:
@@ -324,4 +328,4 @@ async def test_prepare_and_summary_hold_nothing_of_the_owners(
     assert owner.ids["session_id"] not in {s["session_id"] for s in summary["stacks"]}
     assert (await owner.http.get(f"/api/v1/sessions/{owner.ids['session_id']}/summary")).json()[
         "totals"
-    ]["workouts"] == 1
+    ]["workouts"] == 2
