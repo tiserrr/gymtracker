@@ -854,3 +854,145 @@ async def test_the_wall_keeps_a_deleted_custom_exercise(
 
     assert response.status_code == 200, response.text
     assert (response.json()["lift_sets"], response.json()["muscles"]) == (1, [])
+
+
+# --- Plates -------------------------------------------------------------------------------
+
+PLATES_URL = "/api/v1/progress/plates"
+
+
+async def plates(http: httpx2.AsyncClient, **params: str) -> dict[str, Any]:
+    response = await http.get(PLATES_URL, params=params)
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+@pytest.mark.parametrize(
+    ("period", "points", "months", "won"),
+    [
+        # Sixty weekly workouts up to 7 December: the plates for 1, 5, 10, 25 and 50 of them
+        # fell on 20 October and 17 November 2025, 22 December 2025, 6 April and 28 September.
+        ("4w", 4, 0, 0),
+        ("12w", 12, 1, 1),
+        ("1y", 52, 10, 3),  # December 2025 to September 2026
+        ("all", 60, 12, 5),  # October 2025 to September 2026
+        (None, 12, 1, 1),
+    ],
+)
+async def test_plates_covers_the_asked_period(
+    signed_in_client: SignedInClient,
+    thursday: None,
+    period: str | None,
+    points: int,
+    months: int,
+    won: int,
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    await weekly_squats(http, *["60"] * 60)
+
+    body = await plates(http, **({"period": period} if period else {}))
+
+    assert (body["road"]["slug"], body["road"]["last"]) == (SQUAT, None)
+    assert Decimal(body["road"]["goal"]["next"]) == 70
+    assert [Decimal(value) for value in body["ladder"]] == [70]
+    assert len(body["points"]) == points
+    assert len(body["plates"]) == 5  # the collection is never cut
+    assert (len(body["months"]), sum(row["count"] for row in body["months"])) == (months, won)
+
+
+async def test_plates_refuses_other_periods_and_strangers(
+    signed_in_client: SignedInClient, api: httpx2.AsyncClient
+) -> None:
+    assert (await api.get(PLATES_URL)).status_code == 401
+    http = await signed_in_client("ada@example.org")
+
+    response = await http.get(PLATES_URL, params={"period": "2w"})
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_input"
+
+
+async def test_plates_of_an_empty_account(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("ada@example.org")
+
+    body = await plates(http)
+
+    [first] = body.pop("coming")
+    assert first["family"] == "workouts"
+    assert (Decimal(first["next"]), Decimal(first["now"])) == (Decimal(1), Decimal(0))
+    assert body == {"road": None, "ladder": [], "points": [], "plates": [], "months": []}
+
+
+async def test_plates_knows_which_lifts_exist(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("ada@example.org")
+
+    unknown = await http.get(PLATES_URL, params={"slug": "no_such_lift"})
+    never_done = await plates(http, slug=SQUAT)
+
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == "exercise_not_found"
+    assert never_done["road"] is None
+
+
+async def test_the_road_has_the_goal_of_today_and_of_the_exercise_page(
+    signed_in_client: SignedInClient, thursday: None
+) -> None:
+    """Also for a lift held for pain: Today leaves it out, Progress keeps it."""
+    http = await signed_in_client("ada@example.org")
+    await weekly_squats(http, "70", "72.5", "75", "77.5")
+
+    road = (await plates(http))["road"]
+    board = (await http.get("/api/v1/progress/board")).json()
+    page = await progress(http, SQUAT)
+
+    assert [road["goal"]] == board["nearly"]  # no workout chosen: the squat is nearly yours
+    assert road["goal"] == page["goal"]
+    assert road["pace_weeks"] == page["pace_weeks"] == 1
+
+    await http.post("/api/v1/me/consent/health")
+    plan = await create_plan(http, plan_document(name="Second plan"))
+    await train(http, plan, MONDAY + timedelta(days=1), SQUAT, [{"kg": "77.5", "pain": 6}])
+    # Today holds the weights of the workout it shows.
+    chosen = {"plan_id": plan["id"], "workout_id": "day-a"}
+    held = (await http.get("/api/v1/progress/board", params=chosen)).json()
+
+    assert (held["goal"]["slug"], held["nearly"]) == (None, [])
+    assert (await plates(http))["road"]["goal"] == road["goal"]
+
+
+async def test_plates_are_in_pounds_for_a_pound_user(
+    signed_in_client: SignedInClient, thursday: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    settings = (await http.get("/api/v1/me/settings")).json()
+    await http.put("/api/v1/me/settings", json={**settings, "units": "lb"})
+    await weekly_squats(http, "61.235", "68.039")  # 135 and 150 lb
+
+    body = await plates(http)
+
+    road = body["road"]
+    assert road["last"]["won_on"] == "2026-12-07"
+    assert Decimal(road["last"]["value"]) == 140
+    assert Decimal(road["goal"]["next"]) == 160
+    assert Decimal(road["far"]) == 180
+    assert [Decimal(value) for value in body["ladder"]] == [140, 160]
+    assert [Decimal(point["kg"]) for point in body["points"]] == [
+        Decimal("61.235"),
+        Decimal("68.039"),
+    ]
+
+
+async def test_plates_keeps_a_deleted_custom_exercise(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    slug = (await http.post("/api/v1/exercises", json=CUSTOM)).json()["slug"]
+    await train(http, plan, MONDAY, slug, [{"kg": "40"}])
+    assert (await http.delete(f"/api/v1/exercises/{slug}")).status_code == 204
+
+    road = (await plates(http, slug=slug))["road"]
+
+    assert (road["slug"], road["name"]) == (slug, None)
+    assert Decimal(road["goal"]["next"]) == 50

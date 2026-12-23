@@ -71,7 +71,7 @@ async def _todays_lifts(
     return today, held
 
 
-def _finished_sessions(facts: Sequence[LoggedFact]) -> list[tuple[date, Decimal]]:
+def finished_sessions(facts: Sequence[LoggedFact]) -> list[tuple[date, Decimal]]:
     """(day, kg lifted) of every finished session with a working set, oldest first.
 
     Built from the working sets, so a session counts here exactly as `totals_of` counts it for
@@ -83,7 +83,7 @@ def _finished_sessions(facts: Sequence[LoggedFact]) -> list[tuple[date, Decimal]
     ]
 
 
-def _plates_won(
+def plates_won(
     lifts: Mapping[str, list[LoggedFact]],
     equipment: Mapping[str, str],
     names: Mapping[str, str],
@@ -130,9 +130,9 @@ async def board(db: AsyncSession, now: datetime, chosen: tuple[UUID, str] | None
         lift = marks([logged.fact for logged in sets])
         if goal := weight_goal(lift, equipment.get(slug, ""), units):
             goals.append(LiftGoal.of(goal, slug, names.get(slug)))
-    sessions = _finished_sessions(facts)
+    sessions = finished_sessions(facts)
     goal_today, nearly = choose_goals(goals, today, held, totals_of(facts).workouts)
-    plates = _plates_won(lifts, equipment, names, sessions, units)
+    plates = plates_won(lifts, equipment, names, sessions, units)
     return Board(
         goal=goal_today,
         nearly=nearly,

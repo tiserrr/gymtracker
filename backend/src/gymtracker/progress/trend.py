@@ -374,14 +374,26 @@ def pace(points: Sequence[tuple[date, Decimal]], goal: Decimal) -> Pace | None:
     return Pace(weeks=weeks) if weeks <= PACE_WEEKS else None
 
 
-def _lift_goal(log: TrainingLog, slug: str) -> LiftGoal | None:
-    """The next plate, as Today works it out; None for a lift never done or without plates."""
-    lift = log.lifts.get(slug)
-    if lift is None:
-        return None
-    facts = [x.fact for session in _by_lift(log.sessions)[slug] for x in session]
-    goal = weight_goal(marks(facts), lift.equipment, log.units)
+def lift_goal(log: TrainingLog, slug: str, history: Sequence[LoggedFact]) -> LiftGoal | None:
+    """The next plate, as Today works it out, from the lift's whole `history`; None for a lift
+    without plates or without a start."""
+    lift = log.lifts[slug]
+    goal = weight_goal(marks([x.fact for x in history]), lift.equipment, log.units)
     return LiftGoal.of(goal, slug, lift.name) if goal else None
+
+
+def goal_and_pace(log: TrainingLog, slug: str) -> tuple[LiftGoal | None, int | None]:
+    """The lift's next plate and the weeks to it at the recent pace, both from the whole
+    history. No goal for a lift never done."""
+    history = [x for session in log.sessions for x in session.sets if x.fact.slug == slug]
+    goal = lift_goal(log, slug, history) if history else None
+    if goal is None:
+        return None, None
+    points = [
+        (day, in_units(kg, log.units)) for day, kg in heaviest_per_session(log.sessions, slug)
+    ]
+    found = pace(points, goal.next)
+    return goal, found.weeks if found else None
 
 
 def exercise_page(
@@ -389,18 +401,12 @@ def exercise_page(
 ) -> ExerciseProgress:
     """`series` and the figures worked out from the log. Rep bests, results and the records
     counted follow the period; the goal and the pace always use the whole history."""
-    goal = _lift_goal(log, slug)
-    found = None
-    if goal is not None:
-        points = [
-            (day, in_units(kg, log.units)) for day, kg in heaviest_per_session(log.sessions, slug)
-        ]
-        found = pace(points, goal.next)
+    goal, pace_weeks = goal_and_pace(log, slug)
     return ExerciseProgress(
         **dict(series),
         rep_bests=rep_bests(log, slug, p),
         goal=goal,
-        pace_weeks=found.weeks if found else None,
+        pace_weeks=pace_weeks,
         results=_results(_by_lift(log.sessions).get(slug, []), {x.id for x in log.within(p)}),
         records_count=sum(
             logged.fact.id in log.records

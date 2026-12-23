@@ -11,10 +11,11 @@ from gymtracker.auth.deps import DbDep, NowDep
 from gymtracker.errors import ApiError
 from gymtracker.exercises.models import Exercise
 from gymtracker.plans.document import Id
-from gymtracker.progress import queries, today_board, trend, wall
+from gymtracker.progress import plates_view, queries, today_board, trend, wall
 from gymtracker.progress.log import load_log
 from gymtracker.progress.periods import Period, PeriodKey
 from gymtracker.progress.periods import period as period_of
+from gymtracker.progress.plates_view import PlatesView
 from gymtracker.progress.queries import Overview, TrainedExercise
 from gymtracker.progress.today_board import Board
 from gymtracker.progress.trend import ExerciseProgress, Strength
@@ -59,6 +60,19 @@ async def wall_view(
         await _known_exercise(db, slug)
     log = await load_log(db, at)
     return wall.wall(log, period_of(period, log.today), slug)
+
+
+@router.get("/plates")
+async def plates(
+    db: DbDep, at: NowDep, period: PeriodKey = "12w", slug: str | None = None
+) -> PlatesView:
+    """The road to a lift's next plate (without `slug`: the closest one), every plate won, the
+    plates won each month of the period, and the next workouts and weight-lifted plates. An
+    unknown `slug` is 404 `exercise_not_found`."""
+    if slug is not None:
+        await _known_exercise(db, slug)
+    log = await load_log(db, at)
+    return plates_view.plates_view(log, period_of(period, log.today), slug)
 
 
 @router.get("/exercises/{slug}")

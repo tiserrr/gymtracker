@@ -565,6 +565,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/progress/plates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plates
+         * @description The road to a lift's next plate (without `slug`: the closest one), every plate won, the
+         *     plates won each month of the period, and the next workouts and weight-lifted plates. An
+         *     unknown `slug` is 404 `exercise_not_found`.
+         */
+        get: operations["plates_api_v1_progress_plates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/progress/strength": {
         parameters: {
             query?: never;
@@ -1149,6 +1171,18 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HeaviestPoint */
+        HeaviestPoint: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Kg */
+            kg: string;
+            /** Record */
+            record: boolean;
+        };
         /** Improved */
         Improved: {
             first: components["schemas"]["SetFigures"];
@@ -1329,6 +1363,13 @@ export interface components {
             needs_terms: boolean;
             settings: components["schemas"]["SettingsOut"];
         };
+        /** MonthCount */
+        MonthCount: {
+            /** Count */
+            count: number;
+            /** Month */
+            month: string;
+        };
         /**
          * MoveOp
          * @description Move an entity to `index` in `parent_id`'s list (counted after taking it out).
@@ -1496,6 +1537,20 @@ export interface components {
             slug: string | null;
             /** Value */
             value: string;
+        };
+        /** PlatesView */
+        PlatesView: {
+            /** Coming */
+            coming: components["schemas"]["LiftGoal"][];
+            /** Ladder */
+            ladder: string[];
+            /** Months */
+            months: components["schemas"]["MonthCount"][];
+            /** Plates */
+            plates: components["schemas"]["WonPlate"][];
+            /** Points */
+            points: components["schemas"]["HeaviestPoint"][];
+            road: components["schemas"]["Road"] | null;
         };
         /**
          * Point
@@ -1737,6 +1792,19 @@ export interface components {
             touched_ids: string[];
             /** Undoes Revision Id */
             undoes_revision_id: string | null;
+        };
+        /** Road */
+        Road: {
+            /** Far */
+            far: string;
+            goal: components["schemas"]["LiftGoal"];
+            last: components["schemas"]["WonPlate"] | null;
+            /** Name */
+            name: string | null;
+            /** Pace Weeks */
+            pace_weeks: number | null;
+            /** Slug */
+            slug: string;
         };
         /**
          * RotatedFrom
@@ -3609,6 +3677,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plates_api_v1_progress_plates_get: {
+        parameters: {
+            query?: {
+                period?: "4w" | "12w" | "1y" | "all";
+                slug?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatesView"];
                 };
             };
             /** @description Validation Error */

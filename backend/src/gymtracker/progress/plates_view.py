@@ -1,0 +1,153 @@
+"""The Plates view (spec §6): the road to a lift's next plate, the collection, the plates of
+each month and the other plates coming.
+
+A pure function of the training log, a period and a lift: nothing here reads the database or
+the clock. Plates and goals are in the user's unit, points are kilograms. A held lift keeps its
+road here: holding is about what the app asks for today, not about where the plate is.
+"""
+
+from collections import Counter
+from collections.abc import Sequence
+from datetime import date, timedelta
+from decimal import Decimal
+
+from pydantic import BaseModel
+
+from gymtracker.progress.bests import LoggedFact
+from gymtracker.progress.facts import logged_by_lift, totals_of
+from gymtracker.progress.goals import LiftGoal
+from gymtracker.progress.log import TrainingLog
+from gymtracker.progress.periods import Period
+from gymtracker.progress.plates import ladder, lifted, milestone_goal
+from gymtracker.progress.today_board import WonPlate, finished_sessions, plates_won
+from gymtracker.progress.trend import goal_and_pace, heaviest_per_session, lift_goal
+
+RECENT = timedelta(days=56)  # "trained in the last 8 weeks"
+
+
+class Road(BaseModel):
+    slug: str
+    name: str | None  # None when the library row is gone
+    last: WonPlate | None  # the highest plate won
+    goal: LiftGoal
+    far: Decimal  # the plate after the next one
+    pace_weeks: int | None
+
+
+class HeaviestPoint(BaseModel):
+    day: date
+    kg: Decimal
+    record: bool  # the session holds a personal-best set of the lift
+
+
+class MonthCount(BaseModel):
+    month: str  # "2026-11"
+    count: int
+
+
+class PlatesView(BaseModel):
+    road: Road | None
+    ladder: list[Decimal]  # the plates above the start, up to the next one
+    points: list[HeaviestPoint]  # the road lift's sessions in the period
+    plates: list[WonPlate]  # every plate won, newest first
+    months: list[MonthCount]  # plates won in the period
+    coming: list[LiftGoal]  # workouts, then weight lifted
+
+
+def _sets(log: TrainingLog) -> list[LoggedFact]:
+    return [x for session in log.sessions for x in session.sets]
+
+
+def _closest_lift(log: TrainingLog) -> str | None:
+    """The lift closest to its plate among those trained lately, else among all; the one
+    logged first wins a tie, as on Today."""
+    goals = []  # (trained lately, goal), in the order the lifts were first logged
+    for slug, history in logged_by_lift(_sets(log)).items():
+        if goal := lift_goal(log, slug, history):
+            goals.append((log.today - history[-1].day <= RECENT, goal))
+    lately = [goal for recent, goal in goals if recent]
+    closest = max(
+        lately or [goal for _, goal in goals], key=lambda goal: goal.fraction, default=None
+    )
+    return closest.slug if closest else None
+
+
+def _road(
+    log: TrainingLog, slug: str, won: Sequence[WonPlate]
+) -> tuple[Road | None, list[Decimal]]:
+    """The road of one lift and its ladder; `won` holds every plate won."""
+    goal, pace_weeks = goal_and_pace(log, slug)
+    if goal is None:
+        return None, []
+    own = sorted((p for p in won if p.slug == slug), key=lambda p: p.value)
+    next_plate = ladder(log.lifts[slug].equipment, log.units)
+    assert next_plate is not None  # a lift with a goal has plates
+    road = Road(
+        slug=slug,
+        name=log.lifts[slug].name,
+        last=own[-1] if own else None,
+        goal=goal,
+        far=next_plate(goal.next),
+        pace_weeks=pace_weeks,
+    )
+    # Every plate between the start and the next one has been won.
+    return road, [*(p.value for p in own), goal.next]
+
+
+def _points(log: TrainingLog, p: Period, slug: str) -> list[HeaviestPoint]:
+    points = []
+    for session in log.within(p):
+        record = any(x.fact.slug == slug and x.fact.id in log.records for x in session.sets)
+        points += [
+            HeaviestPoint(day=day, kg=kg, record=record)
+            for day, kg in heaviest_per_session([session], slug)
+        ]
+    return points
+
+
+def _month(day: date) -> str:
+    return f"{day:%Y-%m}"
+
+
+def _months(days: Sequence[date]) -> list[MonthCount]:
+    """Plates per calendar month from the first with one to the last, empty ones as 0."""
+    if not days:
+        return []
+    counts = Counter(_month(day) for day in days)
+    months = []
+    month = min(days).replace(day=1)
+    while month <= max(days):
+        months.append(MonthCount(month=_month(month), count=counts[_month(month)]))
+        month = (month + timedelta(days=31)).replace(day=1)  # the next first of a month
+    return months
+
+
+def _coming(log: TrainingLog) -> list[LiftGoal]:
+    totals = totals_of(_sets(log))
+    goals = [milestone_goal("workouts", Decimal(totals.workouts))]
+    if totals.volume_kg:  # nothing lifted yet: no road to the first tonnes
+        goals.append(milestone_goal("lifted", lifted(totals.volume_kg, log.units)))
+    return [LiftGoal.of(goal) for goal in goals]
+
+
+def plates_view(log: TrainingLog, p: Period, slug: str | None) -> PlatesView:
+    """`slug` picks the road's lift. The period cuts only the points and the months."""
+    facts = _sets(log)
+    plates = plates_won(
+        logged_by_lift(facts),
+        {lift.slug: lift.equipment for lift in log.lifts.values()},
+        {lift.slug: lift.name for lift in log.lifts.values() if lift.name is not None},
+        finished_sessions(facts),
+        log.units,
+    )
+    slug = slug or _closest_lift(log)
+    road, steps = _road(log, slug, plates) if slug else (None, [])
+    days = {session.day for session in log.within(p)}
+    return PlatesView(
+        road=road,
+        ladder=steps,
+        points=_points(log, p, road.slug) if road else [],
+        plates=plates,
+        months=_months([plate.won_on for plate in plates if plate.won_on in days]),
+        coming=_coming(log),
+    )
