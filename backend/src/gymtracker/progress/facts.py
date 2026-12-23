@@ -13,7 +13,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from itertools import groupby
-from typing import Literal
+from typing import Literal, NamedTuple
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -216,23 +216,37 @@ def totals_of(facts: Sequence[LoggedFact]) -> Totals:
     )
 
 
+class Block(NamedTuple):
+    """One set as a block of a stack."""
+
+    slug: str
+    record: bool  # a personal best
+
+
+def blocks_of(facts: Iterable[LoggedFact], records: set[str]) -> list[Block]:
+    """The blocks of one workout's facts, in the order done: one per set, a personal best if
+    either half is."""
+    blocks: dict[tuple[UUID, str, int], Block] = {}
+    for logged in facts:
+        key = _set_key(logged)
+        record = logged.fact.id in records or (key in blocks and blocks[key].record)
+        blocks[key] = Block(logged.fact.slug, record)
+    return list(blocks.values())
+
+
 def stacks_of(
     facts: Sequence[LoggedFact], names: Mapping[UUID, str], limit: int, records: set[str]
 ) -> list[Stack]:
     """The newest `limit` workouts as stacks, oldest first. `names` must hold their names."""
-    blocks: dict[UUID, dict[tuple[UUID, str, int], bool]] = {}
-    days: dict[UUID, date] = {}
+    sessions: dict[UUID, list[LoggedFact]] = {}
     for logged in facts:
-        sets = blocks.setdefault(logged.session_id, {})
-        key = _set_key(logged)
-        sets[key] = sets.get(key, False) or logged.fact.id in records
-        days[logged.session_id] = logged.day
+        sessions.setdefault(logged.session_id, []).append(logged)
     return [
         Stack(
             session_id=session_id,
-            date=days[session_id],
+            date=sessions[session_id][0].day,
             workout_name=names[session_id],
-            blocks=list(blocks[session_id].values()),
+            blocks=[block.record for block in blocks_of(sessions[session_id], records)],
         )
         for session_id in newest_sessions(facts, limit)
     ]

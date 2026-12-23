@@ -753,3 +753,104 @@ async def test_goal_and_pace_are_in_pounds_for_a_pound_user(
     assert Decimal(body["goal"]["to_go"]) == 10
     # 10 lb at 5 lb a week. In kg it would be 1.96 kg to the 70 at 2.27 kg a week: one week.
     assert body["pace_weeks"] == 2
+
+
+# --- Wall ---------------------------------------------------------------------------------
+
+WALL_URL = "/api/v1/progress/wall"
+
+
+@pytest.mark.parametrize(
+    ("period", "sessions"), [("4w", 4), ("12w", 12), ("1y", 52), ("all", 60), (None, 12)]
+)
+async def test_the_wall_covers_the_asked_period(
+    signed_in_client: SignedInClient, thursday: None, period: str | None, sessions: int
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    await weekly_squats(http, *["60"] * 60)
+    params = {"slug": SQUAT} | ({"period": period} if period else {})
+
+    response = await http.get(WALL_URL, params=params)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["sets"], body["lift_sets"]) == (sessions, sessions)
+    assert Decimal(body["volume_kg"]) == 60 * sessions
+    assert [stack["lifts"] for stack in body["stacks"]] == [[SQUAT]] * sessions
+    assert [Decimal(week["volume_kg"]) for week in body["weeks"]] == [60] * sessions
+    assert body["balance"] == {"push": sessions, "pull": 0, "front": sessions, "back": 0}
+
+
+async def test_the_wall_draws_todays_blocks(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    await log_session(http, plan, MONDAY - timedelta(days=7), [("60", 5)])
+    await log_session(http, plan, MONDAY, [("60", 5), ("65", 5)])
+
+    stacks = (await http.get(WALL_URL)).json()["stacks"]
+    today = (await http.get("/api/v1/progress/board")).json()["stacks"]
+
+    assert [stack["blocks"] for stack in stacks] == [[False], [False, True]]
+    assert [{k: v for k, v in stack.items() if k != "lifts"} for stack in stacks] == today
+
+
+async def test_the_wall_refuses_other_periods_and_strangers(
+    signed_in_client: SignedInClient, api: httpx2.AsyncClient
+) -> None:
+    assert (await api.get(WALL_URL)).status_code == 401
+    http = await signed_in_client("ada@example.org")
+
+    response = await http.get(WALL_URL, params={"period": "2w"})
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_input"
+
+
+async def test_the_wall_of_an_empty_account(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("ada@example.org")
+
+    response = await http.get(WALL_URL)
+
+    assert response.json() == {
+        "sets": 0,
+        "volume_kg": "0",
+        "stacks": [],
+        "weeks": [],
+        "muscles": [],
+        "balance": {"push": 0, "pull": 0, "front": 0, "back": 0},
+        "lift_sets": None,
+    }
+
+
+async def test_the_wall_knows_which_lifts_exist(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("ada@example.org")
+
+    unknown = await http.get(WALL_URL, params={"slug": "no_such_lift"})
+    never_done = await http.get(WALL_URL, params={"slug": SQUAT})
+
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == "exercise_not_found"
+    assert (never_done.status_code, never_done.json()["lift_sets"]) == (200, 0)
+
+
+async def test_the_wall_keeps_a_deleted_custom_exercise(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    custom = {
+        "name": "Sled Drag",
+        "equipment": "machine",
+        "body_region": "lower",
+        "measure": "weight_reps",
+        "primary_muscles": ["quadriceps"],
+    }
+    slug = (await http.post("/api/v1/exercises", json=custom)).json()["slug"]
+    plan = await create_plan(http, plan_document())
+    session = session_payload(plan, started_at=MONDAY)
+    await sync(http, [session], [set_payload(session["id"], slug=slug, started_at=MONDAY)])
+    assert (await http.delete(f"/api/v1/exercises/{slug}")).status_code == 204
+
+    response = await http.get(WALL_URL, params={"slug": slug})
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["lift_sets"], response.json()["muscles"]) == (1, [])

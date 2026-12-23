@@ -228,6 +228,15 @@ async def test_board_with_another_users_plan_is_not_found(
     assert response.json()["error"]["code"] == "plan_not_found"
 
 
+async def test_wall_with_another_users_exercise_is_not_found(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    response = await intruder.get("/api/v1/progress/wall", params={"slug": owner.ids["slug"]})
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "exercise_not_found"
+
+
 @pytest.mark.parametrize(
     "change",
     [{}, {"reopens": False}, {"status": "active", "ended_at": None, "reopens": True}],

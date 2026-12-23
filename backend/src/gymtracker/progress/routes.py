@@ -5,19 +5,32 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Query
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.auth.deps import DbDep, NowDep
 from gymtracker.errors import ApiError
+from gymtracker.exercises.models import Exercise
 from gymtracker.plans.document import Id
-from gymtracker.progress import queries, today_board, trend
+from gymtracker.progress import queries, today_board, trend, wall
 from gymtracker.progress.log import load_log
 from gymtracker.progress.periods import Period, PeriodKey
 from gymtracker.progress.periods import period as period_of
 from gymtracker.progress.queries import Overview, TrainedExercise
 from gymtracker.progress.today_board import Board
 from gymtracker.progress.trend import ExerciseProgress, Strength
+from gymtracker.progress.wall import WallView
 
 router = APIRouter(prefix="/progress", tags=["progress"])
+
+
+async def _known_exercise(db: AsyncSession, slug: str) -> Exercise | None:
+    """The library row of a lift the caller may ask about. None for a deleted custom exercise:
+    it has no row, but the caller's sets keep its history visible. Any other slug without a
+    row (also someone else's custom exercise) is 404 `exercise_not_found`."""
+    exercise = await queries.find_exercise(db, slug)
+    if exercise is None and not await queries.has_own_sets(db, slug):
+        raise ApiError("exercise_not_found", 404)
+    return exercise
 
 
 @router.get("/exercises")
@@ -33,6 +46,19 @@ async def strength(db: DbDep, at: NowDep, period: PeriodKey = "12w") -> Strength
     most, first against latest, and a row for every lift trained."""
     log = await load_log(db, at)
     return trend.strength_view(log, period_of(period, log.today))
+
+
+@router.get("/wall")
+async def wall_view(
+    db: DbDep, at: NowDep, period: PeriodKey = "12w", slug: str | None = None
+) -> WallView:
+    """Every set of the period as a block, one stack per workout, with the weight lifted per
+    week, sets per muscle and balance. `slug` only fills `lift_sets`; an unknown one is 404
+    `exercise_not_found`."""
+    if slug is not None:
+        await _known_exercise(db, slug)
+    log = await load_log(db, at)
+    return wall.wall(log, period_of(period, log.today), slug)
 
 
 @router.get("/exercises/{slug}")
@@ -56,10 +82,7 @@ async def exercise_progress(
     """
     if period is not None and (first is not None or last is not None):
         raise ApiError("invalid_input", 422, {"fields": ["query.period"]})
-    exercise = await queries.find_exercise(db, slug)
-    # A deleted custom exercise has no library row but its history stays visible.
-    if exercise is None and not await queries.has_own_sets(db, slug):
-        raise ApiError("exercise_not_found", 404)
+    exercise = await _known_exercise(db, slug)
     log = await load_log(db, at)
     if period is not None:
         span = period_of(period, log.today)
