@@ -14,66 +14,12 @@ import { type ExerciseProgress as Progress, exerciseProgressQuery, meQuery } fro
 import { calendarDay, formatChartDate } from "../../components/charts/dates";
 import { type ChartPoint, LineChart } from "../../components/charts/LineChart";
 import { ErrorState } from "../../components/ErrorState";
-import { toDisplay, type Units } from "../../lib/units";
+import type { Units } from "../../lib/units";
 import { formatSet } from "../workout/format";
+import { formatterFor, type Measure, measuresFor, unitOf, valueOf } from "./measures";
 
-type Point = Progress["points"][number];
-type Measure = "heaviest" | "e1rm" | "volume" | "reps" | "time" | "distance";
-
-const WEIGHTED: Measure[] = ["heaviest", "e1rm", "volume"];
 const COMPARE_DAYS = 56; // "compared with 8 weeks earlier"
 const RECENT_SESSIONS = 5; // the set history starts with these; the rest on request
-
-/** A point's value for a measure, in the unit shown; null when it does not apply. */
-function valueOf(point: Point, measure: Measure, units: Units): number | null {
-  const kg = (value: string | null) => (value !== null && Number(value) > 0 ? toDisplay(value, units) : null);
-  switch (measure) {
-    case "heaviest":
-      return kg(point.heaviest_kg);
-    case "e1rm":
-      return kg(point.e1rm_kg);
-    case "volume":
-      return kg(point.volume_kg);
-    case "reps":
-      return point.best_reps;
-    case "time":
-      return point.best_time_s;
-    case "distance":
-      return point.best_distance_m;
-  }
-}
-
-/**
- * The measures worth a switch: heaviest, estimated max and total when any set had weight;
- * otherwise reps, time or distance, whichever was logged (the exercise's own measure first).
- */
-export function measuresFor(points: Point[], exerciseMeasure: string): Measure[] {
-  const logged = (m: Measure) => points.some((p) => valueOf(p, m, "kg") !== null);
-  if (logged("heaviest")) return WEIGHTED;
-  const preferred: Measure[] =
-    exerciseMeasure === "time" || exerciseMeasure === "intervals"
-      ? ["time", "reps", "distance"]
-      : exerciseMeasure === "distance"
-        ? ["distance", "time", "reps"]
-        : ["reps", "time", "distance"];
-  return preferred.filter(logged);
-}
-
-function unitOf(t: TFunction, measure: Measure, units: Units): string {
-  if (WEIGHTED.includes(measure)) return units;
-  if (measure === "reps") return t("progress.unit_reps");
-  return measure === "time" ? t("progress.unit_seconds") : t("progress.unit_metres");
-}
-
-function formatterFor(t: TFunction, measure: Measure, units: Units, locale: string) {
-  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
-  return (value: number): string => {
-    if (WEIGHTED.includes(measure)) return `${number.format(value)} ${units}`;
-    if (measure === "reps") return t("figures.reps", { count: value });
-    const n = number.format(value);
-    return measure === "time" ? t("figures.seconds", { n }) : t("figures.metres", { n });
-  };
-}
 
 /** "10 kg more than in September": the latest value against the newest one ≥ 8 weeks older. */
 function comparison(

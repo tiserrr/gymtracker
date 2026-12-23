@@ -1,0 +1,395 @@
+/* The Progress screen (redesign spec §6, pictures progress-* and first-weeks-*; sizes from
+   docs/design/redesign/source/ui.css). The charts themselves are in charts.css. */
+
+/* ---- The period, at the top right: a capsule of 40 (36 on a computer) with a 44 hit area. */
+
+.progress-period .menu__button {
+  position: relative;
+  min-height: 2.5rem;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+
+.progress-period .menu__button::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+
+.progress-period .menu__button .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+/* ---- The phone, and one column from 900 to 1099: title, strip, lift row, view. */
+
+.frame:has(> .frame__body > .progress-view) > .frame__head {
+  margin-bottom: var(--space-2);
+}
+
+.progress-view {
+  min-width: 0;
+}
+
+.progress-view > .segments--scroll {
+  margin-bottom: var(--space-3);
+}
+
+.lift-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: var(--space-3);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.progress-coming {
+  margin-top: var(--space-3);
+  color: var(--ink-2);
+}
+
+/* ---- The workspace from 1100: title, views and period in one row; the lifts beside the view. */
+
+.frame.progress-desk {
+  padding-top: var(--space-5);
+}
+
+.progress-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) 0;
+}
+
+.progress-bar h1 {
+  /* The views start 290 in from the menu (the picture), or right after a longer title. */
+  min-width: 250px;
+  padding-right: var(--space-3);
+}
+
+/* Never narrower than its words: with large text it takes a line of its own. */
+.progress-bar .segments {
+  flex: 0 1 640px;
+}
+
+.progress-bar .progress-period {
+  margin-left: auto;
+}
+
+.progress-bar .progress-period .menu__button {
+  min-height: 2.25rem;
+}
+
+.progress-columns {
+  display: grid;
+  grid-template-columns: 276px minmax(0, 1fr);
+  column-gap: var(--space-6);
+  align-items: start;
+}
+
+.progress-desk > :not(.progress-bar) {
+  margin-top: var(--space-5);
+}
+
+/* Content up to 840; on a wide screen it grows with the 1320 of spec §2.3. */
+.progress-desk .progress-view {
+  max-width: 840px;
+}
+
+@media (min-width: 1601px) {
+  .progress-desk .progress-view {
+    max-width: 1020px;
+  }
+}
+
+/* ---- The lifts. */
+
+.lift-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lift-list__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-radius: var(--radius-row);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.lift-list__item[aria-current="page"] {
+  background: var(--fill);
+}
+
+.lift-list__all {
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.lift-list__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.lift-list__name {
+  font-size: 1rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+}
+
+.lift-list__best {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.lift-list__item[aria-current="page"] .result-bars i:not(.is-up) {
+  /* --mark-2 is under 3:1 on the fill. */
+  background: var(--ink-2);
+}
+
+.lift-list__hint {
+  padding: 10px var(--space-3);
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.progress-columns .lift-list {
+  margin-left: -12px;
+}
+
+.modal__body .lift-list {
+  margin: 0 calc(-1 * var(--space-3));
+}
+
+/* ---- Headline and sections. */
+
+.progress-lead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.progress-lead__words {
+  min-width: 0;
+  margin-bottom: var(--space-5);
+}
+
+.progress-lead__title {
+  font-size: 1.75rem; /* 28/34 */
+  line-height: 2.125rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+  /* Even lines, so a unit does not stand alone under a long name. */
+  text-wrap: balance;
+}
+
+.progress-lead__say {
+  margin-top: var(--space-1);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.progress-desk .progress-lead__title {
+  font-size: 2.125rem; /* 34/40 */
+  line-height: 2.5rem;
+  letter-spacing: -0.02em;
+}
+
+.progress-desk .progress-lead__say {
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+}
+
+.progress-switch {
+  max-width: 340px;
+  margin-bottom: 14px;
+}
+
+.progress-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  column-gap: 60px;
+}
+
+.progress-desk .progress-cols {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.progress-section {
+  min-width: 0;
+  margin-top: var(--space-8);
+}
+
+.progress-section__note {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.progress-section__body {
+  margin-top: 14px;
+}
+
+/* ---- Tables: the chart table's look, at full height. */
+
+.progress-table .chart-table {
+  max-height: none;
+}
+
+.progress-table--quiet thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The phone's first and now (first-weeks-8): names plain, what is now in bolder figures. */
+.progress-table--quiet .chart-table :is(th, td) {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.progress-table--quiet .chart-table th:first-child {
+  font-weight: 400;
+}
+
+.progress-table--quiet b {
+  font-weight: 500;
+}
+
+/* Figures stay on their line; the headings and "Personal best" may take two. */
+.progress-table .chart-table tbody :is(th, td):not(:last-child) {
+  white-space: nowrap;
+}
+
+@media (max-width: 599.98px) {
+  .progress-table .chart-table :is(th, td) + :is(th, td) {
+    padding-left: var(--space-2);
+  }
+
+  /* Five and six columns (sessions with pain) fit a phone only in smaller figures. */
+  .progress-table .chart-table table:has(th:nth-child(5)) {
+    font-size: 0.875rem;
+  }
+}
+
+.progress-table__before {
+  color: var(--ink-2);
+}
+
+.progress-table__side {
+  display: block;
+}
+
+.progress-best {
+  color: var(--brass-text);
+  font-weight: 500;
+}
+
+/* ---- Most improved. */
+
+.improved {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.improved li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.improved li + li {
+  border-top: 1px solid var(--separator);
+}
+
+.improved__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.improved__line {
+  flex: 0 1 auto;
+  min-width: 40px;
+}
+
+.improved__line line {
+  stroke: var(--mark-2);
+  stroke-width: 2;
+}
+
+.improved__from {
+  fill: var(--bg);
+  stroke: var(--mark-2);
+  stroke-width: 2;
+}
+
+.improved__to {
+  fill: var(--ink);
+}
+
+.improved__percent {
+  min-width: 46px;
+  text-align: right;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Next plate. */
+
+.progress-plate {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.progress-plate__to-go {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+  font-weight: 500;
+}
+
+.progress-plate__pace {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}

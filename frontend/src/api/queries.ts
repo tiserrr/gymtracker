@@ -18,6 +18,7 @@ import {
   userDate,
 } from "../offline/today";
 import { forgetPlanQueues } from "./planQueues";
+import { outdateProgress, PROGRESS_KEY } from "./progress";
 import { noteSource } from "./savedHere";
 import {
   api,
@@ -307,6 +308,7 @@ async function activateSample(sample: Sample, planId: string): Promise<PlanOut> 
   const plan = await api<PlanOut>(`/api/v1/plans/${planId}/activate`, { method: "POST" });
   delete sample.planId; // done: asked for later, it is a new one
   await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+  await outdateProgress(getQueryClient()); // the followed plan says which lifts are held
   return plan;
 }
 
@@ -315,7 +317,6 @@ async function activateSample(sample: Sample, planId: string): Promise<PlanOut> 
 export type ExerciseSummary = components["schemas"]["ExerciseSummary"];
 export type ExerciseDetail = components["schemas"]["ExerciseDetail"];
 export type RevisionSummary = components["schemas"]["RevisionSummary"];
-export type ExerciseProgress = components["schemas"]["ExerciseProgress"];
 export type PlanDocumentIn = components["schemas"]["PlanDocument-Input"];
 
 export const plansQuery = queryOptions({
@@ -355,12 +356,7 @@ export const musclesQuery = queryOptions({
   staleTime: Infinity,
 });
 
-export const exerciseProgressQuery = (slug: string) =>
-  queryOptions({
-    queryKey: ["progress", "exercise", slug],
-    queryFn: () => api<ExerciseProgress>(`/api/v1/progress/exercises/${encodeURIComponent(slug)}`),
-    staleTime: 60_000,
-  });
+export { type ExerciseProgress, exerciseProgressQuery } from "./progress";
 
 /** A new, empty plan; it becomes the active one when the user has none yet. */
 export async function createPlan(document: PlanDocumentIn): Promise<PlanOut> {
@@ -369,6 +365,7 @@ export async function createPlan(document: PlanDocumentIn): Promise<PlanOut> {
   if (!plans.some((p) => p.is_active)) {
     plan = await api<PlanOut>(`/api/v1/plans/${plan.id}/activate`, { method: "POST" });
     await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+    await outdateProgress(getQueryClient());
   }
   getQueryClient().setQueryData(planQuery(plan.id).queryKey, plan);
   await getQueryClient().invalidateQueries({ queryKey: plansQuery.queryKey, exact: true });
@@ -389,7 +386,8 @@ export async function activatePlan(planId: string): Promise<PlanOut> {
  */
 export async function planChanged(planId: string): Promise<void> {
   const client = getQueryClient();
-  const workedOut = [["prepare", planId], BOARD_KEY, todayQuery.queryKey];
+  // Progress too (Today's figures are under it): the plan says which lifts are held.
+  const workedOut = [["prepare", planId], PROGRESS_KEY, todayQuery.queryKey];
   for (const queryKey of workedOut) void client.cancelQueries({ queryKey, type: "inactive" });
   await Promise.all([
     ...workedOut.map((queryKey) => client.invalidateQueries({ queryKey })),
@@ -406,6 +404,7 @@ export async function deletePlan(planId: string): Promise<void> {
   await Promise.all([
     client.invalidateQueries({ queryKey: plansQuery.queryKey, exact: true }),
     client.invalidateQueries({ queryKey: todayQuery.queryKey }),
+    outdateProgress(client),
   ]);
 }
 

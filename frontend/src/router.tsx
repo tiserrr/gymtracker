@@ -19,6 +19,7 @@ import {
   Outlet,
   redirect,
   type RouterHistory,
+  type SearchSchemaInput,
   useRouter,
 } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -38,6 +39,7 @@ import { PlanList } from "./features/plan/PlanList";
 import { PlanHome, PlanScreen } from "./features/plan/PlanScreen";
 import { PrivacyPage } from "./features/privacy/PrivacyPage";
 import { ProgressScreen } from "./features/progress/ProgressScreen";
+import { type ProgressSearch, progressSearch } from "./features/progress/search";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
 import { SoundsScreen } from "./features/settings/SoundsScreen";
 import { TodayScreen } from "./features/today/TodayScreen";
@@ -165,9 +167,9 @@ const shellPages = [
   createRoute({
     getParentRoute: () => shellRoute,
     path: "/progress",
-    // Today's "See all" asks for the Plates view; the screen reads it once it has views.
-    validateSearch: (search: Record<string, unknown>): { view?: "plates" } =>
-      search.view === "plates" ? { view: "plates" } : {},
+    // A link may leave any of them out; the screen then has the defaults.
+    validateSearch: (search: Partial<ProgressSearch> & SearchSchemaInput) =>
+      progressSearch({ ...search }),
     component: ProgressScreen,
   }),
   shellPage("/settings", SettingsScreen),

@@ -1,11 +1,14 @@
 // The table view a chart has (spec §6): the same numbers as rows, in the order given, so a screen
 // reader, a keyboard or a printout gets every exact value.
 
+import type { ReactNode } from "react";
+
 export interface ChartTableProps {
   title: string;
   /** The headings; the first column names its row. */
   columns: string[];
-  rows: (string | number)[][];
+  /** Mostly words and numbers; "Personal best" comes with its colour. */
+  rows: ReactNode[][];
 }
 
 export function ChartTable({ title, columns, rows }: ChartTableProps) {

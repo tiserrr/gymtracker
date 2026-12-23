@@ -190,7 +190,15 @@
   inset: -6px 0;
 }
 
-.segments__item[aria-checked="true"] {
+/* Views with an address of their own are links. */
+a.segments__item {
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.segments__item:is([aria-checked="true"], [aria-current="page"]) {
   background: var(--raised);
   font-weight: 600;
   box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
@@ -221,7 +229,7 @@
   white-space: nowrap;
 }
 
-.segments--scroll .segments__item[aria-checked="true"] {
+.segments--scroll .segments__item:is([aria-checked="true"], [aria-current="page"]) {
   background: var(--fill);
   color: var(--ink);
   box-shadow: none;

@@ -1,9 +1,25 @@
-// /progress: only the heading for now; its views come with the next change.
+// /progress: the frame and the view the address asks for. A view is added by giving it a line in
+// BUILT; the others say they are coming.
+import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Page } from "../placeholders/Page";
+import { ProgressFrame, useProgressSearch } from "./ProgressFrame";
+import type { View, ViewProps } from "./search";
+import { StrengthView } from "./StrengthView";
+
+const BUILT: Partial<Record<View, ComponentType<ViewProps>>> = { strength: StrengthView };
 
 export function ProgressScreen() {
   const { t } = useTranslation();
-  return <Page title={t("nav.progress")} />;
+  const { view, period, lift } = useProgressSearch();
+  const Body = BUILT[view];
+  return (
+    <ProgressFrame view={view}>
+      {Body ? (
+        <Body period={period} lift={lift} />
+      ) : (
+        <p className="progress-coming">{t("progress.coming")}</p>
+      )}
+    </ProgressFrame>
+  );
 }
