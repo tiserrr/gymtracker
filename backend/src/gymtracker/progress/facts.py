@@ -96,8 +96,25 @@ async def load_facts(
     is finished), which is how an old session is seen with its own past only. Each fact's
     `session` numbers the finished sessions of its own lift, from 0.
     """
+    # Columns, not ORM rows: Progress reads the whole history at once.
     query = (
-        select(PerformedSet, WorkoutSession.started_at)
+        select(
+            PerformedSet.id,
+            PerformedSet.session_id,
+            PerformedSet.exercise_slug,
+            PerformedSet.side,
+            PerformedSet.weight_kg,
+            PerformedSet.reps,
+            PerformedSet.duration_s,
+            PerformedSet.distance_m,
+            PerformedSet.item_id,
+            PerformedSet.set_index,
+            PerformedSet.completed_at,
+            PerformedSet.section_id,
+            PerformedSet.started_at,
+            PerformedSet.pain,
+            WorkoutSession.started_at.label("session_started_at"),
+        )
         .join(WorkoutSession, WorkoutSession.id == PerformedSet.session_id)
         .where(
             WorkoutSession.status == "finished",
@@ -122,32 +139,32 @@ async def load_facts(
     last_session: dict[str, UUID] = {}  # per lift: the session of its latest fact
     number: dict[str, int] = {}  # per lift: how many sessions so far
     facts = []
-    for performed, session_started in await db.execute(query):
-        slug = performed.exercise_slug
-        if last_session.get(slug) != performed.session_id:
-            last_session[slug] = performed.session_id
+    for row in await db.execute(query):
+        slug = row.exercise_slug
+        if last_session.get(slug) != row.session_id:
+            last_session[slug] = row.session_id
             number[slug] = number.get(slug, -1) + 1
         fact = SetFact(
-            id=str(performed.id),
+            id=str(row.id),
             session=number[slug],
             slug=slug,
-            side=_side(performed.side),
-            kg=performed.weight_kg,
-            reps=performed.reps,
-            seconds=performed.duration_s,
-            meters=performed.distance_m,
+            side=_side(row.side),
+            kg=row.weight_kg,
+            reps=row.reps,
+            seconds=row.duration_s,
+            meters=row.distance_m,
         )
         facts.append(
             LoggedFact(
                 fact=fact,
-                session_id=performed.session_id,
-                day=session_started.astimezone(zone).date(),
-                item_id=performed.item_id,
-                set_index=performed.set_index,
-                completed_at=performed.completed_at,
-                section_id=performed.section_id,
-                started_at=performed.started_at,
-                pain=performed.pain,
+                session_id=row.session_id,
+                day=row.session_started_at.astimezone(zone).date(),
+                item_id=row.item_id,
+                set_index=row.set_index,
+                completed_at=row.completed_at,
+                section_id=row.section_id,
+                started_at=row.started_at,
+                pain=row.pain,
             )
         )
     return facts

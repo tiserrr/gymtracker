@@ -119,7 +119,7 @@ async def board(db: AsyncSession, now: datetime, chosen: tuple[UUID, str] | None
 
     lifts = logged_by_lift(facts)
     exercises = list(await db.scalars(select(Exercise).where(Exercise.slug.in_(lifts))))
-    by_id = await exercise_names(db, exercises) if exercises else {}
+    by_id = await exercise_names(db, [e.id for e in exercises]) if exercises else {}
     names = {e.slug: by_id[e.id] for e in exercises}
     # A deleted custom exercise has no row: no name, and "" gets the plates of "other", as on
     # the phone.

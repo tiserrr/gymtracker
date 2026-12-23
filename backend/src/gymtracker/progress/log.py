@@ -1,0 +1,169 @@
+"""The caller's whole training log, read once: every Progress view is worked out from it.
+
+The number of queries does not grow with the number of lifts or sessions. The working sets come
+from `load_facts`; nothing is stored.
+"""
+
+from dataclasses import dataclass
+from datetime import date, datetime
+from itertools import groupby
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from gymtracker.exercises.models import Exercise
+from gymtracker.progress.bests import LoggedFact
+from gymtracker.progress.facts import load_facts, logged_by_lift, records_of
+from gymtracker.progress.periods import Period
+from gymtracker.progress.plates import Units
+from gymtracker.progress.queries import exercise_names, infer_measure
+from gymtracker.users.models import UserSettings
+from gymtracker.workouts.models import WorkoutSession
+
+
+@dataclass(frozen=True)
+class LoggedSession:
+    """A finished workout. `sets` is empty if it had no working set: it is in the log, but
+    whoever counts workouts counts only those with a set, as Today does."""
+
+    index: int  # among the finished sessions, oldest first, from 0
+    id: UUID
+    day: date  # the day it started, in the user's time zone
+    weekday: int  # 0 is Monday
+    workout_id: str
+    workout_name: str
+    duration_s: int | None  # None if the session has no end time
+    predicted_s: int | None
+    sets: list[LoggedFact]
+
+
+@dataclass(frozen=True)
+class Lift:
+    """An exercise with a working set in the log, and what its library row says about it."""
+
+    slug: str
+    name: str | None  # None when the library row is gone (a deleted custom exercise)
+    equipment: str  # "" without a row: it gets the plates of "other", as on Today
+    primary: list[str]
+    secondary: list[str]
+    measure: str
+    pattern: str
+    unilateral: bool
+
+
+@dataclass(frozen=True)
+class TrainingLog:
+    sessions: list[LoggedSession]  # oldest first
+    lifts: dict[str, Lift]  # by slug
+    records: set[str]  # ids of the personal-best sets, over the whole history
+    units: Units
+    today: date
+
+    def within(self, p: Period) -> list[LoggedSession]:
+        """The sessions of the period, both ends included. "All" (no first day) is every
+        session, also one dated after today by a clock that runs ahead."""
+        if p.first is None:
+            return self.sessions
+        return [session for session in self.sessions if p.first <= session.day <= p.last]
+
+
+async def _sessions(
+    db: AsyncSession, zone: ZoneInfo, facts: list[LoggedFact]
+) -> list[LoggedSession]:
+    sets = {key: list(group) for key, group in groupby(facts, key=lambda f: f.session_id)}
+    rows = await db.execute(
+        select(
+            WorkoutSession.id,
+            WorkoutSession.started_at,
+            WorkoutSession.ended_at,
+            WorkoutSession.workout_id,
+            WorkoutSession.workout_name,
+            WorkoutSession.predicted_s,
+        )
+        .where(WorkoutSession.status == "finished")
+        .order_by(WorkoutSession.started_at, WorkoutSession.id)
+    )
+    sessions = []
+    for index, row in enumerate(rows):
+        day = row.started_at.astimezone(zone).date()
+        sessions.append(
+            LoggedSession(
+                index=index,
+                id=row.id,
+                day=day,
+                weekday=day.weekday(),
+                workout_id=row.workout_id,
+                workout_name=row.workout_name,
+                duration_s=(
+                    round((row.ended_at - row.started_at).total_seconds()) if row.ended_at else None
+                ),
+                predicted_s=row.predicted_s,
+                sets=sets.get(row.id, []),
+            )
+        )
+    return sessions
+
+
+async def _lifts(db: AsyncSession, facts: list[LoggedFact]) -> dict[str, Lift]:
+    logged = logged_by_lift(facts)
+    result = await db.execute(
+        select(
+            Exercise.id,
+            Exercise.slug,
+            Exercise.equipment,
+            Exercise.primary_muscles,
+            Exercise.secondary_muscles,
+            Exercise.measure,
+            Exercise.pattern,
+            Exercise.is_unilateral,
+        ).where(Exercise.slug.in_(logged))
+    )
+    rows = {row.slug: row for row in result}
+    names = await exercise_names(db, [row.id for row in rows.values()]) if rows else {}
+
+    lifts = {}
+    for slug, sets in logged.items():
+        if row := rows.get(slug):
+            lifts[slug] = Lift(
+                slug=slug,
+                name=names.get(row.id),
+                equipment=row.equipment,
+                primary=row.primary_muscles,
+                secondary=row.secondary_muscles,
+                measure=row.measure,
+                pattern=row.pattern,
+                unilateral=row.is_unilateral,
+            )
+        else:  # a deleted custom exercise: its sets are all that is left of it
+            measure, unilateral = infer_measure(
+                (f.side, f.kg, f.reps, f.seconds, f.meters) for f in (x.fact for x in sets)
+            )
+            lifts[slug] = Lift(
+                slug=slug,
+                name=None,
+                equipment="",
+                primary=[],
+                secondary=[],
+                measure=measure,
+                pattern="",
+                unilateral=unilateral,
+            )
+    return lifts
+
+
+async def load_log(db: AsyncSession, now: datetime) -> TrainingLog:
+    """Everything Progress needs about the caller (row-level security: only theirs)."""
+    settings = await db.scalar(select(UserSettings))
+    if settings is None:
+        raise RuntimeError("user has no settings row")  # create_user always inserts one
+    zone = ZoneInfo(settings.timezone)
+    facts = await load_facts(db, zone)
+    return TrainingLog(
+        sessions=await _sessions(db, zone, facts),
+        lifts=await _lifts(db, facts),
+        records=records_of(facts),
+        units="lb" if settings.units == "lb" else "kg",
+        today=now.astimezone(zone).date(),
+    )

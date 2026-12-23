@@ -8,6 +8,7 @@ A "date" is always the user's own calendar day (their time zone setting), taken 
 session started. Week starts are Mondays in that zone.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -215,16 +216,19 @@ def _mark_records(points: list[Point], unilateral: bool) -> Records:
     return Records(heaviest=best.get("heaviest"), e1rm=best.get("e1rm"), volume=best.get("volume"))
 
 
-def _infer_measure(rows: list[_Row]) -> tuple[str, bool]:
+def infer_measure(
+    sets: Iterable[tuple[str | None, Decimal | None, int | None, int | None, int | None]],
+) -> tuple[str, bool]:
     """What the stored sets say about an exercise whose library row is gone: how it was
-    measured, and whether it was done one side at a time."""
-    sets = [r.performed for r in rows]
-    unilateral = any(s.side is not None for s in sets)
-    if any(s.weight_kg and s.reps for s in sets):
+    measured, and whether it was done one side at a time. A set is given as
+    (side, kg, reps, seconds, meters)."""
+    done = list(sets)
+    unilateral = any(side is not None for side, *_ in done)
+    if any(kg and reps for _, kg, reps, _, _ in done):
         return "weight_reps", unilateral
-    if any(s.duration_s for s in sets):
+    if any(seconds for *_, seconds, _ in done):
         return "time", unilateral
-    if any(s.distance_m for s in sets):
+    if any(meters for *_, meters in done):
         return "distance", unilateral
     return "reps", unilateral
 
@@ -252,7 +256,10 @@ async def exercise_progress(
     if exercise is not None:
         measure, unilateral = exercise.measure, exercise.is_unilateral
     else:
-        measure, unilateral = _infer_measure(rows)
+        measure, unilateral = infer_measure(
+            (s.side, s.weight_kg, s.reps, s.duration_s, s.distance_m)
+            for s in (row.performed for row in rows)
+        )
 
     # Group in the order the rows came: oldest session first. A one-sided exercise gets one
     # point per side, so left and right can be compared; the rest one point per session.
@@ -284,12 +291,12 @@ async def exercise_progress(
 # --- Trained exercises -------------------------------------------------------------------
 
 
-async def exercise_names(db: AsyncSession, exercises: list[Exercise]) -> dict[UUID, str]:
+async def exercise_names(db: AsyncSession, ids: list[UUID]) -> dict[UUID, str]:
     """Exercise names in the user's language, falling back to English. One query."""
     lang = await db.scalar(select(UserSettings.locale)) or "en"
     rows = await db.execute(
         select(ExerciseText.exercise_id, ExerciseText.lang, ExerciseText.name).where(
-            ExerciseText.exercise_id.in_([e.id for e in exercises]),
+            ExerciseText.exercise_id.in_(ids),
             ExerciseText.lang.in_([lang, "en"]),
         )
     )
@@ -323,7 +330,7 @@ async def trained_exercises(db: AsyncSession) -> list[TrainedExercise]:
     ).all()
     # Shared exercises and the caller's own; a deleted custom exercise is simply absent.
     found = {e.slug: e for e in await db.scalars(select(Exercise).where(Exercise.slug.in_(slugs)))}
-    names = await exercise_names(db, list(found.values())) if found else {}
+    names = await exercise_names(db, [e.id for e in found.values()]) if found else {}
     trained: list[TrainedExercise] = []
     for slug in slugs:
         exercise = found.get(slug)
