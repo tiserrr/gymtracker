@@ -21,15 +21,38 @@ const PHONE = { width: 390, height: 844 };
 const COMPUTER = { width: 1440, height: 900 };
 const PERIODS = { "4w": "4 weeks", "12w": "12 weeks", "1y": "A year", all: "All" };
 
+const REST = ["Compare", "Time", "Records"] as const;
+type ViewName = "Strength" | "Wall" | "Plates" | (typeof REST)[number];
+
 const views = (page: Page) => page.getByRole("navigation", { name: "Views" });
 const headline = (page: Page) => page.getByRole("main").getByRole("heading", { level: 2 }).first();
 
-async function openView(page: Page, name: "Strength" | "Wall" | "Plates") {
+async function openView(page: Page, name: ViewName) {
   await views(page).getByRole("link", { name, exact: true }).click();
   await expect(views(page).getByRole("link", { name, exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
+}
+
+const sideways = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+/** Compare, Time and Records as the demo's history fills them. */
+async function restOfTheViews(page: Page) {
+  const says = {
+    Compare: /^(\d+ of \d+ lifts? went up|No lift to compare yet)$/,
+    Time: /within 5 minutes of the plan$/,
+    Records: / × \d+$|, /,
+  };
+  for (const view of REST) {
+    await openView(page, view);
+    await expect(headline(page)).toHaveText(says[view]);
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    await expectStillAndAccessible(page);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    if (view === "Time") await keyboardAndTable(page, "Workout length against the plan", false);
+  }
 }
 
 /** From the column on a computer, through the row and its sheet on a phone. */
@@ -130,7 +153,7 @@ test("a demo: every view, period, lift, table and keyboard, and a past workout f
   page,
 }) => {
   // One demo and many axe scans.
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   await usualFont(page); // the sheet with large text is measured below
   await page.goto("/sign-in");
   await page.getByRole("button", { name: "Try the demo" }).click();
@@ -174,6 +197,7 @@ test("a demo: every view, period, lift, table and keyboard, and a past workout f
     await expect(page.getByRole("list", { name: /^Plates of Barbell Squat/ })).toBeVisible();
     await expectStillAndAccessible(page);
     await keyboardAndTable(page, "Barbell Squat: Heaviest set");
+    await restOfTheViews(page);
   }
 
   // A past workout: a heavier set, and the Wall's figure follows.
@@ -231,6 +255,18 @@ test("a demo: every view, period, lift, table and keyboard, and a past workout f
     );
     expect(spill).toBeLessThanOrEqual(1);
     await sheet.getByRole("button", { name: "Close" }).click();
+  }
+
+  // And in the three views without a list.
+  for (const size of [PHONE, COMPUTER]) {
+    await page.setViewportSize(size);
+    for (const view of ["compare", "time", "records"]) {
+      await page.goto(`/progress?view=${view}`);
+      await expect(headline(page)).toBeVisible();
+      await expectStillAndAccessible(page);
+      expect(await overlappingText(page, "main", { allowUnderStickyBar: true })).toEqual([]);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    }
   }
 });
 
@@ -312,6 +348,12 @@ test("a new account after one and after three workouts", async ({ page }) => {
         await openView(page, view);
         await expect(headline(page)).toBeVisible();
         // Too few workouts for a percent or weeks: nothing stands in their place.
+        await expect(page.getByRole("main")).not.toContainText(/NaN|Infinity|(?<![\d.,])0 kg|—|%/);
+        await expectStillAndAccessible(page);
+      }
+      for (const view of REST) {
+        await openView(page, view);
+        await expect(headline(page)).toBeVisible();
         await expect(page.getByRole("main")).not.toContainText(/NaN|Infinity|(?<![\d.,])0 kg|—|%/);
         await expectStillAndAccessible(page);
       }

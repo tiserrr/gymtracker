@@ -62,11 +62,6 @@
   cursor: pointer;
 }
 
-.progress-coming {
-  margin-top: var(--space-3);
-  color: var(--ink-2);
-}
-
 /* ---- The workspace from 1100: title, views and period in one row; the lifts beside the view. */
 
 .frame.progress-desk {
@@ -119,6 +114,11 @@
   .progress-desk .progress-view {
     max-width: 1020px;
   }
+}
+
+/* Without a list beside it a view has the whole width. */
+.progress-desk > div:not(.progress-columns) > .progress-view {
+  max-width: none;
 }
 
 /* ---- The lifts. */
@@ -630,4 +630,244 @@
 
 .past-workout .allsets__action {
   color: var(--danger);
+}
+
+/* ---- Names that may be long: they wrap, the figures beside them do not. */
+
+.progress-names {
+  container-type: inline-size;
+}
+
+.progress-names .progress-table .chart-table tbody th:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.progress-names .progress-table .chart-table tbody td {
+  white-space: nowrap;
+}
+
+/* Large text: the name keeps half, and the figures take two lines. */
+@container (max-width: 18em) {
+  .progress-names .progress-table .chart-table tbody th:first-child {
+    width: 50%;
+  }
+
+  .progress-names .progress-table .chart-table tbody td {
+    white-space: normal;
+  }
+}
+
+/* ---- Compare (pictures progress-compare-*): four numbers, two across a phone. */
+
+.compare-four {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(9rem, 25% - 15px)), 1fr));
+  gap: 22px var(--space-4);
+  margin: 0;
+}
+
+.compare-four > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.compare-four dd {
+  margin: 0;
+}
+
+.compare-four__label,
+.compare-four__was {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.compare-four__value {
+  font-size: 2.125rem; /* 34/41, the large title's */
+  line-height: 2.5625rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-lifts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* With large text the figures go under the name. */
+.compare-lifts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 14px;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-lifts li + li {
+  border-top: 1px solid var(--separator);
+}
+
+.compare-lifts__name {
+  flex: 1 1 8em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.compare-lifts__range {
+  color: var(--ink-2);
+}
+
+.compare-lifts__change {
+  min-width: 62px;
+  text-align: right;
+}
+
+.compare-lifts b,
+.progress-names .chart-table b {
+  font-weight: 500;
+}
+
+.compare-dots {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.compare-dots line {
+  stroke: var(--mark-2);
+  stroke-width: 2;
+}
+
+.compare-dots__before {
+  fill: var(--bg);
+  stroke: var(--mark-2);
+  stroke-width: 2;
+}
+
+.compare-dots__now {
+  fill: var(--ink);
+}
+
+/* ---- Time. */
+
+/* As wide as the picture's, wider for long names. */
+.time-filter {
+  width: fit-content;
+  min-width: min(100%, 360px);
+  max-width: 100%;
+  margin-bottom: var(--space-4);
+}
+
+.time-filter .segments:not(.segments--scroll) .segments__item {
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+
+.time-filter .segments--scroll {
+  margin: 0;
+  padding: 2px;
+}
+
+.time-filter .segments--scroll .segments__item {
+  flex: none;
+}
+
+/* Large text: "under 1 min" may take two lines, so that the bars keep some length. */
+@container (max-width: 16em) {
+  .progress-thirds .bars__label {
+    width: 38cqw;
+  }
+
+  .progress-thirds .bars__value {
+    white-space: normal;
+  }
+}
+
+.time-chart__note {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* ---- Records (pictures progress-records-*): the newest one beside its plate. */
+
+.record-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.record-top .progress-lead {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+.record-top .progress-lead__words {
+  margin: 0;
+}
+
+.progress-desk .record-top {
+  gap: 28px;
+}
+
+/* 600 to 460 as drawn; one under the other when large text leaves either too little. */
+.records-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: 80px;
+}
+
+.records-columns > div {
+  flex: 600 1 0;
+  min-width: min(100%, 20rem);
+}
+
+.records-columns > div + div {
+  flex-grow: 460;
+}
+
+.month-plates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: var(--space-4) 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.highlights {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.highlights li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 14px;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.highlights li + li {
+  border-top: 1px solid var(--separator);
+}
+
+.highlights b {
+  font-weight: 500;
 }

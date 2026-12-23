@@ -17,9 +17,9 @@ import { toDisplay, type Units } from "../../lib/units";
 import { slugWords } from "../plan/format";
 import { liftName } from "../today/GoalPlate";
 import { formatPlateWeight } from "../workout/format";
-import { plateWords, wonLabel } from "../workout/RewardStage";
+import { plateWords } from "../workout/RewardStage";
 import { heldSentence, liftedWords, plateNumber, shortDay } from "./format";
-import { Answer, Headline, LiftNotFound, Nothing, NoWorkoutYet, Section, ShowAll, useInPeriod } from "./parts";
+import { Answer, Headline, LiftNotFound, Nothing, NoWorkoutYet, Section, ShowAll, useInPeriod, wonPlateSaid } from "./parts";
 import { useLiftName } from "./ProgressFrame";
 import type { ViewProps } from "./search";
 
@@ -253,18 +253,14 @@ function Collection({ plates, units }: { plates: WonPlate[]; units: Units }) {
     // eslint-disable-next-line jsx-a11y/no-redundant-roles
     <ul className="collection" role="list">
       {plates.map((plate) => {
-        const value = Number(plate.value);
-        const { said } = plateWords(t, plate.family, value, units, i18n.language);
-        const name = plate.family === "weight" ? liftName(plate) : null;
-        const caption =
-          name ?? (plate.family === "workouts" && value === 1 ? t("today.first_workout") : said);
+        const { caption, label } = wonPlateSaid(t, plate, units, i18n.language);
         return (
           <li key={`${plate.family}|${plate.slug}|${plate.value}`}>
             <Plate
               size={84}
               state="won"
               value={plateNumber(plate.value, i18n.language)}
-              label={wonLabel(t, { ...plate, value, name }, name ? said : caption)}
+              label={label}
             />
             <p className="collection__caption">
               <span aria-hidden="true">{caption}</span>

@@ -91,6 +91,61 @@ export const wallQuery = (period: PeriodKey, lift?: string) =>
 export const platesQuery = (period: PeriodKey, lift?: string) =>
   liftViewQuery<Schemas["PlatesView"]>("plates", period, lift);
 
+export type Span = "month" | "4w" | "12w" | "1y";
+export type Comparison = Schemas["Comparison"] & { span: Span };
+export type TimeAnswer = Schemas["TimeView"] & { period: PeriodKey; workout?: string };
+
+export const compareQuery = (span: Span) =>
+  queryOptions({
+    queryKey: [...PROGRESS_KEY, "compare", span],
+    queryFn: async (): Promise<Comparison> => ({
+      ...(await api<Schemas["Comparison"]>(`/api/v1/progress/compare?span=${span}`)),
+      span,
+    }),
+    staleTime: STALE_MS,
+    retry: unlessMissing,
+    placeholderData: keepPreviousData,
+  });
+
+export const timeQuery = (period: PeriodKey, workout?: string) => {
+  const params = new URLSearchParams({ period, ...(workout ? { workout } : {}) });
+  return queryOptions({
+    queryKey: [...PROGRESS_KEY, "time", period, workout ?? null],
+    queryFn: async (): Promise<TimeAnswer> => ({
+      ...(await askWorkouts<Schemas["TimeView"]>(`/api/v1/progress/time?${params}`, ({ workouts }) =>
+        workouts.map((row) => row.session_id),
+      )),
+      period,
+      workout,
+    }),
+    staleTime: STALE_MS,
+    retry: unlessMissing,
+    placeholderData: keepPreviousData,
+  });
+};
+
+export const recordsQuery = queryOptions({
+  queryKey: [...PROGRESS_KEY, "records"],
+  queryFn: () =>
+    askWorkouts<Schemas["RecordsView"]>("/api/v1/progress/records", ({ records }) =>
+      records.map((row) => row.session_id),
+    ),
+  staleTime: STALE_MS,
+  retry: unlessMissing,
+});
+
+/** A past month's page, "2026-11". */
+export const monthQuery = (month: string) =>
+  queryOptions({
+    queryKey: [...PROGRESS_KEY, "month", month],
+    queryFn: () =>
+      askWorkouts<Schemas["MonthPage"]>(`/api/v1/progress/months/${month}`, ({ stacks }) =>
+        stacks.map((stack) => stack.session_id),
+      ),
+    staleTime: STALE_MS,
+    retry: unlessMissing,
+  });
+
 /** One lift. Without a period, its whole history (the exercise page, "last time" in a plan). */
 export const exerciseProgressQuery = (slug: string, period?: PeriodKey) =>
   queryOptions({

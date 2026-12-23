@@ -3,7 +3,15 @@ import userEvent from "@testing-library/user-event";
 
 import { ME_KEY } from "../../api/client";
 import en from "../../i18n/en.json";
-import { liftOf, figures, type Strength, strength, stubProgress } from "../../test/progressServer";
+import {
+  comparison,
+  figures,
+  liftOf,
+  type Strength,
+  strength,
+  stubProgress,
+  timeView,
+} from "../../test/progressServer";
 import { fakeMe, json, renderScreen } from "../../test/render";
 import { ShowAll } from "./parts";
 import { ProgressScreen } from "./ProgressScreen";
@@ -75,6 +83,8 @@ const server = (over: Partial<Parameters<typeof stubProgress>[0]> = {}) =>
   stubProgress({
     strength: () => full(),
     lift: (slug) => (slug === "bench" ? benchDays : squatDays),
+    compare: () => comparison(),
+    time: () => timeView(),
     ...over,
   });
 
@@ -96,7 +106,7 @@ test("switching the view keeps period and lift in the address, and Back returns"
   const { router } = open("/progress?view=strength&period=4w&lift=bench");
   await headline("Bench press, 45 to 55 kg");
   await user.click(screen.getByRole("link", { name: "Compare" }));
-  expect(await screen.findByText("Coming with the next update")).toBeInTheDocument();
+  expect(await headline("Compare opens with your second month")).toBeInTheDocument();
   expect(router.state.location.search).toEqual({ view: "compare", period: "4w", lift: "bench" });
   expect(screen.getByRole("link", { name: "Compare" })).toHaveAttribute("aria-current", "page");
   expect(screen.getByRole("link", { name: "Strength" })).not.toHaveAttribute("aria-current");
@@ -155,7 +165,7 @@ test("the views without a list have none", async () => {
   wide();
   server();
   open("/progress?view=time");
-  expect(await screen.findByText("Coming with the next update")).toBeInTheDocument();
+  expect(await headline("Time opens after three workouts")).toBeInTheDocument();
   expect(screen.queryByRole("navigation", { name: "Lifts" })).not.toBeInTheDocument();
 });
 

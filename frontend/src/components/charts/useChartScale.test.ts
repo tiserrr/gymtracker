@@ -1,4 +1,4 @@
-import { chartScale, niceTicks } from "./useChartScale";
+import { chartScale, niceTicks, steppedTicks } from "./useChartScale";
 
 const BOX = { width: 350, height: 228, left: 44, right: 14, top: 12, bottom: 32 };
 const day = (n: number) => new Date(Date.UTC(2026, 10, n));
@@ -64,4 +64,17 @@ test("x follows the real dates, one day sits in the middle", () => {
   expect(scale.x(day(3))).toBeCloseTo(44 + 0.2 * 292);
   expect(scale.x(day(11))).toBe(336);
   expect(chartScale([{ x: day(5), y: 1 }], BOX).x(day(5))).toBe(190);
+});
+
+const MINUTES = [5, 10, 15, 30, 60, 120, 240];
+
+test.each([
+  [69, [0, 30, 60]],
+  [45, [0, 15, 30, 45]],
+  [130, [0, 60, 120]],
+  [3, [0]],
+  [0, [0]],
+  [1000, [0, 240, 480, 720, 960]],
+])("steps that suit the measure, up to %i", (high, ticks) => {
+  expect(steppedTicks(high, MINUTES)).toEqual(ticks);
 });

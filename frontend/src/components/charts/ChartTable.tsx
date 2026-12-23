@@ -5,8 +5,8 @@ import type { ReactNode } from "react";
 
 export interface ChartTableProps {
   title: string;
-  /** The headings; the first column names its row. */
-  columns: string[];
+  /** The headings; the first column names its row. One may be for screen readers only. */
+  columns: ReactNode[];
   /** Mostly words and numbers; "Personal best" comes with its colour. */
   rows: ReactNode[][];
 }
@@ -21,8 +21,8 @@ export function ChartTable({ title, columns, rows }: ChartTableProps) {
         <caption className="visually-hidden">{title}</caption>
         <thead>
           <tr>
-            {columns.map((column) => (
-              <th key={column} scope="col">
+            {columns.map((column, i) => (
+              <th key={i} scope="col">
                 {column}
               </th>
             ))}

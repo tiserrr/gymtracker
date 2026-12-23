@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { ChartFrame } from "./ChartFrame";
 import { columnLabels, columnWidths, lineHeight, liftOver, overlap, printedValues, textWidth } from "./layout";
 import { Reading } from "./Reading";
-import { niceTicks } from "./useChartScale";
+import { niceTicks, steppedTicks } from "./useChartScale";
 import { useChartSize } from "./useChartSize";
 import { useReader } from "./useReader";
 
@@ -32,6 +32,8 @@ export interface ColumnsProps {
   format: (value: number) => string;
   /** The table's headings for the label and the value; "Name" and "Value" without it. */
   heads?: [string, string];
+  /** The steps the axis of a planned chart may take; round ones without it. */
+  steps?: number[];
 }
 
 const RADIUS = 3;
@@ -40,7 +42,7 @@ const TOUCH = 4;
 /** A place narrower than this is too thin for a band behind it; a line marks it instead. */
 const THIN = 8;
 
-export function Columns({ title, items, format, heads }: ColumnsProps) {
+export function Columns({ title, items, format, heads, steps }: ColumnsProps) {
   const { t } = useTranslation();
   if (items.length === 0) return null;
   const planned = items.some((item) => item.target !== undefined);
@@ -52,12 +54,12 @@ export function Columns({ title, items, format, heads }: ColumnsProps) {
   ]);
   return (
     <ChartFrame title={title} columns={columns} rows={rows}>
-      <Plot title={title} items={items} format={format} planned={planned} />
+      <Plot title={title} items={items} format={format} planned={planned} steps={steps} />
     </ChartFrame>
   );
 }
 
-function Plot({ title, items, format, planned }: Omit<ColumnsProps, "heads"> & { planned: boolean }) {
+function Plot({ title, items, format, planned, steps }: Omit<ColumnsProps, "heads"> & { planned: boolean }) {
   const { t } = useTranslation();
   const holder = useRef<HTMLDivElement>(null);
   const ruler = useRef<HTMLSpanElement>(null);
@@ -65,9 +67,11 @@ function Plot({ title, items, format, planned }: Omit<ColumnsProps, "heads"> & {
 
   const values = items.map((item) => item.value);
   const highest = Math.max(...values);
-  // With a plan: round values from zero up to the highest column or target.
-  const ticks = planned ? niceTicks(0, Math.max(highest, ...items.map((item) => item.target ?? 0))) : [];
-  const top = ticks.at(-1) ?? highest;
+  // With a plan: round values from zero up to the highest column or target. In steps of the
+  // measure's own the highest of those is the top, and the axis stops under it.
+  const reach = Math.max(highest, ...items.map((item) => item.target ?? 0));
+  const ticks = !planned ? [] : steps ? steppedTicks(reach, steps) : niceTicks(0, reach);
+  const top = !planned ? highest : steps ? reach : ticks.at(-1)!;
   const left = planned ? Math.max(34, ...ticks.map((tick) => textWidth(format(tick), em) + 10)) : 0;
   const slot = (width - left) / items.length;
   const centre = (i: number) => left + (i + 0.5) * slot;
