@@ -10,11 +10,13 @@ export interface NavItem {
   to: "/" | "/plan" | "/progress" | "/exercises";
   label: ParseKeys;
   icon: IconName;
+  /** Another address that belongs to this place without starting with `to`. */
+  also?: string;
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/", label: "nav.today", icon: "today" },
-  { to: "/plan", label: "nav.plan", icon: "plan" },
+  { to: "/plan", label: "nav.plan", icon: "plan", also: "/plans" },
   { to: "/progress", label: "nav.progress", icon: "progress" },
   { to: "/exercises", label: "nav.exercises", icon: "exercises" },
 ];

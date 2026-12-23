@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "./Icon";
@@ -11,6 +11,7 @@ import { NAV_ITEMS } from "./navItems";
  */
 export function Sidebar() {
   const { t } = useTranslation();
+  const path = useLocation({ select: (location) => location.pathname });
   return (
     <nav className="sidebar" aria-label={t("nav.label")}>
       <div className="sidebar__brand">
@@ -22,10 +23,11 @@ export function Sidebar() {
           to={item.to}
           className="sidebar__link"
           activeOptions={{ exact: item.to === "/" }}
+          aria-current={path === item.also ? "page" : undefined}
         >
           {({ isActive }) => (
             <>
-              <Icon name={item.icon} filled={isActive} />
+              <Icon name={item.icon} filled={isActive || path === item.also} />
               {t(item.label)}
             </>
           )}

@@ -16,6 +16,8 @@ function plan(revision: string, sets: string[]): PlanOut {
     id: PLAN_ID,
     is_active: true,
     revision_id: revision,
+    followed_since: null,
+    workouts_done: 0,
     prediction: { sets_by_muscle: {}, week_total_s: 0, workouts: {} },
     document: {
       name: "Invented plan",

@@ -5,6 +5,7 @@ import type { TFunction } from "i18next";
 import type { RevisionSummary } from "../../api/queries";
 import { roundedMinutes } from "../../lib/time";
 import { toDisplay, type Units } from "../../lib/units";
+import { dayIn } from "../today/offlineToday";
 import { formatTarget, formatWeight, joinNames } from "../workout/format";
 import {
   allItems,
@@ -207,4 +208,35 @@ export function timeAgo(iso: string, locale: string, now = Date.now()): string {
     value /= size;
   }
   return format.format(Math.round(value), "year");
+}
+
+/**
+ * When a change was made, as History says it (plan-history-*): how long ago today, then
+ * "Yesterday", then the day ("9 Dec", with the year once it is another one).
+ */
+export function historyWhen(iso: string, locale: string, zone: string, now = Date.now()): string {
+  const day = dayIn(zone, Date.parse(iso));
+  const today = dayIn(zone, now);
+  const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
+  let when: string;
+  if (day === today) when = timeAgo(iso, locale, now);
+  else if (day === yesterday) {
+    when = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-1, "day");
+  } else {
+    const format = new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "short",
+      year: day.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric",
+      timeZone: "UTC",
+    });
+    // The app's English puts the day first, as the pictures do: "9 Dec" ("Sep", not "Sept").
+    if (locale === "en") {
+      const parts = format.formatToParts(Date.parse(day));
+      const part = (type: string) => parts.find((p) => p.type === type)?.value;
+      when = [part("day"), part("month"), part("year")].filter(Boolean).join(" ");
+    } else {
+      when = format.format(Date.parse(day));
+    }
+  }
+  return when.charAt(0).toLocaleUpperCase(locale) + when.slice(1);
 }

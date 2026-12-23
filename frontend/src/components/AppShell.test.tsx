@@ -92,6 +92,19 @@ test("the current place is marked and its icon is filled", async () => {
   }
 });
 
+test.each(["/plan", "/plans", "/plan/p1", "/plan/p1/history"])(
+  "Plan is the marked place on %s",
+  async (path) => {
+    signedIn();
+    renderAppAt(path);
+    const navs = await screen.findAllByRole("navigation", { name: "Main" });
+    for (const nav of navs) {
+      expect(within(nav).getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
+      expect(within(nav).getByRole("link", { name: "Today" })).not.toHaveAttribute("aria-current");
+    }
+  },
+);
+
 test("Rehab and Agents are in neither menu", async () => {
   signedIn();
   renderAppAt("/");

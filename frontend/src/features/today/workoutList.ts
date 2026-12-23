@@ -43,20 +43,22 @@ const exercisesIn = (item: NonNullable<Section["items"]>[number]) =>
     ? [{ id: item.id, slug: item.exercise }]
     : item.members.map((m) => ({ id: m.id, slug: m.exercise }));
 
-const exercisesOf = (section: Section) => (section.items ?? []).flatMap(exercisesIn);
+export const exercisesOf = (section: Section) => (section.items ?? []).flatMap(exercisesIn);
+
+type Suggested = PreparedWorkout["items"];
 
 /**
  * A plan has no kind of section, so a warm-up is known by its name. One that has a weight to
  * lift, planned or suggested, is work and is listed exercise by exercise.
  */
-function isWarmup(section: Section, prepared: PreparedWorkout): boolean {
+function isWarmup(section: Section, suggestions: Suggested = []): boolean {
   if (!/warm[\s-]?up/i.test(section.name ?? "")) return false;
   const planned = (section.items ?? []).flatMap(
     (item): { weight_kg?: string | null }[] =>
       item.type === "exercise" ? item.sets : item.members,
   );
   const ids = new Set(exercisesOf(section).map((exercise) => exercise.id));
-  const suggested = prepared.items
+  const suggested = suggestions
     .filter((item) => ids.has(item.item_id))
     .flatMap((item) => item.suggestion.sets);
   return !(
@@ -97,7 +99,7 @@ export function workoutRows(
   return (prepared.session_template.workout.sections ?? []).flatMap((section): WorkoutRow[] => {
     const exercises = exercisesOf(section);
     if (exercises.length === 0) return [];
-    if (isWarmup(section, prepared)) {
+    if (isWarmup(section, prepared.items)) {
       const seconds = prepared.prediction.by_section[section.id] ?? 0;
       return [
         {
@@ -153,9 +155,21 @@ function cut(line: string, joiner?: string): string {
   return `${kept}…`;
 }
 
-/** The first line of the workout's notes, else its first three exercises; "" for none. */
-export function shortLine(t: TFunction, prepared: PreparedWorkout): string {
-  const workout = prepared.session_template.workout;
+interface Described {
+  name: string;
+  mobility: boolean;
+}
+
+/**
+ * The first line of the workout's notes, else its first three exercises; "" for none. Today
+ * passes what was prepared, the plan list the plan itself and the library's names.
+ */
+export function dayLine(
+  t: TFunction,
+  workout: { notes?: string; sections?: Section[] },
+  find: (exercise: { id: string; slug: string }) => Described,
+  suggestions?: Suggested,
+): string {
   const note = (workout.notes ?? "")
     .split("\n")
     .filter((line) => !RULE.test(line))
@@ -163,14 +177,17 @@ export function shortLine(t: TFunction, prepared: PreparedWorkout): string {
     .find(Boolean);
   if (note) return cut(note);
 
-  const find = lookup(prepared);
   const sections = workout.sections ?? [];
   const all = sections.flatMap(exercisesOf);
   const main = sections
-    .filter((section) => !isWarmup(section, prepared))
+    .filter((section) => !isWarmup(section, suggestions))
     .flatMap(exercisesOf)
     .filter((exercise) => !find(exercise).mobility);
   const names = (main.length > 0 ? main : all).slice(0, 3).map((exercise) => find(exercise).name);
   if (names.length === 0) return "";
   return cut(listNames(t, names), t("today.week.and", { a: "", b: "" }).trim());
+}
+
+export function shortLine(t: TFunction, prepared: PreparedWorkout): string {
+  return dayLine(t, prepared.session_template.workout, lookup(prepared), prepared.items);
 }

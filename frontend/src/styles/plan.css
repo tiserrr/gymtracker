@@ -1,0 +1,481 @@
+/* The plan list, the history, undo and the plan's settings (spec redesign §7, §8; pictures
+   plans-*, plan-history-*). Flat: rows and hairlines, no cards but Settings' grouped rows. */
+
+/* ---- The followed plan. */
+
+.plans-followed {
+  margin-bottom: var(--space-7);
+}
+
+.plans-followed__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.plans-followed__title {
+  min-width: 0;
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.plans-followed__line {
+  margin-bottom: var(--space-2);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* ---- Its days: rows of photos on the phone. */
+
+.plans-days {
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.plans-day + .plans-day {
+  border-top: 0.5px solid var(--separator);
+}
+
+.plans-day__link {
+  display: block;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.plans-day__link--row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  padding: var(--space-4) 0;
+}
+
+.plans-day__link--row > .icon {
+  grid-area: 1 / 2 / span 2;
+  width: 20px;
+  height: 20px;
+}
+
+.plans-day__text {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plans-day__name {
+  font-size: 1.0625rem;
+  font-weight: 500;
+  line-height: 1.375rem;
+}
+
+.plans-day__line {
+  display: block;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.plans-day__photos {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+/* ---- The other plans. The link is stretched over the row, so that the whole of it opens the
+   plan, while the menu stays a control of its own above it. */
+
+.plans-others__title {
+  margin-bottom: var(--space-2);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.625rem;
+}
+
+.plans-others__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plans-other {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-height: 68px;
+  padding: var(--space-3) 0;
+}
+
+.plans-other + .plans-other {
+  border-top: 0.5px solid var(--separator);
+}
+
+.plans-other__link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.plans-other__link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.plans-other__text {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plans-other__name {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.plans-other__detail {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.plans-other__photos {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.plans-other > .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--ink-2);
+}
+
+.plans-other__failed {
+  flex-basis: 100%;
+  color: var(--danger);
+  font-size: 0.875rem;
+}
+
+/* "…": quiet beside a name, raised over the row's link; over the rows below while it is open. */
+.plans-menu {
+  position: relative;
+  z-index: 1;
+  flex: none;
+}
+
+.plans-menu:has([aria-expanded="true"]) {
+  z-index: 2;
+}
+
+.plans-menu .menu__button {
+  padding: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 1.25rem;
+}
+
+/* The glyph's dots sit on the baseline; lifted to the middle of the button. */
+.plans-menu .menu__button > span {
+  position: relative;
+  top: -0.25em;
+}
+
+@media (min-width: 900px) {
+  .plans-followed__line {
+    margin-bottom: var(--space-6);
+    font-size: 1rem;
+  }
+
+  /* Columns of 3; a longer plan wraps to further rows of them. */
+  .plans-days {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-6) 30px;
+    margin-bottom: 0;
+  }
+
+  .plans-day + .plans-day {
+    border-top: 0;
+  }
+
+  .plans-day__name {
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.625rem;
+  }
+
+  .plans-day__line {
+    font-size: 0.9375rem;
+  }
+
+  .plans-day__rows {
+    margin: var(--space-1) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .plans-day__row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 44px;
+    padding: var(--space-1) 0;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+  }
+
+  /* The hairline starts after the photo. */
+  .plans-day__row + .plans-day__row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 50px;
+    height: 0.5px;
+    background: var(--separator);
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1099.98px) {
+  .plans-days {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---- History. */
+
+.history {
+  max-width: 760px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history__row {
+  display: flex;
+  flex-wrap: wrap; /* large text: the button goes under the words */
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+.history__row + .history__row {
+  border-top: 0.5px solid var(--separator);
+}
+
+/* The words give way before the button leaves their line. */
+.history__text {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.history__detail {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+/* ---- "Removed Bench press. Undo" and History's outcome of an undo. The live region stands
+   where the toast goes and takes the note's size, so it is always in the page. */
+
+.toast-region {
+  position: fixed;
+  z-index: 40;
+  bottom: calc(62px + var(--space-9) + env(safe-area-inset-bottom));
+  left: 50%;
+  width: min(calc(100% - 2 * var(--side)), 480px);
+  transform: translateX(-50%);
+}
+
+.toast-region .toast {
+  position: static;
+  width: 100%;
+  transform: none;
+}
+
+@media (min-width: 900px) {
+  .toast-region {
+    bottom: var(--space-7);
+  }
+}
+
+/* "Undo" waits until the change is saved. */
+
+.toast__action:disabled {
+  opacity: 0.45;
+}
+
+/* ---- Undo conflict. */
+
+.undo-conflict {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.undo-conflict__title {
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+}
+
+.undo-conflict__list {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.2em;
+  font-weight: 500;
+}
+
+.undo-conflict__what {
+  margin-top: var(--space-1);
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+/* ---- Plan and workout settings: grouped rows, on the page's ground so the groups show. */
+
+.modal__panel:has(.plan-settings) {
+  background: var(--bg);
+}
+
+.plan-settings {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.plan-settings .grouped__heading {
+  margin-bottom: 6px;
+}
+
+.plan-settings .grouped {
+  margin-bottom: var(--space-3);
+  padding: 0 var(--space-3);
+}
+
+.plan-settings .grouped > * {
+  padding: var(--space-3) 0;
+}
+
+.plan-settings .grouped > * + * {
+  border-top: 0.5px solid var(--separator);
+}
+
+.plan-settings .num-field {
+  max-width: none;
+}
+
+/* A switch row brings its own height. */
+.plan-settings .grouped .switch-row {
+  padding: 14px 0;
+}
+
+.plan-settings .notes {
+  background: none;
+}
+
+.settings-row {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.settings-row__label {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+/* Seven in a row on a phone of 390; with large text they wrap. */
+.weekdays__day {
+  flex: 1 0 44px;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: var(--fill);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.weekdays__day[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+}
+
+.weekdays__day[aria-disabled="true"] {
+  color: var(--ink-2);
+  text-decoration: line-through;
+  cursor: default;
+}
+
+.subs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.subs__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.subs__remove {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.subs__add,
+.sections-add {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sections-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sections-list__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.sections-list__row .num-field {
+  flex: 1 1 10rem;
+}

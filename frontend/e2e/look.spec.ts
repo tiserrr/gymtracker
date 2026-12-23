@@ -190,11 +190,11 @@ async function signedIn(page: Page, check: Check) {
   await check("other day");
   await page.keyboard.press("Escape");
 
-  await page.goto("/plan");
-  await expect(h1).toBeVisible();
+  await page.goto("/plans");
+  await expect(page.getByRole("link", { name: "Open this week" })).toBeVisible();
   await check("plans");
-  await page.locator(".plan-list__link").first().click();
-  await expect(page).toHaveURL(/\/plan\/[0-9a-f-]{36}$/);
+  await page.locator(".plans-day__link").first().click();
+  await expect(page).toHaveURL(/\/plan\/[0-9a-f-]{36}\?day=/);
   await expect(page.getByText("Cat-Cow").first()).toBeVisible();
   // The old plan editor (redesign plan 3 replaces it) cuts long names with an ellipsis.
   await check("plan week", { old: true });

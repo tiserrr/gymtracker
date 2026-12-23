@@ -1,4 +1,5 @@
-// Plan-level fields (spec §9.2) and one workout's own fields.
+// Plan-level fields (spec §9.2) and one workout's own fields, as grouped rows like Settings
+// (spec redesign §8). Every control saves at once.
 //
 // Plan: name, schedule (fixed weekdays or a rotation) with each workout's weekday, start date,
 // deload, the substitutions table ("instead of X, do Y, because Z") and notes, shown as safe
@@ -10,6 +11,9 @@ import { useTranslation } from "react-i18next";
 
 import { exerciseSearchQuery } from "../../api/queries";
 import { Button } from "../../components/Button";
+import { Icon } from "../../components/Icon";
+import { Segmented } from "../../components/Segmented";
+import { Switch } from "../../components/Switch";
 import { Markdown } from "../../lib/markdown";
 import { DateField, NumberField, TextArea, TextField } from "./fields";
 import { WEEKDAYS, weekdayName } from "./format";
@@ -75,11 +79,11 @@ export function WeekdayPicker({ workout, doc }: { workout: Workout; doc: PlanDoc
 function Group({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section className="settings-group" aria-labelledby={id}>
-      <h3 id={id} className="settings-group__title">
+    <section aria-labelledby={id}>
+      <h3 id={id} className="grouped__heading">
         {title}
       </h3>
-      {children}
+      <div className="grouped">{children}</div>
     </section>
   );
 }
@@ -138,38 +142,24 @@ function Substitutions({ rows }: { rows: Substitution[] }) {
   return (
     <>
       {rows.length > 0 ? (
-        <table className="subs">
-          <caption className="visually-hidden">{t("plan.substitutions")}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{t("plan.sub_avoid")}</th>
-              <th scope="col">{t("plan.sub_use")}</th>
-              <th scope="col">{t("plan.sub_reason")}</th>
-              <th scope="col">
-                <span className="visually-hidden">{t("plan.remove")}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, i) => (
-              <tr key={`${row.avoid}-${row.use}-${i}`}>
-                <td>{row.avoid}</td>
-                <td>{nameOf(row.use)}</td>
-                <td className="mute">{row.reason}</td>
-                <td>
-                  <button
-                    type="button"
-                    className="subs__remove"
-                    aria-label={t("plan.remove_named", { name: row.avoid })}
-                    onClick={() => void change((doc) => removeSubstitution(doc, row))}
-                  >
-                    <span aria-hidden="true">{"×"}</span>
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul className="subs" aria-label={t("plan.substitutions")}>
+          {rows.map((row, i) => (
+            <li key={`${row.avoid}-${row.use}-${i}`} className="subs__row">
+              <span className="row__text">
+                <span>{t("plan.sub_row", { avoid: row.avoid, use: nameOf(row.use) })}</span>
+                {row.reason && <span className="row__detail">{row.reason}</span>}
+              </span>
+              <button
+                type="button"
+                className="subs__remove"
+                aria-label={t("plan.remove_named", { name: row.avoid })}
+                onClick={() => void change((doc) => removeSubstitution(doc, row))}
+              >
+                <Icon name="close" />
+              </button>
+            </li>
+          ))}
+        </ul>
       ) : (
         <p className="mute">{t("plan.no_substitutions")}</p>
       )}
@@ -264,26 +254,25 @@ export function PlanSettings({ headingId }: { headingId?: string }) {
       <h2 id={headingId} className="inspector__title">
         {t("plan.settings")}
       </h2>
-      <TextField label={t("plan.name")} value={doc.name} onCommit={(name) => save({ name })} />
+      <div className="grouped">
+        <TextField label={t("plan.name")} value={doc.name} onCommit={(name) => save({ name })} />
+      </div>
 
       <Group title={t("plan.schedule")}>
-        <fieldset className="segmented">
-          <legend className="visually-hidden">{t("plan.schedule")}</legend>
-          {(["weekdays", "rotation"] as const).map((schedule) => (
-            <label key={schedule}>
-              <input
-                type="radio"
-                name="schedule"
-                checked={doc.schedule === schedule}
-                onChange={() => void change(scheduleIntent(schedule))}
-              />
-              {t(schedule === "weekdays" ? "plan.schedule_weekdays" : "plan.schedule_rotation")}
-            </label>
-          ))}
-        </fieldset>
-        <p className="form-field__hint">
-          {t(doc.schedule === "weekdays" ? "plan.weekdays_hint" : "plan.rotation_hint")}
-        </p>
+        <div>
+          <Segmented
+            label={t("plan.schedule")}
+            value={doc.schedule}
+            onChange={(schedule) => void change(scheduleIntent(schedule))}
+            options={[
+              { value: "weekdays", label: t("plan.schedule_weekdays") },
+              { value: "rotation", label: t("plan.schedule_rotation") },
+            ]}
+          />
+          <p className="form-field__hint">
+            {t(doc.schedule === "weekdays" ? "plan.weekdays_hint" : "plan.rotation_hint")}
+          </p>
+        </div>
         {doc.schedule === "weekdays" &&
           (doc.workouts ?? []).map((workout) => (
             <div key={workout.id} className="settings-row">
@@ -302,20 +291,17 @@ export function PlanSettings({ headingId }: { headingId?: string }) {
       </Group>
 
       <Group title={t("plan.deload")}>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={deload !== null}
-            onChange={() =>
-              void change((now) => [
-                update(PLAN_ID, {
-                  deload: now.deload ? null : { every_weeks: 7, set_factor: 0.5 },
-                }),
-              ])
-            }
-          />
-          <span>{t("plan.deload_on")}</span>
-        </label>
+        <Switch
+          label={t("plan.deload_on")}
+          checked={deload !== null}
+          onChange={() =>
+            void change((now) => [
+              update(PLAN_ID, {
+                deload: now.deload ? null : { every_weeks: 7, set_factor: 0.5 },
+              }),
+            ])
+          }
+        />
         {deload && (
           <>
             <NumberField
@@ -365,11 +351,13 @@ export function WorkoutSettings({
   const sections = workout.sections ?? [];
   return (
     <div className="plan-settings">
-      <TextField
-        label={t("plan.workout_name")}
-        value={workout.name}
-        onCommit={(name) => void change(() => [renameWorkout(workout.id, name)])}
-      />
+      <div className="grouped">
+        <TextField
+          label={t("plan.workout_name")}
+          value={workout.name}
+          onCommit={(name) => void change(() => [renameWorkout(workout.id, name)])}
+        />
+      </div>
       {plan.document.schedule === "weekdays" && (
         <Group title={t("plan.weekday")}>
           <WeekdayPicker workout={workout} doc={plan.document} />
@@ -431,7 +419,9 @@ export function WorkoutSettings({
           onCommit={(notes) => void change(() => [update(workout.id, { notes })])}
         />
       </Group>
-      <Button onClick={onRemove}>{t("plan.remove_workout")}</Button>
+      <Button variant="danger" onClick={onRemove}>
+        {t("plan.remove_workout")}
+      </Button>
     </div>
   );
 }
