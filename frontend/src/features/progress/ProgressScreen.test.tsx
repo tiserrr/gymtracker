@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ME_KEY } from "../../api/client";
+import en from "../../i18n/en.json";
 import { liftOf, figures, type Strength, strength, stubProgress } from "../../test/progressServer";
 import { fakeMe, json, renderScreen } from "../../test/render";
 import { ShowAll } from "./parts";
@@ -451,6 +452,7 @@ test("a lift trained on one side only has no estimate or heaviest, and its total
   expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
   expect(screen.getByRole("img")).toHaveAccessibleName(/Total lifted.*220 kg/);
   expect(recentRows()[1]).toBe("7 DecLeft 22 × 10Better");
+  expect(screen.queryByRole("columnheader", { name: "Est. max" })).not.toBeInTheDocument();
   expect(document.body).not.toHaveTextContent("No sessions yet");
 });
 
@@ -486,6 +488,10 @@ test("a one-sided lift without weight shows the session's best, as records count
   });
   open("/progress?lift=bench");
   expect(await headline("Bench press, 10 to 14 reps")).toBeInTheDocument();
+});
+
+test("the headline's comma is the catalogue's, so a language can order it its own way", () => {
+  expect(en.progress.lift_headline).toBe("{{name}}, {{range}}");
 });
 
 test("the figures of a range are kept together", async () => {

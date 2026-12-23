@@ -140,9 +140,13 @@ function Lift({ slug, name, data }: { slug: string; name: string; data: Exercise
     const to = formatterFor(t, main, units, locale)(last);
     const range =
       first === last ? to : t("progress.lift_range", { from: number.format(first), to });
+    // The range stands in a span of its own, so the sentence is cut where it goes.
+    const [before, after] = t("progress.lift_headline", { name, range: "\u0000" }).split("\u0000");
     title = (
       <>
-        {name}, <span className="progress-lead__figures">{range}</span>
+        {before}
+        <span className="progress-lead__figures">{range}</span>
+        {after}
       </>
     );
   }
@@ -275,7 +279,7 @@ function Recent({ data, note }: { data: ExerciseProgress; note?: string }) {
   const { units, pain } = useMe();
   const locale = i18n.language;
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
-  const estimates = data.points.some((point) => point.e1rm_kg !== null);
+  const estimates = data.sessions.some((session) => session.e1rm_kg !== null);
 
   const bestSets = (session: SessionSets) => {
     if (!data.unilateral) return shortSet(t, bestOf(session.sets), units, locale);
