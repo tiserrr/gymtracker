@@ -9,9 +9,11 @@
 // floating tab bar and Start land where they do in the picture. With SHOTS_DIR set, `side-by-side/` gets the
 // approved picture on the left and the built screen on the right at the same scale.
 //
-// Data is invented: a new account with the sample plan, and the demo for an exercise with
-// history. Today's states that depend on the weekday (a waiting workout, nothing planned) are
-// made by changing the server's Today answer in the browser only. The workout's pictures come
+// Data is invented: a new account with the sample plan, and the demo where history is needed
+// (Today, an exercise). The demo's line is in no picture, so for Today the browser is told the
+// account is not a demo. Today's states that depend on the weekday (a waiting workout, nothing
+// planned) are made by changing the server's Today answer in the browser only, and so are the
+// failures and the long Ukrainian names. Shots named `extra-*` have no approved picture. The workout's pictures come
 // from an invented plan done as a person does it; "Not synced yet" is made by turning the sync
 // request down in the browser only.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,6 +22,7 @@ import { join, resolve } from "node:path";
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 import {
+  apiPost,
   followPlan,
   planOf,
   readSignInLink,
@@ -66,14 +69,17 @@ async function servePhotos(context: BrowserContext) {
   });
 }
 
-/** A page at the picture's size; with `from`, signed in as that page's account. */
-async function open(browser: Browser, name: string, from?: BrowserContext) {
+type Size = { width: number; height: number };
+type Cookies = Awaited<ReturnType<BrowserContext["storageState"]>>;
+
+/** A page at the picture's size, or at `size`; with `from`, signed in as that account. */
+async function open(browser: Browser, name: string, from?: BrowserContext | Cookies, size?: Size) {
   const phone = name.endsWith("-phone");
   const context = await browser.newContext({
-    viewport: pictureSize(name),
+    viewport: size ?? pictureSize(name),
     deviceScaleFactor: phone ? 1.5 : 1,
     baseURL: test.info().project.use.baseURL,
-    storageState: from ? await from.storageState() : undefined,
+    storageState: from && "storageState" in from ? await from.storageState() : from,
   });
   await servePhotos(context);
   return context.newPage();
@@ -113,6 +119,58 @@ async function newAccount(page: Page) {
   await setUp(page);
   await page.getByRole("button", { name: "Use the sample plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
+}
+
+/** The browser is told the account is not a demo: the demo's line is in no approved picture. */
+async function hideDemoLine(page: Page) {
+  await page.context().route("**/api/v1/auth/me", async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const me = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({ response, json: { ...me, is_demo: false } });
+  });
+}
+
+/** Signs in to a new demo account and returns its cookies. */
+async function newDemo(browser: Browser): Promise<Cookies> {
+  const page = await open(browser, "today-phone");
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
+  const cookies = await page.context().storageState();
+  await page.context().close();
+  return cookies;
+}
+
+// One demo for all of Today's shots: the server allows only a few per hour.
+let demo: Cookies | undefined;
+
+/** A signed-in page on the demo account, without the demo's line. Not yet anywhere. */
+async function openDemo(browser: Browser, name: string, size?: Size) {
+  demo ??= await newDemo(browser);
+  const page = await open(browser, name, demo, size);
+  await hideDemoLine(page);
+  return page;
+}
+
+/** Today as `kind` says, once its list and its figures are there. */
+async function showToday(page: Page, kind: "today" | "waiting" | "nothing") {
+  await todayAs(page, kind);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    kind === "nothing" ? /^Next is/ : /^Day B/,
+  );
+  await expect(page.locator("[aria-label='In this workout']")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Last two weeks" })).toBeVisible();
+  await photosDrawn(page);
+}
+
+/** Every photo on the page loaded, or replaced by the initials. */
+async function photosDrawn(page: Page) {
+  await page.waitForLoadState("networkidle");
+  await page.waitForFunction(() =>
+    Array.from(document.images).every((i) => i.complete && i.naturalWidth > 0),
+  );
 }
 
 type WeekState = "today" | "waiting" | "upcoming" | "open" | "done";
@@ -208,7 +266,9 @@ test("today without a plan", async ({ browser }) => {
     await shot(page, name);
     if (name === "new-account-phone") {
       await page.setViewportSize({ width: 375, height: 667 });
-      await shot(page, "new-account-small-phone");
+      await shot(page, "extra-new-account-small-phone");
+      await page.setViewportSize({ width: 360, height: 640 });
+      await shot(page, "extra-new-account-360x640-phone");
     }
     await page.context().close();
   }
@@ -270,6 +330,8 @@ test("exercises", async ({ browser }) => {
 
 test("today", async ({ browser }) => {
   const states = [
+    ["today-phone", "today"],
+    ["today-desktop", "today"],
     ["today-other-day-phone", "today"],
     ["today-waiting-phone", "waiting"],
     ["today-waiting-desktop", "waiting"],
@@ -277,14 +339,8 @@ test("today", async ({ browser }) => {
     ["today-nothing-planned-desktop", "nothing"],
   ] as const;
   for (const [name, kind] of states) {
-    const page = await open(browser, name);
-    await newAccount(page);
-    await todayAs(page, kind);
-    await page.reload();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      kind === "nothing" ? /^Next is/ : /^Day B/,
-    );
-    await expect(page.locator("[aria-label='In this workout']")).toBeVisible();
+    const page = await openDemo(browser, name);
+    await showToday(page, kind);
     if (name === "today-other-day-phone") {
       await page.getByRole("button", { name: "Other day" }).click();
       await expect(page.getByRole("dialog", { name: "Other day" })).toBeVisible();
@@ -295,32 +351,265 @@ test("today", async ({ browser }) => {
   }
 });
 
-// Today with history, so there are plates, blocks and last times: the demo's own day, whatever
-// it offers. Also on the desktop, and on the phone without signal.
-test("today with history", async ({ browser }) => {
-  const page = await open(browser, "today-phone");
-  await page.goto("/sign-in");
-  await page.getByRole("button", { name: "Try the demo" }).click();
-  await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
-  await expect(page.locator("[aria-label='In this workout']")).toBeVisible();
-  await shot(page, "today-phone");
+/** Cuts the figures and the kept workouts off, as a phone without signal would. */
+async function loseSignal(page: Page) {
+  await page.route("**/api/v1/{today,progress/board*,workouts/prepare}", (r) => r.abort());
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByText("Offline, saved here")).toBeVisible({ timeout: 30_000 });
+}
 
-  for (const name of ["today-desktop", "today-offline-phone"]) {
-    const other = await open(browser, name, page.context());
-    await other.goto("/");
-    await expect(other.locator("[aria-label='In this workout']")).toBeVisible();
-    await other.waitForLoadState("networkidle");
-    if (name === "today-offline-phone") {
-      await other.route("**/api/v1/{today,progress/board*,workouts/prepare}", (r) => r.abort());
-      await other.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
-      await expect(other.getByText("Offline, saved here")).toBeVisible({ timeout: 30_000 });
-    }
-    await shot(other, name);
-    await other.context().close();
+test("today without signal", async ({ browser }) => {
+  for (const name of ["today-offline-phone", "extra-today-offline-desktop"]) {
+    const size = name.startsWith("extra") ? pictureSize("today-desktop") : undefined;
+    const page = await openDemo(browser, name, size);
+    await showToday(page, "today");
+    await loseSignal(page);
+    await shot(page, name);
+    await page.context().close();
   }
 
+  // A later day: what was kept is yesterday's, so no workout is today's.
+  const page = await openDemo(browser, "extra-choose-workout-offline-phone", PHONE);
+  await page.clock.install();
+  await page.goto("/");
+  await expect(page.locator("[aria-label='In this workout']")).toBeVisible();
+  await photosDrawn(page);
+  await page.route("**/api/v1/**", (r) => r.abort());
+  await page.clock.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await page.clock.runFor(60_000);
+  await expect(page.getByRole("heading", { name: "Choose a workout" })).toBeVisible();
+  await shot(page, "extra-choose-workout-offline-phone");
   await page.context().close();
 });
+
+const PHONE = { width: 390, height: 844 };
+
+test("today at other sizes and in other words", async ({ browser }) => {
+  const sizes = [
+    ["extra-today-360x720-phone", { width: 360, height: 720 }],
+    ["extra-today-1000", { width: 1000, height: 1400 }],
+    ["extra-today-1180-desktop", { width: 1180, height: 1175 }],
+  ] as const;
+  for (const [name, size] of sizes) {
+    const page = await openDemo(browser, name, size);
+    await showToday(page, "today");
+    await shot(page, name);
+    await page.context().close();
+  }
+
+  // The pictures' short workout names, so the desktop's head can be compared like for like.
+  const short = await openDemo(browser, "extra-today-short-names-desktop", pictureSize("today-desktop"));
+  await short.route("**/api/v1/today", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/(Day [ABC]):[^"]*/g, "$1");
+    await route.fulfill({ response, body });
+  });
+  await short.goto("/");
+  await expect(short.getByRole("heading", { level: 1, name: "Day B", exact: true })).toBeVisible();
+  await expect(short.getByRole("heading", { name: "Last two weeks" })).toBeVisible();
+  await photosDrawn(short);
+  await shot(short, "extra-today-short-names-desktop");
+  await short.context().close();
+
+  // A browser's text size at 200%, as look.spec.ts sets it.
+  let page = await openDemo(browser, "extra-today-large-text-phone", PHONE);
+  await showToday(page, "today");
+  await page.evaluate(() =>
+    document.documentElement.style.setProperty("font-size", "200%", "important"),
+  );
+  await shot(page, "extra-today-large-text-phone");
+  await page.context().close();
+
+  page = await openDemo(browser, "extra-today-ukrainian-names-phone", pictureSize("today-phone"));
+  await ukrainianNames(page);
+  await todayAs(page, "today");
+  await page.goto("/");
+  await expect(page.locator("[aria-label='In this workout']")).toContainText(/[а-яі]{4}/);
+  await expect(page.getByRole("heading", { name: "Last two weeks" })).toBeVisible();
+  await photosDrawn(page);
+  await shot(page, "extra-today-ukrainian-names-phone");
+  await page.context().close();
+});
+
+// Invented long names, as a person with a Ukrainian library would see them.
+const UKRAINIAN = [
+  "Румунська станова тяга зі штангою",
+  "Жим гантелей сидячи над головою",
+  "Тяга каната до обличчя на блоці",
+  "Розведення гантелей у сторони стоячи",
+  "Бокова планка з підніманням ноги",
+  "Веслування на тренажері",
+  "Горизонтальна тяга нижнього блока сидячи",
+  "Жим штанги лежачи на горизонтальній лаві",
+  "Присідання зі штангою на плечах",
+  "Жим ногами під кутом у тренажері",
+  "Тяга верхнього блока широким хватом",
+  "Гіперекстензія на римському стільці",
+  "Планка на передпліччях",
+  "Розтягування задньої поверхні стегна",
+  "Тяга штанги в нахилі широким хватом",
+  "Тяга гантелі однією рукою в нахилі",
+  "Розгинання рук на блоці стоячи",
+  "Сідничний місток на одній нозі",
+  "Підборіддя до грудей лежачи",
+  "Ковзання руками вздовж стіни",
+];
+
+/** Exercise names changed in what the browser gets; a name keeps its translation everywhere. */
+async function ukrainianNames(page: Page) {
+  const names = new Map<string, string>();
+  const translate = (value: unknown, key = "", owner?: Record<string, unknown>): unknown => {
+    if (Array.isArray(value)) return value.map((v) => translate(v));
+    if (value && typeof value === "object") {
+      const object = value as Record<string, unknown>;
+      return Object.fromEntries(
+        Object.entries(object).map(([k, v]) => [k, translate(v, k, object)]),
+      );
+    }
+    // An exercise's name stands beside its slug or its equipment; a workout's does not.
+    if (key !== "name" || typeof value !== "string" || !owner) return value;
+    if (!("slug" in owner) && !("equipment" in owner)) return value;
+    if (!names.has(value)) names.set(value, UKRAINIAN[names.size % UKRAINIAN.length]!);
+    return names.get(value);
+  };
+  for (const path of ["workouts/prepare", "progress/board*"]) {
+    await page.route(`**/api/v1/${path}`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: translate(await response.json()) });
+    });
+  }
+}
+
+test("today when something fails", async ({ browser }) => {
+  for (const name of ["extra-figures-failed-phone", "extra-figures-failed-desktop"]) {
+    const size = name.endsWith("desktop") ? pictureSize("today-desktop") : PHONE;
+    const page = await openDemo(browser, name, size);
+    await page.route("**/api/v1/progress/board*", (r) => r.fulfill({ status: 500 }));
+    await todayAs(page, "today");
+    await page.goto("/");
+    await expect(page.locator("[aria-label='In this workout']")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 30_000 });
+    await photosDrawn(page);
+    await shot(page, name);
+    await page.context().close();
+  }
+
+  // Start fails when this phone cannot store the new workout.
+  const page = await openDemo(browser, "extra-start-failed-phone", PHONE);
+  await showToday(page, "today");
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException("full", "QuotaExceededError");
+    };
+  });
+  await page.getByRole("button", { name: "Start workout" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: /start/i })).toBeVisible();
+  await shot(page, "extra-start-failed-phone");
+  await page.context().close();
+
+  const fresh = await open(browser, "extra-sample-failed-phone", undefined, PHONE);
+  await setUp(fresh);
+  await fresh.route("**/api/v1/plans/**", (r) =>
+    r.request().method() === "POST" ? r.fulfill({ status: 500 }) : r.continue(),
+  );
+  await fresh.getByRole("button", { name: "Use the sample plan" }).click();
+  await expect(fresh.getByRole("alert")).toBeVisible();
+  await shot(fresh, "extra-sample-failed-phone");
+  await fresh.context().close();
+});
+
+test("today with a workout going on, and an empty one", async ({ browser }) => {
+  // The server never hears of this workout, so the demo stays as it was for other shots.
+  const page = await openDemo(browser, "extra-resume-phone", PHONE);
+  await page.route("**/api/v1/sync", (r) => r.abort());
+  await showToday(page, "today");
+  await page.getByRole("button", { name: "Start workout" }).click();
+  await expect(setDone(page)).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Last two weeks" })).toBeVisible();
+  await photosDrawn(page);
+  await shot(page, "extra-resume-phone");
+  await page.context().close();
+
+  const empty = await open(browser, "extra-empty-workout-phone", undefined, PHONE);
+  await setUp(empty);
+  await activate(empty, planOf("Invented empty day", []));
+  await empty.goto("/");
+  await expect(empty.getByRole("link", { name: "Open the plan" })).toBeVisible();
+  await shot(empty, "extra-empty-workout-phone");
+  await empty.context().close();
+});
+
+/** Imports the plan, makes it the active one and returns its id. */
+async function activate(page: Page, plan: ReturnType<typeof planOf>): Promise<string> {
+  const created = await apiPost<{ id: string }>(page, "/api/v1/plans/import", { document: plan });
+  await apiPost(page, `/api/v1/plans/${created.id}/activate`, {});
+  return created.id;
+}
+
+/** Deletes the followed plan; the workouts done under it stay. */
+async function deletePlan(page: Page, planId?: string) {
+  const me = (await (await page.request.get("/api/v1/auth/me")).json()) as { csrf_token: string };
+  const id =
+    planId ??
+    ((await (await page.request.get("/api/v1/today")).json()) as { plan_id: string }).plan_id;
+  const response = await page.request.delete(`/api/v1/plans/${id}`, {
+    headers: { "X-CSRF-Token": me.csrf_token },
+  });
+  expect(response.ok()).toBe(true);
+}
+
+test("today with history and no plan", async ({ browser }) => {
+  // A demo of its own: its plan is deleted.
+  const cookies = await newDemo(browser);
+  const sizes = [
+    ["extra-choose-plan-phone", PHONE],
+    ["extra-choose-plan-desktop", pictureSize("today-desktop")],
+    ["extra-choose-plan-360x720-phone", { width: 360, height: 720 }],
+  ] as const;
+  const owner = await open(browser, "today-phone", cookies);
+  await deletePlan(owner);
+  for (const [name, size] of sizes) {
+    const page = await open(browser, name, cookies, size);
+    await hideDemoLine(page);
+    await page.goto("/");
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Choose a plan to follow" }),
+    ).toBeVisible();
+    await shot(page, name);
+    await page.context().close();
+  }
+
+  // A workout going on whose plan is gone: a third button under the plate.
+  const page = await open(browser, "extra-choose-plan-resume-360x780-phone", cookies, {
+    width: 360,
+    height: 780,
+  });
+  await hideDemoLine(page);
+  const planId = await activate(page, dayB);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start workout" }).click();
+  await expect(setDone(page)).toBeVisible();
+  await expect.poll(async () => activeSession(page)).not.toBeNull();
+  await deletePlan(page, planId);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Choose a plan to follow" }),
+  ).toBeVisible();
+  await shot(page, "extra-choose-plan-resume-360x780-phone");
+  // A lower phone, where the three buttons reach the words under the plate.
+  await page.setViewportSize({ width: 360, height: 720 });
+  await shot(page, "extra-choose-plan-resume-360x720-phone");
+  await page.context().close();
+  await owner.context().close();
+});
+
+const activeSession = async (page: Page) =>
+  ((await (await page.request.get("/api/v1/today")).json()) as { active_session_id: string | null })
+    .active_session_id;
 
 // ---- Redesign plan 2: the workout, Finish and Sounds ----------------------------------------
 
@@ -583,7 +872,9 @@ test("side by side", async ({ browser }) => {
   mkdirSync(out, { recursive: true });
   const names = readdirSync(DIR!)
     .filter((f) => f.endsWith(".png"))
-    .map((f) => f.slice(0, -4));
+    .map((f) => f.slice(0, -4))
+    // Only those with an approved picture to stand beside.
+    .filter((name) => existsSync(join(PICTURES, `${name}.jpg`)));
   for (const name of names) {
     const phone = name.endsWith("-phone");
     const { width } = pictureSize(name);
