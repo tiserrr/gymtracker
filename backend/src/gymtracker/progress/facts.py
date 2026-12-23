@@ -21,7 +21,14 @@ from pydantic import BaseModel
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from gymtracker.progress.bests import LoggedFact, Marks, SetFact, personal_bests
+from gymtracker.progress.bests import (
+    LoggedFact,
+    Marks,
+    SetFact,
+    best_after_sessions,
+    marks,
+    personal_bests,
+)
 from gymtracker.training.e1rm import epley
 from gymtracker.workouts.models import PerformedSet, WorkoutSession
 
@@ -297,6 +304,59 @@ def best_key(figures: SetFigures) -> tuple[int, Decimal, int, int, int]:
 def best_figures(sets: Iterable[SetFigures]) -> SetFigures | None:
     """The best set; the first one wins a tie."""
     return max(sets, key=best_key, default=None)
+
+
+def best_set(sets: Sequence[SetFact]) -> SetFact | None:
+    """The best set (spec §5.5); the first one wins a tie."""
+    return max(sets, key=lambda fact: best_key(figures_of(fact)), default=None)
+
+
+def estimate_of(fact: SetFact) -> Decimal | None:
+    if fact.kg is None or fact.reps is None:
+        return None
+    return epley(fact.kg, fact.reps)
+
+
+def lower_side(sets: Sequence[SetFact]) -> tuple[Decimal, SetFact] | None:
+    """A session's estimated max and the set that gave it, on the weaker side. None unless both
+    sides have one; a set without a side counts for both. A tiny weight can round to an
+    estimate of 0, which is no value: a change is divided by it."""
+    weighted = [fact for fact in sets if estimate_of(fact)]
+    left = best_set([fact for fact in weighted if fact.side != "right"])
+    right = best_set([fact for fact in weighted if fact.side != "left"])
+    if left is None or right is None:
+        return None
+    weaker = min(left, right, key=lambda fact: best_key(figures_of(fact)))
+    estimate = estimate_of(weaker)
+    assert estimate is not None
+    return estimate, weaker
+
+
+class SessionFigures(NamedTuple):
+    """What measures a lift in one session: both weights are the weaker side's (`lower_side`,
+    `Marks.best_kg`), None where one side is missing or nothing had weight and reps."""
+
+    e1rm_kg: Decimal | None
+    heaviest_kg: Decimal | None
+    best: bool  # a personal best was set, and `heaviest_kg` is the lift's best after the session
+
+
+def session_figures(lift: Sequence[LoggedFact], records: set[str]) -> dict[UUID, SessionFigures]:
+    """The figures of each session of one lift. `lift` is its whole history: the best a session
+    is compared with may lie before the period shown."""
+    bests = best_after_sessions([logged.fact for logged in lift])
+    found = {}
+    for session, best in zip(sessions_of(lift), bests, strict=True):
+        facts = [logged.fact for logged in session]
+        estimate = lower_side(facts)
+        kg = marks(facts).best_kg
+        # A one-sided record can come from one side while the weaker side is lower: that weight
+        # is not the best and is not marked.
+        record = any(fact.id in records for fact in facts)
+        found[session[0].session_id] = SessionFigures(
+            estimate[0] if estimate else None, kg, record and kg is not None and kg == best
+        )
+    return found
 
 
 def last_sets_of(lift: Sequence[LoggedFact]) -> list[LoggedFact]:

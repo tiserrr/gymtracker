@@ -89,7 +89,10 @@ function Line({ data, percent, units }: { data: Strength; percent: number; units
       <LineChart
         title={t("progress.line_title")}
         points={points}
-        format={(y) => `${Math.round(y) + 0}%`}
+        format={(y) => {
+          const n = Math.round(y);
+          return n < 0 ? `${t("progress.minus", { amount: -n })}%` : `${n + 0}%`;
+        }}
         zero
         height={wide ? 298 : undefined}
       />
@@ -160,7 +163,9 @@ function useFromTheStart(data: Strength): boolean | undefined {
   const all = data.period === "all";
   const wall = useQuery({ ...wallQuery(data.period), enabled: !all });
   if (all) return true;
-  return wall.data && wall.data.stacks.length >= data.workouts;
+  // The answer of the period before stays while the next one loads: it says nothing about this.
+  if (wall.data?.period !== data.period) return undefined;
+  return wall.data.stacks.length >= data.workouts;
 }
 
 /** Before the percent: the first and the latest best set of each lift done twice or more. */

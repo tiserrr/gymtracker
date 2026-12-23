@@ -182,8 +182,9 @@
   line-height: 1.125rem;
 }
 
+/* 276 wide: the rows' own padding hangs out to the left, so the words line up with the title. */
 .progress-columns .lift-list {
-  margin-left: -12px;
+  margin: 0 12px 0 -12px;
 }
 
 .modal__body .lift-list {
@@ -192,14 +193,17 @@
 
 /* ---- Headline and sections. */
 
+/* Where the words cannot have 14em beside the photo (large text), the photo goes under them. */
 .progress-lead {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
 }
 
 .progress-lead__words {
+  flex: 1 1 14em;
   min-width: 0;
   margin-bottom: var(--space-5);
 }
@@ -212,6 +216,11 @@
   overflow-wrap: anywhere;
   /* Even lines, so a unit does not stand alone under a long name. */
   text-wrap: balance;
+}
+
+/* "50 to 52.5 kg" moves to the next line whole; it breaks only if a line cannot hold it. */
+.progress-lead__figures {
+  display: inline-block;
 }
 
 .progress-lead__say {
@@ -244,8 +253,9 @@
   column-gap: 60px;
 }
 
+/* Two while each has 18em: with large text they stand one under the other. */
 .progress-desk .progress-cols {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
 }
 
 .progress-section {
@@ -342,14 +352,15 @@
 }
 
 .improved__name {
-  flex: 1;
+  flex: 1 1 8em;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
+/* The line gives way before the name does. */
 .improved__line {
-  flex: 0 1 auto;
-  min-width: 40px;
+  flex: 0 100 auto;
+  min-width: 0;
 }
 
 .improved__line line {
@@ -368,6 +379,7 @@
 }
 
 .improved__percent {
+  flex: none;
   min-width: 46px;
   text-align: right;
   font-weight: 500;

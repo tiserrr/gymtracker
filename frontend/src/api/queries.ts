@@ -395,7 +395,10 @@ export async function planChanged(planId: string): Promise<void> {
   ]);
 }
 
-/** Delete a plan. The server keeps the workouts logged with it, so progress is unchanged. */
+/**
+ * Delete a plan. The server keeps the workouts logged with it; which lifts are held, and so their
+ * goals and pace, depend on the followed plan.
+ */
 export async function deletePlan(planId: string): Promise<void> {
   await deleteOnServer(`/api/v1/plans/${planId}`);
   const client = getQueryClient();

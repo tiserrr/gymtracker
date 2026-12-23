@@ -81,6 +81,9 @@ function progressWithPain(): ExerciseProgress {
         session_id: "s-1",
         date: "2026-12-07",
         record: false,
+        e1rm_kg: null,
+        heaviest_kg: null,
+        best: false,
         sets: [
           {
             set_index: 0,

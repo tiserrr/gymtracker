@@ -45,6 +45,9 @@ export function liftProgress(over: Partial<Lift> = {}): Lift {
   };
 }
 
+const estimate = (kg: number, reps: number) =>
+  (Math.round((kg * (30 + reps)) / 3) / 10).toFixed(3);
+
 export interface Session {
   date: string;
   kg: number | null;
@@ -55,8 +58,18 @@ export interface Session {
   record?: boolean;
 }
 
-/** A lift's answer from one set per entry; entries of one date are one session. */
-export function liftOf(entries: Session[], over: Partial<Lift> = {}): Lift {
+type Values = Pick<Lift["sessions"][number], "e1rm_kg" | "heaviest_kg" | "best">;
+
+/**
+ * A lift's answer from one set per entry; entries of one date are one session. A session's
+ * figures are those of its heaviest set; where sides are uneven, `values` states what the server
+ * would answer for the day (the weaker side, or nothing).
+ */
+export function liftOf(
+  entries: Session[],
+  over: Partial<Lift> = {},
+  values: Record<string, Partial<Values>> = {},
+): Lift {
   const dates = [...new Set(entries.map((entry) => entry.date))];
   const kg = (value: number | null) => (value ? value.toFixed(3) : null);
   return liftProgress({
@@ -66,7 +79,7 @@ export function liftOf(entries: Session[], over: Partial<Lift> = {}): Lift {
       date: entry.date,
       side: entry.side ?? null,
       heaviest_kg: kg(entry.kg),
-      e1rm_kg: entry.kg && entry.reps ? (Math.round(entry.kg * (30 + entry.reps) / 3) / 10).toFixed(3) : null,
+      e1rm_kg: entry.kg && entry.reps ? estimate(entry.kg, entry.reps) : null,
       volume_kg: entry.kg && entry.reps ? (entry.kg * entry.reps).toFixed(3) : null,
       best_reps: entry.reps,
       best_time_s: entry.seconds ?? null,
@@ -76,10 +89,16 @@ export function liftOf(entries: Session[], over: Partial<Lift> = {}): Lift {
     })),
     sessions: dates.map((date) => {
       const sets = entries.filter((entry) => entry.date === date);
+      const record = sets.some((entry) => entry.record);
+      const top = sets.filter((entry) => entry.kg && entry.reps).sort((a, b) => b.kg! - a.kg!)[0];
       return {
         session_id: `s-${date}`,
         date,
-        record: sets.some((entry) => entry.record),
+        record,
+        e1rm_kg: top ? estimate(top.kg!, top.reps!) : null,
+        heaviest_kg: kg(top?.kg ?? null),
+        best: record && top !== undefined,
+        ...values[date],
         sets: sets.map((entry) => ({
           set_index: 0,
           side: entry.side ?? null,

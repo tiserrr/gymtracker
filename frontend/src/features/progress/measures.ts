@@ -34,15 +34,21 @@ export function valueOf(point: Point, measure: Measure, units: Units): number | 
  * otherwise reps, time or distance, whichever was logged (the exercise's own measure first).
  */
 export function measuresFor(points: Point[], exerciseMeasure: string): Measure[] {
-  const logged = (m: Measure) => points.some((p) => valueOf(p, m, "kg") !== null);
-  if (logged("heaviest")) return WEIGHTED;
+  return logged(points, "heaviest") ? WEIGHTED : plainMeasures(points, exerciseMeasure);
+}
+
+const logged = (points: Point[], measure: Measure) =>
+  points.some((point) => valueOf(point, measure, "kg") !== null);
+
+/** The measures without a weight: reps, time or distance. */
+export function plainMeasures(points: Point[], exerciseMeasure: string): Measure[] {
   const preferred: Measure[] =
     exerciseMeasure === "time" || exerciseMeasure === "intervals"
       ? ["time", "reps", "distance"]
       : exerciseMeasure === "distance"
         ? ["distance", "time", "reps"]
         : ["reps", "time", "distance"];
-  return preferred.filter(logged);
+  return preferred.filter((measure) => logged(points, measure));
 }
 
 export function unitOf(t: TFunction, measure: Measure, units: Units): string {

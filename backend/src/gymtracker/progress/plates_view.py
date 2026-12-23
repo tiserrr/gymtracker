@@ -13,15 +13,15 @@ from decimal import Decimal
 
 from pydantic import BaseModel
 
-from gymtracker.progress.bests import LoggedFact, best_after_sessions
-from gymtracker.progress.facts import logged_by_lift, sessions_of, totals_of
+from gymtracker.progress.bests import LoggedFact
+from gymtracker.progress.facts import logged_by_lift, session_figures, totals_of
 from gymtracker.progress.goals import LiftGoal
 from gymtracker.progress.held import Held
 from gymtracker.progress.log import TrainingLog
 from gymtracker.progress.periods import Period
 from gymtracker.progress.plates import ladder, lifted, milestone_goal
 from gymtracker.progress.today_board import WonPlate, finished_sessions, plates_won
-from gymtracker.progress.trend import goal_and_pace, heaviest_per_session, next_plate_of
+from gymtracker.progress.trend import goal_and_pace, next_plate_of
 
 RECENT = timedelta(days=56)  # "trained in the last 8 weeks"
 
@@ -67,7 +67,7 @@ def _closest_lift(log: TrainingLog) -> str | None:
     logged first wins a tie, as on Today. Held lifts are passed over unless all are held."""
     plates = []  # (trained lately, next plate), in the order the lifts were first logged
     for slug, history in logged_by_lift(_sets(log)).items():
-        if plate := next_plate_of(log, slug):
+        if plate := next_plate_of(log, slug, history):
             plates.append((log.today - history[-1].day <= RECENT, plate))
     plates = [found for found in plates if found[1].slug not in log.held] or plates
     lately = [plate for recent, plate in plates if recent]
@@ -105,23 +105,12 @@ def _road(
 
 def _points(log: TrainingLog, p: Period, slug: str) -> list[HeaviestPoint]:
     history = [x for x in _sets(log) if x.fact.slug == slug]
-    bests = dict(
-        zip(
-            (session[0].session_id for session in sessions_of(history)),
-            best_after_sessions([x.fact for x in history]),
-            strict=True,
-        )
-    )
-    points = []
-    for session in log.within(p):
-        record = any(x.fact.slug == slug and x.fact.id in log.records for x in session.sets)
-        # A one-sided record can come from one side while the session's weaker side is lower:
-        # that weight is not the best and is not marked.
-        points += [
-            HeaviestPoint(day=day, kg=kg, record=record and kg == bests[session.id])
-            for day, kg in heaviest_per_session([session], slug)
-        ]
-    return points
+    figures = session_figures(history, log.records)
+    return [
+        HeaviestPoint(day=session.day, kg=found.heaviest_kg, record=found.best)
+        for session in log.within(p)
+        if (found := figures.get(session.id)) and found.heaviest_kg is not None
+    ]
 
 
 def _month(day: date) -> str:

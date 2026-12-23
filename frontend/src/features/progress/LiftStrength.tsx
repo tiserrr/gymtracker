@@ -7,6 +7,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ApiErrorClass } from "../../api/client";
 import {
   type ExerciseProgress,
   exerciseProgressQuery,
@@ -27,11 +28,14 @@ import { slugWords } from "../plan/format";
 import { formatPlateWeight } from "../workout/format";
 import { bestSet } from "../workout/rewards";
 import { shortDay, shortSet } from "./format";
-import { formatterFor, type Measure, measuresFor, valueOf, WEIGHTED } from "./measures";
+import { formatterFor, type Measure, plainMeasures, valueOf, WEIGHTED } from "./measures";
 import { Answer, DataTable, Headline, Nothing, Section, ShowAll, useInPeriod } from "./parts";
 import { useLiftName, WORKSPACE } from "./ProgressFrame";
 
 const RECENT_SESSIONS = 6;
+/** A lift that is not there is not asked again; a dropped request is, as other queries do. */
+const unlessMissing = (failed: number, error: Error) =>
+  !(error instanceof ApiErrorClass && error.status === 404) && failed < 3;
 /** The order of the switch; other lifts keep the order of `measuresFor`. */
 const SWITCH: Measure[] = ["e1rm", "heaviest", "volume"];
 
@@ -44,8 +48,7 @@ function useMe() {
 export function LiftStrength({ slug, period }: { slug: string; period: PeriodKey }) {
   const { t } = useTranslation();
   const name = useLiftName(slug);
-  // A lift that is not there is not asked again and again.
-  const query = useQuery({ ...exerciseProgressQuery(slug, period), retry: false });
+  const query = useQuery({ ...exerciseProgressQuery(slug, period), retry: unlessMissing });
   const allLifts = (
     <Link to="/progress" search={{ view: "strength", period }} className={buttonClass("secondary")}>
       {t("progress.all_lifts")}
@@ -69,7 +72,7 @@ function NotTrained(props: { slug: string; name: string; period: PeriodKey; allL
   const { slug, name, period, allLifts } = props;
   const { t } = useTranslation();
   const inPeriod = useInPeriod(period);
-  const ever = useQuery({ ...exerciseProgressQuery(slug, "all"), retry: false });
+  const ever = useQuery({ ...exerciseProgressQuery(slug, "all"), retry: unlessMissing });
   return (
     <Answer query={ever}>
       {(all) =>
@@ -89,27 +92,25 @@ function NotTrained(props: { slug: string; name: string; period: PeriodKey; allL
 type SessionSets = ExerciseProgress["sessions"][number];
 
 /**
- * One value a session, the weaker side's for a one-sided lift; a total counts both sides. A
- * session in which only one side was logged has no value, except as part of a total.
+ * One value a session, where it has one. Estimated max and heaviest are the server's (the weaker
+ * side's for a one-sided lift). A total adds every set; reps, time and distance are the session's
+ * best, as records count them.
  */
 function series(data: ExerciseProgress, measure: Measure, units: Units): ChartPoint[] {
-  const found: ChartPoint[] = [];
-  let top = 0;
-  for (const session of data.sessions) {
-    const points = data.points.filter((point) => point.session_id === session.session_id);
-    const values = points.flatMap((point) => valueOf(point, measure, units) ?? []);
-    const bothSides = points.length > 1 || points.some((point) => point.side === null);
-    if (values.length === 0 || (measure !== "volume" && !bothSides)) continue;
-    const y =
-      measure === "volume"
-        ? Math.round(values.reduce((sum, value) => sum + value, 0) * 1000) / 1000
-        : Math.min(...values);
-    // A one-sided best can be set on a day whose weaker side was lighter than it.
-    const record = session.record && measure !== "volume" && (!data.unilateral || y >= top);
-    top = Math.max(top, y);
-    found.push({ x: calendarDay(session.date), y, record });
-  }
-  return found;
+  return data.sessions.flatMap((session) => {
+    const x = calendarDay(session.date);
+    if (measure === "e1rm" || measure === "heaviest") {
+      const kg = session[`${measure}_kg`];
+      return kg === null ? [] : [{ x, y: toDisplay(kg, units), record: session.best }];
+    }
+    const values = data.points
+      .filter((point) => point.session_id === session.session_id)
+      .flatMap((point) => valueOf(point, measure, units) ?? []);
+    if (values.length === 0) return [];
+    if (measure !== "volume") return [{ x, y: Math.max(...values), record: session.record }];
+    const total = values.reduce((sum, value) => sum + value, 0);
+    return [{ x, y: Math.round(total * 1000) / 1000, record: false }];
+  });
 }
 
 function Lift({ slug, name, data }: { slug: string; name: string; data: ExerciseProgress }) {
@@ -120,9 +121,12 @@ function Lift({ slug, name, data }: { slug: string; name: string; data: Exercise
   const locale = i18n.language;
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
 
-  const logged = measuresFor(data.points, data.measure);
-  const weighted = logged.includes("heaviest");
-  const measures = weighted ? SWITCH : logged;
+  // Weighted: some set had weight and reps, so it has an estimated max (not weight and time).
+  const weighted = data.points.some((point) => point.e1rm_kg !== null);
+  // A figure without a value in the period is left out; with none there is no chart.
+  const measures = (weighted ? SWITCH : plainMeasures(data.points, data.measure)).filter(
+    (value) => series(data, value, units).length > 0,
+  );
   const [chosen, setChosen] = useState<Measure | null>(null);
   const measure = chosen && measures.includes(chosen) ? chosen : measures[0];
 
@@ -131,13 +135,16 @@ function Lift({ slug, name, data }: { slug: string; name: string; data: Exercise
   const heaviest = main ? series(data, main, units) : [];
   const first = heaviest[0]?.y;
   const last = heaviest.at(-1)?.y;
-  let title = name;
+  let title: ReactNode = name;
   if (main && first !== undefined && last !== undefined) {
     const to = formatterFor(t, main, units, locale)(last);
-    title =
-      first === last
-        ? t("progress.lift_at", { name, value: to })
-        : t("progress.lift_from_to", { name, from: number.format(first), to });
+    const range =
+      first === last ? to : t("progress.lift_range", { from: number.format(first), to });
+    title = (
+      <>
+        {name}, <span className="progress-lead__figures">{range}</span>
+      </>
+    );
   }
   const sessions = t("progress.sessions", { count: data.sessions.length });
   const counted =
@@ -290,14 +297,12 @@ function Recent({ data, note }: { data: ExerciseProgress; note?: string }) {
     .slice(-RECENT_SESSIONS)
     .reverse()
     .map(({ session, result }) => {
-      const e1rm = data.points
-        .filter((point) => point.session_id === session.session_id)
-        .flatMap((point) => valueOf(point, "e1rm", units) ?? []);
+      const e1rm = session.e1rm_kg;
       const sore = session.sets.flatMap((set) => set.pain ?? []);
       return [
         shortDay(session.date, locale),
         bestSets(session),
-        ...(estimates ? [e1rm.length > 0 ? `${number.format(Math.max(...e1rm))} ${units}` : ""] : []),
+        ...(estimates ? [e1rm === null ? "" : `${number.format(toDisplay(e1rm, units))} ${units}`] : []),
         ...(pain ? [sore.length > 0 ? t("progress.pain_of", { n: Math.max(...sore) }) : ""] : []),
         session.record ? (
           <span key="best" className="progress-best">

@@ -1,5 +1,7 @@
 // The address of /progress: which view, over which period, and for which lift (spec §6). A value
 // that is not one of these falls back to the default, so any link opens something.
+import { useRouterState } from "@tanstack/react-router";
+
 import type { PeriodKey } from "../../api/progress";
 
 export const VIEWS = ["strength", "wall", "plates", "compare", "time", "records"] as const;
@@ -29,4 +31,9 @@ export function progressSearch(search: Record<string, unknown>): ProgressSearch 
     period: PERIODS.includes(period as PeriodKey) ? (period as PeriodKey) : "12w",
     ...(typeof lift === "string" && lift ? { lift } : {}),
   };
+}
+
+/** What the address asks for, with the defaults filled in. */
+export function useProgressSearch(): ProgressSearch {
+  return progressSearch(useRouterState({ select: (state) => state.location.search }));
 }

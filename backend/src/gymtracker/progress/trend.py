@@ -23,8 +23,11 @@ from gymtracker.progress.bests import LoggedFact, SetFact, best_after_sessions, 
 from gymtracker.progress.facts import (
     SetFigures,
     best_key,
+    best_set,
+    estimate_of,
     figures_of,
     logged_by_lift,
+    lower_side,
     sessions_of,
     totals_of,
 )
@@ -34,7 +37,6 @@ from gymtracker.progress.log import LoggedSession, TrainingLog
 from gymtracker.progress.periods import Period, monday
 from gymtracker.progress.plates import in_units, weight_goal
 from gymtracker.progress.queries import ExerciseSeries
-from gymtracker.training.e1rm import epley
 
 Result = Literal["first", "better", "same", "less"]
 
@@ -124,42 +126,16 @@ def _key(fact: SetFact) -> tuple[int, Decimal, int, int, int]:
     return best_key(figures_of(fact))
 
 
-def best_set(sets: Sequence[SetFact]) -> SetFact | None:
-    """The best set (spec §5.5); the first one wins a tie."""
-    return max(sets, key=_key, default=None)
-
-
 def compare(now: SetFact, before: SetFact) -> Result:
     new, old = _key(now), _key(before)
     return "better" if new > old else "less" if new < old else "same"
-
-
-def _estimate(fact: SetFact) -> Decimal | None:
-    if fact.kg is None or fact.reps is None:
-        return None
-    return epley(fact.kg, fact.reps)
-
-
-def _lower_side(sets: Sequence[SetFact]) -> tuple[Decimal, SetFact] | None:
-    """A session's estimated max and the set that gave it, on the weaker side. None unless both
-    sides have one; a set without a side counts for both. A tiny weight can round to an
-    estimate of 0, which is no value: a change is divided by it."""
-    weighted = [fact for fact in sets if _estimate(fact)]
-    left = best_set([fact for fact in weighted if fact.side != "right"])
-    right = best_set([fact for fact in weighted if fact.side != "left"])
-    if left is None or right is None:
-        return None
-    weaker = min(left, right, key=_key)
-    estimate = _estimate(weaker)
-    assert estimate is not None
-    return estimate, weaker
 
 
 def _values(sessions: _Sessions) -> list[tuple[date, Decimal, SetFact]]:
     """(day, estimated max, set) of the sessions that have one, oldest first."""
     found = []
     for session in sessions:
-        if value := _lower_side([logged.fact for logged in session]):
+        if value := lower_side([logged.fact for logged in session]):
             found.append((session[0].day, *value))
     return found
 
@@ -200,13 +176,13 @@ def main_lifts(log: TrainingLog, p: Period) -> list[str]:
     weighted = {
         slug: sessions
         for slug, sessions in lifts.items()
-        if any(_estimate(logged.fact) is not None for session in sessions for logged in session)
+        if any(estimate_of(logged.fact) is not None for session in sessions for logged in session)
     }
     return _most_sets_first(weighted)[:MAIN_LIFTS]
 
 
 def _change(first: Decimal, now: Decimal) -> Decimal:
-    """In percent. `first` is above 0 (`_lower_side`)."""
+    """In percent. `first` is above 0 (`lower_side`)."""
     return (now - first) * 100 / first
 
 
@@ -390,14 +366,18 @@ def pace(points: Sequence[tuple[date, Decimal]], goal: Decimal) -> Pace | None:
     return Pace(weeks=weeks) if weeks <= PACE_WEEKS else None
 
 
-def next_plate_of(log: TrainingLog, slug: str) -> LiftGoal | None:
+def next_plate_of(
+    log: TrainingLog, slug: str, history: Sequence[LoggedFact] | None = None
+) -> LiftGoal | None:
     """The lift's next plate, held or not, as Today works it out from the whole history. None
-    for a lift never done, without plates or without a start."""
-    history = [x.fact for session in log.sessions for x in session.sets if x.fact.slug == slug]
+    for a lift never done, without plates or without a start. A caller that has the lift's
+    `history` passes it, so the log is not searched again for each lift."""
+    if history is None:
+        history = [x for s in log.sessions for x in s.sets if x.fact.slug == slug]
     if not history:
         return None
     lift = log.lifts[slug]
-    goal = weight_goal(marks(history), lift.equipment, log.units)
+    goal = weight_goal(marks([x.fact for x in history]), lift.equipment, log.units)
     return LiftGoal.of(goal, slug, lift.name) if goal else None
 
 

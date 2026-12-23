@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.exercises.models import Exercise, ExerciseText
 from gymtracker.progress.bests import LoggedFact
-from gymtracker.progress.facts import highest_pain, sessions_of
+from gymtracker.progress.facts import highest_pain, session_figures, sessions_of
 from gymtracker.users.models import UserSettings
 from gymtracker.workouts.finish import RecordKind, set_stats
 from gymtracker.workouts.models import PerformedSet
@@ -73,6 +73,10 @@ class SessionSets(BaseModel):
     session_id: UUID
     date: date
     record: bool  # a set of this session is a personal best (`progress/bests.py`)
+    # The figures that measure the lift (`facts.SessionFigures`), so no screen works them out.
+    e1rm_kg: Decimal | None
+    heaviest_kg: Decimal | None
+    best: bool
     sets: list[SetRow]
 
 
@@ -208,6 +212,7 @@ def exercise_series(
     # rest one point per session. The sets are listed by their position in the workout.
     groups: dict[tuple[UUID, str | None], list[LoggedFact]] = {}
     sessions: list[SessionSets] = []
+    figures = session_figures(logged, personal_bests)
     for lift_session in sessions_of(logged):
         in_order = sorted(lift_session, key=lambda x: x.set_index)
         for x in in_order:
@@ -218,6 +223,7 @@ def exercise_series(
                 session_id=in_order[0].session_id,
                 date=in_order[0].day,
                 record=any(x.fact.id in personal_bests for x in in_order),
+                **figures[in_order[0].session_id]._asdict(),
                 sets=[_set_row(x) for x in in_order],
             )
         )

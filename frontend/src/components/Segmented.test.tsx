@@ -66,3 +66,18 @@ test("as a strip it scrolls sideways", () => {
   render(<Harness scroll />);
   expect(screen.getByRole("radiogroup")).toHaveClass("segments--scroll");
 });
+
+test("a strip scrolls sideways to its chosen segment", async () => {
+  const user = userEvent.setup();
+  // jsdom lays nothing out: the strip is 100 wide, each segment 50, one after another.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const at = this.parentElement?.getAttribute("role") === "radiogroup"
+      ? [...this.parentElement.children].indexOf(this)
+      : -1;
+    return (at === -1 ? { left: 0, width: 100 } : { left: at * 50, width: 50 }) as DOMRect;
+  });
+  render(<Harness scroll />);
+  await user.click(screen.getByRole("radio", { name: "st" }));
+  expect(screen.getByRole("radiogroup").scrollLeft).toBeGreaterThan(0);
+  vi.restoreAllMocks();
+});

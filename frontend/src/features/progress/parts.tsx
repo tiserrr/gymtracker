@@ -13,8 +13,9 @@ import { ChartTable, type ChartTableProps } from "../../components/charts/ChartT
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { Loading } from "../placeholders/Page";
+import { useProgressSearch } from "./search";
 
-export function Headline({ title, children, aside }: { title: string; children?: ReactNode; aside?: ReactNode }) {
+export function Headline({ title, children, aside }: { title: ReactNode; children?: ReactNode; aside?: ReactNode }) {
   return (
     <div className="progress-lead">
       <div className="progress-lead__words">
@@ -48,10 +49,11 @@ export function DataTable({ quiet = false, ...table }: ChartTableProps & { quiet
 /** A link styled as a button to the same view over all time. */
 export function ShowAll({ lift }: { lift?: string }) {
   const { t } = useTranslation();
+  const { view } = useProgressSearch();
   return (
     <Link
       to="/progress"
-      search={{ view: "strength", period: "all", lift }}
+      search={{ view, period: "all", lift }}
       className={buttonClass("secondary")}
     >
       {t("progress.show_all_time")}

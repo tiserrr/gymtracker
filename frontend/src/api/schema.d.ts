@@ -1872,11 +1872,17 @@ export interface components {
         };
         /** SessionSets */
         SessionSets: {
+            /** Best */
+            best: boolean;
             /**
              * Date
              * Format: date
              */
             date: string;
+            /** E1Rm Kg */
+            e1rm_kg: string | null;
+            /** Heaviest Kg */
+            heaviest_kg: string | null;
             /** Record */
             record: boolean;
             /**

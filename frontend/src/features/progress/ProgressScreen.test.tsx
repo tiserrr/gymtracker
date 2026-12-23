@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { ME_KEY } from "../../api/client";
 import { liftOf, figures, type Strength, strength, stubProgress } from "../../test/progressServer";
 import { fakeMe, json, renderScreen } from "../../test/render";
+import { ShowAll } from "./parts";
 import { ProgressScreen } from "./ProgressScreen";
 
 function open(url = "/progress", me: unknown = fakeMe) {
@@ -394,19 +395,104 @@ test("a timed lift shows seconds", async () => {
   expect(await headline("Bench press, 40 to 60 s")).toBeInTheDocument();
 });
 
-test("a one-sided lift draws the weaker side and lists both", async () => {
+const sided = (date: string, left: number, right: number, record = false) => [
+  { date, kg: left, reps: 10, side: "left" as const, record },
+  { date, kg: right, reps: 10, side: "right" as const },
+];
+
+const recentRows = () =>
+  within(screen.getByRole("table", { name: "Recent sessions" }))
+    .getAllByRole("row")
+    .map((row) => row.textContent);
+
+test("a one-sided lift draws the figures of the weaker side, as the server says them, and lists both", async () => {
   server({
     lift: () =>
-      liftOf([
-        { date: "2026-11-30", kg: 20, reps: 10, side: "left" },
-        { date: "2026-11-30", kg: 22, reps: 10, side: "right" },
-        { date: "2026-12-07", kg: 24, reps: 10, side: "left" },
-        { date: "2026-12-07", kg: 22, reps: 10, side: "right" },
-      ]),
+      liftOf([...sided("2026-11-30", 20, 22), ...sided("2026-12-07", 24, 22)], {}, {
+        "2026-11-30": { heaviest_kg: "20", e1rm_kg: "26.7" },
+        "2026-12-07": { heaviest_kg: "22", e1rm_kg: "29.3" },
+      }),
   });
   open("/progress?lift=bench");
   expect(await headline("Bench press, 20 to 22 kg")).toBeInTheDocument();
-  expect(screen.getByRole("table", { name: "Recent sessions" })).toHaveTextContent("Left 24 × 10Right 22 × 10");
+  expect(screen.getByRole("img")).toHaveAccessibleName(/29\.3 kg/);
+  expect(recentRows()[1]).toBe("7 DecLeft 24 × 10Right 22 × 1029.3 kgBetter");
+});
+
+test("a brass point only where the server says the lift's best was reached", async () => {
+  server({
+    lift: () =>
+      liftOf([...sided("2026-11-30", 25, 20), ...sided("2026-12-07", 20, 25, true)], {}, {
+        "2026-11-30": { heaviest_kg: "20", e1rm_kg: "26.7" },
+        "2026-12-07": { heaviest_kg: "20", e1rm_kg: "26.7", best: false },
+      }),
+  });
+  open("/progress?lift=bench");
+  await headline("Bench press, 20 kg");
+  expect(screen.getByRole("img").querySelectorAll(".record")).toHaveLength(0);
+  expect(recentRows()[1]).toMatch(/Personal best$/);
+});
+
+test("a lift trained on one side only has no estimate or heaviest, and its total", async () => {
+  const none = { heaviest_kg: null, e1rm_kg: null };
+  server({
+    lift: () =>
+      liftOf(
+        [
+          { date: "2026-11-30", kg: 20, reps: 10, side: "left" },
+          { date: "2026-12-07", kg: 22, reps: 10, side: "left" },
+        ],
+        {},
+        { "2026-11-30": none, "2026-12-07": none },
+      ),
+  });
+  open("/progress?lift=bench");
+  await headline("Bench press");
+  expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+  expect(screen.getByRole("img")).toHaveAccessibleName(/Total lifted.*220 kg/);
+  expect(recentRows()[1]).toBe("7 DecLeft 22 × 10Better");
+  expect(document.body).not.toHaveTextContent("No sessions yet");
+});
+
+test("weight without reps is measured by what was logged, not by a max it never has", async () => {
+  server({
+    lift: () =>
+      liftOf(
+        [
+          { date: "2026-10-05", kg: 10, reps: null, seconds: 40 },
+          { date: "2026-12-07", kg: 12, reps: null, seconds: 45 },
+        ],
+        { measure: "time" },
+      ),
+  });
+  open("/progress?lift=plank");
+  expect(await headline("Bench press, 40 to 45 s")).toBeInTheDocument();
+  expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+  expect(screen.getByRole("img")).toHaveAccessibleName(/Best time/);
+  expect(document.body).not.toHaveTextContent("Est. max");
+});
+
+test("a one-sided lift without weight shows the session's best, as records count it", async () => {
+  server({
+    lift: () =>
+      liftOf(
+        [
+          { date: "2026-10-05", kg: null, reps: 8, side: "left" },
+          { date: "2026-10-05", kg: null, reps: 10, side: "right" },
+          { date: "2026-12-07", kg: null, reps: 14, side: "left" },
+        ],
+        { measure: "reps" },
+      ),
+  });
+  open("/progress?lift=bench");
+  expect(await headline("Bench press, 10 to 14 reps")).toBeInTheDocument();
+});
+
+test("the figures of a range are kept together", async () => {
+  server();
+  open("/progress?lift=bench");
+  await headline("Bench press, 45 to 55 kg");
+  expect(screen.getByText("45 to 55 kg")).toHaveClass("progress-lead__figures");
 });
 
 test("a lift not trained in the period says so and offers all of them", async () => {
@@ -470,3 +556,107 @@ test("the old view stays while another period loads", async () => {
   expect(await screen.findByRole("button", { name: "Period: 4 weeks" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { level: 2, name: "19% stronger" })).toBeInTheDocument();
 });
+
+test("a period still on its way elsewhere does not say the workouts start at the first", async () => {
+  const user = userEvent.setup();
+  server({
+    strength: () => early(),
+    wall: ((period: string) => (period === "1y" ? { stacks: Array(3).fill({}) } : new Promise(() => {}))) as never,
+  });
+  open("/progress?period=1y");
+  await headline("Since your first workout");
+  await user.click(screen.getByRole("button", { name: "Period: A year" }));
+  await user.click(screen.getByRole("menuitemradio", { name: "4 weeks" }));
+  expect(await headline("Since 7 Dec")).toBeInTheDocument();
+});
+
+const failed = () => json({ error: { code: "internal" } }, 500);
+
+test("with Strength failed a chosen lift keeps the way back to all of them", async () => {
+  const user = userEvent.setup();
+  server({ strength: failed });
+  open("/progress?lift=bench");
+  await headline("Bench press, 45 to 55 kg");
+  await user.click(screen.getByRole("button", { name: "Bench press" }));
+  expect(within(screen.getByRole("dialog")).getByRole("link", { name: "All lifts" })).toBeInTheDocument();
+});
+
+test("on a computer too", async () => {
+  wide();
+  server({ strength: failed });
+  open("/progress?lift=bench");
+  await headline("Bench press, 45 to 55 kg");
+  const list = await screen.findByRole("navigation", { name: "Lifts" });
+  expect(within(list).getByRole("link", { name: "All lifts" })).toBeInTheDocument();
+});
+
+test("a change under zero is written with a real minus, also in the chart", async () => {
+  server({
+    strength: () =>
+      full({ line: { ...full().line, percent: -3, points: [{ week: "2026-12-14", percent: -3 }] } }),
+  });
+  open();
+  await headline("3% down");
+  expect(screen.getByRole("img")).toHaveAccessibleName(/\u22123%/);
+});
+
+test("Show all stays on the view it is on", async () => {
+  renderScreen(<ShowAll />, "/progress", "/progress?view=wall&period=4w");
+  expect(await screen.findByRole("link", { name: "Show all" })).toHaveAttribute(
+    "href",
+    "/progress?view=wall&period=all",
+  );
+});
+
+test("a dropped request for a lift is asked again, a missing lift is not", async () => {
+  let asked = 0;
+  server({ lift: () => (asked++ === 0 ? failed() : benchDays) });
+  open("/progress?lift=bench");
+  expect(
+    await screen.findByRole("heading", { level: 2, name: "Bench press, 45 to 55 kg" }, { timeout: 4000 }),
+  ).toBeInTheDocument();
+  expect(asked).toBe(2);
+});
+
+test("a lift that does not exist is asked for once", async () => {
+  let asked = 0;
+  server({ lift: () => (asked++, json({ error: { code: "exercise_not_found" } }, 404)) });
+  open("/progress?lift=nothing");
+  await screen.findByRole("heading", { name: "This lift was not found" });
+  expect(asked).toBe(1);
+});
+
+test("withdrawing consent takes the pain out of what was cached", async () => {
+  const consented = { ...fakeMe, health_consent: true };
+  server();
+  const { queryClient } = open("/progress?lift=bench", consented);
+  await headline("Bench press, 45 to 55 kg");
+  expect(recentRows()[0]).toContain("Pain");
+  queryClient.setQueryData(ME_KEY, fakeMe);
+  await waitFor(() => expect(recentRows()[0]).not.toContain("Pain"));
+});
+
+test("one lift's figures never stand under another's name", async () => {
+  const user = userEvent.setup();
+  wide();
+  server({ lift: (slug) => (slug === "bench" ? benchDays : (new Promise<never>(() => {}) as never)) });
+  open("/progress?lift=bench");
+  await headline("Bench press, 45 to 55 kg");
+  await user.click(screen.getByRole("link", { name: /^Squat/ }));
+  await waitFor(() => expect(screen.queryByText("45 to 55 kg")).not.toBeInTheDocument());
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+});
+
+test("a lift that cannot be reached says so under the list", async () => {
+  wide();
+  stubProgress({
+    strength: () => full(),
+    lift: () => Promise.reject(new TypeError("offline")) as never,
+  });
+  open("/progress?lift=bench");
+  expect(
+    // After the three retries of a dropped request: 1 s, 2 s and 4 s apart.
+    await screen.findByRole("heading", { name: "Could not reach GymTracker" }, { timeout: 9000 }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("navigation", { name: "Lifts" })).toBeInTheDocument();
+}, 15_000);

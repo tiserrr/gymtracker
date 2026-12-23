@@ -57,6 +57,9 @@ const pushups = progress({
       session_id: "s-2026-12-07",
       date: "2026-12-07",
       record: false,
+      e1rm_kg: null,
+      heaviest_kg: null,
+      best: false,
       sets: [
         {
           set_index: 0,
@@ -154,7 +157,7 @@ test("the set history starts with the newest five sessions", async () => {
     progress({
       measure: "reps",
       points: days.map((d) => point(d, { best_reps: 10 })),
-      sessions: days.map((date) => ({ session_id: `s-${date}`, date, record: false, sets: [] })),
+      sessions: days.map((date) => ({ session_id: `s-${date}`, date, record: false, e1rm_kg: null, heaviest_kg: null, best: false, sets: [] })),
     }),
   );
   expect(await screen.findByRole("heading", { name: "Dec 7, 2026" })).toBeInTheDocument();
@@ -183,6 +186,9 @@ test("a one-sided set keeps its own number on both sides", async () => {
           session_id: "s-1",
           date: "2026-12-07",
           record: false,
+          e1rm_kg: null,
+          heaviest_kg: null,
+          best: false,
           sets: [row(0, "left", "20.000"), row(0, "right", "20.000"), row(1, "left", "22.000")],
         },
       ],

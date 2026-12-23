@@ -3,7 +3,6 @@
 // column beside the view; below that a row opens them as a sheet. The view, the period and the
 // lift are in the address, so Back returns to what was on screen.
 import { useQuery } from "@tanstack/react-query";
-import { useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -20,18 +19,13 @@ import { Unreachable } from "../plan/Unreachable";
 import { LiftList } from "./LiftList";
 import { isOffline } from "./parts";
 import { PeriodMenu } from "./PeriodMenu";
-import { LIST_VIEWS, type ProgressSearch, progressSearch, type View, VIEWS } from "./search";
+import { LIST_VIEWS, type ProgressSearch, useProgressSearch, type View, VIEWS } from "./search";
 
 /** From this width the lifts have a column of their own (spec §2.3). */
 export const WORKSPACE = "(min-width: 1100px)";
 
 /** The list and the phone's row stand from the fourth workout on (first-weeks-1, -3). */
 const ROW_FROM = 4;
-
-/** What the address asks for, with the defaults filled in. */
-export function useProgressSearch(): ProgressSearch {
-  return progressSearch(useRouterState({ select: (state) => state.location.search }));
-}
 
 /** The lift's name as the library has it; its slug as words until then, and once it is gone. */
 export function useLiftName(slug: string): string {
@@ -61,7 +55,9 @@ export function ProgressFrame({ view, children }: { view: View; children: ReactN
     />
   );
   const period = <PeriodMenu search={search} />;
-  const lifts = listed && strength.data ? strength.data.lifts : null;
+  // With a lift chosen the list stands even without its rows: it is the way back to all of them.
+  const chosen = listed && search.lift !== undefined;
+  const lifts = listed ? (strength.data?.lifts ?? (chosen ? [] : null)) : null;
 
   if (wide) {
     return (
@@ -79,8 +75,7 @@ export function ProgressFrame({ view, children }: { view: View; children: ReactN
     );
   }
 
-  // With a lift chosen the row stands whatever the count: it is the way back to all of them.
-  const row = lifts && (strength.data!.workouts >= ROW_FROM || search.lift !== undefined);
+  const row = lifts && (chosen || strength.data!.workouts >= ROW_FROM);
   return (
     <Page title={t("nav.progress")} tools={period}>
       <div className="progress-view">

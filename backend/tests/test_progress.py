@@ -939,3 +939,30 @@ async def test_another_users_plan_and_pain_hold_nothing(
     # Ada follows her own plan: Bob's pain is not hers.
     await activate(ada, plan["id"])
     assert await held_everywhere(ada, plan) == (None, None, True)
+
+
+async def test_a_session_gives_its_figures_and_its_sets_by_position(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    session = session_payload(plan, started_at=MONDAY)
+    # The second set of the plan was done first.
+    payloads = [
+        set_payload(
+            session["id"],
+            index=index,
+            kg=kg,
+            reps=1,
+            started_at=MONDAY + timedelta(minutes=minute),
+        )
+        for index, kg, minute in [(1, "62.5", 5), (0, "60", 8)]
+    ]
+    result = await sync(http, [session], payloads)
+    assert result["rejected"] == [], result
+
+    [row] = (await progress(http, SQUAT))["sessions"]
+
+    assert [s["set_index"] for s in row["sets"]] == [0, 1]
+    assert Decimal(row["e1rm_kg"]) == Decimal(row["heaviest_kg"]) == Decimal("62.5")
+    assert row["best"] is False  # a first session beats nothing

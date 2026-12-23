@@ -14,13 +14,15 @@ from uuid import uuid4
 import pytest
 
 from gymtracker.progress.bests import LoggedFact, SetFact
-from gymtracker.progress.facts import SetFigures, records_of
+from gymtracker.progress.facts import SetFigures, best_set, records_of
 from gymtracker.progress.log import Lift, LoggedSession, TrainingLog
 from gymtracker.progress.periods import Period
+from gymtracker.progress.plates_view import plates_view
+from gymtracker.progress.queries import exercise_series
 from gymtracker.progress.trend import (
     Pace,
-    best_set,
     compare,
+    exercise_page,
     first_latest,
     goal_and_pace,
     heaviest_per_session,
@@ -33,6 +35,7 @@ from gymtracker.progress.trend import (
     strength,
     strength_view,
 )
+from gymtracker.training.e1rm import epley
 
 MON = date(2026, 11, 2)  # a Monday
 ALL = Period(None, date(2026, 12, 23))
@@ -594,3 +597,61 @@ def test_a_held_lift_has_no_goal_and_no_pace() -> None:
 
     assert goal is not None and weeks == 1
     assert goal_and_pace(held, "squat", next_plate_of(held, "squat")) == (None, None)
+
+
+# --- A lift's sessions --------------------------------------------------------------------
+
+
+def session_values(log: TrainingLog, p: Period = ALL) -> list[tuple[str, str, bool]]:
+    """(estimated max, heaviest, best) of each of the squat's sessions, as its page gives them."""
+    logged = [x for session in log.sessions for x in session.sets]
+    series = exercise_series(logged, None, log.records, p.first, p.last)
+    return [
+        (str(s.e1rm_kg), str(s.heaviest_kg), s.best)
+        for s in exercise_page(log, "squat", p, series).sessions
+    ]
+
+
+def sides(left: str, right: str, reps: int = 1) -> list[SetFact]:
+    return [done(kg=left, reps=reps, side="left"), done(kg=right, reps=reps, side="right")]
+
+
+def test_a_session_of_uneven_sides_is_worth_its_weaker_side() -> None:
+    [(e1rm, heaviest, _)] = session_values(daily(sides("24", "22", reps=10)))
+
+    assert (e1rm, heaviest) == (str(epley(Decimal(22), 10)), "22")
+
+
+def test_a_session_of_one_side_only_has_no_figures() -> None:
+    log = daily([done(kg="20", side="left")], [done(kg="25", side="left")])
+
+    assert session_values(log) == [("None", "None", False)] * 2
+
+
+def test_a_set_without_a_side_counts_for_both() -> None:
+    log = daily([done(kg="20"), *sides("22", "24")])
+
+    [(e1rm, heaviest, _)] = session_values(log)
+
+    assert (Decimal(e1rm), heaviest) == (Decimal(22), "22")
+
+
+def test_weight_without_reps_gives_no_figures() -> None:
+    log = daily([done(kg="10", reps=None, seconds=40)], [done(kg="12", reps=None, seconds=40)])
+
+    assert session_values(log) == [("None", "None", False)] * 2
+
+
+def test_a_record_marks_a_session_only_at_the_new_best() -> None:
+    # Day two takes the best from 20 to 25 with its right side, but is worth 20.
+    log = daily(sides("25", "20"), sides("20", "25"), sides("30", "30"))
+
+    assert [(kg, best) for _, kg, best in session_values(log)] == [
+        ("20", False),
+        ("20", False),
+        ("30", True),
+    ]
+    # The best before the period counts, and the plates view marks the same points.
+    period = Period(MON + timedelta(days=1), ALL.last)
+    assert [best for _, _, best in session_values(log, period)] == [False, True]
+    assert [point.record for point in plates_view(log, period, "squat").points] == [False, True]
