@@ -57,7 +57,7 @@ export function PlanEditor({ error, onDismissError }: { error: string | null; on
   const workouts = doc.workouts ?? [];
   const [tab, setTab] = useState<string | null>(workouts[0]?.id ?? null);
   const [layer, setLayer] = useState<Layer>(null);
-  const { remove, toast } = useRemoveWithUndo(change, undo);
+  const { remove, copy, toast } = useRemoveWithUndo(change, undo);
   const ids = useId();
   const workout = workouts.find((w) => w.id === tab) ?? workouts[0] ?? null;
   const total = workout ? plan.prediction.workouts[workout.id]?.total_s : undefined;
@@ -221,6 +221,7 @@ export function PlanEditor({ error, onDismissError }: { error: string | null; on
             close();
             void remove(intent, name);
           }}
+          onCopy={(intent, workout) => void copy(intent, workout)}
         />
       )}
       {layer?.kind === "library" && workout && (

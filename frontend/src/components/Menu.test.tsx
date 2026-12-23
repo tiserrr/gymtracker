@@ -122,3 +122,10 @@ test("a trigger drawn as an icon is named by the label", () => {
   render(<Menu label="More" trigger={<Icon name="chevron-down" />} items={[]} />);
   expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument();
 });
+
+test("a menu at the bottom of a panel opens above its button", async () => {
+  const user = userEvent.setup();
+  render(<Menu label="Copy to a workout" trigger="Copy to…" above items={[{ label: "Day B", onSelect: vi.fn() }]} />);
+  await user.click(screen.getByRole("button", { name: "Copy to…" }));
+  expect(screen.getByRole("menu")).toHaveClass("menu__list--above");
+});

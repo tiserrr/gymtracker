@@ -78,6 +78,8 @@ export function preparedItem(
     exercise: exerciseSummary(slug, name),
     substitutes: [],
     last: null,
+    // The server sends the plan's figures here when there is no history; tests that depend on
+    // that pass them (see the "server's plan echo" prefill test).
     suggestion: { reason: "no_history", sets: [] },
     warmups: [],
     step_kg: "2.500",

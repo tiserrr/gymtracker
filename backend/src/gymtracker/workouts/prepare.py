@@ -361,8 +361,11 @@ async def prepare_workout(
             units,
         )
         warmups: list[WarmupSet] = []
-        if p.warmup is not None:
-            # Spec §9.4: last session's heaviest working set, else the planned weight.
+        # Only a lift with weight warms up: a bodyweight one has no weight to type (spec §9.4).
+        weighted = exercise is None or exercise[0].measure == "weight_reps"
+        if p.warmup is not None and weighted:
+            # Spec §9.4: last session's heaviest working set, else the planned weight; with
+            # neither, the sets keep their reps and the user types the weight.
             heaviest = max((s.kg for s in last.sets if s.kg), default=None) if last else None
             warmups = compute_warmups(
                 p.warmup,
