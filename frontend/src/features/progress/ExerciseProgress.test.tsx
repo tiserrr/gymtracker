@@ -32,6 +32,11 @@ function progress(over: Partial<Progress>): Progress {
     points: [],
     records: { heaviest: null, e1rm: null, volume: null },
     sessions: [],
+    rep_bests: [],
+    goal: null,
+    pace_weeks: null,
+    results: [],
+    records_count: 0,
     ...over,
   };
 }

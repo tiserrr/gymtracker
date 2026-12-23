@@ -70,6 +70,11 @@ function progressWithPain(): ExerciseProgress {
       },
     ],
     records: { heaviest: null, e1rm: null, volume: null },
+    rep_bests: [],
+    goal: null,
+    pace_weeks: null,
+    results: [],
+    records_count: 0,
     sessions: [
       {
         session_id: "s-1",

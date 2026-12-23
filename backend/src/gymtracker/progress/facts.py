@@ -270,18 +270,19 @@ def figures_of(fact: SetFact) -> SetFigures:
     return SetFigures(kg=fact.kg, reps=fact.reps, seconds=fact.seconds, meters=fact.meters)
 
 
+def best_key(figures: SetFigures) -> tuple[int, Decimal, int, int, int]:
+    """The order of sets (spec §5.5): weighted ones by estimated max, above all others, which
+    go by reps, then time, then distance."""
+    if figures.kg is not None and figures.reps is not None:
+        estimate = epley(figures.kg, figures.reps)
+        if estimate is not None:
+            return 1, estimate, 0, 0, 0
+    return 0, Decimal(0), figures.reps or 0, figures.seconds or 0, figures.meters or 0
+
+
 def best_figures(sets: Iterable[SetFigures]) -> SetFigures | None:
-    """The best set (spec §5.5): the highest estimated max for weighted sets, else the most
-    reps, the longest time or the longest distance. The first one wins a tie."""
-
-    def key(figures: SetFigures) -> tuple[int, Decimal, int, int, int]:
-        if figures.kg is not None and figures.reps is not None:
-            estimate = epley(figures.kg, figures.reps)
-            if estimate is not None:
-                return 1, estimate, 0, 0, 0
-        return 0, Decimal(0), figures.reps or 0, figures.seconds or 0, figures.meters or 0
-
-    return max(sets, key=key, default=None)
+    """The best set; the first one wins a tie."""
+    return max(sets, key=best_key, default=None)
 
 
 def last_sets_of(lift: Sequence[LoggedFact]) -> list[LoggedFact]:

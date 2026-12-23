@@ -189,7 +189,7 @@ async def test_the_owner_sees_the_markers_in_their_own_listings(owner: Owner) ->
     for path, marker in [
         ("/api/v1/plans", owner.ids["plan_id"]),
         ("/api/v1/sessions", owner.ids["session_id"]),
-        ("/api/v1/progress/exercises", owner.ids["slug"]),
+        ("/api/v1/progress/strength", owner.ids["slug"]),
         ("/api/v1/auth/me", "owner@example.org"),
     ]:
         assert marker in (await owner.http.get(path)).text, path

@@ -528,11 +528,13 @@ export interface paths {
          * Exercise Progress
          * @description Every finished session of one exercise, working sets only, with personal records.
          *
-         *     `from` and `to` are calendar days in the user's time zone, both inclusive. An exercise in
-         *     the library the user never trained is 200 with no points. A slug with no library row (or
-         *     someone else's custom exercise) is 404 `exercise_not_found`, unless the user has logged sets
-         *     for it (a deleted custom exercise): then the history is served. `records` and the per-point
-         *     `records` flags are all-time and ignore `from`/`to`; a one-sided exercise is flagged per side.
+         *     `period`, or `from` and `to` (calendar days in the user's time zone, both inclusive), cut
+         *     the points, sessions, rep bests, results and records counted; giving both ways is 422
+         *     `invalid_input`. An exercise in the library the user never trained is 200 with no points. A
+         *     slug with no library row (or someone else's custom exercise) is 404 `exercise_not_found`,
+         *     unless the user has logged sets for it (a deleted custom exercise): then the history is
+         *     served. `records`, the per-point `records` flags, `goal` and `pace_weeks` are all-time; a
+         *     one-sided exercise is flagged per side.
          */
         get: operations["exercise_progress_api_v1_progress_exercises__slug__get"];
         put?: never;
@@ -555,6 +557,27 @@ export interface paths {
          * @description Workouts done against planned per week (Monday to Sunday, user's zone), oldest first.
          */
         get: operations["overview_api_v1_progress_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/progress/strength": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Strength
+         * @description The Strength view over whole weeks, this one included: the percent line, what improved
+         *     most, first against latest, and a row for every lift trained.
+         */
+        get: operations["strength_api_v1_progress_strength_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -929,11 +952,20 @@ export interface components {
         };
         /** ExerciseProgress */
         ExerciseProgress: {
+            goal: components["schemas"]["LiftGoal"] | null;
             /** Measure */
             measure: string;
+            /** Pace Weeks */
+            pace_weeks: number | null;
             /** Points */
             points: components["schemas"]["Point"][];
             records: components["schemas"]["Records"];
+            /** Records Count */
+            records_count: number;
+            /** Rep Bests */
+            rep_bests: components["schemas"]["RepBest"][];
+            /** Results */
+            results: ("first" | "better" | "same" | "less")[];
             /** Sessions */
             sessions: components["schemas"]["SessionSets"][];
             /** Unilateral */
@@ -969,6 +1001,22 @@ export interface components {
             slug: string;
             /** Source */
             source: string;
+        };
+        /** FirstLatest */
+        FirstLatest: {
+            first: components["schemas"]["SetFigures"];
+            /** Name */
+            name: string | null;
+            now: components["schemas"]["SetFigures"];
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "first" | "better" | "same" | "less";
+            /** Sessions */
+            sessions: number;
+            /** Slug */
+            slug: string;
         };
         /**
          * GroupItem
@@ -1064,6 +1112,17 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** Improved */
+        Improved: {
+            first: components["schemas"]["SetFigures"];
+            /** Name */
+            name: string | null;
+            now: components["schemas"]["SetFigures"];
+            /** Percent */
+            percent: number;
+            /** Slug */
+            slug: string;
         };
         /**
          * Increments
@@ -1184,6 +1243,16 @@ export interface components {
             slug: string | null;
             /** To Go */
             to_go: string;
+        };
+        /** LiftRow */
+        LiftRow: {
+            best: components["schemas"]["SetFigures"];
+            /** Name */
+            name: string | null;
+            /** Results */
+            results: ("first" | "better" | "same" | "less")[];
+            /** Slug */
+            slug: string;
         };
         /**
          * MarksOut
@@ -1569,6 +1638,18 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /** RepBest */
+        RepBest: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Kg */
+            kg: string;
+            /** Reps */
+            reps: number;
         };
         /**
          * RepsTarget
@@ -2094,6 +2175,29 @@ export interface components {
             /** Email */
             email: string;
         };
+        /** Strength */
+        Strength: {
+            /** First Latest */
+            first_latest: components["schemas"]["FirstLatest"][];
+            /** Improved */
+            improved: components["schemas"]["Improved"][];
+            /** Lifts */
+            lifts: components["schemas"]["LiftRow"][];
+            line: components["schemas"]["StrengthLine"];
+            /** Summary Lift */
+            summary_lift: string | null;
+        };
+        /** StrengthLine */
+        StrengthLine: {
+            /** Lifts */
+            lifts: string[];
+            /** Percent */
+            percent: number | null;
+            /** Points */
+            points: components["schemas"]["WeekPercent"][];
+            /** Sessions Missing */
+            sessions_missing: number;
+        };
         /**
          * SubstituteOut
          * @description A substitute and why it suits: the library's sentence, or the plan's own (None: none).
@@ -2323,6 +2427,16 @@ export interface components {
              * Format: date
              */
             week_start: string;
+        };
+        /** WeekPercent */
+        WeekPercent: {
+            /** Percent */
+            percent: number;
+            /**
+             * Week
+             * Format: date
+             */
+            week: string;
         };
         /** WeekWorkout */
         WeekWorkout: {
@@ -3355,6 +3469,7 @@ export interface operations {
             query?: {
                 from?: string | null;
                 to?: string | null;
+                period?: ("4w" | "12w" | "1y" | "all") | null;
             };
             header?: never;
             path: {
@@ -3402,6 +3517,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strength_api_v1_progress_strength_get: {
+        parameters: {
+            query?: {
+                period?: "4w" | "12w" | "1y" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Strength"];
                 };
             };
             /** @description Validation Error */

@@ -79,7 +79,9 @@ class SessionSets(BaseModel):
     sets: list[SetRow]
 
 
-class ExerciseProgress(BaseModel):
+class ExerciseSeries(BaseModel):
+    """What the sets of one exercise give by themselves; `trend.ExerciseProgress` adds the rest."""
+
     measure: str
     unilateral: bool
     points: list[Point]  # oldest first
@@ -243,7 +245,7 @@ async def has_own_sets(db: AsyncSession, slug: str) -> bool:
 
 async def exercise_progress(
     db: AsyncSession, slug: str, exercise: Exercise | None, first: date | None, last: date | None
-) -> ExerciseProgress:
+) -> ExerciseSeries:
     """The series of one exercise. `exercise` is None when its library row is gone (a deleted
     custom exercise): the history is still served, with measure and sides inferred from the sets.
 
@@ -279,7 +281,7 @@ async def exercise_progress(
     def in_range(day: date) -> bool:
         return (first is None or day >= first) and (last is None or day <= last)
 
-    return ExerciseProgress(
+    return ExerciseSeries(
         measure=measure,
         unilateral=unilateral,
         points=[p for p in points if in_range(p.date)],

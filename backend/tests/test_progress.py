@@ -549,3 +549,188 @@ async def test_other_users_sessions_never_counted(
     assert ada_exercise["records"]["heaviest"] is None
     assert [(w["done"], w["planned"]) for w in ada_overview["weeks"]] == [(0, 0)]
     assert ada_overview["recent_sessions"] == []
+
+
+# --- Strength and what it adds to an exercise ---------------------------------------------
+
+STRENGTH_URL = "/api/v1/progress/strength"
+NEW_NOTHING: dict[str, Any] = {
+    "rep_bests": [],
+    "goal": None,
+    "pace_weeks": None,
+    "results": [],
+    "records_count": 0,
+}
+
+
+def new_fields(body: dict[str, Any]) -> dict[str, Any]:
+    return {key: body[key] for key in NEW_NOTHING}
+
+
+async def weekly_squats(http: httpx2.AsyncClient, *weights: str) -> None:
+    """One single a week, the last one in the week of MONDAY."""
+    plan = await create_plan(http, plan_document())
+    for weeks, kg in enumerate(reversed(weights)):
+        await log_session(http, plan, MONDAY - timedelta(weeks=weeks), [(kg, 1)])
+
+
+@pytest.fixture
+def thursday(clock: FakeClock) -> None:
+    clock.current = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("period", "sessions"), [("4w", 4), ("12w", 12), ("1y", 52), ("all", 60), (None, 12)]
+)
+async def test_strength_covers_the_asked_period(
+    signed_in_client: SignedInClient, thursday: None, period: str | None, sessions: int
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    await weekly_squats(http, *["60"] * 60)
+
+    response = await http.get(STRENGTH_URL, params={"period": period} if period else {})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    [squat] = body["first_latest"]
+    assert (squat["slug"], squat["name"], squat["sessions"]) == (SQUAT, "Barbell Squat", sessions)
+    assert body["summary_lift"] == SQUAT
+    assert body["line"]["lifts"] == [SQUAT]
+    assert [row["slug"] for row in body["lifts"]] == [SQUAT]
+
+
+async def test_strength_refuses_other_periods_and_strangers(
+    signed_in_client: SignedInClient, api: httpx2.AsyncClient
+) -> None:
+    assert (await api.get(STRENGTH_URL)).status_code == 401
+    http = await signed_in_client("ada@example.org")
+
+    response = await http.get(STRENGTH_URL, params={"period": "2w"})
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_input"
+
+
+async def test_strength_of_an_empty_account(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("ada@example.org")
+
+    response = await http.get(STRENGTH_URL)
+
+    assert response.json() == {
+        "line": {"percent": None, "lifts": [], "points": [], "sessions_missing": 6},
+        "improved": [],
+        "first_latest": [],
+        "lifts": [],
+        "summary_lift": None,
+    }
+
+
+async def test_an_exercise_has_its_goal_pace_rep_bests_and_results(
+    signed_in_client: SignedInClient, thursday: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    # 70 is the start; the best is 77.5 and the next barbell plate 80, 2.5 a week away.
+    await weekly_squats(http, "70", "72.5", "75", "77.5")
+
+    body = await progress(http, SQUAT)
+
+    assert body["goal"]["slug"] == SQUAT
+    assert body["goal"]["name"] == "Barbell Squat"
+    assert Decimal(body["goal"]["next"]) == 80
+    assert Decimal(body["goal"]["to_go"]) == Decimal("2.5")
+    assert body["pace_weeks"] == 1
+    assert body["results"] == ["first", "better", "better", "better"]
+    assert body["records_count"] == 3  # the first session sets none
+    [best] = body["rep_bests"]
+    assert (best["reps"], Decimal(best["kg"]), best["day"]) == (1, Decimal("77.5"), "2026-12-07")
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"period": "4w"},
+        {"from": "2026-11-23", "to": "2026-11-30"},
+        {"from": "2026-11-30"},
+        {"to": "2026-11-23"},
+    ],
+)
+async def test_the_new_fields_follow_the_days_asked_but_goal_and_pace_do_not(
+    signed_in_client: SignedInClient, thursday: None, params: dict[str, str]
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    # Weeks of 2, 9, 16, 23, 30 November and 7 December.
+    await weekly_squats(http, "65", "67.5", "70", "72.5", "75", "77.5")
+    days = {
+        "4w": ["2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07"],
+        "2026-11-23": ["2026-11-23", "2026-11-30"],
+        "2026-11-30": ["2026-11-30", "2026-12-07"],
+        None: ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23"],
+    }[params.get("period") or params.get("from")]
+
+    body = await progress(http, SQUAT, **params)
+
+    assert [s["date"] for s in body["sessions"]] == days
+    assert body["results"] == ["better" if day != "2026-11-02" else "first" for day in days]
+    assert body["records_count"] == len([day for day in days if day != "2026-11-02"])
+    assert [r["day"] for r in body["rep_bests"]] == [days[-1]]
+    assert Decimal(body["goal"]["next"]) == 80
+    assert body["pace_weeks"] == 1
+
+
+async def test_a_period_cuts_the_points_and_all_cuts_nothing(
+    signed_in_client: SignedInClient, thursday: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    await weekly_squats(http, "60", "62.5", "65", "67.5", "70")
+
+    four = await progress(http, SQUAT, period="4w")
+    everything = await progress(http, SQUAT, period="all")
+
+    assert four["points"][0]["date"] == "2026-11-16"
+    assert everything == await progress(http, SQUAT)
+
+
+@pytest.mark.parametrize("extra", [{"from": "2026-12-01"}, {"to": "2026-12-01"}])
+async def test_a_period_and_days_together_are_refused(
+    signed_in_client: SignedInClient, extra: dict[str, str]
+) -> None:
+    http = await signed_in_client("ada@example.org")
+
+    response = await http.get(progress_url(SQUAT), params={"period": "4w", **extra})
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_input"
+
+
+async def test_an_exercise_with_no_set_that_counts_has_nothing_new(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    slug = (await http.post("/api/v1/exercises", json=CUSTOM)).json()["slug"]
+    await train(http, plan, MONDAY, slug, [{"kg": "40", "kind": "warmup"}])
+    await train(http, plan, MONDAY, ROW, [{"kg": "40"}], status="active")
+
+    assert new_fields(await progress(http, SQUAT)) == NEW_NOTHING  # never trained
+    assert new_fields(await progress(http, ROW)) == NEW_NOTHING
+    assert new_fields(await progress(http, slug)) == NEW_NOTHING
+    assert (await http.delete(f"/api/v1/exercises/{slug}")).status_code == 204
+    assert new_fields(await progress(http, slug)) == NEW_NOTHING
+    assert (await http.get(STRENGTH_URL)).json()["lifts"] == []
+
+
+async def test_a_deleted_exercise_keeps_its_new_fields(
+    signed_in_client: SignedInClient, thursday: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    slug = (await http.post("/api/v1/exercises", json=CUSTOM)).json()["slug"]
+    await train(http, plan, MONDAY, slug, [{"kg": "40", "reps": 10}])
+    assert (await http.delete(f"/api/v1/exercises/{slug}")).status_code == 204
+
+    body = await progress(http, slug)
+
+    assert body["goal"]["name"] is None
+    assert Decimal(body["goal"]["next"]) == 50  # no row: the plates of "other", every 10
+    assert body["results"] == ["first"]
+    assert [(r["reps"], r["day"]) for r in body["rep_bests"]] == [(10, "2026-12-07")]
