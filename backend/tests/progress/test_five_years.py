@@ -104,6 +104,7 @@ async def measure(http: httpx2.AsyncClient, plan_id: str) -> dict[str, tuple[int
         "strength": ("GET", "/api/v1/progress/strength", {"period": "all"}),
         "wall": ("GET", "/api/v1/progress/wall", {"period": "all"}),
         "plates": ("GET", "/api/v1/progress/plates", {"period": "all"}),
+        "compare": ("GET", "/api/v1/progress/compare", {"span": "1y"}),
         "board": ("GET", "/api/v1/progress/board", chosen),
         "prepare": ("POST", PREPARE, chosen),
     }

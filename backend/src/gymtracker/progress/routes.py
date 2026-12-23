@@ -11,7 +11,8 @@ from gymtracker.auth.deps import DbDep, NowDep
 from gymtracker.errors import ApiError
 from gymtracker.exercises.models import Exercise
 from gymtracker.plans.document import Id
-from gymtracker.progress import plates_view, queries, today_board, trend, wall
+from gymtracker.progress import compare, plates_view, queries, today_board, trend, wall
+from gymtracker.progress.compare import Comparison, Span
 from gymtracker.progress.facts import logged_by_lift
 from gymtracker.progress.log import load_log
 from gymtracker.progress.periods import Period, PeriodKey
@@ -66,6 +67,13 @@ async def plates(
         await _known_exercise(db, slug)
     log = await load_log(db, at)
     return plates_view.plates_view(log, period_of(period, log.today), slug)
+
+
+@router.get("/compare")
+async def compare_periods(db: DbDep, at: NowDep, span: Span = "month") -> Comparison:
+    """This month so far against the same days of last month, or `4w`, `12w` or `1y` against the
+    same length before: the totals of both, and the heaviest set of every lift done in both."""
+    return compare.compare_view(await load_log(db, at), span)
 
 
 @router.get("/exercises/{slug}")

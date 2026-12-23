@@ -496,6 +496,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/progress/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Periods
+         * @description This month so far against the same days of last month, or `4w`, `12w` or `1y` against the
+         *     same length before: the totals of both, and the heaviest set of every lift done in both.
+         */
+        get: operations["compare_periods_api_v1_progress_compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/progress/exercises/{slug}": {
         parameters: {
             query?: never;
@@ -759,6 +780,21 @@ export interface components {
             kg_delta_top: string | null;
             /** Reps Delta Total */
             reps_delta_total: number;
+        };
+        /** Comparison */
+        Comparison: {
+            before: components["schemas"]["Range"];
+            /** Lifts */
+            lifts: components["schemas"]["LiftChange"][];
+            now: components["schemas"]["Range"];
+            /** Ready */
+            ready: boolean;
+            /** Since */
+            since: string | null;
+            totals_before: components["schemas"]["Totals4"];
+            totals_now: components["schemas"]["Totals4"];
+            /** Went Up */
+            went_up: number;
         };
         /** DeleteAccountRequest */
         DeleteAccountRequest: {
@@ -1256,6 +1292,20 @@ export interface components {
             /** Side */
             side: string | null;
         };
+        /** LiftChange */
+        LiftChange: {
+            before: components["schemas"]["SetFigures"];
+            /** Name */
+            name: string | null;
+            now: components["schemas"]["SetFigures"];
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "first" | "better" | "same" | "less";
+            /** Slug */
+            slug: string;
+        };
         /**
          * LiftGoal
          * @description The next plate of a lift, or of the workouts done (no `slug`). In the user's unit.
@@ -1651,6 +1701,19 @@ export interface components {
             percent: number;
             /** Until Week */
             until_week: number;
+        };
+        /** Range */
+        Range: {
+            /**
+             * First
+             * Format: date
+             */
+            first: string;
+            /**
+             * Last
+             * Format: date
+             */
+            last: string;
         };
         /** Record */
         Record: {
@@ -2403,6 +2466,17 @@ export interface components {
         };
         /** Totals */
         Totals: {
+            /** Sets */
+            sets: number;
+            /** Volume Kg */
+            volume_kg: string;
+            /** Workouts */
+            workouts: number;
+        };
+        /** Totals4 */
+        Totals4: {
+            /** Personal Bests */
+            personal_bests: number;
             /** Sets */
             sets: number;
             /** Volume Kg */
@@ -3531,6 +3605,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_periods_api_v1_progress_compare_get: {
+        parameters: {
+            query?: {
+                span?: "month" | "4w" | "12w" | "1y";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comparison"];
                 };
             };
             /** @description Validation Error */
