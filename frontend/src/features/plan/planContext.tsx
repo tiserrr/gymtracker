@@ -9,14 +9,12 @@ import type { Units } from "../../lib/units";
 import type { Figures } from "./figures";
 import { type NameOf, slugWords } from "./format";
 import { addWorkout, allItems, newId, type PlanDocument } from "./ops";
-import type { UndoMode } from "./UndoConflict";
 import type { PlanIntent } from "./usePlanMutation";
 
 export interface PlanContextValue {
   plan: PlanOut;
-  change: (intent: PlanIntent) => Promise<PlanOut | null>;
-  /** Undo a revision, in the same queue as changes. */
-  undo: (revisionId: string, mode: UndoMode) => Promise<PlanOut>;
+  /** Resolves with null when it was not saved; null when there was nothing to change. */
+  change: (intent: PlanIntent) => Promise<PlanOut | null> | null;
   units: Units;
   nameOf: NameOf;
   exerciseOf: (slug: string) => ExerciseDetail | undefined;

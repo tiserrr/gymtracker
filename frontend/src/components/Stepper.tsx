@@ -13,6 +13,8 @@ const REPEAT_MS = 90;
 interface StepperProps {
   value: number | null;
   step: number;
+  /** A step goes to the next multiple of `step`: 50 m, then 1, then 50 again and not 51. */
+  grid?: boolean;
   min?: number;
   max?: number;
   /** Shown after the figure: "kg", "lb", "reps". */
@@ -47,6 +49,7 @@ function parse(typed: string): number | null | undefined {
 export function Stepper({
   value,
   step,
+  grid = false,
   min = 0,
   max = 9999,
   unit,
@@ -84,8 +87,10 @@ export function Stepper({
   /** One step; false once the value is at the end it was moving towards. */
   const nudge = (direction: 1 | -1): boolean => {
     const from = latest.current ?? min;
+    let to = from + direction * step;
+    if (grid) to = direction === 1 ? Math.floor(to / step) * step : Math.ceil(to / step) * step;
     // Rounded to the step's precision so 0.1 + 0.2 style float tails never show.
-    const next = clamp(Math.round((from + direction * step) * 1000) / 1000, min, max);
+    const next = clamp(Math.round(to * 1000) / 1000, min, max);
     if (latest.current !== null && next === latest.current) return false;
     latest.current = next;
     onChange(next);

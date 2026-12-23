@@ -68,13 +68,33 @@ export function useMoves(root: Root) {
   const { plan, change, nameOf } = usePlan();
   const [marked, setMarked] = useState<{ id: string } | null>(null);
   const [said, setSaid] = useState("");
-  const following = useRef<{ id: string; focus: string; where: string } | null>(null);
+  /** The row that keeps the focus: `on` is what has it, until the user takes it elsewhere. */
+  const following = useRef<{
+    id: string;
+    focus: string;
+    where: string;
+    on: Element | null;
+  } | null>(null);
 
   useEffect(() => {
     if (!marked) return;
     const timer = setTimeout(() => setMarked(null), MARKED_MS);
     return () => clearTimeout(timer);
   }, [marked]);
+
+  // The user goes on to the other arrow: that one has it then. Anywhere else: nothing is followed.
+  useEffect(() => {
+    const onFocus = ({ target }: FocusEvent) => {
+      const followed = following.current;
+      if (!followed || target === followed.on) return;
+      const row = rowOf(root, followed.id);
+      const arrow = target instanceof HTMLElement && row?.contains(target) && target.dataset.move;
+      if (arrow) Object.assign(followed, { focus: `[data-move="${arrow}"]`, on: target });
+      else following.current = null;
+    };
+    document.addEventListener("focusin", onFocus);
+    return () => document.removeEventListener("focusin", onFocus);
+  }, [root]);
 
   const doc = plan.document;
   // Before the screen is painted, so the focus is never seen to leave the row.
@@ -87,14 +107,10 @@ export function useMoves(root: Root) {
       return;
     }
     const at = document.activeElement;
-    const elsewhere = at !== null && at !== document.body && !row.contains(at);
-    if (elsewhere) {
-      following.current = null;
-      return;
-    }
     const target =
       row.querySelector<HTMLElement>(`${followed.focus}:not(:disabled)`) ??
       row.querySelector<HTMLElement>("[data-move]:not(:disabled)");
+    followed.on = target;
     if (target !== at) target?.focus({ preventScroll: true });
     const where = `${place.section.id} ${place.index}`;
     if (where === followed.where) return;
@@ -117,7 +133,8 @@ export function useMoves(root: Root) {
   const moveBy = (id: string, direction: -1 | 1, focus = `[data-move="${direction}"]`) => {
     const place = findItem(doc, id);
     if (!place || moveItem(doc, id, direction).length === 0) return;
-    following.current = { id, focus, where: `${place.section.id} ${place.index}` };
+    const where = `${place.section.id} ${place.index}`;
+    following.current = { id, focus, where, on: document.activeElement };
     setMarked({ id });
     void change((now) => moveItem(now, id, direction));
   };

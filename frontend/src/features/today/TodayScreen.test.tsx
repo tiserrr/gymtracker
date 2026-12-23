@@ -5,6 +5,7 @@ import { ME_KEY } from "../../api/client";
 import type { Today } from "../../api/queries";
 import { ask } from "../../offline/asks";
 import { allPrepared, cachedPrepared, cachePrepared, keepOnlyPrepared, rememberUser } from "../../offline/db";
+import { listWorkouts, loadSession } from "../../offline/queue";
 import { userDate } from "../../offline/today";
 import { setMeta } from "../../test/meta";
 import { fakeMe, json, onItsWay, renderScreen, stubFetch } from "../../test/render";
@@ -336,6 +337,107 @@ test("past midnight with signal, the new day is asked for without a touch", asyn
   } finally {
     vi.useRealTimers();
   }
+});
+
+// ---- The plan changed in another tab or on another device, a moment after this one prepared it
+
+describe("back on Today after the plan was changed elsewhere", () => {
+  const pull = exerciseItem("i-2", "face_pull", [repsSet("p3", 60)]);
+  const both = prepared(
+    [exerciseItem("i-1", "bench_press", [repsSet("p1", 90), repsSet("p2", 90)]), pull],
+    [
+      preparedItem("i-1", "bench_press", "Bench press"),
+      preparedItem("i-2", "face_pull", "Face pull"),
+    ],
+  );
+  const NEXT = "00000000-0000-4000-8000-0000000000ab";
+  const without = structuredClone(benchOnly);
+  without.session_template.plan_revision_id = NEXT;
+
+  /** Today with both exercises, prepared; `change()` removes the second one on the server. */
+  async function opened(today = wednesday) {
+    let changed = false;
+    const fetchMock = stubFetch({
+      "GET /api/v1/today": () => json(today),
+      "POST /api/v1/workouts/prepare": () => json(changed ? without : both),
+      "GET /api/v1/progress/board": noFigures,
+      [`GET /api/v1/plans/${PLAN_ID}`]: () =>
+        json(changed ? { ...planOut, revision_id: NEXT } : planOut),
+      [`GET /api/v1/sessions/${SESSION_ID}`]: () =>
+        json({ id: SESSION_ID, plan_id: PLAN_ID, workout_id: "w-b", workout_name: "Day B" }),
+    });
+    const result = renderScreen(<TodayScreen />);
+    result.queryClient.setQueryData(ME_KEY, fakeMe);
+    expect(await screen.findByText("Face pull")).toBeVisible();
+    await vi.waitFor(async () => expect(await allPrepared(null)).toHaveLength(3));
+    await waitFor(() => expect(result.queryClient.isFetching()).toBe(0));
+    const asked = (path: string) => fetchMock.mock.calls.filter(([url]) => url === path).length;
+    return { ...result, asked, change: () => void (changed = true) };
+  }
+  // It bubbles, as the browser's does: the query client listens on the window.
+  const comeBack = () =>
+    act(() => void document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+
+  test("the list, every copy kept for the gym and Start have the plan as it is now", async () => {
+    const user = userEvent.setup();
+    const { change, router } = await opened();
+    change();
+    comeBack();
+
+    await waitFor(() => expect(screen.queryByText("Face pull")).not.toBeInTheDocument());
+    expect(screen.getByText("Bench press")).toBeVisible();
+    await vi.waitFor(async () => {
+      for (const id of ["w-a", "w-b", "w-c"]) {
+        expect(await cachedPrepared(PLAN_ID, id)).toEqual(without);
+      }
+    });
+
+    await user.click(screen.getByRole("button", { name: "Start workout" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
+    const started = (await listWorkouts()).map(({ state }) => state.prepared);
+    expect(started.map((p) => p.session_template.plan_revision_id)).toEqual([NEXT]);
+  });
+
+  test("the plan is as it was: nothing is prepared again", async () => {
+    const { asked, queryClient } = await opened();
+    const [prepares, todays] = [asked("/api/v1/workouts/prepare"), asked("/api/v1/today")];
+    comeBack();
+    await waitFor(() => expect(asked("/api/v1/today")).toBe(todays + 1));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(asked("/api/v1/workouts/prepare")).toBe(prepares);
+  });
+
+  test("without signal the kept workout stays, and starts", async () => {
+    const user = userEvent.setup();
+    const { change, router, queryClient } = await opened();
+    change();
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    comeBack();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+
+    expect(screen.getByText("Face pull")).toBeVisible();
+    expect(await allPrepared(null)).toHaveLength(3);
+    await user.click(screen.getByRole("button", { name: "Start workout" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
+  });
+
+  test("a workout already started keeps what it started with", async () => {
+    const created = createWorkout({
+      owner: fakeMe.id,
+      sessionId: SESSION_ID,
+      planId: PLAN_ID,
+      prepared: both,
+    });
+    const started = reduce(created, { type: "START" }, Date.now());
+    await saveChange(null, started);
+    const { change, asked } = await opened({ ...wednesday, active_session_id: SESSION_ID });
+    const before = asked("/api/v1/workouts/prepare");
+    change();
+    comeBack();
+    await waitFor(() => expect(asked("/api/v1/workouts/prepare")).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.queryByText("Face pull")).not.toBeInTheDocument());
+    expect((await loadSession(SESSION_ID))!.prepared).toEqual(both);
+  });
 });
 
 // ---- "2 workouts this week" from the last set to the server's next answer, on screen

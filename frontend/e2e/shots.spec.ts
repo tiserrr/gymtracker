@@ -1085,6 +1085,7 @@ async function deadliftAt75(page: Page) {
 
 /** Closes a page whose answers are changed on their way: one may still be coming. */
 async function closeView(page: Page) {
+  await page.unrouteAll({ behavior: "ignoreErrors" }); // the page's own are not the context's
   await page.context().unrouteAll({ behavior: "ignoreErrors" });
   await page.context().close();
 }
@@ -1163,7 +1164,8 @@ test("the plan's week", async ({ browser }) => {
   ] as const) {
     const view = await open(browser, name, page.context(), size);
     await view.goto(`/plan/${longId}`);
-    await expect(view.getByText("Romanian Deadlift")).toBeVisible();
+    // In the week: on a computer the library has it too.
+    await expect(view.locator("[data-item-id]", { hasText: "Romanian Deadlift" })).toBeVisible();
     await photosDrawn(view);
     if (name.endsWith("phone")) {
       await view.getByRole("button", { name: "Edit" }).click();

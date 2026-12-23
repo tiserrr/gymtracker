@@ -16,7 +16,7 @@ import type { components } from "../../api/schema";
 import type { Marks } from "../../lib/bests";
 import { type Goal, milestoneGoal, weightGoal } from "../../lib/plates";
 import type { Units } from "../../lib/units";
-import { type Fold, HELD, type Plate, plannedSlugs, withStack } from "../workout/rewards";
+import { type Fold, type Plate, plannedSlugs, withStack } from "../workout/rewards";
 import type { PreparedWorkout } from "../workout/workoutMachine";
 
 type Schemas = components["schemas"];
@@ -259,11 +259,14 @@ function liftsOf(prepared: PreparedWorkout) {
   return [...others, ...planned];
 }
 
-/** The planned slugs whose weight is held (spec §5.3). */
-function heldIn(prepared: PreparedWorkout): string[] {
+/**
+ * The planned slugs held for pain (spec §5.3). Not those of a lighter week (`HELD` has both): that
+ * holds every lift, but only while it lasts, and a copy may be from one that is over.
+ */
+function heldForPain(prepared: PreparedWorkout): string[] {
   const slugs = plannedSlugs(prepared);
   return prepared.items
-    .filter((item) => HELD.has(item.suggestion.reason))
+    .filter((item) => item.suggestion.reason === "hold_pain")
     .flatMap((item) => slugs.get(item.item_id) ?? []);
 }
 
@@ -327,11 +330,9 @@ export function foldIntoBoard(
     }
   }
 
-  // Held is known for the workout shown; with none shown, a lift held in any of them is quiet.
-  const holding = shown ? [shown] : known;
-  const held = new Set(
-    holding.some((p) => p.deload_week) ? lifts.keys() : holding.flatMap(heldIn),
-  );
+  // A lift held for pain in any kept workout is quiet: the list holds lifts of all of them (spec
+  // §5.3). Whether the week is lighter only `base` says.
+  const held = new Set(base.deload_week ? lifts.keys() : known.flatMap(heldForPain));
   const today = shown ? [...plannedSlugs(shown).values()] : [];
   const folds = [...uncounted].sort((a, b) => a.fold.startedAt - b.fold.startedAt);
   const stacks = folds.reduce(

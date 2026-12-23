@@ -12,6 +12,7 @@ import { rowName } from "./format";
 import { ExerciseBody, SupersetBody } from "./ItemBody";
 import type { ItemPlace } from "./ops";
 import { usePlan } from "./planContext";
+import { SheetNotes, usePlanNotes } from "./planNotes";
 import type { ItemActions } from "./useItemActions";
 
 /** The photo beside the name in the sheet, and above the figures in the column. */
@@ -64,6 +65,7 @@ function Swap({
   if (!holder) return null;
   const substitutes = substitutesOf(
     figures.get(holderId),
+    holder.exercise,
     exerciseOf(holder.exercise),
     exerciseOf,
   );
@@ -93,6 +95,7 @@ export function ItemSheet({
 }) {
   const { t } = useTranslation();
   const { nameOf } = usePlan();
+  const { dismissError } = usePlanNotes();
   const { item, workout } = place;
   const plate = usePlateLine(place);
   const [swapping, setSwapping] = useState<string | null>(null);
@@ -121,6 +124,7 @@ export function ItemSheet({
     <Sheet
       title={workout.name}
       onClose={() => {
+        dismissError(); // read here, it must not come again on the page
         leaveField();
         onClose();
       }}
@@ -139,6 +143,8 @@ export function ItemSheet({
       ) : (
         <SupersetBody key={item.id} item={item} {...body} />
       )}
+      {/* Where the sheet was scrolled to stays as it is: the row just changed is there. */}
+      <SheetNotes keepRoom onUndone={() => heading.current?.focus({ preventScroll: true })} />
     </Sheet>
   );
 }

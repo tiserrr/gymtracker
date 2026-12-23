@@ -55,8 +55,26 @@ const NEW_REST_S = 90;
 export const DEFAULT_WARMUP_STEP = { percent: 40, reps: 10 } as const;
 export const HEAVY_WARMUP_STEP = { percent: 80, reps: 6 } as const;
 
+let given: { ids: string[]; next: number } | null = null;
+
 /** Ids are client-made uuids (36 characters; the server allows up to 64). */
-export const newId = (): string => crypto.randomUUID();
+export function newId(): string {
+  if (!given) return crypto.randomUUID();
+  return (given.ids[given.next++] ??= crypto.randomUUID());
+}
+
+/**
+ * `make`, with the ids it asks for taken from `ids` in order, and any more added there: worked out
+ * again with the same list, a change gives the same things the same ids.
+ */
+export function withIds<T>(ids: string[], make: () => T): T {
+  given = { ids, next: 0 };
+  try {
+    return make();
+  } finally {
+    given = null;
+  }
+}
 
 // ---- Finding things --------------------------------------------------------------------
 
@@ -284,17 +302,50 @@ export function pairAsSuperset(doc: PlanDocument, itemId: string, ids: SupersetI
   ];
 }
 
+/** What a superset has no place for. */
+export type LeftOut = "sets" | "warmup" | "increase" | "tempo" | "pace" | "start" | "protects" | "notes";
+
+/** What `pairAsSuperset` would leave behind of the two exercises: only what is really there. */
+export function leftOutOfPair(doc: PlanDocument, itemId: string): LeftOut[] {
+  const place = findItem(doc, itemId);
+  const partner = supersetPartner(doc, itemId);
+  if (place?.item.type !== "exercise" || !partner) return [];
+  const pair = [place.item, partner];
+  const any = (has: (item: ExerciseItem) => unknown) => pair.some((item) => !!has(item));
+  // Every round is the first set again, for both exercises with one rest and as many rounds.
+  const alike = (sets: SetPrescription[]) =>
+    new Set(sets.map(({ target, weight_kg }) => JSON.stringify([target, Number(weight_kg ?? 0)])))
+      .size === 1;
+  const rests = new Set(pair.flatMap((item) => item.sets.map((set) => set.rest_s)));
+  const found: Record<LeftOut, boolean> = {
+    sets:
+      !pair.every((item) => alike(item.sets)) ||
+      place.item.sets.length !== partner.sets.length ||
+      rests.size > 1,
+    warmup: any((item) => item.warmup?.enabled),
+    increase: any(
+      ({ progression }) => progression && (progression.kind === "none" || progression.increment_kg),
+    ),
+    tempo: any((item) => item.tempo),
+    pace: any((item) => item.seconds_per_rep),
+    start: any((item) => item.start_side),
+    protects: any((item) => item.protects?.length),
+    notes: any((item) => item.notes),
+  };
+  return (Object.keys(found) as LeftOut[]).filter((part) => found[part]);
+}
+
 /**
  * A superset or circuit as exercises of their own again, in the same place and order: one set per
  * round, with the member's target, weight, side and cues and the round's rest. `ids` are the new
- * exercises' (chosen once, see SupersetIds); a member added meanwhile gets one made from the last.
+ * exercises' (chosen once, see SupersetIds); a member added meanwhile gets a new one.
  */
 export function splitGroup(doc: PlanDocument, groupId: string, ids: string[]): PlanOp[] {
   const place = findItem(doc, groupId);
   if (place?.item.type !== "group") return [];
   const group = place.item;
   const inserts = group.members.map((member, i): InsertOp => {
-    const id = ids[i] ?? `${ids.at(-1)}-${i}`;
+    const id = ids[i] ?? newId();
     return {
       op: "insert",
       parent_id: place.section.id,
@@ -344,7 +395,9 @@ export function removeEntity(id: string): DeleteOp {
 
 /**
  * Move an item one place up (-1) or down (1) in its section; at the section's edge it goes to
- * the end / start of the neighbouring section. No ops at the workout's first or last place.
+ * the end / start of the neighbouring section. An empty section without a name is passed over: it
+ * is not on the screen, so nothing would seem to happen. No ops at the workout's first or last
+ * place.
  */
 export function moveItem(doc: PlanDocument, itemId: string, direction: -1 | 1): PlanOp[] {
   const place = findItem(doc, itemId);
@@ -353,7 +406,9 @@ export function moveItem(doc: PlanDocument, itemId: string, direction: -1 | 1): 
   const target = place.index + direction;
   if (target >= 0 && target < itemsOf(place.section).length)
     return [move(itemId, place.section.id, target)];
-  const neighbour = sections[sections.indexOf(place.section) + direction];
+  const at = sections.indexOf(place.section);
+  const beyond = direction < 0 ? sections.slice(0, at).reverse() : sections.slice(at + 1);
+  const neighbour = beyond.find((section) => section.name || itemsOf(section).length > 0);
   if (!neighbour) return [];
   return [move(itemId, neighbour.id, direction < 0 ? itemsOf(neighbour).length : 0)];
 }

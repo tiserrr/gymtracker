@@ -7,6 +7,7 @@ import {
   dropExercise,
   editTarget,
   moveItem,
+  newId,
   pairAsSuperset,
   splitGroup,
   supersetPartner,
@@ -21,6 +22,7 @@ import {
   toggleWarmup,
   update,
   updateSet,
+  withIds,
 } from "./ops";
 
 function doc(): PlanDocument {
@@ -437,7 +439,7 @@ test("made and split again: the same exercises, order, weights, sides and cues",
 test("splitting does nothing for a superset that is gone or changed its members", () => {
   expect(splitGroup(pairs(), "gone", ["n-1", "n-2"])).toEqual([]);
   expect(splitGroup(pairs(), "i-1", ["n-1", "n-2"])).toEqual([]);
-  // Another device added a member meanwhile: ids for it are made from the last one given.
+  // Another device added a member meanwhile: it gets an id of its own, used nowhere else.
   const plan = pairs();
   const group = firstItems(plan)[2]!;
   if (group.type !== "group") throw new Error("expected a group");
@@ -446,6 +448,21 @@ test("splitting does nothing for a superset that is gone or changed its members"
   expect(after.map((i) => i.type === "exercise" && i.exercise)).toEqual([
     "bench_press", "leg_curl", "face_pull", "lateral_raise", "dead_bug", "plank",
   ]);
+  const ids = after.flatMap((i) => (i.type === "exercise" ? [i.id, ...i.sets.map((s) => s.id)] : []));
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
+test("withIds gives new things the same ids each time, and more when more are asked for", () => {
+  const ids: string[] = [];
+  const first = withIds(ids, () => [newId(), newId()]);
+  expect(withIds(ids, () => [newId(), newId(), newId()]).slice(0, 2)).toEqual(first);
+  expect(new Set(ids).size).toBe(3);
+  expect(() =>
+    withIds(ids, () => {
+      throw new Error("unknown_id");
+    }),
+  ).toThrow();
+  expect(ids).not.toContain(newId()); // outside of it: always a new one
 });
 
 test("moveItem takes a superset as one row and steps over it", () => {
@@ -466,4 +483,27 @@ test("a swap changes the exercise and leaves the weight of the old one behind", 
     target: { kind: "reps", min: 12, max: 15 },
   });
   expect(swapExercise(pairs(), "gone", "push_up")).toEqual([]);
+});
+
+test("moveItem passes over a section that cannot be seen: empty and without a name", () => {
+  const plan = twoSections();
+  const sections = plan.workouts![0]!.sections!;
+  const hidden = (id: string) => ({ id, name: null, items: [] });
+  sections.splice(1, 0, hidden("s-hidden"));
+  sections.push(hidden("s-last"));
+  expect(moveItem(plan, "i-2", 1)).toEqual([move("i-2", "s-2", 0)]);
+  expect(moveItem(plan, "i-3", -1)).toEqual([move("i-3", "s-1", 2)]);
+  expect(moveItem(plan, "i-3", 1)).toEqual([]);
+  // One with a name is on the screen to move into.
+  sections.at(-1)!.name = "Finisher";
+  expect(moveItem(plan, "i-3", 1)).toEqual([move("i-3", "s-last", 0)]);
+});
+
+test("a superset has at most as many rounds as the server takes", () => {
+  const plan = pairs();
+  const lead = firstItems(plan)[0]!;
+  if (lead.type !== "exercise") throw new Error("expected an exercise");
+  lead.sets = Array.from({ length: 25 }, (_, i) => ({ ...lead.sets[0]!, id: `many-${i}` }));
+  const [insert] = pairAsSuperset(plan, "i-1", PAIR_IDS);
+  expect(insert).toMatchObject({ entity: { rounds: 20 } });
 });

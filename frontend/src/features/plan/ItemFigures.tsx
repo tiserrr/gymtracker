@@ -71,6 +71,7 @@ function StepperRow({
         size="list"
         label={stepper.label}
         step={stepper.step}
+        grid={stepper.grid}
         min={stepper.min}
         max={stepper.max}
         unit={stepper.unit}

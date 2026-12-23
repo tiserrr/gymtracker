@@ -106,10 +106,12 @@ export function plateWords(
 /** The kilograms one step adds: the lift's own, else the user's for its equipment. */
 export function stepKgOf(
   prepared: PreparedItem | undefined,
+  slug: string,
   equipment: string | undefined,
   increments: Increments | undefined,
 ): number {
-  if (prepared) return Number(prepared.step_kg);
+  const lift = about(prepared, slug);
+  if (lift) return Number(lift.step_kg);
   if (equipment === undefined || !increments) return USUAL_STEP_KG;
   return Number(incrementFor(equipment, increments));
 }
@@ -117,10 +119,12 @@ export function stepKgOf(
 /** What an exercise can be swapped for: the plan's and the library's, else the library's alone. */
 export function substitutesOf(
   prepared: PreparedItem | undefined,
+  slug: string,
   exercise: ExerciseDetail | undefined,
   exerciseOf: (slug: string) => ExerciseDetail | undefined,
 ): Substitute[] {
-  if (prepared) return prepared.substitutes;
+  const lift = about(prepared, slug);
+  if (lift) return lift.substitutes;
   return (exercise?.substitutions ?? []).map(({ slug, name, reason }) => ({
     slug,
     name,

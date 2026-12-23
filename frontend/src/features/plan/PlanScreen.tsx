@@ -13,6 +13,7 @@ import { ErrorState } from "../../components/ErrorState";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { Loading } from "../placeholders/Page";
 import { PlanProvider, useExercises, useUnits } from "./planContext";
+import { NotesProvider, useNotesOf } from "./planNotes";
 import { PhoneWeek } from "./PhoneWeek";
 import { PlanWorkspace } from "./PlanWorkspace";
 import { Unreachable } from "./Unreachable";
@@ -56,7 +57,7 @@ export function PlanScreen() {
 function Week({ planId }: { planId: string }) {
   const { t } = useTranslation();
   const plan = useQuery(planQuery(planId));
-  const { change, undo, error, dismissError } = usePlanMutation(planId);
+  const notes = useNotesOf(usePlanMutation(planId));
   const units = useUnits();
   const { nameOf, exerciseOf } = useExercises(plan.data?.document);
   const figures = useFigures(planId, plan.data?.document, plan.data?.is_active === true);
@@ -103,12 +104,10 @@ function Week({ planId }: { planId: string }) {
   }
   if (!plan.data || !ready) return <WeekLoading />;
   return (
-    <PlanProvider value={{ plan: plan.data, change, undo, units, nameOf, exerciseOf, figures }}>
-      {wide ? (
-        <PlanWorkspace error={error} onDismissError={dismissError} />
-      ) : (
-        <PhoneWeek error={error} onDismissError={dismissError} />
-      )}
+    <PlanProvider
+      value={{ plan: plan.data, change: notes.change, units, nameOf, exerciseOf, figures }}
+    >
+      <NotesProvider value={notes}>{wide ? <PlanWorkspace /> : <PhoneWeek />}</NotesProvider>
     </PlanProvider>
   );
 }

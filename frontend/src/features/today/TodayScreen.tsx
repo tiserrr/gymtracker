@@ -19,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import {
   boardQuery,
   planQuery,
+  prepareAgain,
   prepareQuery,
   type Today,
   todayQuery,
@@ -286,6 +287,14 @@ function PlannedToday({
     </div>
   );
 
+  // Under the plate, where it stays in a screen too low to float it over the page.
+  const dock = !wide && (action || start.isError) && (
+    <div key="dock" className="today__dock">
+      {start.isError && <StartFailed />}
+      {action}
+    </div>
+  );
+
   return (
     <Page
       title={title}
@@ -305,13 +314,7 @@ function PlannedToday({
         {/* In the order the eye reads: two columns row by row, or the phone's one. */}
         {large
           ? [exercises, plate, weeks, nearly, won]
-          : [plate, exercises, nearly, weeks, won]}
-        {!wide && (action || start.isError) && (
-          <div className="today__dock">
-            {start.isError && <StartFailed />}
-            {action}
-          </div>
-        )}
+          : [plate, dock, exercises, nearly, weeks, won]}
       </div>
     </Page>
   );
@@ -375,33 +378,49 @@ function ChooseWorkout({ today, planId }: { today: Today; planId: string }) {
  * Prepare the plan's workouts ahead and keep them on the device, so any of them can start at
  * the gym without signal: today's first, then the others (the next one in the rotation is
  * among them; a plan has a handful). Copies of workouts no longer in the plan are dropped.
+ *
+ * The plan is asked for whenever Today opens or the app comes back to it. If it was changed
+ * meanwhile, in another tab or on another device, what was prepared from it is asked for again:
+ * the list, Start and the copies for the gym are then of the plan as it is now.
  */
 function usePrefetchWorkouts(today: Today | undefined) {
   const queryClient = useQueryClient();
-  const planId = today?.plan_id;
+  const planId = today?.plan_id ?? null;
   const todays = today?.workouts.map((w) => w.workout_id).join(",") ?? "";
-  // A workout added to the plan or taken out of it: prepare and tidy up again.
   const all = today?.week.map((w) => w.workout_id).join(",") ?? "";
+  const plan = useQuery({ ...planQuery(planId ?? ""), enabled: planId !== null });
+  // Without signal the plan is not known now: nothing is asked for again, and nothing dropped.
+  const known = plan.isSuccess && plan.isFetchedAfterMount ? plan.data : undefined;
+
+  useEffect(() => {
+    if (planId && todays) void prefetchPrepared(planId, todays.split(","));
+  }, [planId, todays]);
+
+  // Today has other workouts than before: the plan was changed. The answer on its way will do.
   useEffect(() => {
     if (!planId) return;
+    const filter = { queryKey: planQuery(planId).queryKey, exact: true };
+    void queryClient.invalidateQueries(filter, { cancelRefetch: false });
+  }, [queryClient, planId, all]);
+
+  useEffect(() => {
+    if (known) prepareAgain(known);
+    // With every answer, not only a new plan: a workout may have been prepared before a change
+    // that this plan already had.
+  }, [known, plan.dataUpdatedAt]);
+
+  useEffect(() => {
+    if (!known) return;
     let current = true;
-    const first = todays ? todays.split(",") : [];
+    const ids = (known.document.workouts ?? []).map((w) => w.id);
     void (async () => {
-      await prefetchPrepared(planId, first);
-      const plan = await queryClient.fetchQuery(planQuery(planId)).catch(() => null);
-      // Without signal the plan is not known now, so nothing is dropped.
-      if (!plan) return;
-      const ids = (plan.document.workouts ?? []).map((w) => w.id);
-      if (current) await keepOnlyPrepared(planId, ids); // else perhaps another plan by now
-      await prefetchPrepared(
-        planId,
-        ids.filter((id) => !first.includes(id)),
-      );
+      await keepOnlyPrepared(known.id, ids);
+      if (current) await prefetchPrepared(known.id, ids); // else perhaps another plan by now
     })();
     return () => {
       current = false;
     };
-  }, [queryClient, planId, todays, all]);
+  }, [known]);
 }
 
 export function TodayScreen() {

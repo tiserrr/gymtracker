@@ -4,7 +4,15 @@
 // split a superset. Both layouts pass an axe scan.
 import { expect, type Page, test } from "@playwright/test";
 
-import { expectNoAxeViolations, followPlan, planOf, signUp } from "./helpers";
+import {
+  apiDelete,
+  apiPost,
+  createExercise,
+  expectNoAxeViolations,
+  followPlan,
+  planOf,
+  signUp,
+} from "./helpers";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -162,7 +170,7 @@ test("the week by keyboard: move, remove and undo", async ({ page }) => {
   await expect(page.getByRole("status").filter({ hasText: "Removed Cat-Cow" })).toBeVisible();
   await expect(dayOf(page, 1).locator(ROW).first()).toContainText("Bird Dog");
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByText("Put back.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Put back." })).toBeVisible();
   await expect(dayOf(page, 1).locator(ROW).first()).toContainText("Cat-Cow");
 });
 
@@ -200,7 +208,7 @@ test("copy an exercise to another workout, by menu and by Option-drag", async ({
 
   // Undo takes the copy away again.
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByText("Put back.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Put back." })).toBeVisible();
   await expect(secondDay.locator(ROW)).toHaveCount(secondCount);
 
   // Option-drag copies to where it is dropped; the original stays.
@@ -232,4 +240,50 @@ test("copy an exercise to another workout, by menu and by Option-drag", async ({
   await editor.getByRole("menuitem", { name: secondName }).click();
   await expect(page.getByRole("status").filter({ hasText: `Copied to ${secondName}` })).toBeVisible();
   await expectNoAxeViolations(page);
+});
+
+test("follow another plan: Today offers its workout", async ({ page }) => {
+  await signUp(page, "e2e-follow");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await followPlan(
+    page,
+    planOf("Invented first day", [
+      { exercise: "barbell_squat", sets: 2, reps: [6, 8], kg: "60", rest: 90 },
+    ]),
+  );
+  await apiPost(page, "/api/v1/plans/import", {
+    document: {
+      ...planOf("Invented second day", [
+        { exercise: "face_pull", sets: 2, reps: [12, 15], kg: "20", rest: 60 },
+      ]),
+      name: "Invented other plan",
+    },
+  });
+
+  await page.goto("/plans");
+  await page.getByRole("button", { name: "More for Invented other plan" }).click();
+  const followed = page.waitForResponse("**/activate"); // leaving before it would cut it off
+  await page.getByRole("menuitem", { name: "Follow this plan" }).click();
+  await followed;
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invented second day");
+});
+
+// Review Focus 2: the plan still names the exercise, by its id made readable, not by the id.
+test("an exercise deleted from the library keeps a readable name in the week", async ({ page }) => {
+  await signUp(page, "e2e-gone");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const slug = await createExercise(page, { name: "Invented hinge", equipment: "dumbbell" });
+  await followPlan(
+    page,
+    planOf("Day A", [{ exercise: slug, sets: 2, reps: [8, 8], kg: "20", rest: 60 }]),
+  );
+  await page.goto("/plan");
+  const title = page.locator(".week-row .row__title");
+  await expect(title).toHaveText(["Invented hinge"]);
+
+  await apiDelete(page, `/api/v1/exercises/${slug}`);
+  await page.reload();
+  const words = slug.replace(/[_-]+/g, " ");
+  await expect(title).toHaveText([words.charAt(0).toUpperCase() + words.slice(1)]);
 });

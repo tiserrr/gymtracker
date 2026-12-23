@@ -1,6 +1,6 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 
-import { json, stubFetch } from "../test/render";
+import { json, onItsWay, stubFetch } from "../test/render";
 import { setQueryClient } from "./client";
 import { exerciseProgressQuery, platesQuery, strengthQuery, wallQuery } from "./progress";
 import { activatePlan, createPlan, deletePlan, planChanged } from "./queries";
@@ -35,6 +35,44 @@ test.each([
   const { stale } = seeded();
   await change();
   expect(stale()).toBe(true);
+});
+
+/** The Progress screen, open: Strength over 12 weeks. */
+function openStrength() {
+  const client = new QueryClient();
+  setQueryClient(client);
+  const observer = new QueryObserver(client, strengthQuery("12w"));
+  return { close: observer.subscribe(() => {}), workouts: () => observer.getCurrentResult().data?.workouts };
+}
+
+test("a plan change refreshes an open Progress screen", async () => {
+  let workouts = 1;
+  stubFetch({ "GET /api/v1/progress/strength": () => json({ workouts }) });
+  const screen = openStrength();
+  await vi.waitFor(() => expect(screen.workouts()).toBe(1));
+
+  workouts = 2;
+  await (await planChanged("p1")).asked;
+
+  expect(screen.workouts()).toBe(2);
+  screen.close();
+});
+
+test("an old answer that comes after a plan change does not replace the new one", async () => {
+  const late = onItsWay({ workouts: 1 });
+  let asked = 0;
+  stubFetch({
+    "GET /api/v1/progress/strength": () => (++asked === 1 ? late.answer() : json({ workouts: 2 })),
+  });
+  const screen = openStrength();
+  await late.asked;
+
+  await (await planChanged("p1")).asked;
+  late.arrive();
+  await new Promise((resolve) => setTimeout(resolve));
+
+  expect(screen.workouts()).toBe(2);
+  screen.close();
 });
 
 test("each view asks for its period and lift", async () => {

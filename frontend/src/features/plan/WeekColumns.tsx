@@ -9,7 +9,7 @@
 //   Delete       remove it (with an Undo note)
 // Mouse: drag an item to another place or workout (hold Option, Alt on Windows, to copy it
 // there instead), or drag an exercise in from the library.
-import { type DragEvent, type KeyboardEvent, type RefObject } from "react";
+import { type DragEvent, type KeyboardEvent, type RefObject, useLayoutEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "../../components/Icon";
@@ -30,8 +30,8 @@ import {
   type Workout,
 } from "./ops";
 import { usePlan } from "./planContext";
-import type { ChangeWithUndo } from "./useUndoToast";
-import type { useMoves } from "./weekFocus";
+import { usePlanNotes } from "./planNotes";
+import { rowOf, type useMoves } from "./weekFocus";
 
 const ITEM_DRAG = "application/x-gymtracker-item";
 
@@ -47,13 +47,22 @@ interface WeekColumnsProps {
   onRemove: (itemId: string) => void;
   onSettings: (workoutId: string) => void;
   onAddTo: (workoutId: string) => void;
-  /** For an item dropped with Option held: a copy with an Undo note. */
-  withUndo: ChangeWithUndo;
 }
 
 /** Item ids of a workout, top to bottom, across its sections. */
 function columnIds(workout: Workout): string[] {
   return sectionsOf(workout).flatMap((s) => itemsOf(s).map((i) => i.id));
+}
+
+/**
+ * Bring a day into view whole: the selected row's arrows are at its end. Only the days scroll, the
+ * page stays where it is.
+ */
+function showDay(days: HTMLElement, day: Element): void {
+  const view = days.getBoundingClientRect();
+  const at = day.getBoundingClientRect();
+  if (at.right > view.right) days.scrollLeft += at.right - view.right;
+  else if (at.left < view.left) days.scrollLeft -= view.left - at.left;
 }
 
 const dragKinds = (event: DragEvent) => [...event.dataTransfer.types];
@@ -68,10 +77,10 @@ export function WeekColumns({
   onRemove,
   onSettings,
   onAddTo,
-  withUndo,
 }: WeekColumnsProps) {
   const { t, i18n } = useTranslation();
   const { plan, change, nameOf, units, figures } = usePlan();
+  const { withUndo } = usePlanNotes();
   const doc = plan.document;
   const workouts = doc.workouts ?? [];
 
@@ -79,6 +88,11 @@ export function WeekColumns({
     (selectedItemId && findItem(doc, selectedItemId) ? selectedItemId : null) ??
     workouts.map(columnIds).find((ids) => ids.length > 0)?.[0] ??
     null;
+
+  useLayoutEffect(() => {
+    const day = selectedItemId && rowOf(root, selectedItemId)?.closest(".week-column");
+    if (root.current && day) showDay(root.current, day);
+  }, [root, selectedItemId]);
 
   const onKeyDown = (event: KeyboardEvent, itemId: string, column: number) => {
     const ids = columnIds(workouts[column]!);
@@ -147,7 +161,7 @@ export function WeekColumns({
     if (event.altKey) {
       const copyId = newId();
       const name = workouts.find((w) => w.id === workoutId)?.name ?? "";
-      void withUndo(
+      withUndo(
         (now) => copyItem(now, itemId, { workoutId, sectionId, index }, copyId),
         t("plan.copied", { workout: name }),
         itemId,

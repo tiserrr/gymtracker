@@ -1,6 +1,6 @@
 // Query and mutation definitions shared by screens. Server state lives in TanStack Query;
 // `Me` (who is signed in, their settings and CSRF token) is cached under ME_KEY.
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 
 import { clearOfflineData, rememberedUser, rememberUser } from "../offline/db";
 import { dropAllHealthData, inTurn, startDelete, type Unsynced, unsynced } from "../offline/queue";
@@ -259,6 +259,21 @@ export const prepareQuery = (planId: string, workoutId: string) =>
     staleTime: 60_000,
   });
 
+/**
+ * `plan` as the server has it now. What is in memory was prepared from another revision of it if
+ * the plan was changed in another tab or on another device: that counts as old from here on,
+ * however new it is, and is asked for again where it is on the screen.
+ */
+export function prepareAgain(plan: PlanOut): void {
+  void getQueryClient().invalidateQueries({
+    queryKey: ["prepare", plan.id],
+    predicate: ({ state }) => {
+      const answer = state.data as PreparedWorkout | undefined;
+      return !!answer && answer.session_template.plan_revision_id !== plan.revision_id;
+    },
+  });
+}
+
 /** Where setting up the sample plan stands, for one signed-in user. */
 interface Sample {
   user: string | undefined;
@@ -374,25 +389,28 @@ export async function createPlan(document: PlanDocumentIn): Promise<PlanOut> {
 
 export async function activatePlan(planId: string): Promise<PlanOut> {
   const plan = await api<PlanOut>(`/api/v1/plans/${planId}/activate`, { method: "POST" });
-  await planChanged(planId);
+  const { asked } = await planChanged(planId);
+  await asked;
   return plan;
 }
 
 /**
  * A plan was changed, or is the followed one now: what was worked out from it is asked for again
- * where it is on the screen, and when it is next shown elsewhere. An answer still on its way to a
- * screen that has gone is from before the change, so it is dropped: arriving late, it would count
- * as new.
+ * where it is on the screen, and when it is next shown elsewhere. An answer still on its way is
+ * from before the change, so it is dropped: arriving late, it would count as new. Resolves once
+ * nothing old counts as new any more; `asked` once the new answers are there.
  */
-export async function planChanged(planId: string): Promise<void> {
+export async function planChanged(planId: string): Promise<{ asked: Promise<unknown> }> {
   const client = getQueryClient();
-  // Progress too (Today's figures are under it): the plan says which lifts are held.
-  const workedOut = [["prepare", planId], PROGRESS_KEY, todayQuery.queryKey];
-  for (const queryKey of workedOut) void client.cancelQueries({ queryKey, type: "inactive" });
-  await Promise.all([
-    ...workedOut.map((queryKey) => client.invalidateQueries({ queryKey })),
-    client.invalidateQueries({ queryKey: plansQuery.queryKey, exact: true }),
-  ]);
+  const workedOut: { queryKey: QueryKey; exact?: boolean }[] = [
+    { queryKey: ["prepare", planId] },
+    // All of Progress, with Today's figures under it: the plan says which lifts are held.
+    { queryKey: PROGRESS_KEY },
+    { queryKey: todayQuery.queryKey },
+    { queryKey: plansQuery.queryKey, exact: true },
+  ];
+  await Promise.all(workedOut.map((filter) => client.cancelQueries(filter)));
+  return { asked: Promise.all(workedOut.map((filter) => client.invalidateQueries(filter))) };
 }
 
 /**
@@ -416,23 +434,16 @@ export function revisionConflicts(planId: string, revisionId: string): Promise<s
   return api<string[]>(`/api/v1/plans/${planId}/revisions/${revisionId}/conflicts`);
 }
 
-/**
- * Undo one revision (recorded as a new one). Refreshes the plan and its history; the caller says
- * `planChanged` once nothing more is waiting to be sent.
- */
-export async function undoRevision(
+/** Undo one revision (recorded as a new one). For the plan's queue, which shows the answer. */
+export function undoRevision(
   planId: string,
   revisionId: string,
   mode: "only_this" | "restore_before",
 ): Promise<PlanOut> {
-  const plan = await api<PlanOut>(`/api/v1/plans/${planId}/revisions/${revisionId}/undo`, {
+  return api<PlanOut>(`/api/v1/plans/${planId}/revisions/${revisionId}/undo`, {
     method: "POST",
     json: { mode },
   });
-  const client = getQueryClient();
-  client.setQueryData(planQuery(planId).queryKey, plan);
-  await client.invalidateQueries({ queryKey: revisionsQuery(planId).queryKey });
-  return plan;
 }
 
 // ---- Exercise library and progress screens
