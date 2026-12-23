@@ -1,7 +1,7 @@
 // Editing one plan item (spec §9.2, mockup "Plan editor"): the quick controls at the top (sets,
 // most reps, rest, warm-up), then every set, the progression rule, seconds per rep, cues and
 // what it protects. On the phone it opens over the editor; on desktop the Inspector shows the
-// same parts.
+// same parts, "Copy to…" included.
 //
 // Every change is an intent on the plan as it is at that moment (`(doc) => ops`), so a change
 // can be applied again to a fresher plan after a 409 (see usePlanMutation).
@@ -10,10 +10,12 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
+import { Menu } from "../../components/Menu";
 import { fromDisplay, toDisplay } from "../../lib/units";
 import { formatRest, itemName, minutes, weightInput } from "./format";
 import {
   addSet,
+  copyItem,
   editTarget,
   type ExerciseItem,
   findItem,
@@ -29,6 +31,7 @@ import {
   MIN_GROUP_MEMBERS,
   mostReps,
   moveItem,
+  newId,
   type PlanDocument,
   type PlanItem,
   type PlanOp,
@@ -362,15 +365,45 @@ export function GroupFields({ item }: { item: GroupItem }) {
 }
 
 /** The phone's item editor: the whole item over the plan editor, "Done" to go back. */
+/** Copy with an Undo note (see UndoToast): the intent, and the workout copied to. */
+export type CopyHandler = (intent: PlanIntent, workout: string) => void;
+
+/**
+ * "Copy to…": the plan's workouts; choosing one puts a copy of the item, with everything set on
+ * it, at that workout's end. Its own workout is listed too, for a second copy there.
+ */
+export function CopyToMenu({ itemId, name, onCopy }: { itemId: string; name: string; onCopy: CopyHandler }) {
+  const { t } = useTranslation();
+  const { plan } = usePlan();
+  const workouts = plan.document.workouts ?? [];
+  return (
+    <Menu
+      label={t("plan.copy_to_label", { name })}
+      trigger={t("plan.copy_to")}
+      above
+      items={workouts.map((workout) => ({
+        label: workout.name,
+        onSelect: () => {
+          // Chosen once, so a retry after a 409 makes the same copy rather than a second one.
+          const copyId = newId();
+          onCopy((doc) => copyItem(doc, itemId, { workoutId: workout.id }, copyId), workout.name);
+        },
+      }))}
+    />
+  );
+}
+
 export function ItemEditor({
   itemId,
   onClose,
   onRemove,
+  onCopy,
 }: {
   itemId: string;
   onClose: () => void;
   /** Remove with an Undo note (see UndoToast). */
   onRemove: (intent: PlanIntent, name: string) => void;
+  onCopy: CopyHandler;
 }) {
   const { t } = useTranslation();
   const { plan, change, nameOf } = usePlan();
@@ -397,6 +430,7 @@ export function ItemEditor({
       <div className="item-editor__actions">
         <Button onClick={() => void change((doc) => moveItem(doc, itemId, -1))}>{t("plan.move_up")}</Button>
         <Button onClick={() => void change((doc) => moveItem(doc, itemId, 1))}>{t("plan.move_down")}</Button>
+        <CopyToMenu itemId={itemId} name={itemName(t, item, nameOf)} onCopy={onCopy} />
         <Button onClick={() => onRemove(() => [removeEntity(itemId)], itemName(t, item, nameOf))}>
           {t("plan.remove")}
         </Button>

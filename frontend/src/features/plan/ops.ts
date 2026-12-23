@@ -153,15 +153,68 @@ export function addExerciseToWorkout(
   slug: string,
   itemId: string,
 ): PlanOp[] {
+  return atWorkoutEnd(doc, workoutId, itemId, (sectionId, index) =>
+    addExercise(sectionId, slug, index, itemId),
+  );
+}
+
+/**
+ * `insert` at the end of a workout's last section; a workout with no sections gets an unnamed
+ * one first (its id made from `itemId`, so a retry makes the same one). No ops if it is gone.
+ */
+function atWorkoutEnd(
+  doc: PlanDocument,
+  workoutId: string,
+  itemId: string,
+  insert: (sectionId: string, index: number) => InsertOp,
+): PlanOp[] {
   const workout = (doc.workouts ?? []).find((w) => w.id === workoutId);
   if (!workout) return [];
   const section = sectionsOf(workout).at(-1);
-  if (section) return [addExercise(section.id, slug, itemsOf(section).length, itemId)];
+  if (section) return [insert(section.id, itemsOf(section).length)];
   const sectionId = `${itemId}-s`;
   return [
     { op: "insert", parent_id: workoutId, index: 0, entity: { id: sectionId, name: null, items: [] } },
-    addExercise(sectionId, slug, 0, itemId),
+    insert(sectionId, 0),
   ];
+}
+
+/** Where a copy goes: the end of a workout, or a place in one of its sections (a drop). */
+export interface CopyTarget {
+  workoutId: string;
+  sectionId?: string;
+  index?: number;
+}
+
+/**
+ * A copy of an item (an exercise, or a superset or circuit) with everything set on it: sets,
+ * reps, weights, rest, sides, warm-up, increase rule and cues. Every id is new; `copyId` is the
+ * item's, chosen by the caller like `addExerciseToWorkout`'s. Substitutions belong to the plan,
+ * by exercise, so the copy has them already. No ops if the item or the workout is gone; a place
+ * in a section that has gone falls back to the workout's end, as for a dropped exercise.
+ */
+export function copyItem(
+  doc: PlanDocument,
+  itemId: string,
+  to: CopyTarget,
+  copyId: string,
+): PlanOp[] {
+  const original = findItem(doc, itemId)?.item;
+  if (!original) return [];
+  const copy = structuredClone(original);
+  copy.id = copyId;
+  if (copy.type === "exercise") for (const set of copy.sets) set.id = newId();
+  else for (const member of copy.members) member.id = newId();
+  const insert = (sectionId: string, index: number): InsertOp => ({
+    op: "insert",
+    parent_id: sectionId,
+    index,
+    entity: copy,
+  });
+  const workout = (doc.workouts ?? []).find((w) => w.id === to.workoutId);
+  const section = workout && sectionsOf(workout).find((s) => s.id === to.sectionId);
+  if (section) return [insert(section.id, Math.min(to.index ?? Infinity, itemsOf(section).length))];
+  return atWorkoutEnd(doc, to.workoutId, copyId, insert);
 }
 
 /** A superset or circuit of the given exercises, each doing `target` once per round. */
