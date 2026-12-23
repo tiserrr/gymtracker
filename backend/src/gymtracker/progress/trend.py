@@ -4,7 +4,7 @@ Pure functions of the training log, a period and a lift: nothing here reads the 
 clock. Weights are kilograms; only the plate goal and the pace are in the user's unit, so that
 they equal Today.
 
-Two kinds of figure (ruling G7). Numbers that measure a lift (estimated max, heaviest) take the
+Two kinds of figure. Numbers that measure a lift (estimated max, heaviest) take the
 weaker side of a one-sided lift, as plates do. "Better, same or less" and the best set shown for
 it take the best set of the whole session, as Finish does.
 """
@@ -292,7 +292,7 @@ def first_latest(log: TrainingLog, p: Period) -> list[FirstLatest]:
 
 def _results(sessions: _Sessions, wanted: set[UUID]) -> list[Result]:
     """Each wanted session against the one before it. `sessions` is the lift's whole history,
-    so only its very first session is "first" (ruling G10)."""
+    so only its very first session is "first"."""
     found: list[Result] = []
     before: SetFact | None = None
     for session in sessions:
@@ -356,7 +356,7 @@ def rep_bests(log: TrainingLog, slug: str, p: Period) -> list[RepBest]:
 def pace(points: Sequence[tuple[date, Decimal]], goal: Decimal) -> Pace | None:
     """Weeks to `goal` at the slope of the last eight (day, heaviest) points, oldest first: a
     least-squares line, at least four points on two days. None when level, falling or over a
-    year. The gap is from the best of those same points (ruling G12)."""
+    year. The gap is from the best of those same points."""
     recent = points[-PACE_SESSIONS:]
     if len(recent) < PACE_AT_LEAST or len({day for day, _ in recent}) < 2:
         return None
