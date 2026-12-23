@@ -474,7 +474,7 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
         </div>
         <SaveChanges state={state} />
         {unsaved && (
-          <p className="finish__line" role="alert">
+          <p className="finish__line finish__unsaved" role="alert">
             {t("sync.unsaved")}
           </p>
         )}

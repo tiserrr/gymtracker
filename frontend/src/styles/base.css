@@ -247,6 +247,17 @@ select {
   gap: 10px;
 }
 
+/* Long labels: side by side while each fits on one line, else one under the other. */
+.workout__actions--wrap {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.workout__actions--wrap .button {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
 /* ---- Plan editor, phone (mockup phone-key-screens.html, "Plan editor"): workouts as tabs, the
    workout and its minutes in the field, sections and items on the sheet. */
 

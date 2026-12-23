@@ -9,6 +9,10 @@ test.each([
   ["Жим лежачи", "ЖЛ"],
   ["Band pull-apart", "BP"],
   ["Barbell bench press - medium grip", "BB"],
+  // A bracket or a mark is not an initial.
+  ["Hyperextensions (Back Extensions)", "HB"],
+  ["Curl & press", "CP"],
+  ["3/4 sit-up", "3S"],
 ])("initials(%j) is %j", (name, expected) => {
   expect(initials(name)).toBe(expected);
 });

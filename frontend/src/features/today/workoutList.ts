@@ -9,6 +9,7 @@ import type { Units } from "../../lib/units";
 import { joinNames, lastFigures } from "../workout/format";
 import { bestSet } from "../workout/rewards";
 import { createWorkout, type PreparedWorkout, type SetValues } from "../workout/workoutMachine";
+import { listNames } from "./weekLine";
 
 export interface WorkoutRow {
   key: string;
@@ -168,5 +169,5 @@ export function shortLine(t: TFunction, prepared: PreparedWorkout): string {
     .flatMap(exercisesOf)
     .filter((exercise) => !find(exercise).mobility);
   const names = (main.length > 0 ? main : all).slice(0, 3).map((exercise) => find(exercise).name);
-  return cut(joinNames(t, names));
+  return names.length > 0 ? cut(listNames(t, names)) : "";
 }

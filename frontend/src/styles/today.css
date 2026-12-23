@@ -244,8 +244,9 @@
   width: 5.75rem;
 }
 
-/* A failed Start: beside the button, readable over the page. Above it on the phone, hung under
-   the toolbar on the desktop, so that the buttons keep their places. */
+/* A failed Start: beside the button, readable over the page. Above it on the phone, on the page's
+   ground from edge to edge so that no row shows beside it; hung under the toolbar on the desktop,
+   so that the buttons keep their places. */
 .today__start-failed {
   margin: 0;
   padding: var(--space-2) var(--space-3);
@@ -256,7 +257,8 @@
 }
 
 .today__dock .today__start-failed {
-  margin-bottom: var(--space-2);
+  margin-inline: calc(50% - 50vw);
+  border-radius: 0;
   text-align: center;
 }
 
@@ -289,6 +291,17 @@
   .frame:has(.today) .frame__aside {
     font-size: 0.9375rem;
     line-height: 1.25rem;
+  }
+
+  /* Figures that failed are read from the page's margin, not centred as the plate is. */
+  .today__plate .state {
+    justify-self: stretch;
+    text-align: start;
+  }
+
+  /* "Choose a workout": the plate is a section of its own after the list. */
+  .today .other-day + .today__plate {
+    margin-top: var(--space-8);
   }
 
   /* The content keeps clear of Start and the tab bar; the fade behind them reaches higher. */
@@ -362,7 +375,9 @@
     display: grid;
     /* In proportion, so a narrow window narrows both alike. */
     grid-template-columns: minmax(0, 600fr) minmax(0, 460fr);
-    grid-template-rows: min-content auto auto auto;
+    /* The plate is taller than a short list: the list's row takes the difference, so the head
+       keeps to it. The page is as tall as its content, or that row would take the window too. */
+    grid-template-rows: min-content 1fr auto auto;
     grid-template-areas:
       "head plate"
       "list plate"
@@ -370,6 +385,7 @@
       "won won";
     justify-content: start;
     align-content: start;
+    flex: none;
     column-gap: clamp(32px, 5.5vw, 80px);
     max-width: calc(1140px + 80px);
   }
@@ -379,19 +395,8 @@
     display: contents;
   }
 
-  /* The week line beside the title while both fit, else under it. */
   .frame:has(.today--planned) .frame__head {
     grid-area: head;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    column-gap: var(--space-5);
-  }
-
-  .frame:has(.today--planned) .frame__subtitle {
-    order: 1;
-    width: 100%;
   }
 
   .today--planned .today__exercises {
@@ -401,6 +406,7 @@
   .today--planned .today__plate {
     grid-area: plate;
     align-self: start;
+    margin-top: var(--space-4);
   }
 
   .today--planned .today__weeks {
@@ -518,7 +524,7 @@
   }
 }
 
-@media (max-width: 899.98px) and (max-height: 700px) {
+@media (max-width: 899.98px) and (max-height: 800px) {
   /* The message may be a line longer than the one it replaces. */
   .frame:has(.frame__subtitle .today__start-failed) .first-day .today__plate {
     margin-top: 0;
@@ -526,6 +532,15 @@
 
   .first-day__plate--pending {
     min-height: 200px;
+  }
+
+  /* With Resume, a third button: the plate and its words close up to stay above it. */
+  .frame:has(.first-day__dock--three) .frame__head {
+    margin-bottom: var(--space-3);
+  }
+
+  .first-day:has(.first-day__dock--three) .today__plate {
+    margin-top: 0;
   }
 }
 

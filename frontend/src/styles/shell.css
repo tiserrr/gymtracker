@@ -85,7 +85,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: var(--top-gap) var(--side) 0;
+  padding: var(--page-top-gap) var(--side) 0;
 }
 
 /* The demo line already keeps clear of the status bar. */
@@ -185,8 +185,9 @@
   padding: 7px 2px 0;
   border-radius: 31px;
   color: var(--ink-2);
-  font-size: 0.6875rem; /* tab label 11/14 */
-  line-height: 0.875rem;
+  /* Tab label 11/14. It grows with the text size only as far as four still fit side by side. */
+  font-size: min(0.6875rem, 3.6vw);
+  line-height: min(0.875rem, 4.6vw);
   font-weight: 500;
   text-align: center;
   text-decoration: none;
@@ -344,25 +345,28 @@
   }
 }
 
-/* From 1100 px the lighter line stands at the title's right, on its baseline. */
+/* From 1100 px the lighter line stands at the title's right, on its baseline, in at most 45 % of
+   the width; long names wrap there. Title and line under it keep together at the left. */
 @media (min-width: 1100px) {
   .frame__head:has(.frame__aside) {
     display: grid;
-    /* The title as wide as it needs, the line in what is left but never squeezed to nothing. */
-    grid-template-columns: minmax(0, max-content) minmax(14rem, 1fr);
+    grid-template-columns: minmax(0, 1fr) fit-content(45%);
+    /* A line taller than title and subtitle adds its height under them, not between. */
+    grid-template-rows: auto 1fr;
     align-items: baseline;
     column-gap: var(--space-5);
   }
 
   .frame__aside {
-    grid-area: 1 / 2;
+    grid-area: 1 / 2 / span 2;
     justify-self: end;
     text-align: end;
     font-size: 0.9375rem; /* desktop body 15/20 */
     line-height: 1.25rem;
   }
 
-  .frame__subtitle {
-    grid-column: 1 / -1;
+  .frame__head:has(.frame__aside) .frame__subtitle {
+    grid-area: 2 / 1;
+    align-self: start;
   }
 }

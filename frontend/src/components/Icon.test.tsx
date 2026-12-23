@@ -21,3 +21,13 @@ test.each(["settings", "today", "plan", "progress", "exercises"] as const)(
     expect(filled).toContain('fill="currentColor"');
   },
 );
+
+test("the selected Today icon has its dot in the middle, as drawn", () => {
+  const { container } = render(<Icon name="today" filled />);
+  const dot = container.querySelector("circle")!;
+  expect([dot.getAttribute("cx"), dot.getAttribute("cy"), dot.getAttribute("r")]).toEqual([
+    "12",
+    "12",
+    "1.9",
+  ]);
+});

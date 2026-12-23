@@ -9,10 +9,11 @@ import { cropFor, PICTURE } from "./photoCrops";
 /** The largest a photo is ever shown: the library pictures are small. */
 export const MAX_PHOTO = 160;
 
-/** "Romanian deadlift" -> "RD"; one word gives its first letter. */
+/** "Romanian deadlift" -> "RD"; one word gives its first letter. Brackets and marks do not count. */
 export function initials(name: string): string {
   return name
     .split(/[\s-]+/)
+    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, ""))
     .filter(Boolean)
     .slice(0, 2)
     .map((word) => word[0]!.toLocaleUpperCase())
