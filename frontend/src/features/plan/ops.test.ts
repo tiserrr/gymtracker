@@ -7,6 +7,7 @@ import {
   dropExercise,
   editTarget,
   moveItem,
+  newId,
   pairAsSuperset,
   splitGroup,
   supersetPartner,
@@ -21,6 +22,7 @@ import {
   toggleWarmup,
   update,
   updateSet,
+  withIds,
 } from "./ops";
 
 function doc(): PlanDocument {
@@ -437,7 +439,7 @@ test("made and split again: the same exercises, order, weights, sides and cues",
 test("splitting does nothing for a superset that is gone or changed its members", () => {
   expect(splitGroup(pairs(), "gone", ["n-1", "n-2"])).toEqual([]);
   expect(splitGroup(pairs(), "i-1", ["n-1", "n-2"])).toEqual([]);
-  // Another device added a member meanwhile: ids for it are made from the last one given.
+  // Another device added a member meanwhile: it gets an id of its own, used nowhere else.
   const plan = pairs();
   const group = firstItems(plan)[2]!;
   if (group.type !== "group") throw new Error("expected a group");
@@ -446,6 +448,21 @@ test("splitting does nothing for a superset that is gone or changed its members"
   expect(after.map((i) => i.type === "exercise" && i.exercise)).toEqual([
     "bench_press", "leg_curl", "face_pull", "lateral_raise", "dead_bug", "plank",
   ]);
+  const ids = after.flatMap((i) => (i.type === "exercise" ? [i.id, ...i.sets.map((s) => s.id)] : []));
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
+test("withIds gives new things the same ids each time, and more when more are asked for", () => {
+  const ids: string[] = [];
+  const first = withIds(ids, () => [newId(), newId()]);
+  expect(withIds(ids, () => [newId(), newId(), newId()]).slice(0, 2)).toEqual(first);
+  expect(new Set(ids).size).toBe(3);
+  expect(() =>
+    withIds(ids, () => {
+      throw new Error("unknown_id");
+    }),
+  ).toThrow();
+  expect(ids).not.toContain(newId()); // outside of it: always a new one
 });
 
 test("moveItem takes a superset as one row and steps over it", () => {

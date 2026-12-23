@@ -1,10 +1,11 @@
 // A small stand-in for the server's plan routes, for tests of the week: it applies the ops it is
-// sent (with the app's own `applyOps`), makes revisions, undoes them and prepares workouts.
+// sent (see PlanStore), undoes the newest one and prepares workouts.
 import { screen } from "@testing-library/react";
 
 import type { ExerciseDetail } from "../api/queries";
 import { PlanScreen } from "../features/plan/PlanScreen";
-import { applyOps, type PlanDocument, type PlanOp } from "../features/plan/ops";
+import type { PlanDocument } from "../features/plan/ops";
+import { PlanStore } from "./planStore";
 import { todayAnswer } from "./todayFixtures";
 import { fakeMe, json, renderScreen } from "./render";
 import { exerciseItem, exerciseSummary, prepared, type PreparedWorkout, repsSet } from "./workoutFixtures";
@@ -117,12 +118,11 @@ export async function showWeek({
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
-  const server = { document, revision: 1, before: new Map<string, PlanDocument>() };
-  const sent: PlanOp[][] = [];
+  const server = new PlanStore(document);
   const plan = () => ({
     id: PLAN,
     is_active: followed,
-    revision_id: `rev-${server.revision}`,
+    revision_id: server.revisionId,
     followed_since: followed ? "2026-12-01T08:00:00Z" : null,
     workouts_done: 0,
     document: server.document,
@@ -137,12 +137,6 @@ export async function showWeek({
       ),
     },
   });
-  const save = (next: PlanDocument) => {
-    server.revision += 1;
-    server.before.set(`rev-${server.revision}`, server.document);
-    server.document = next;
-    return json(plan());
-  };
   const answer = async (method: string, path: string, body: string): Promise<Response> => {
     const replaced = Object.entries(answers).find(([key]) => `${method} ${path}`.endsWith(key));
     if (replaced) return replaced[1]();
@@ -151,12 +145,8 @@ export async function showWeek({
       return json(todayAnswer({ plan_id: followed ? PLAN : "00000000-0000-4000-8000-0000000000b9" }));
     if (path === "/api/v1/plans") return json([plan()]);
     if (path === `/api/v1/plans/${PLAN}` && method === "GET") return json(plan());
-    if (path === `/api/v1/plans/${PLAN}`) {
-      const { ops } = JSON.parse(body) as { ops: PlanOp[] };
-      sent.push(ops);
-      return save(applyOps(server.document, ops));
-    }
-    if (path.endsWith("/undo")) return save(server.before.get(path.split("/").at(-2)!)!);
+    if (path === `/api/v1/plans/${PLAN}`) return server.patch(body, plan);
+    if (path.endsWith("/undo")) return server.undo(path.split("/").at(-2)!, plan);
     if (path.endsWith("/revisions")) return json([]);
     if (path.startsWith("/api/v1/exercises/")) return json(exercise(path.split("/").at(-1)!));
     if (path === "/api/v1/exercises")
@@ -185,5 +175,5 @@ export async function showWeek({
   );
   await screen.findByRole("heading", { level: 1, name: document.name });
   if (document.workouts?.length) await screen.findAllByText("Romanian deadlift");
-  return { ...shown, server, sent, fetchMock };
+  return { ...shown, server, sent: server.sent, fetchMock };
 }

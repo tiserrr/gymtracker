@@ -55,8 +55,26 @@ const NEW_REST_S = 90;
 export const DEFAULT_WARMUP_STEP = { percent: 40, reps: 10 } as const;
 export const HEAVY_WARMUP_STEP = { percent: 80, reps: 6 } as const;
 
+let given: { ids: string[]; next: number } | null = null;
+
 /** Ids are client-made uuids (36 characters; the server allows up to 64). */
-export const newId = (): string => crypto.randomUUID();
+export function newId(): string {
+  if (!given) return crypto.randomUUID();
+  return (given.ids[given.next++] ??= crypto.randomUUID());
+}
+
+/**
+ * `make`, with the ids it asks for taken from `ids` in order, and any more added there: worked out
+ * again with the same list, a change gives the same things the same ids.
+ */
+export function withIds<T>(ids: string[], make: () => T): T {
+  given = { ids, next: 0 };
+  try {
+    return make();
+  } finally {
+    given = null;
+  }
+}
 
 // ---- Finding things --------------------------------------------------------------------
 
@@ -287,14 +305,14 @@ export function pairAsSuperset(doc: PlanDocument, itemId: string, ids: SupersetI
 /**
  * A superset or circuit as exercises of their own again, in the same place and order: one set per
  * round, with the member's target, weight, side and cues and the round's rest. `ids` are the new
- * exercises' (chosen once, see SupersetIds); a member added meanwhile gets one made from the last.
+ * exercises' (chosen once, see SupersetIds); a member added meanwhile gets a new one.
  */
 export function splitGroup(doc: PlanDocument, groupId: string, ids: string[]): PlanOp[] {
   const place = findItem(doc, groupId);
   if (place?.item.type !== "group") return [];
   const group = place.item;
   const inserts = group.members.map((member, i): InsertOp => {
-    const id = ids[i] ?? `${ids.at(-1)}-${i}`;
+    const id = ids[i] ?? newId();
     return {
       op: "insert",
       parent_id: place.section.id,

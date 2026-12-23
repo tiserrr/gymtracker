@@ -5,9 +5,12 @@
 //   revision, and the new time prediction) replaces it.
 // - One at a time: changes made quickly queue up, so no two PATCHes are in flight with the same
 //   base. Each is sent on the revision the one before it produced.
+// - The queue keeps intents, not ops. The ops are worked out from the newest plan the server
+//   confirmed, when a change is sent and whenever the screen is made again, so a change behind one
+//   that failed, was undone or met another device's still does what was meant.
 // - Changed elsewhere: a 409 `plan_changed` means another device (or an agent) changed the plan
-//   first. The plan is fetched again and the same intent is applied to it once more. If that
-//   also fails, the change is rolled back and the user is told to reload.
+//   first. The plan is fetched again and the change is sent once more. One that finds nothing to
+//   do any more (its exercise is gone) is dropped, and the user is told; those behind it still go.
 // - Rollback: on any failure the cache goes back to the newest plan the server confirmed, with
 //   the changes still waiting in the queue on top.
 // - Undo (a revision, from History or the "Removed …" note) joins the same queue: it waits for
@@ -24,13 +27,25 @@ import { useTranslation } from "react-i18next";
 import { api, ApiErrorClass, NETWORK_ERROR } from "../../api/client";
 import { planQueue } from "../../api/planQueues";
 import { planChanged, planQuery, type PlanOut, revisionsQuery, undoRevision } from "../../api/queries";
-import { applyOps, type PlanDocument, type PlanOp } from "./ops";
+import { applyOps, withIds, type PlanDocument, type PlanOp } from "./ops";
 
-/** Ops for the plan as it is now. Called again on a fresh plan after a 409. */
+/** Ops for the plan as it is now. Called again whenever the plan under it has changed. */
 export type PlanIntent = (doc: PlanDocument) => PlanOp[];
 
 interface Waiting {
-  ops: PlanOp[];
+  intent: PlanIntent;
+  /** The ids it made for new things, the same each time it is worked out. */
+  ids: string[];
+}
+
+/** A change on `doc`: its ops and the plan with them. Null when it finds nothing to do there. */
+function workOut({ intent, ids }: Waiting, doc: PlanDocument) {
+  try {
+    const ops = withIds(ids, () => intent(doc));
+    return ops.length > 0 ? { ops, document: applyOps(doc, ops) } : null;
+  } catch {
+    return null; // the thing it changes is gone
+  }
 }
 
 /**
@@ -59,16 +74,19 @@ function enqueue<T>(queue: Queue, planId: string, work: () => Promise<T>): Promi
   const result = queue.tail.then(work);
   const tail = result
     .catch(() => undefined)
-    .then(() => {
+    .then(async () => {
       if (queue.tail !== tail || !queue.saved) return;
       queue.saved = false;
-      void planChanged(planId);
+      await planChanged(planId);
     });
   queue.tail = tail;
   return result;
 }
 
-/** Resolves once every change made to the plan so far was sent (or given up). */
+/**
+ * Resolves once every change made to the plan so far was sent (or given up) and what was worked
+ * out from the plan before them counts as old.
+ */
 export async function planSettled(client: QueryClient, planId: string): Promise<void> {
   await queueFor(client, planId).tail;
 }
@@ -84,13 +102,7 @@ export function usePlanMutation(planId: string) {
     (server: PlanOut) => {
       const queue = queueFor(client, planId);
       let document = server.document;
-      for (const change of queue.waiting) {
-        try {
-          document = applyOps(document, change.ops);
-        } catch {
-          // It no longer fits this plan; the server will say so when it is sent.
-        }
-      }
+      for (const change of queue.waiting) document = workOut(change, document)?.document ?? document;
       client.setQueryData(key, { ...server, document });
     },
     [client, key, planId],
@@ -115,56 +127,53 @@ export function usePlanMutation(planId: string) {
     [client, key, planId, showWithWaiting],
   );
 
+  /** The server's newest plan is `plan`: one still being read is older, and must not follow it. */
+  const confirm = useCallback(
+    (queue: Queue, plan: PlanOut) => {
+      queue.confirmed = plan;
+      queue.saved = true;
+      void client.cancelQueries({ queryKey: key, exact: true });
+      showWithWaiting(plan);
+      void client.invalidateQueries({ queryKey: revisionsQuery(planId).queryKey });
+    },
+    [client, key, planId, showWithWaiting],
+  );
+
   const send = useCallback(
-    async (intent: PlanIntent, change: Waiting): Promise<PlanOut | null> => {
-      const queue = queueFor(client, planId);
-      const patch = (base: string, ops: PlanOp[]) =>
-        api<PlanOut>(`/api/v1/plans/${planId}`, {
-          method: "PATCH",
-          json: { base_revision_id: base, ops },
-        });
-      const done = (result: PlanOut) => {
-        queue.confirmed = result;
-        queue.saved = true;
-        queue.waiting.splice(queue.waiting.indexOf(change), 1);
-        showWithWaiting(result);
-        void client.invalidateQueries({ queryKey: revisionsQuery(planId).queryKey });
-        return result;
-      };
+    async (queue: Queue, change: Waiting): Promise<PlanOut | null> => {
+      const leave = () => queue.waiting.splice(queue.waiting.indexOf(change), 1);
       const fail = (message: string) => {
-        queue.waiting.splice(queue.waiting.indexOf(change), 1);
-        if (queue.confirmed) showWithWaiting(queue.confirmed);
-        setError(message);
+        leave();
+        showWithWaiting(queue.confirmed!);
+        // The first thing that went wrong is why the ones behind it did.
+        setError((now) => now ?? message);
         return null;
       };
-
-      // The revision the previous change produced (optimistic updates keep `revision_id`).
-      const base = queue.confirmed?.revision_id ?? client.getQueryData<PlanOut>(key)!.revision_id;
-      try {
-        return done(await patch(base, change.ops));
-      } catch (first) {
-        if (!(first instanceof ApiErrorClass) || first.code !== "plan_changed") {
-          return fail(errorMessage(t, first));
+      for (let attempt = 1; ; attempt++) {
+        const base = queue.confirmed!; // set by `change`, before anything is sent
+        const worked = workOut(change, base.document);
+        if (!worked) return fail(t("plan.changed_elsewhere"));
+        try {
+          const saved = await api<PlanOut>(`/api/v1/plans/${planId}`, {
+            method: "PATCH",
+            json: { base_revision_id: base.revision_id, ops: worked.ops },
+          });
+          leave();
+          confirm(queue, saved);
+          return saved;
+        } catch (error) {
+          if (!(error instanceof ApiErrorClass) || error.code !== "plan_changed")
+            return fail(errorMessage(t, error));
+          if (attempt === 2) return fail(t("plan.changed_elsewhere"));
         }
-      }
-      // Changed elsewhere: apply the same intent to the fresh plan, once.
-      try {
-        const fresh = await api<PlanOut>(`/api/v1/plans/${planId}`);
-        queue.confirmed = fresh;
-        const ops = intent(fresh.document);
-        if (ops.length === 0) {
-          return done(fresh);
+        try {
+          queue.confirmed = await api<PlanOut>(`/api/v1/plans/${planId}`);
+        } catch (error) {
+          return fail(errorMessage(t, error));
         }
-        change.ops = ops;
-        return done(await patch(fresh.revision_id, ops));
-      } catch (second) {
-        const changedAgain =
-          (second instanceof ApiErrorClass && second.code === "plan_changed") ||
-          (second instanceof Error && second.message === "unknown_id");
-        return fail(changedAgain ? t("plan.changed_elsewhere") : errorMessage(t, second));
       }
     },
-    [client, key, planId, showWithWaiting, t],
+    [confirm, planId, showWithWaiting, t],
   );
 
   /** Make a change. Resolves with the server's plan, or null if it was not saved. */
@@ -172,23 +181,15 @@ export function usePlanMutation(planId: string) {
     (intent: PlanIntent): Promise<PlanOut | null> => {
       const queue = queueFor(client, planId);
       const current = client.getQueryData<PlanOut>(key);
-      if (!current) return Promise.resolve(null);
-      let ops: PlanOp[];
-      let document: PlanDocument;
-      try {
-        ops = intent(current.document);
-        document = applyOps(current.document, ops);
-      } catch {
-        return Promise.resolve(null); // the thing it changes is gone already
-      }
-      if (ops.length === 0) return Promise.resolve(null);
+      const entry: Waiting = { intent, ids: [] };
+      const worked = current && workOut(entry, current.document);
+      if (!worked) return Promise.resolve(null);
       if (queue.waiting.length === 0) queue.confirmed = current;
       void client.cancelQueries({ queryKey: key, exact: true });
       setError(null);
-      const entry: Waiting = { ops };
       queue.waiting.push(entry);
-      client.setQueryData(key, { ...current, document });
-      return enqueue(queue, planId, () => send(intent, entry));
+      client.setQueryData(key, { ...current, document: worked.document });
+      return enqueue(queue, planId, () => send(queue, entry));
     },
     [client, key, planId, send],
   );
@@ -199,13 +200,11 @@ export function usePlanMutation(planId: string) {
       const queue = queueFor(client, planId);
       return enqueue(queue, planId, async () => {
         const plan = await undoRevision(planId, revisionId, mode);
-        queue.confirmed = plan;
-        queue.saved = true;
-        showWithWaiting(plan);
+        confirm(queue, plan);
         return plan;
       });
     },
-    [client, planId, showWithWaiting],
+    [client, confirm, planId],
   );
 
   return { change, undo, error, dismissError: () => setError(null) };
