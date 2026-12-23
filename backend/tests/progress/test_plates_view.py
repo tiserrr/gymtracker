@@ -109,6 +109,41 @@ def test_the_points_take_the_weaker_side() -> None:
     assert points_of(view) == [(MON, Decimal(20), False)]
 
 
+def test_a_point_below_the_best_is_not_marked_as_a_record() -> None:
+    """Each side has its own best: on day 2 the right one takes the lift to 25 kg, but the
+    session's own weaker side is 22."""
+    log = daily(
+        [done("row", "30", side="left"), done("row", "20", side="right")],
+        [done("row", "22", side="left"), done("row", "25", side="right")],
+        [done("row", "30", side="left"), done("row", "30", side="right")],
+    )
+
+    view = plates_view(with_equipment(log, "row", "dumbbell"), ALL, "row")
+
+    assert points_of(view) == [
+        (MON, Decimal(20), False),
+        (MON + timedelta(days=1), Decimal(22), False),
+        (MON + timedelta(days=2), Decimal(30), True),
+    ]
+
+
+def test_the_road_takes_nothing_from_another_lift() -> None:
+    log = daily(
+        [done("squat", "60"), done("curl", "8")],
+        [done("squat", "80"), done("curl", "17")],
+        [done("squat", "90"), done("curl", "17")],  # a record of the squat only
+    )
+
+    view = plates_view(with_equipment(log, "curl", "dumbbell"), ALL, "curl")
+
+    road = view.road
+    assert road is not None and road.last is not None
+    # Dumbbells: every 2 kg to 10, then every 5.
+    assert values(road.last.value, road.goal.next, road.far) == (15, 20, 25)
+    assert view.ladder == [10, 15, 20]
+    assert [point.record for point in view.points] == [False, True, False]
+
+
 def test_a_lift_without_plates_has_no_road() -> None:
     log = daily([done("pullup", "10"), done("squat", "60")], [done("pullup", "20")])
     log = with_equipment(log, "pullup", "body only")
@@ -250,6 +285,15 @@ def test_months_count_the_plates_of_the_period_with_gaps_as_zero() -> None:
     assert months_of(plates_view(log, Period(date(2026, 3, 2), TODAY), None)) == []
 
 
+def test_the_last_month_is_there_with_a_plate_on_its_first_day() -> None:
+    log = log_of(
+        (date(2026, 11, 2), [done("squat", "60")]),
+        (date(2026, 12, 1), [done("squat", "70")]),
+    )
+
+    assert months_of(plates_view(log, ALL, None)) == [("2026-11", 1), ("2026-12", 1)]
+
+
 def test_a_workout_without_a_working_set_is_not_counted() -> None:
     log = log_of((week(0), [done("squat", "60")]), (week(1), []))
 
@@ -267,7 +311,7 @@ def test_pounds() -> None:
     assert view.road.goal.to_go == 10
     assert view.ladder == [140, 160]
     assert [point.kg for point in view.points] == [Decimal("61.235"), Decimal("68.039")]
-    # 129.274 kg is 285 lb: 0.142 tons of 2000 lb.
+    # 129.274 kg is 285 lb: 0.1425 tons of 2000 lb, rounded to 0.143.
     assert values(*coming_of(view)[1][:3]) == ("lifted", 10, Decimal("0.143"))
 
 

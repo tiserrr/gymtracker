@@ -13,8 +13,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel
 
-from gymtracker.progress.bests import LoggedFact
-from gymtracker.progress.facts import logged_by_lift, totals_of
+from gymtracker.progress.bests import LoggedFact, best_after_sessions
+from gymtracker.progress.facts import logged_by_lift, sessions_of, totals_of
 from gymtracker.progress.goals import LiftGoal
 from gymtracker.progress.log import TrainingLog
 from gymtracker.progress.periods import Period
@@ -37,7 +37,7 @@ class Road(BaseModel):
 class HeaviestPoint(BaseModel):
     day: date
     kg: Decimal
-    record: bool  # the session holds a personal-best set of the lift
+    record: bool  # a personal best was set in the session, and `kg` is the lift's best after it
 
 
 class MonthCount(BaseModel):
@@ -95,11 +95,21 @@ def _road(
 
 
 def _points(log: TrainingLog, p: Period, slug: str) -> list[HeaviestPoint]:
+    history = [x for x in _sets(log) if x.fact.slug == slug]
+    bests = dict(
+        zip(
+            (session[0].session_id for session in sessions_of(history)),
+            best_after_sessions([x.fact for x in history]),
+            strict=True,
+        )
+    )
     points = []
     for session in log.within(p):
         record = any(x.fact.slug == slug and x.fact.id in log.records for x in session.sets)
+        # A one-sided record can come from one side while the session's weaker side is lower:
+        # that weight is not the best and is not marked.
         points += [
-            HeaviestPoint(day=day, kg=kg, record=record)
+            HeaviestPoint(day=day, kg=kg, record=record and kg == bests[session.id])
             for day, kg in heaviest_per_session([session], slug)
         ]
     return points
