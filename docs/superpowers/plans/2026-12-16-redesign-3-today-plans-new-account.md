@@ -76,7 +76,7 @@ Not foreseen by this plan. Found in review after Task 2, and done before Task 3,
 - [x] **L3:** A deleted workout stays deleted, with or without signal (`offline/marks.ts`).
 - [x] **L4:** Everything kept on the phone belongs to who is signed in, and reaches nobody else (`offline/owner.ts`).
 - [x] **2b:** A finished workout stays finished until a person reopens it; one function says what state a workout is in ([ADR 0007](../../adr/0007-finished-stays-finished.md)).
-- [ ] **2c:** The same code read as a whole and made plainer, with no change in behaviour, and one page on how a workout is saved, sent and deleted.
+- [x] **2c:** The same code read as a whole and made plainer, with no change in behaviour, and [one page](../../how-workouts-are-saved.md) on how a workout is saved, sent and deleted.
 
 ### Task 3: Today
 

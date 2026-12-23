@@ -82,7 +82,8 @@ their own, and shared by plans, sync, progress and the demo generator.
 (editor, desktop workspace, history and undo), `exercises`, `progress`, `settings`, `privacy`,
 `auth`. `api/` holds the typed client generated from the API's OpenAPI schema (`make gen-api`).
 `offline/` is the IndexedDB queue and the sync loop: a set is saved on the device first, then
-sent in batches with a client-generated id, so a retry never stores it twice. `components/charts`
+sent in batches with a client-generated id, so a retry never stores it twice; how a workout is
+saved, sent, finished and deleted is on [its own page](how-workouts-are-saved.md). `components/charts`
 holds the hand-built SVG chart with its table view. Design tokens live in one file,
 `styles/tokens.css` (spec §10).
 
