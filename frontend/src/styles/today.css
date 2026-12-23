@@ -524,6 +524,14 @@
   }
 }
 
+/* The narrowest phones: "Choose a plan to follow" stays on one line in Android's wider letters. */
+@media (max-width: 374.98px) {
+  .frame:has(.first-day) .frame__title {
+    font-size: 1.75rem;
+    line-height: 2.125rem;
+  }
+}
+
 @media (max-width: 899.98px) and (max-height: 800px) {
   /* The message may be a line longer than the one it replaces. */
   .frame:has(.frame__subtitle .today__start-failed) .first-day .today__plate {
@@ -637,6 +645,11 @@
 
   /* Start is on the first screen (spec §3): the lower the screen, the smaller the plate, and it
      and its words close up. The drawing scales, its lettering with it. */
+  .frame:has(.today--planned) .frame__title {
+    font-size: 1.75rem; /* a workout's name on one line */
+    line-height: 2.125rem;
+  }
+
   .today--planned .today__plate {
     margin-bottom: var(--space-2);
   }
