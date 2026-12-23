@@ -1,6 +1,5 @@
 // Where a point goes on the chart: dates along x, values up y, and round y-axis ticks.
 // Pure arithmetic, kept apart from the drawing so it is easy to test and to explain.
-import { useMemo } from "react";
 
 export interface Box {
   width: number;
@@ -15,42 +14,72 @@ export interface Box {
 export interface ChartScale {
   x: (date: Date) => number;
   y: (value: number) => number;
-  /** Round values for the gridlines and axis labels, lowest first. */
+  /** Round values for the grid lines and axis labels, lowest first; none when levels are drawn. */
   ticks: number[];
 }
+
+export interface RangeOptions {
+  /** Heights with a line of their own (plates); they take the place of the round ticks. */
+  levels?: number[];
+  /** Puts 0 into the range. */
+  zero?: boolean;
+}
+
+// Dividing decimals leaves float tails (0.3 / 0.1 is 2.9999999999999996); this much is not a step.
+const TAIL = 1e-9;
 
 /** A "nice" step near `raw`: 1, 2, 2.5 or 5 times a power of ten. */
 function niceStep(raw: number): number {
   const magnitude = 10 ** Math.floor(Math.log10(raw));
-  return [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((step) => step >= raw)!;
+  return [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((step) => step >= raw * (1 - TAIL))!;
 }
 
-/**
- * Round ticks that cover `low` to `high` in about `count` steps. A flat series (every value the
- * same, or a single point) gets a band around its value, so nothing divides by zero.
- */
-export function niceTicks(low: number, high: number, count = 4): number[] {
+/** Room around equal values, so nothing divides by zero. */
+function bandAround(value: number): number {
+  return Math.abs(value) * 0.1 || 1;
+}
+
+/** Round ticks that cover `low` to `high` in about three steps, as drawn in the design. */
+export function niceTicks(low: number, high: number): number[] {
   if (high === low) {
-    const pad = Math.abs(low) > 0 ? Math.abs(low) * 0.1 : 1;
-    return niceTicks(low - pad, high + pad, count);
+    // Zeros only: nothing below zero, because no value in the app can be there.
+    return low === 0 ? niceTicks(0, 1) : niceTicks(low - bandAround(low), high + bandAround(high));
   }
-  const step = niceStep((high - low) / count);
-  const first = Math.floor(low / step) * step;
-  const ticks: number[] = [];
-  // Rounded so float tails (0.1 + 0.2) never reach a label.
-  for (let tick = first; tick <= high + step * 1e-9; tick += step) {
-    ticks.push(Math.round(tick * 1000) / 1000);
-  }
-  if (ticks.at(-1)! < high) ticks.push(Math.round((ticks.at(-1)! + step) * 1000) / 1000);
-  return ticks;
+  const step = niceStep((high - low) / 3);
+  const first = Math.floor(low / step + TAIL);
+  const last = Math.ceil(high / step - TAIL);
+  // Rounded so float tails never reach a label; adding 0 turns a minus zero into zero.
+  return Array.from(
+    { length: last - first + 1 },
+    (_, i) => Math.round((first + i) * step * 1000) / 1000 + 0,
+  );
 }
 
-export function chartScale(points: { x: Date; y: number }[], box: Box): ChartScale {
-  const values = points.length > 0 ? points.map((p) => p.y) : [0];
-  const ticks = niceTicks(Math.min(...values), Math.max(...values));
-  const bottom = ticks[0]!;
-  const top = ticks.at(-1)!;
-  const times = points.length > 0 ? points.map((p) => p.x.getTime()) : [0];
+/** The lowest and the highest value drawn, and the round ticks between them. */
+function range(values: number[], { levels = [], zero = false }: RangeOptions) {
+  const all = [...values, ...levels, ...(zero ? [0] : [])];
+  const low = Math.min(...all);
+  const high = Math.max(...all);
+  if (levels.length === 0) {
+    const ticks = niceTicks(low, high);
+    return { bottom: ticks[0]!, top: ticks.at(-1)!, ticks };
+  }
+  // Levels stand where they are, so the range only gets a little air above and below.
+  const pad = (high - low) * 0.1 || bandAround(low);
+  return { bottom: low - pad, top: high + pad, ticks: [] };
+}
+
+/** `points` has at least one point. */
+export function chartScale(
+  points: { x: Date; y: number }[],
+  box: Box,
+  options: RangeOptions = {},
+): ChartScale {
+  const { bottom, top, ticks } = range(
+    points.map((p) => p.y),
+    options,
+  );
+  const times = points.map((p) => p.x.getTime());
   const first = Math.min(...times);
   const last = Math.max(...times);
   const plotWidth = box.width - box.left - box.right;
@@ -64,12 +93,4 @@ export function chartScale(points: { x: Date; y: number }[], box: Box): ChartSca
     y: (value) => box.top + (1 - (value - bottom) / (top - bottom)) * plotHeight,
     ticks,
   };
-}
-
-export function useChartScale(points: { x: Date; y: number }[], box: Box): ChartScale {
-  const { width, height, left, right, top, bottom } = box;
-  return useMemo(
-    () => chartScale(points, { width, height, left, right, top, bottom }),
-    [points, width, height, left, right, top, bottom],
-  );
 }

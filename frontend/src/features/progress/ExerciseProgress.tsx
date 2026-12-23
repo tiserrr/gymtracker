@@ -187,10 +187,8 @@ function ProgressView({ data, name }: { data: Progress; name: string }) {
       <LineChart
         title={t("progress.chart_title", { name, measure: measureName })}
         points={series}
-        yLabel={
-          measure ? t("progress.y_label", { measure: measureName, unit: unitOf(t, measure, units) }) : ""
-        }
         format={format}
+        formatAxis={number.format}
       />
 
       {data.sessions.length > 0 && <SetHistory sessions={data.sessions} units={units} />}

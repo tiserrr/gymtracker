@@ -24,10 +24,31 @@ export function formatAxisDate(date: Date, locale: string): string {
 }
 
 /** A day in a sentence: "9 December". English is written the British way, day first. */
-export function formatDayMonth(date: Date, locale: string): string {
+export function formatDayMonth(date: Date, locale: string, withYear = false): string {
   return new Intl.DateTimeFormat(locale.startsWith("en") ? "en-GB" : locale, {
     day: "numeric",
     month: "long",
+    year: withYear ? "numeric" : undefined,
     timeZone: "UTC",
   }).format(date);
+}
+
+/** A day under a chart: "28 Sep". */
+export function formatShortDay(date: Date, locale: string, withYear = false): string {
+  const format = new Intl.DateTimeFormat(locale.startsWith("en") ? "en" : locale, {
+    day: "numeric",
+    month: "short",
+    year: withYear ? "numeric" : undefined,
+    timeZone: "UTC",
+  });
+  if (!locale.startsWith("en")) return format.format(date);
+  // British English puts the day first but writes "Sept"; the design writes "Sep".
+  const parts = format.formatToParts(date);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value;
+  return [part("day"), part("month"), part("year")].filter(Boolean).join(" ");
+}
+
+/** Whether the days lie in more than one year, so that each has to say its own. */
+export function severalYears(days: Date[]): boolean {
+  return new Set(days.map((day) => day.getUTCFullYear())).size > 1;
 }

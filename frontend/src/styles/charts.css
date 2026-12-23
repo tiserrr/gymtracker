@@ -1,0 +1,332 @@
+/* Charts (components/charts; redesign spec §2.1 and §6, screens progress-*). One ink line or ink
+   columns on a quiet grid, brass only on a personal best and always with the ink outline. All
+   colours are tokens, so a chart inside `.dark` needs nothing more. Nothing here moves. */
+
+.chart {
+  margin: 0;
+  min-width: 0;
+}
+
+/* The drawing's text size: layout.ts counts in it, measured with the ruler (useChartSize.ts). */
+.chart__plot {
+  position: relative;
+  min-width: 0;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart__ruler {
+  position: absolute;
+  width: 1em;
+  height: 0;
+  visibility: hidden;
+}
+
+/* Sideways a finger reads values, up and down it scrolls the page, two fingers zoom. */
+.chart__svg {
+  display: block;
+  max-width: 100%;
+  overflow: visible;
+  touch-action: pan-y pinch-zoom;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chart__svg:focus-visible {
+  outline-offset: 4px;
+}
+
+/* A tap or a click focuses the chart too; browsers would ring an SVG even then. */
+.chart__svg:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.chart__grid,
+.chart__floor {
+  stroke: var(--ink);
+  stroke-opacity: 0.12;
+  stroke-width: 1;
+}
+
+.chart__floor {
+  stroke-opacity: 0.18;
+}
+
+.chart__tick,
+.chart__date {
+  fill: var(--ink-2);
+}
+
+/* ---- Lines. */
+
+.chart__line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart__point {
+  fill: var(--ink);
+}
+
+/* Brass alone is 1.67:1 on the light background; the ink outline makes the dot visible. */
+.chart__point.record {
+  fill: var(--brass);
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.chart__crosshair {
+  stroke: var(--mark-2);
+  stroke-width: 1;
+}
+
+/* A plate's weight beside the line; its ring lies on the graphite plate. */
+.chart__level text {
+  fill: var(--ink);
+  font-weight: 500;
+}
+
+.chart__won {
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 1.6;
+}
+
+/* ---- Columns. */
+
+.chart__column {
+  fill: var(--ink);
+}
+
+/* The place of the column being read. */
+.chart__band {
+  fill: var(--fill);
+}
+
+/* The plan: a line across the column, cut free from it by the background. */
+.chart__clear {
+  fill: var(--bg);
+}
+
+.chart__target {
+  fill: var(--mark-2);
+}
+
+/* The outline keeps a value readable where it is wider than its column. */
+.chart__value {
+  fill: var(--ink);
+  stroke: var(--bg);
+  stroke-width: 3;
+  paint-order: stroke;
+}
+
+/* ---- The value being read. */
+
+.chart__tooltip {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius-row);
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 18%);
+  pointer-events: none;
+}
+
+.chart__tooltip b {
+  font-weight: 600;
+}
+
+.chart__tooltip span {
+  color: var(--ink-2);
+}
+
+.chart__tooltip .chart__best {
+  color: var(--brass-text);
+  font-weight: 500;
+}
+
+/* ---- Under the chart, and the table. */
+
+.chart__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.chart__toggle .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.chart__empty {
+  padding: var(--space-6) 0;
+  color: var(--ink-2);
+  font-size: 1.0625rem;
+}
+
+.chart-table {
+  max-height: 320px;
+  overflow: auto;
+}
+
+.chart-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-table th,
+.chart-table td {
+  height: 44px;
+  padding: 0;
+  text-align: right;
+  font-weight: 400;
+}
+
+.chart-table th:first-child {
+  text-align: left;
+  font-weight: 500;
+}
+
+.chart-table :is(th, td) + :is(th, td) {
+  padding-left: 14px;
+}
+
+.chart-table thead th,
+.chart-table thead th:first-child {
+  height: auto;
+  padding-bottom: 6px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-weight: 400;
+}
+
+.chart-table tbody tr + tr {
+  border-top: 1px solid var(--separator);
+}
+
+/* ---- Horizontal bars: a table with a label, a bar and a value. */
+
+/* Its own width, not the screen's, limits the labels: on a computer it is a narrow column. */
+.bars {
+  container-type: inline-size;
+}
+
+.bars__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bars th {
+  height: 36px;
+  padding: 0;
+  text-align: left;
+  font-weight: 400;
+}
+
+/* Large text takes at most this share; then a long name breaks and the bar keeps its room. */
+.bars__label {
+  display: block;
+  width: min(6.5rem, 48cqw);
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+/* Takes what the label and the value leave. */
+.bars__track {
+  width: 100%;
+  padding: 0 10px;
+}
+
+.bars__bar {
+  display: block;
+  min-width: 2px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+
+.bars__value {
+  min-width: min(3rem, 20cqw);
+  padding: 0;
+  text-align: right;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* ---- Two parts of one bar. */
+
+.split__text {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.split__text b {
+  font-weight: 500;
+}
+
+.split__bars {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  margin-top: 6px;
+}
+
+.split__bar {
+  border-radius: 2px;
+  background: var(--ink);
+}
+
+.split__bar--right {
+  background: var(--mark-2);
+}
+
+/* ---- A lift's last six sessions. */
+
+.result-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 24px;
+}
+
+.result-bars i {
+  width: 4px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--mark-2);
+}
+
+.result-bars .is-up {
+  height: 24px;
+  background: var(--ink);
+}

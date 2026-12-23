@@ -644,11 +644,19 @@
     "show_table": "Show as table",
     "show_chart": "Show as chart",
     "date": "Date",
-    "record": "Personal record",
-    "record_column": "Record",
-    "record_note": "Sand dots are personal records.",
-    "summary_one": "1 session: {{first}} on {{from}}.",
-    "summary_other": "{{count}} sessions, from {{first}} on {{from}} to {{last}} on {{to}}."
+    "name": "Name",
+    "value": "Value",
+    "plan": "Plan",
+    "note": "Note",
+    "personal_best": "Personal best",
+    "point": "{{when}}: {{value}}",
+    "point_best": "{{when}}: {{value}}, personal best",
+    "line_one": "{{title}}. {{last}}.",
+    "line_other": "{{title}}. From {{first}}, to {{last}}.",
+    "levels_won": "Plates won: {{plates}}.",
+    "levels_open": "Not yet: {{plates}}.",
+    "columns_one": "{{title}}. {{last}}.",
+    "columns_other": "{{title}}. Highest, {{highest}}. Latest, {{last}}."
   },
   "progress": {
     "workouts_heading": "Workouts done",
@@ -679,7 +687,6 @@
       "time": "Best time",
       "distance": "Longest distance"
     },
-    "y_label": "{{measure}} ({{unit}})",
     "unit_reps": "reps",
     "unit_seconds": "s",
     "unit_metres": "m",
