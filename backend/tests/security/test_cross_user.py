@@ -20,7 +20,7 @@ import httpx2
 import pytest
 from test_route_inventory import AUTHENTICATED, ApiRoute
 
-from conftest import SignedInClient
+from conftest import FakeClock, SignedInClient
 from workouts_support import (
     MONDAY,
     create_plan,
@@ -86,6 +86,7 @@ class Owner:
             f"/api/v1/progress/exercises/{ids['slug']}",
             "/api/v1/plans",
             "/api/v1/sessions",
+            f"/api/v1/progress/months/{ids['month']}",
         ]
         answers = []
         for path in paths:
@@ -95,12 +96,15 @@ class Owner:
         return answers
 
     def markers(self) -> list[str]:
-        """Strings that only A's data contains."""
-        return [*self.ids.values(), CUSTOM_NAME, "owner@example.org"]
+        """Strings that only A's data contains. The month is not one: B has dates of its own."""
+        ids = [value for name, value in self.ids.items() if name != "month"]
+        return [*ids, CUSTOM_NAME, "owner@example.org"]
 
 
 @pytest.fixture
-async def owner(signed_in_client: SignedInClient) -> Owner:
+async def owner(signed_in_client: SignedInClient, clock: FakeClock) -> Owner:
+    # The month of A's workout is over, so it has a page that B could ask for.
+    clock.current = MONDAY + timedelta(days=28)
     http = await signed_in_client("owner@example.org")
     exercise = await http.post("/api/v1/exercises", json=CUSTOM_EXERCISE)
     assert exercise.status_code == 201, exercise.text
@@ -126,6 +130,7 @@ async def owner(signed_in_client: SignedInClient) -> Owner:
         "revision_id": plan["revision_id"],
         "session_id": session_id,
         "slug": slug,
+        "month": f"{MONDAY:%Y-%m}",
     }
     return Owner(http=http, ids=ids, plan=plan)
 
@@ -214,6 +219,17 @@ async def test_prepare_with_another_users_plan_is_not_found(
     )
 
     assert response.status_code == 404
+
+
+async def test_another_users_month_is_not_found(owner: Owner, intruder: httpx2.AsyncClient) -> None:
+    url = f"/api/v1/progress/months/{owner.ids['month']}"
+    assert (await owner.http.get(url)).status_code == 200
+
+    response = await intruder.get(url)
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "month_not_found"
+    assert [marker for marker in owner.markers() if marker in response.text] == []
 
 
 async def test_board_with_another_users_plan_is_not_found(

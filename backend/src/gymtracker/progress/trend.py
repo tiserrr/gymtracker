@@ -184,7 +184,7 @@ def main_lifts(log: TrainingLog, p: Period) -> list[str]:
     return _most_sets_first(weighted)[:MAIN_LIFTS]
 
 
-def _change(first: Decimal, now: Decimal) -> Decimal:
+def percent_change(first: Decimal, now: Decimal) -> Decimal:
     """In percent. `first` is above 0 (`lower_side`)."""
     return (now - first) * 100 / first
 
@@ -195,7 +195,7 @@ def _mean(values: Sequence[Decimal]) -> Decimal:
 
 def _percent(lifts: Sequence[Sequence[Decimal]]) -> float:
     """The mean over the lifts of their last three values against their first three."""
-    changes = [_change(_mean(values[:EDGE]), _mean(values[-EDGE:])) for values in lifts]
+    changes = [percent_change(_mean(values[:EDGE]), _mean(values[-EDGE:])) for values in lifts]
     return float(_mean(changes))
 
 
@@ -238,7 +238,7 @@ def most_improved(log: TrainingLog, p: Period) -> list[Improved]:
                 Improved(
                     slug=slug,
                     name=_name(log, slug),
-                    percent=float(_change(before, after)),
+                    percent=float(percent_change(before, after)),
                     first=figures_of(first),
                     now=figures_of(now),
                 )

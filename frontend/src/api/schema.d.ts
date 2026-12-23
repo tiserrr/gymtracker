@@ -546,6 +546,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/progress/months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Month Recap
+         * @description One past month, as "2026-11". 404 `month_not_found` for a month that is not over in the
+         *     user's time zone or had no workout.
+         */
+        get: operations["month_recap_api_v1_progress_months__month__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/progress/plates": {
         parameters: {
             query?: never;
@@ -560,6 +581,27 @@ export interface paths {
          *     weight-lifted plates. An unknown `slug` is 404 `exercise_not_found`.
          */
         get: operations["plates_api_v1_progress_plates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/progress/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Records
+         * @description Every personal best, newest first, the highlights of the whole history, and a line for
+         *     each past month with a workout.
+         */
+        get: operations["records_api_v1_progress_records_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -817,6 +859,21 @@ export interface components {
             totals_now: components["schemas"]["Totals4"];
             /** Went Up */
             went_up: number;
+        };
+        /** DayVolume */
+        DayVolume: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Volume Kg */
+            volume_kg: string;
         };
         /** DeleteAccountRequest */
         DeleteAccountRequest: {
@@ -1206,6 +1263,32 @@ export interface components {
             /** Record */
             record: boolean;
         };
+        /** HeaviestWorkout */
+        HeaviestWorkout: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Sets */
+            sets: number;
+            /** Volume Kg */
+            volume_kg: string;
+            /** Workout Name */
+            workout_name: string;
+        };
+        /** Highlights */
+        Highlights: {
+            heaviest_day: components["schemas"]["DayVolume"] | null;
+            most_sets_week: components["schemas"]["WeekSets"] | null;
+            /** Strongest Weekday */
+            strongest_weekday: number | null;
+        };
         /** Improved */
         Improved: {
             first: components["schemas"]["SetFigures"];
@@ -1406,6 +1489,35 @@ export interface components {
             count: number;
             /** Month */
             month: string;
+        };
+        /** MonthLine */
+        MonthLine: {
+            /** Month */
+            month: string;
+            /** Plates */
+            plates: number;
+            /** Volume Kg */
+            volume_kg: string;
+            /** Workouts */
+            workouts: number;
+        };
+        /** MonthPage */
+        MonthPage: {
+            heaviest: components["schemas"]["HeaviestWorkout"] | null;
+            /** Improved */
+            improved: components["schemas"]["Improved"][];
+            /** Month */
+            month: string;
+            /** Plates */
+            plates: components["schemas"]["WonPlate"][];
+            /** Sets */
+            sets: number;
+            /** Stacks */
+            stacks: components["schemas"]["WallStack"][];
+            /** Volume Kg */
+            volume_kg: string;
+            /** Workouts */
+            workouts: number;
         };
         /**
          * MoveOp
@@ -1747,6 +1859,24 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** RecordRow */
+        RecordRow: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            figures: components["schemas"]["SetFigures"];
+            /** Name */
+            name: string | null;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Slug */
+            slug: string;
+        };
         /**
          * Records
          * @description The best ever of each kind over the whole series, or None where it does not apply.
@@ -1755,6 +1885,14 @@ export interface components {
             e1rm: components["schemas"]["Record"] | null;
             heaviest: components["schemas"]["Record"] | null;
             volume: components["schemas"]["Record"] | null;
+        };
+        /** RecordsView */
+        RecordsView: {
+            highlights: components["schemas"]["Highlights"];
+            /** Months */
+            months: components["schemas"]["MonthLine"][];
+            /** Records */
+            records: components["schemas"]["RecordRow"][];
         };
         /** Rejected */
         Rejected: {
@@ -2681,6 +2819,16 @@ export interface components {
         WeekPercent: {
             /** Percent */
             percent: number;
+            /**
+             * Week
+             * Format: date
+             */
+            week: string;
+        };
+        /** WeekSets */
+        WeekSets: {
+            /** Sets */
+            sets: number;
             /**
              * Week
              * Format: date
@@ -3769,6 +3917,37 @@ export interface operations {
             };
         };
     };
+    month_recap_api_v1_progress_months__month__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     plates_api_v1_progress_plates_get: {
         parameters: {
             query?: {
@@ -3797,6 +3976,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    records_api_v1_progress_records_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordsView"];
                 };
             };
         };

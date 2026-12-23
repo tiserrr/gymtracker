@@ -81,7 +81,7 @@ def _totals(log: TrainingLog, facts: list[LoggedFact]) -> Totals4:
     )
 
 
-def _figure(lift: list[LoggedFact]) -> _Figure | None:
+def figure_of(lift: list[LoggedFact]) -> _Figure | None:
     """The heaviest weight on the weaker side, None if a side has none. A lift never weighted in
     the range has its most reps, else longest time, else farthest, of either side, as records
     count them."""
@@ -94,7 +94,7 @@ def _figure(lift: list[LoggedFact]) -> _Figure | None:
     return None
 
 
-def _figures(figure: _Figure) -> SetFigures:
+def as_figures(figure: _Figure) -> SetFigures:
     kind, value = figure
     return SetFigures.model_validate(
         {"kg": None, "reps": None, "seconds": None, "meters": None, kind: value}
@@ -107,7 +107,7 @@ def _lift_changes(
     earlier = logged_by_lift(before)
     found: list[tuple[Decimal, LiftChange]] = []
     for slug, sets in logged_by_lift(now).items():
-        old, new = _figure(earlier.get(slug, [])), _figure(sets)
+        old, new = figure_of(earlier.get(slug, [])), figure_of(sets)
         # Ten reps against ten kilograms cannot be compared.
         if old is None or new is None or old[0] != new[0]:
             continue
@@ -115,8 +115,8 @@ def _lift_changes(
         lift = LiftChange(
             slug=slug,
             name=log.lifts[slug].name,
-            before=_figures(old),
-            now=_figures(new),
+            before=as_figures(old),
+            now=as_figures(new),
             result="better" if change > 0 else "less" if change < 0 else "same",
         )
         found.append((change, lift))
