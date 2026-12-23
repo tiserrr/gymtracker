@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-quer
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
-import { ME_KEY, setQueryClient } from "../../api/client";
-import { boardQuery, planQuery, type PlanOut, prepareQuery, todayQuery } from "../../api/queries";
+import { ME_KEY, setQueryClient, signedInAs } from "../../api/client";
+import { boardQuery, planQuery, type PlanOut, prepareQuery, signOut, todayQuery } from "../../api/queries";
 import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
 import { PlanStore, refused } from "../../test/planStore";
 import { boardAnswer, todayAnswer } from "../../test/todayFixtures";
@@ -489,7 +489,7 @@ test("after a failed change, those behind it are worked out from the plan withou
   expect(order(store.document)).toEqual(["a", "me", "b"]);
   expect(order(cached())).toEqual(["a", "me", "b"]);
   // The first reason is the true one.
-  expect(hook.result.current.error).toBe("That change was not saved. Try again.");
+  expect(hook.result.current.error).toBe("That change was not saved. Reload, then try again.");
 });
 
 test("changes made behind an undo are worked out from the plan it gave", async () => {
@@ -574,4 +574,31 @@ test("an answer about the plan from before a save does not replace the saved one
   });
   expect(gets).toBe(1);
   expect(setsOf(cached(), "a")).toHaveLength(2);
+});
+
+test("a change answered after signing out leaves nothing of that plan behind", async () => {
+  const { client, hook, fetchMock } = setup([]);
+  const slow = onItsWay(plan("rev-2", ["p1", "p-new"]));
+  const original = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (input, init) => {
+    if (init?.method === "PATCH") return slow.answer();
+    if (String(input).endsWith("/auth/logout")) return new Response(null, { status: 204 });
+    return original(input, init);
+  });
+  let done: Promise<unknown> | null;
+  act(() => {
+    done = hook.result.current.change((doc) => [addSet(doc, "i-1")]);
+  });
+  await slow.asked;
+
+  await act(async () => {
+    await signOut();
+    await signedInAs({ ...fakeMe, id: "00000000-0000-4000-8000-000000000002" });
+  });
+  await act(async () => {
+    slow.arrive();
+    await done;
+  });
+
+  expect(client.getQueryData(planQuery(PLAN_ID).queryKey)).toBeUndefined();
 });

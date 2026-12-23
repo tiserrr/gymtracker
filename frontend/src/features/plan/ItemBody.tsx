@@ -30,6 +30,7 @@ import {
   type Workout,
 } from "./ops";
 import { usePlan } from "./planContext";
+import { usePlanNotes } from "./planNotes";
 import { TargetFields } from "./SetRows";
 import type { ItemActions } from "./useItemActions";
 import { useExerciseFigures, useGroupFigures, useMemberFigures } from "./useItemFigures";
@@ -142,7 +143,12 @@ export function SupersetBody({
   column,
   actions,
   onSwap,
-}: BodyProps & { item: GroupItem }) {
+  onMemberRemoved,
+}: BodyProps & {
+  item: GroupItem;
+  /** The button goes with its exercise: the focus needs another place. */
+  onMemberRemoved: () => void;
+}) {
   const { t } = useTranslation();
   const { change } = usePlan();
   const figures = useGroupFigures(item);
@@ -168,6 +174,7 @@ export function SupersetBody({
           column={column}
           canRemove={canRemove}
           onSwap={() => onSwap(member.id)}
+          onRemoved={onMemberRemoved}
         />
       ))}
       <p className="form-field__hint">
@@ -200,16 +207,19 @@ function Member({
   column,
   canRemove,
   onSwap,
+  onRemoved,
 }: {
   group: GroupItem;
   member: GroupMember;
   column: boolean;
   canRemove: boolean;
   onSwap: () => void;
+  onRemoved: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const { change, units, nameOf, exerciseOf, figures: known } = usePlan();
   const figures = useMemberFigures(group, member);
+  const { withUndo } = usePlanNotes();
   const id = useId();
   const [open, setOpen] = useState(false);
   const name = nameOf(member.exercise);
@@ -232,7 +242,7 @@ function Member({
       <ItemFigures figures={figures} column={column} onDifferent={() => setOpen(true)} />
       <Disclosure label={t("plan.target_type")} open={open} onToggle={() => setOpen(!open)} />
       {open && (
-        <div className="item-fields item-fields--row">
+        <div className="item-fields">
           <TargetFields
             target={member.target}
             onChange={(edit) => void change((doc) => editTarget(doc, member.id, edit))}
@@ -255,7 +265,10 @@ function Member({
           variant="danger"
           disabled={!canRemove}
           aria-label={t("plan.remove_named", { name })}
-          onClick={() => void change(() => [removeEntity(member.id)])}
+          onClick={() => {
+            withUndo(() => [removeEntity(member.id)], t("plan.removed", { name }), group.id);
+            onRemoved();
+          }}
         >
           {t("plan.remove")}
         </Button>

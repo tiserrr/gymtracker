@@ -101,7 +101,7 @@ test("a change that was not saved says so in the open sheet, and its note goes",
   });
   await user.click(within(sheet).getByRole("button", { name: "Make a superset with Bench press" }));
   const alert = await within(screen.getByRole("dialog")).findByRole("alert");
-  expect(alert).toHaveTextContent("That change was not saved. Try again.");
+  expect(alert).toHaveTextContent("That change was not saved. Reload, then try again.");
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(note()).toBeNull();
   // The sheet is back at the exercise it was made from.

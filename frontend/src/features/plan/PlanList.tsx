@@ -137,7 +137,7 @@ export function PlanList() {
         />
       )}
       {others.length > 0 && (
-        <section className="plans-others" aria-labelledby="plans-others">
+        <section aria-labelledby="plans-others">
           <h2 id="plans-others" className="plans-others__title">
             {t(followed ? "plan.other" : "plan.yours")}
           </h2>

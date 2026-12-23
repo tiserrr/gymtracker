@@ -39,7 +39,12 @@ export function useAddWorkout(): () => string {
   const { t } = useTranslation();
   const { plan, change } = usePlan();
   return () => {
-    const name = t("plan.workout_default", { n: (plan.document.workouts ?? []).length + 1 });
+    const workouts = plan.document.workouts ?? [];
+    // The first number from the count on that no workout has.
+    let n = workouts.length + 1;
+    const numbered = () => t("plan.workout_default", { n });
+    while (workouts.some((workout) => workout.name === numbered())) n++;
+    const name = numbered();
     const id = newId();
     void change((now) => [addWorkout(now, name, id)]);
     return id;

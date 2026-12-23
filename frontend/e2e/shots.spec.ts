@@ -34,6 +34,7 @@ import {
   planOf,
   readSignInLink,
   signUp,
+  textSize,
   typeWeight,
 } from "./helpers";
 
@@ -419,12 +420,10 @@ test("today at other sizes and in other words", async ({ browser }) => {
   await shot(short, "extra-today-short-names-desktop");
   await short.context().close();
 
-  // A browser's text size at 200%, as look.spec.ts sets it.
+  // A browser's text size at 200%. A root font size would not move the `em` media queries.
   let page = await openDemo(browser, "extra-today-large-text-phone", PHONE);
   await showToday(page, "today");
-  await page.evaluate(() =>
-    document.documentElement.style.setProperty("font-size", "200%", "important"),
-  );
+  await textSize(page, 200);
   await shot(page, "extra-today-large-text-phone");
   await page.context().close();
 
@@ -1106,10 +1105,17 @@ test("the plan's week", async ({ browser }) => {
     await photosDrawn(view);
     return view;
   };
+  // The computer's week first: what the phone does below changes the plan.
+  const first = await week("week-desktop");
+  await shot(first, "week-desktop");
+  await closeView(first);
+
   const phone = await week("week-phone");
   await shot(phone, "week-phone");
   await phone.setViewportSize({ width: 390, height: 844 });
   await phone.getByRole("button", { name: /^Romanian Deadlift/ }).click();
+  // The picture has the top of the week behind the sheet.
+  await phone.evaluate(() => window.scrollTo(0, 0));
   await settle(phone);
   await shot(phone, "edit-exercise-phone");
   await phone.getByRole("button", { name: "Warm-up, increase, single sets" }).click();
@@ -1144,7 +1150,6 @@ test("the plan's week", async ({ browser }) => {
   await closeView(phone);
 
   const desktop = await week("week-desktop");
-  await shot(desktop, "week-desktop");
   await desktop.getByRole("button", { name: /^Sets/ }).click();
   await desktop.getByRole("button", { name: /^Move .* down$/ }).click();
   await shot(desktop, "extra-week-arrows-desktop");

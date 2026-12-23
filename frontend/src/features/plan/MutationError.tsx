@@ -17,6 +17,7 @@ export function MutationError() {
     <div className="plan-error" role="alert">
       <p>{error}</p>
       <Button
+        variant="primary" // the secondary fill is the box's own grey
         size="small"
         onClick={() => {
           dismissError();

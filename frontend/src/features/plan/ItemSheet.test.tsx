@@ -1,11 +1,11 @@
 // The exercise sheet (spec §7, picture edit-exercise-phone) and the superset's.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { fakeMe, json } from "../../test/render";
 import { showWeek, threeDays } from "../../test/planServer";
 import { exerciseItem, preparedItem, repsSet, substitute } from "../../test/workoutFixtures";
-import { findItem, type PlanDocument } from "./ops";
+import { findItem, type PlanDocument, removeEntity } from "./ops";
 
 type Shown = Awaited<ReturnType<typeof showWeek>>;
 const setup = () => userEvent.setup();
@@ -219,6 +219,39 @@ test("the superset's sheet: rounds, rest, each exercise, and split", async () =>
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   await waitFor(() => expect(screen.getByRole("button", { name: /Face pull/ })).toHaveFocus());
   expect(await screen.findByText("Split into single exercises")).toBeInTheDocument();
+});
+
+/** The three days with a third exercise in Day B's superset. */
+const trio = () => {
+  const document = threeDays();
+  const group = document.workouts![1]!.sections![0]!.items![1]!;
+  if (group.type !== "group") throw new Error("expected a group");
+  group.members.push({ ...group.members[0]!, id: "m-press", exercise: "leg_press" });
+  return document;
+};
+
+test("one exercise removed from a superset can be undone, and the focus goes to the heading", async () => {
+  const { sheet, user, server } = await open(/Face pull/, { document: trio() });
+  const members = () => {
+    const found = findItem(server.document, "g-1")!.item;
+    return found.type === "group" ? found.members.map((member) => member.id) : [];
+  };
+  await user.click(within(sheet).getByRole("button", { name: "Remove Leg press" }));
+  await waitFor(() => expect(members()).toEqual(["m-pull", "m-raise"]));
+  expect(within(sheet).getByRole("heading", { level: 3, name: /Face pull/ })).toHaveFocus();
+  expect(await within(sheet).findByText("Removed Leg press", { selector: ".toast__message" })).toBeVisible();
+  await user.click(within(sheet).getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(members()).toEqual(["m-pull", "m-raise", "m-press"]));
+});
+
+test("Swap open on an exercise that goes gives way to the sheet", async () => {
+  const { sheet, user, server, queryClient } = await open(/Face pull/, { document: trio() });
+  await user.click(within(sheet).getByRole("button", { name: "Swap Face pull" }));
+  expect(screen.getByRole("dialog", { name: "Swap" })).toBeVisible();
+  server.change([removeEntity("m-pull")]);
+  await act(async () => queryClient.invalidateQueries({ queryKey: ["plans"] }));
+  expect(await screen.findByRole("dialog", { name: "Day B" })).toBeVisible();
+  expect(screen.queryByRole("dialog", { name: "Swap" })).not.toBeInTheDocument();
 });
 
 test("typed figures: whole sets, and an emptied weight is none", async () => {
