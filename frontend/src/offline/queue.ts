@@ -39,7 +39,7 @@ import {
   WorkoutDeleted,
   writeMark,
 } from "./marks";
-import { belongsTo, onlyIfOf } from "./owner";
+import { belongsTo, type MetaStore, onlyIfOf, userIn } from "./owner";
 import { changeHeld, heldFor } from "./unsaved";
 import { readSet, readWorkout } from "./upgrade";
 import { type Known, type State, stateOf } from "./workoutState";
@@ -73,8 +73,6 @@ export function inTurn<T>(job: () => Promise<T>): Promise<T> {
 
 const aliasKey = (id: string) => `renamed:${id}`;
 
-type MetaStore = { get(key: string): Promise<unknown> };
-
 async function currentId(meta: MetaStore, id: string): Promise<string> {
   return ((await meta.get(aliasKey(id))) as string | undefined) ?? id;
 }
@@ -86,6 +84,9 @@ function keepStatus<T extends SessionRecord | SetRecord>(old: T | undefined, sam
     renamed: old?.renamed ?? false,
   } as const;
 }
+
+/** The fields of a workout's state that hold the id of a set. */
+const SET_POINTERS = ["lastSetId", "restSetId", "rewardedSetId"] as const;
 
 function withoutSets(state: WorkoutState): StoredWorkout {
   const stored: Partial<WorkoutState> = { ...state };
@@ -103,9 +104,6 @@ function serverCopy({ server, synced, state }: SessionRecord): ServerCopy | unde
 const saving = (database: OfflineDB) =>
   database.transaction(["sessions", "sets", "meta"], "readwrite");
 type Saving = ReturnType<typeof saving>;
-
-const userIn = async (tx: Saving) =>
-  ((await tx.objectStore("meta").get("me")) as Me | undefined)?.id;
 
 /** Those of who is signed in (owner.ts). Read before that is asked: never the next person's. */
 async function theirs(records: SessionRecord[]): Promise<SessionRecord[]> {
@@ -141,16 +139,11 @@ async function putSession(
   const mark = await readMark(meta, id);
   if (byUser(mark)) throw new WorkoutDeleted();
   if (mark) await clearMark(meta, id);
-  const lastSetId = state.lastSetId && (await currentId(meta, state.lastSetId));
-  const restSetId = state.restSetId && (await currentId(meta, state.restSetId));
-  const rewardedSetId = state.rewardedSetId && (await currentId(meta, state.rewardedSetId));
-  const stored: StoredWorkout = {
-    ...withoutSets(state),
-    sessionId: id,
-    lastSetId,
-    restSetId,
-    rewardedSetId,
-  };
+  const stored: StoredWorkout = { ...withoutSets(state), sessionId: id };
+  for (const pointer of SET_POINTERS) {
+    const setId = stored[pointer];
+    if (setId) stored[pointer] = await currentId(meta, setId);
+  }
   const old = await tx.objectStore("sessions").get(id);
   const same = old?.state.sessionUpdatedAt === state.sessionUpdatedAt;
   // Finished only because another device did that (`joined`): what is kept stays, or an end time
@@ -232,7 +225,10 @@ export function saveWorkout(
 /** The workout's state alone, or one set alone, of who is signed in. The app saves both at once
  * (`saveWorkout`); the tests of the queue and the sync put single records in place with these. */
 export const saveSession = (state: WorkoutState): Promise<void> =>
-  save(async (tx) => void (await putSession(tx, { ...state, owner: await userIn(tx) }, false)));
+  save(async (tx) => {
+    const owner = await userIn(tx.objectStore("meta"));
+    await putSession(tx, { ...state, owner }, false);
+  });
 export const saveSet = (sessionId: string, set: LoggedSet): Promise<void> =>
   save((tx) => putSet(tx, sessionId, set));
 
@@ -341,8 +337,8 @@ function joined(record: SessionRecord, sets: SetRecord[]): Here {
 
 /** The workout as this device last saved it, sets included; null if it has none. */
 export async function loadSession(sessionId: string): Promise<WorkoutState | null> {
+  const id = await currentSessionId(sessionId);
   const database = await db();
-  const id = await currentId(database.transaction("meta").store, sessionId);
   const kept = await database.get("sessions", id);
   const [record] = await theirs(kept ? [kept] : []);
   if (!record) return null;
@@ -369,18 +365,16 @@ export async function statesHere(): Promise<ReadonlyMap<string, State>> {
 
 /** Whether anything of this workout has not reached the server yet. */
 export async function hasUnsynced(sessionId: string): Promise<boolean> {
+  const id = await currentSessionId(sessionId);
   const database = await db();
-  const id = await currentId(database.transaction("meta").store, sessionId);
   const record = await database.get("sessions", id);
-  const sets = await database.getAllFromIndex("sets", "sessionId", id);
-  return record?.synced === 0 || sets.some((s) => s.synced === 0);
+  return isUnsent(record, await database.getAllFromIndex("sets", "sessionId", id));
 }
 
 /** Whether the server has this session record as it is now (its status and times). */
 export async function sessionSent(sessionId: string): Promise<boolean> {
-  const database = await db();
-  const id = await currentId(database.transaction("meta").store, sessionId);
-  return (await database.get("sessions", id))?.synced === 1;
+  const id = await currentSessionId(sessionId);
+  return (await (await db()).get("sessions", id))?.synced === 1;
 }
 
 /** The id a session has now (after an `id_conflict` rename), or the id itself. */
@@ -450,7 +444,7 @@ export async function startDelete(sessionId: string, user?: string): Promise<str
   let ids: string[] = [];
   await save(async (tx) => {
     const meta = tx.objectStore("meta");
-    const me = await userIn(tx);
+    const me = await userIn(meta);
     if (!me || (user && me !== user)) throw new ClearedMeanwhile();
     const id = await currentId(meta, sessionId);
     ids = await idsOf(tx, id);
@@ -709,16 +703,10 @@ export async function renameSet(oldId: string, newId: string): Promise<boolean> 
   });
   await tx.objectStore("meta").put(newId, aliasKey(oldId));
   const session = await tx.objectStore("sessions").get(record.sessionId);
-  const pointers = ["lastSetId", "restSetId", "rewardedSetId"] as const;
-  if (session && pointers.some((pointer) => session.state[pointer] === oldId)) {
-    const rename = (id: string | null | undefined) => (id === oldId ? newId : (id ?? null));
-    const state = {
-      ...session.state,
-      lastSetId: rename(session.state.lastSetId),
-      restSetId: rename(session.state.restSetId),
-      rewardedSetId: rename(session.state.rewardedSetId),
-    };
-    await tx.objectStore("sessions").put({ ...session, state });
+  const pointing = SET_POINTERS.filter((pointer) => session?.state[pointer] === oldId);
+  if (session && pointing.length > 0) {
+    for (const pointer of pointing) session.state[pointer] = newId;
+    await tx.objectStore("sessions").put(session);
   }
   await tx.done;
   return true;

@@ -17,7 +17,7 @@
 // the demo or deletes the account, and pain is removed when health consent is withdrawn.
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
 
-import type { components } from "../api/schema";
+import type { Me } from "../api/client";
 import { type Fold, type Plate, type Stack, withFolds } from "../features/workout/rewards";
 import type {
   LoggedSet,
@@ -27,12 +27,10 @@ import type {
 import { type Ask, isOlder, nowKept } from "./asks";
 import { ClearedMeanwhile, clearings, deviceEmptied } from "./clearings";
 import { deletedByUser } from "./marks";
-import { onlyIfOf } from "./owner";
+import { onlyIfOf, userIn } from "./owner";
 import { clearAllUnsaved, keepUnsavedOf } from "./unsaved";
 import { giveOwners, OWNERS_GIVEN, readPrepared } from "./upgrade";
 import type { Status } from "./workoutState";
-
-type Me = components["schemas"]["Me"];
 
 /** A workout's state as stored: its sets live in their own store. */
 export type StoredWorkout = Omit<WorkoutState, "sets">;
@@ -314,7 +312,7 @@ export async function rememberUser(me: Me, asked?: Pick<Ask, "user">): Promise<v
   const tx = everything(await db());
   tx.done.catch(() => undefined); // what failed is thrown below
   const meta = tx.objectStore("meta");
-  const previous = ((await meta.get("me")) as Me | undefined)?.id;
+  const previous = await userIn(meta);
   if (previous !== me.id) {
     if (asked && asked.user !== previous) throw new ClearedMeanwhile();
     await empty(tx, "owned");

@@ -8,6 +8,15 @@
 import type { Me } from "../api/client";
 import { ClearedMeanwhile } from "./clearings";
 
+/** The `meta` store of a transaction under way. */
+export interface MetaStore {
+  get(key: string): Promise<unknown>;
+}
+
+/** Who this phone remembers, read in a transaction under way. */
+export const userIn = async (meta: MetaStore): Promise<string | undefined> =>
+  ((await meta.get("me")) as Me | undefined)?.id;
+
 /** The one rule: whether something of this owner is `user`'s. */
 export const belongsTo = (owner: string | undefined, user: string | undefined): boolean =>
   owner !== undefined && owner === user;
@@ -16,10 +25,6 @@ export const belongsTo = (owner: string | undefined, user: string | undefined): 
  * Throws unless `owner` is who is signed in. `meta` is of the transaction that writes: another tab
  * may sign someone else in at any moment.
  */
-export async function onlyIfOf(
-  owner: string | undefined,
-  meta: { get(key: string): Promise<unknown> },
-): Promise<void> {
-  const me = (await meta.get("me")) as Me | undefined;
-  if (!belongsTo(owner, me?.id)) throw new ClearedMeanwhile();
+export async function onlyIfOf(owner: string | undefined, meta: MetaStore): Promise<void> {
+  if (!belongsTo(owner, await userIn(meta))) throw new ClearedMeanwhile();
 }

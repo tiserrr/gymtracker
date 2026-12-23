@@ -24,9 +24,9 @@ import {
   ApiErrorClass,
   fetchMe,
   getQueryClient,
+  isNetworkError,
   ME_KEY,
   type Me,
-  NETWORK_ERROR,
   showTo,
   signedInAs,
 } from "./client";
@@ -39,9 +39,6 @@ export type Today = components["schemas"]["Today"];
 export type Board = components["schemas"]["Board"];
 export type PlanOut = components["schemas"]["PlanOut"];
 export type PreparedWorkout = components["schemas"]["PreparedWorkout"];
-
-const isNetworkError = (error: unknown) =>
-  error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
 
 /**
  * The signed-in user, or null when signed out. Without signal: the user remembered on this

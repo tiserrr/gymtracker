@@ -9,7 +9,7 @@ import keptToday from "./kept/today.json";
 import keptSets from "./kept/sets.json";
 import keptWorkout from "./kept/workout.json";
 import keptBeforePrefill from "./kept/workout-before-prefill.json";
-import { counts, listWorkouts, loadSession, pending } from "./queue";
+import { counts, listWorkouts, loadSession, pending, renameSet } from "./queue";
 import { toSessionUpsert, toSetUpsert } from "./sync";
 import { giveOwners, OWNERS_GIVEN, readKeptToday, readPrepared, readSet, readToday, readWorkout } from "./upgrade";
 
@@ -120,6 +120,18 @@ async function keepOldRecords() {
   await store.delete("meta", OWNERS_GIVEN);
   await giveOwners(store);
 }
+
+test("a rest running in a workout kept by an older version stays on its set under a new id", async () => {
+  await keepOldRecords();
+  await renameSet(keptWorkout.state.lastSetId, "set-new"); // after an id conflict
+
+  const { phase, lastSetId, restSetId } = (await loadSession(SESSION))!;
+  expect({ phase, lastSetId, restSetId }).toEqual({
+    phase: "rest",
+    lastSetId: "set-new",
+    restSetId: "set-new",
+  });
+});
 
 test("an unfinished workout kept by an older version loads, goes on and finishes", async () => {
   await keepOldRecords();

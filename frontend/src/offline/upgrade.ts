@@ -2,7 +2,6 @@
 // app keeps its IndexedDB across updates, so a kept record may lack fields added since. Each
 // reader fills them with "nothing known", and every read of these stores goes through one.
 // No record is ever dropped for being old.
-import type { Me } from "../api/client";
 import type { Today } from "../api/queries";
 import type {
   Block,
@@ -14,6 +13,7 @@ import type {
   WorkoutState,
 } from "../features/workout/workoutMachine";
 import { legacyKeys, type OfflineDB, type StoredWorkout } from "./db";
+import { userIn } from "./owner";
 import type { KeptToday } from "./today";
 
 /** A record as an older version may have kept it: the fields added since may be missing. */
@@ -133,7 +133,7 @@ export async function giveOwners(database: OfflineDB): Promise<void> {
       await tx.objectStore("sets").put({ id: set.id, sessionId: id, set, ...status });
     }
   }
-  const owner = ((await meta.get("me")) as Me | undefined)?.id;
+  const owner = await userIn(meta);
   if (owner) {
     for await (const cursor of tx.objectStore("sessions")) {
       await cursor.update({ ...cursor.value, state: { owner, ...cursor.value.state } });

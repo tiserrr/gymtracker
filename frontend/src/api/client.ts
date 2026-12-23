@@ -34,6 +34,9 @@ export class ApiErrorClass extends Error {
 /** Thrown when the request never got an answer (offline, server down). */
 export const NETWORK_ERROR = "network";
 
+export const isNetworkError = (error: unknown) =>
+  error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
+
 const PUBLIC_PATHS = ["/sign-in", "/auth/verify", "/privacy"];
 
 // "offlineFirst": the first attempt runs even when the browser says it is offline (the default,

@@ -27,6 +27,7 @@
 //              An answer that has the workout proves nothing: the server has yet to delete it.
 //              Both: when the device is cleared, with everything else.
 import { db, type SessionRecord, type SetRecord } from "./db";
+import type { MetaStore } from "./owner";
 
 /** A workout the user deleted that the server may still have. */
 export interface Deleting {
@@ -56,9 +57,7 @@ export const isDeleting = (mark: Mark | null): mark is Deleting =>
 /** Whether the user deleted it, confirmed or not: nothing may store or send it. */
 export const byUser = (mark: Mark | null) => mark === "deleted" || isDeleting(mark);
 
-/** The `meta` store of a transaction under way. */
-interface Meta {
-  get(key: string): Promise<unknown>;
+interface Meta extends MetaStore {
   put(value: unknown, key: string): Promise<unknown>;
   delete(key: string): Promise<unknown>;
 }

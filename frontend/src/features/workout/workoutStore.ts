@@ -5,7 +5,7 @@
 //    moves, added sets and the rest timer. The queue also sends it to the server.
 // 2. Another device, or cleared storage: the session is read back from the server
 //    (GET /sessions/{id}), its workout prepared again, and the logged sets matched onto it.
-import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "../../api/client";
+import { api, ApiErrorClass, getQueryClient, isNetworkError, ME_KEY, type Me } from "../../api/client";
 import { askedFor, prepareQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { ClearedMeanwhile, clearings } from "../../offline/clearings";
@@ -106,8 +106,8 @@ async function store(
     await saveWorkout(from, after, reopened);
   } catch (error) {
     Object.assign(held, { from, reopened });
+    // This tells the listener above, which tries again after a pause.
     saveEnded(held, error instanceof WorkoutDeleted ? "deleted" : "storage");
-    retryLater();
     // This phone is not theirs any more: ask who is signed in, so that their workout leaves the
     // screen. A question already on its way is not asked again.
     if (error instanceof ClearedMeanwhile) {
@@ -179,16 +179,6 @@ export async function foldSaved(
   else if (counted || !sent) await foldFinished(after, "finished");
 }
 
-/** Save a whole workout, or not at all: the caller deals with a failure, so it is not tried again. */
-async function saveOrDrop(state: WorkoutState): Promise<void> {
-  try {
-    await saveChange(null, state);
-  } catch (error) {
-    clearUnsaved(state.sessionId);
-    throw error;
-  }
-}
-
 /** A new workout, started now and saved on this device. It is of who this tab shows, as `prepared`
  * is: the save refuses it if someone else is signed in by now. */
 export async function startWorkout(
@@ -200,14 +190,16 @@ export async function startWorkout(
   const owner = shown === undefined ? await signedIn() : shown?.id;
   const created = createWorkout({ sessionId, planId, prepared, owner });
   const state = reduce(created, { type: "START" }, Date.now());
-  await saveOrDrop(state);
+  try {
+    await saveChange(null, state);
+  } catch (error) {
+    clearUnsaved(sessionId); // the caller deals with it: it is not tried again
+    throw error;
+  }
   return state;
 }
 
 // ---- Prepared workouts, also without signal
-
-const isNetworkError = (error: unknown) =>
-  error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
 
 /**
  * The prepared workout: from the server (and kept for later), else the copy kept offline. Both

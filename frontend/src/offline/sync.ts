@@ -482,7 +482,6 @@ export function createSyncer(deps: SyncDeps) {
     publish({ ...left, stalled: !reached, unsaved: current.unsaved });
     if (!reached) wakeIn(backoffMs(failures, deps.random()));
     else if (left.pending > 0 || (await beingDeleted()).size > 0) wakeIn(POLL_MS);
-    else cancelTimer();
     return { reached, ...left };
   }
 
@@ -543,8 +542,6 @@ export function createSyncer(deps: SyncDeps) {
     },
   };
 }
-
-export type Syncer = ReturnType<typeof createSyncer>;
 
 /**
  * The queries worked out from finished workouts on the server. Plans 3 and 4 add theirs here, so
