@@ -1,10 +1,13 @@
 // The plan's week on the desktop (spec §7, picture week-desktop): library, days, one exercise.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { todayQuery } from "../../api/queries";
 import { json } from "../../test/render";
-import { showWeek, threeDays } from "../../test/planServer";
+import { PLAN, showWeek, threeDays } from "../../test/planServer";
+import { refused } from "../../test/planStore";
 import { todayAnswer } from "../../test/todayFixtures";
+import { exerciseItem, repsSet } from "../../test/workoutFixtures";
 import { findItem } from "./ops";
 
 const day = (name: string) => screen.getByRole("region", { name });
@@ -119,4 +122,93 @@ test("splitting a superset selects its first exercise", async () => {
     expect(within(details()).getByRole("heading", { name: "Face pull" })).toBeVisible(),
   );
   expect(names(day("Day B"))).toEqual(["Romanian deadlift", "Face pull", "Lateral raise", "Side plank"]);
+});
+
+test("the selected exercise's day comes fully into view, arrows and all", async () => {
+  const user = userEvent.setup();
+  await showWeek({ wide: true });
+  await screen.findByRole("button", { name: "Start Day B" });
+  // Two days of 200 fit in 400; Day C is past the edge, and Day A before it once scrolled.
+  const days = document.querySelector<HTMLElement>(".week-days")!;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const at = [...days.querySelectorAll(".week-column")].indexOf(this);
+    const left = this === days ? 0 : at * 200 - days.scrollLeft;
+    return { left, right: left + (this === days ? 350 : 200) } as DOMRect;
+  });
+  await user.click(screen.getByRole("button", { name: /^Side plank/ }));
+  expect(days.scrollLeft).toBe(50);
+  await user.click(screen.getByRole("button", { name: /^Barbell squat/ }));
+  expect(days.scrollLeft).toBe(0);
+});
+
+test("a week opened at a day selects that day's first exercise, not today's", async () => {
+  const document = threeDays();
+  document.workouts![2]!.sections![0]!.items = [exerciseItem("i-c", "leg_press", [repsSet("c1", 60)])];
+  await showWeek({ wide: true, document, day: "w-c" });
+  await screen.findByRole("button", { name: "Start Day B" });
+  expect(within(details()).getByRole("heading", { name: "Leg press" })).toBeVisible();
+});
+
+test("Start waits for what was just changed", async () => {
+  const user = userEvent.setup();
+  let go!: () => void;
+  const waiting = new Promise<void>((resolve) => (go = resolve));
+  const calls: string[] = [];
+  await showWeek({
+    wide: true,
+    answers: {
+      [`PATCH /api/v1/plans/${PLAN}`]: async () => {
+        calls.push("change");
+        await waiting;
+        calls.push("saved");
+        return refused("internal", 500);
+      },
+      "POST /api/v1/workouts/prepare": () => {
+        calls.push("prepare");
+        return refused("internal", 500);
+      },
+    },
+  });
+  const start = await screen.findByRole("button", { name: "Start Day B" });
+  await waitFor(() => expect(calls.filter((call) => call === "prepare")).toHaveLength(3));
+  await user.click(screen.getByRole("button", { name: "Move Romanian deadlift down" }));
+  calls.length = 0;
+  await user.click(start);
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+  expect(calls).toEqual([]);
+  await act(async () => go());
+  await waitFor(() => expect(calls).toEqual(["saved", "prepare"]));
+});
+
+test("yesterday's answer offers nothing to start", async () => {
+  const { queryClient } = await showWeek({ wide: true });
+  await screen.findByRole("button", { name: "Start Day B" });
+  act(() => {
+    const answer = queryClient.getQueryData(todayQuery.queryKey);
+    queryClient.setQueryData(todayQuery.queryKey, answer, { updatedAt: Date.now() - 30 * 3_600_000 });
+  });
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Start Day B" })).not.toBeInTheDocument(),
+  );
+});
+
+test("a workout with nothing in it is not offered to start", async () => {
+  const document = threeDays();
+  document.workouts![1]!.sections![0]!.items = [];
+  document.workouts![0]!.sections![1]!.items!.push(
+    exerciseItem("i-rdl", "romanian_deadlift", [repsSet("rd1", 120)]),
+  );
+  await showWeek({ wide: true, document });
+  expect(await within(day("Day B")).findByText("Wednesday, today")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Start Day/ })).not.toBeInTheDocument();
+});
+
+test("the library adds to the selected superset", async () => {
+  const user = userEvent.setup();
+  const { sent } = await showWeek({ wide: true });
+  await user.click(screen.getByRole("button", { name: /^Face pull \+ Lateral raise/ }));
+  await user.click(await screen.findByRole("button", { name: /^Add Leg press to/ }));
+  await waitFor(() =>
+    expect(sent[0]).toMatchObject([{ op: "insert", parent_id: "g-1", entity: { exercise: "leg_press" } }]),
+  );
 });

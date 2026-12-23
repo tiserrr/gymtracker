@@ -162,7 +162,7 @@ test("the week by keyboard: move, remove and undo", async ({ page }) => {
   await expect(page.getByRole("status").filter({ hasText: "Removed Cat-Cow" })).toBeVisible();
   await expect(dayOf(page, 1).locator(ROW).first()).toContainText("Bird Dog");
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByText("Put back.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Put back." })).toBeVisible();
   await expect(dayOf(page, 1).locator(ROW).first()).toContainText("Cat-Cow");
 });
 
@@ -200,7 +200,7 @@ test("copy an exercise to another workout, by menu and by Option-drag", async ({
 
   // Undo takes the copy away again.
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByText("Put back.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Put back." })).toBeVisible();
   await expect(secondDay.locator(ROW)).toHaveCount(secondCount);
 
   // Option-drag copies to where it is dropped; the original stays.

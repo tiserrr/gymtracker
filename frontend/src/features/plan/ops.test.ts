@@ -484,3 +484,26 @@ test("a swap changes the exercise and leaves the weight of the old one behind", 
   });
   expect(swapExercise(pairs(), "gone", "push_up")).toEqual([]);
 });
+
+test("moveItem passes over a section that cannot be seen: empty and without a name", () => {
+  const plan = twoSections();
+  const sections = plan.workouts![0]!.sections!;
+  const hidden = (id: string) => ({ id, name: null, items: [] });
+  sections.splice(1, 0, hidden("s-hidden"));
+  sections.push(hidden("s-last"));
+  expect(moveItem(plan, "i-2", 1)).toEqual([move("i-2", "s-2", 0)]);
+  expect(moveItem(plan, "i-3", -1)).toEqual([move("i-3", "s-1", 2)]);
+  expect(moveItem(plan, "i-3", 1)).toEqual([]);
+  // One with a name is on the screen to move into.
+  sections.at(-1)!.name = "Finisher";
+  expect(moveItem(plan, "i-3", 1)).toEqual([move("i-3", "s-last", 0)]);
+});
+
+test("a superset has at most as many rounds as the server takes", () => {
+  const plan = pairs();
+  const lead = firstItems(plan)[0]!;
+  if (lead.type !== "exercise") throw new Error("expected an exercise");
+  lead.sets = Array.from({ length: 25 }, (_, i) => ({ ...lead.sets[0]!, id: `many-${i}` }));
+  const [insert] = pairAsSuperset(plan, "i-1", PAIR_IDS);
+  expect(insert).toMatchObject({ entity: { rounds: 20 } });
+});

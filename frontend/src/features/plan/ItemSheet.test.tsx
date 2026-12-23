@@ -220,3 +220,18 @@ test("the superset's sheet: rounds, rest, each exercise, and split", async () =>
   await waitFor(() => expect(screen.getByRole("button", { name: /Face pull/ })).toHaveFocus());
   expect(await screen.findByText("Split into single exercises")).toBeInTheDocument();
 });
+
+test("typed figures: whole sets, and an emptied weight is none", async () => {
+  const shown = await open(/Romanian deadlift/);
+  const type = async (name: string, text: string) => {
+    const field = within(shown.sheet).getByRole("textbox", { name });
+    await shown.user.clear(field);
+    await shown.user.type(field, `${text}{Enter}`);
+  };
+  await type("Sets", "2.6");
+  await waitFor(() => expect(item(shown, "i-rdl").sets).toHaveLength(3));
+  await type("Starting weight", "");
+  await waitFor(() =>
+    expect(item(shown, "i-rdl").sets.map((set) => set.weight_kg)).toEqual([null, null, null]),
+  );
+});
