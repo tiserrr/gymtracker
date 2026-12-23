@@ -3,13 +3,13 @@ import { createWorkout, reduce } from "../features/workout/workoutMachine";
 import { saveChange } from "../features/workout/workoutStore";
 import { fakeMe } from "../test/render";
 import { benchWorkout, exerciseSummary } from "../test/workoutFixtures";
-import { cachedPrepared, db, LEGACY_WORKOUT_PREFIX, type PreparedRecord, type SessionRecord, type SetRecord } from "./db";
+import { cachedPrepared, db, type PreparedRecord, type SessionRecord, type SetRecord } from "./db";
 import keptPrepared from "./kept/prepared.json";
 import keptToday from "./kept/today.json";
 import keptSets from "./kept/sets.json";
 import keptWorkout from "./kept/workout.json";
 import keptBeforePrefill from "./kept/workout-before-prefill.json";
-import { counts, listWorkouts, loadSession, pending, renameSet } from "./queue";
+import { listWorkouts, loadSession, pending, renameSet } from "./queue";
 import { toSessionUpsert, toSetUpsert } from "./sync";
 import { giveOwners, OWNERS_GIVEN, readKeptToday, readPrepared, readSet, readToday, readWorkout } from "./upgrade";
 
@@ -208,42 +208,4 @@ test("fixing a set of a workout kept before the marks leaves the user's figures 
 test("a planned set kept by this version is read as it is", () => {
   const current = createWorkout({ owner: fakeMe.id, sessionId: SESSION, planId: PLAN_ID, prepared: benchWorkout() });
   expect(readWorkout(current)).toEqual({ ...current });
-});
-
-test("an update cut off at its end keeps the copies in localStorage", async () => {
-  const store = await db();
-  await store.delete("meta", OWNERS_GIVEN);
-  localStorage.setItem(LEGACY_WORKOUT_PREFIX + SESSION, "{not json");
-  const put = IDBObjectStore.prototype.put;
-  const cut = vi.spyOn(IDBObjectStore.prototype, "put");
-  cut.mockImplementation(function (this: IDBObjectStore, ...args) {
-    const request = put.apply(this, args);
-    if (args[1] === OWNERS_GIVEN) request.onsuccess = () => this.transaction.abort();
-    return request;
-  });
-  await expect(giveOwners(store)).rejects.toThrow();
-  cut.mockRestore();
-
-  expect(localStorage.length).toBe(1);
-});
-
-test("workouts the first version kept in localStorage move to IndexedDB once", async () => {
-  const store = await db();
-  await store.delete("meta", OWNERS_GIVEN);
-  const begun = reduce(
-    createWorkout({ sessionId: SESSION, planId: PLAN_ID, prepared: benchWorkout() }),
-    { type: "START" },
-    T0,
-  );
-  const state = reduce(begun, { type: "SET_DONE", setId: "set-1" }, T0 + 30_000);
-  localStorage.setItem(LEGACY_WORKOUT_PREFIX + SESSION, JSON.stringify({ version: 1, state }));
-  localStorage.setItem(LEGACY_WORKOUT_PREFIX + "broken", "{not json");
-  localStorage.setItem(LEGACY_WORKOUT_PREFIX + "unknown", '{"version":9}');
-
-  await giveOwners(store);
-  await giveOwners(store); // nothing the second time
-
-  expect(await loadSession(SESSION)).toEqual({ ...state, owner: fakeMe.id });
-  expect(await counts()).toEqual({ pending: 2, failed: 0 });
-  expect(localStorage.length).toBe(0);
 });

@@ -190,7 +190,7 @@ Offline logging keeps unsynced sets, pain scores included, in the browser until 
 server (ASVS 14.3.3).
 
 - Cleared on sign-out, consent withdrawal and account deletion (`frontend/src/offline`,
-  "clearing offline data empties every store and the old localStorage copies").
+  "clearing offline data empties every store").
 - The service worker never caches API answers (`frontend/vite.config.ts`).
 - The device's own lock screen is the remaining protection, as for any app.
 

@@ -3,7 +3,7 @@ import { serverHas } from "../test/syncServer";
 import { benchWorkout } from "../test/workoutFixtures";
 import { createWorkout, reduce, type WorkoutState } from "../features/workout/workoutMachine";
 import { userDeleted } from "../test/deletes";
-import { clearOfflineData, db, LEGACY_WORKOUT_PREFIX } from "./db";
+import { clearOfflineData, db } from "./db";
 import {
   counts,
   dropAllHealthData,
@@ -104,11 +104,10 @@ test("a workout is let go of only once the server has all of it", async () => {
   expect(await (await db()).count("sets")).toBe(0);
 });
 
-test("clearing offline data empties every store and the old localStorage copies", async () => {
+test("clearing offline data empties every store", async () => {
   const state = oneSetLogged();
   await saveSession(state);
   await saveSet("s-1", state.sets["set-1"]!);
-  localStorage.setItem(`${LEGACY_WORKOUT_PREFIX}s-1`, "{}");
   localStorage.setItem("gt.sounds", "{}");
 
   await clearOfflineData();
@@ -117,7 +116,6 @@ test("clearing offline data empties every store and the old localStorage copies"
     expect(await store.count(name)).toBe(0);
   }
   expect(await store.getAllKeys("meta")).toEqual([OWNERS_GIVEN]); // or an update would do it again
-  expect(localStorage.getItem(`${LEGACY_WORKOUT_PREFIX}s-1`)).toBeNull();
   // Not workout data: a device preference stays.
   expect(localStorage.getItem("gt.sounds")).toBe("{}");
 });

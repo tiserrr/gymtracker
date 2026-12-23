@@ -89,8 +89,6 @@ export type OfflineDB = IDBPDatabase<OfflineSchema>;
 
 const DB_NAME = "gymtracker";
 const DB_VERSION = 1;
-/** Workouts kept in localStorage, before IndexedDB; read once by `giveOwners`, then removed. */
-export const LEGACY_WORKOUT_PREFIX = "gt.workout.";
 
 let opening: Promise<OfflineDB> | null = null;
 
@@ -322,9 +320,6 @@ export async function rememberUser(me: Me, asked?: Pick<Ask, "user">): Promise<v
 /** Who was signed in when the app last reached the server (without the CSRF token). */
 export const rememberedUser = () => getMeta<Me>("me");
 
-export const legacyKeys = (): string[] =>
-  Object.keys(localStorage).filter((key) => key.startsWith(LEGACY_WORKOUT_PREFIX));
-
 /** Take everything out of the stores; "owned": but for the workouts whose owner is not known. It
  * only deletes, so that it works with the storage full. */
 async function empty(tx: ReturnType<typeof everything>, what: "all" | "owned"): Promise<void> {
@@ -349,5 +344,4 @@ export async function clearOfflineData(): Promise<void> {
   const tx = everything(await db());
   await empty(tx, "all");
   await tx.done;
-  for (const key of legacyKeys()) localStorage.removeItem(key);
 }

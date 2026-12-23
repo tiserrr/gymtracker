@@ -10,9 +10,8 @@ import type {
   PlannedSet,
   PreparedItem,
   PreparedWorkout,
-  WorkoutState,
 } from "../features/workout/workoutMachine";
-import { legacyKeys, type OfflineDB, type StoredWorkout } from "./db";
+import type { OfflineDB, StoredWorkout } from "./db";
 import { userIn } from "./owner";
 import type { KeptToday } from "./today";
 
@@ -113,22 +112,10 @@ export const OWNERS_GIVEN = "owners-given";
  * one: it may be of someone who has signed out.
  */
 export async function giveOwners(database: OfflineDB): Promise<void> {
-  const tx = database.transaction(["sessions", "sets", "meta"], "readwrite");
+  const tx = database.transaction(["sessions", "meta"], "readwrite");
   tx.done.catch(() => undefined); // what failed is thrown below
   const meta = tx.objectStore("meta");
   if (await meta.get(OWNERS_GIVEN)) return;
-  const legacy = legacyKeys();
-  for (const key of legacy) {
-    const saved = readLegacy(localStorage.getItem(key)!);
-    if (!saved) continue;
-    const { sets, ...state } = saved;
-    const id = state.sessionId;
-    const status = { synced: 0, failed: null, renamed: false } as const;
-    await tx.objectStore("sessions").put({ id, state, ...status });
-    for (const set of Object.values(sets)) {
-      await tx.objectStore("sets").put({ id: set.id, sessionId: id, set, ...status });
-    }
-  }
   const owner = await userIn(meta);
   if (owner) {
     for await (const cursor of tx.objectStore("sessions")) {
@@ -137,15 +124,4 @@ export async function giveOwners(database: OfflineDB): Promise<void> {
   }
   await meta.put(true, OWNERS_GIVEN);
   await tx.done;
-  for (const key of legacy) localStorage.removeItem(key); // only once IndexedDB has it
-}
-
-/** A workout as kept in localStorage; null: unreadable, nothing to rescue. */
-function readLegacy(kept: string): WorkoutState | null {
-  try {
-    const saved = JSON.parse(kept) as { version: number; state: WorkoutState };
-    return saved.version === 1 ? saved.state : null;
-  } catch {
-    return null;
-  }
 }

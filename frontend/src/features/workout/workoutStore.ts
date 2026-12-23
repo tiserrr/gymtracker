@@ -158,9 +158,9 @@ async function retry(held: Unsaved): Promise<void> {
  * Count a finished workout once in every kept answer that does not count it yet, so the next workout
  * without signal starts from its marks and Today says the same. Runs when it finishes and again
  * when it is fixed; a `reopened` one is taken out until it finishes again. `from` is the workout as
- * it was last stored, so as it was counted. Saved as a whole (`from` null: opened, moved here from
- * an older version, or no save of it worked yet) it is counted only if the server has not got it:
- * one it has is in the kept answers, or beside them since it was finished.
+ * it was last stored, so as it was counted. Saved as a whole (`from` null: opened, or no save of
+ * it worked yet) it is counted only if the server has not got it: one it has is in the kept
+ * answers, or beside them since it was finished.
  */
 export async function foldSaved(
   from: WorkoutState | null,
