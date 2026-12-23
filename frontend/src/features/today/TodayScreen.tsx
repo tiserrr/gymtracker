@@ -131,8 +131,9 @@ function useFigures(chosen: Parameters<typeof boardQuery>[0], enabled = true) {
         )}
       </div>
     );
-  } else if (!large) {
-    // Its room in one column, so that the list does not jump when it comes.
+  } else if (!large && board.fetchStatus !== "paused") {
+    // Its room in one column, so that the list does not jump when it comes. Paused for lack of
+    // signal, it may not come at all.
     plate = <div key="plate" className="today__plate today__plate--pending" aria-hidden="true" />;
   }
   return {
@@ -171,8 +172,8 @@ function useSessionWorkout(sessionId: string | null) {
   });
   return {
     workout: sessionId ? (workout.data ?? null) : null,
-    /** Not yet known which it is. */
-    asking: sessionId !== null && workout.isPending,
+    /** Being found out. A lookup paused for lack of signal is not waited for. */
+    asking: sessionId !== null && workout.isPending && workout.fetchStatus !== "paused",
   };
 }
 
@@ -180,13 +181,11 @@ function useSessionWorkout(sessionId: string | null) {
 function OtherDay({
   today,
   current,
-  busy,
-  onStart,
+  start,
 }: {
   today: Today;
   current: string | null;
-  busy: boolean;
-  onStart: (workoutId: string) => void;
+  start: ReturnType<typeof useStart>;
 }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -201,8 +200,9 @@ function OtherDay({
           week={today.week}
           current={current}
           locale={i18n.language}
-          busy={busy}
-          onStart={onStart}
+          busy={start.isPending}
+          // A failure is said on the screen behind, so the sheet gets out of the way.
+          onStart={(id) => start.mutate(id, { onError: () => setOpen(false) })}
           onClose={() => setOpen(false)}
         />
       )}
@@ -330,12 +330,7 @@ function PlannedToday({
       note={savedHere ? t("today.offline") : undefined}
       tools={
         <>
-          <OtherDay
-            today={today}
-            current={shownId}
-            busy={start.isPending}
-            onStart={(id) => start.mutate(id)}
-          />
+          <OtherDay today={today} current={shownId} start={start} />
           {wide && start.isError && <StartFailed />}
           {wide && action}
           <SettingsLink />
@@ -369,12 +364,7 @@ function RestDay({ today, planId }: { today: Today; planId: string }) {
       note={savedHere ? t("today.offline") : undefined}
       tools={
         <>
-          <OtherDay
-            today={today}
-            current={null}
-            busy={start.isPending}
-            onStart={(id) => start.mutate(id)}
-          />
+          <OtherDay today={today} current={null} start={start} />
           <SettingsLink />
         </>
       }

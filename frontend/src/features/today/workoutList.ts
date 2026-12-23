@@ -37,15 +37,31 @@ export function readableSlug(slug: string): string {
 
 type Section = NonNullable<PreparedWorkout["session_template"]["workout"]["sections"]>[number];
 
-/** A plan has no kind of section, so a warm-up is known by its name. */
-const isWarmup = (section: Section) => /warm[\s-]?up/i.test(section.name ?? "");
-
 const exercisesIn = (item: NonNullable<Section["items"]>[number]) =>
   item.type === "exercise"
     ? [{ id: item.id, slug: item.exercise }]
     : item.members.map((m) => ({ id: m.id, slug: m.exercise }));
 
 const exercisesOf = (section: Section) => (section.items ?? []).flatMap(exercisesIn);
+
+/**
+ * A plan has no kind of section, so a warm-up is known by its name. One that has a weight to
+ * lift, planned or suggested, is work and is listed exercise by exercise.
+ */
+function isWarmup(section: Section, prepared: PreparedWorkout): boolean {
+  if (!/warm[\s-]?up/i.test(section.name ?? "")) return false;
+  const planned = (section.items ?? []).flatMap(
+    (item): { weight_kg?: string | null }[] =>
+      item.type === "exercise" ? item.sets : item.members,
+  );
+  const ids = new Set(exercisesOf(section).map((exercise) => exercise.id));
+  const suggested = prepared.items
+    .filter((item) => ids.has(item.item_id))
+    .flatMap((item) => item.suggestion.sets);
+  return !(
+    planned.some((set) => Number(set.weight_kg) > 0) || suggested.some((set) => Number(set.kg) > 0)
+  );
+}
 
 function lookup(prepared: PreparedWorkout) {
   const byId = new Map(prepared.items.map((item) => [item.item_id, item]));
@@ -80,7 +96,7 @@ export function workoutRows(
   return (prepared.session_template.workout.sections ?? []).flatMap((section): WorkoutRow[] => {
     const exercises = exercisesOf(section);
     if (exercises.length === 0) return [];
-    if (isWarmup(section)) {
+    if (isWarmup(section, prepared)) {
       const seconds = prepared.prediction.by_section[section.id] ?? 0;
       return [
         {
@@ -121,6 +137,9 @@ export function workoutRows(
   });
 }
 
+/** A Markdown rule: three or more of "-", "*" or "_" and nothing else. */
+const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+
 const withoutEndMarks = (text: string) => text.replace(/[\s.,;:]+$/, "");
 
 /** Cut at a word, so that the line stays short. */
@@ -136,6 +155,7 @@ export function shortLine(t: TFunction, prepared: PreparedWorkout): string {
   const workout = prepared.session_template.workout;
   const note = (workout.notes ?? "")
     .split("\n")
+    .filter((line) => !RULE.test(line))
     .map((line) => withoutEndMarks(plainText(line.replace(/^[\s>]+/, ""))))
     .find(Boolean);
   if (note) return cut(note);
@@ -144,7 +164,7 @@ export function shortLine(t: TFunction, prepared: PreparedWorkout): string {
   const sections = workout.sections ?? [];
   const all = sections.flatMap(exercisesOf);
   const main = sections
-    .filter((section) => !isWarmup(section))
+    .filter((section) => !isWarmup(section, prepared))
     .flatMap(exercisesOf)
     .filter((exercise) => !find(exercise).mobility);
   const names = (main.length > 0 ? main : all).slice(0, 3).map((exercise) => find(exercise).name);

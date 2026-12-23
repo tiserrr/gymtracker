@@ -1,4 +1,5 @@
 // What Today shows and in which order (spec redesign §3, pictures today-*).
+import { onlineManager } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -735,3 +736,102 @@ test("resuming with nothing offered today, the column is Today", async () => {
 
   expect(await screen.findByRole("columnheader", { name: "Today" })).toBeVisible();
 });
+
+// ---- A request paused for lack of signal is not waited for.
+
+const dead = () => {
+  throw new TypeError("Failed to fetch");
+};
+
+/** The app's retries, and a browser that reports no signal: a failed request waits, paused. */
+function renderWithoutSignal(routes: Parameters<typeof stubFetch>[0]) {
+  onlineManager.setOnline(false);
+  stubFetch({ [`GET /api/v1/plans/${PLAN_ID}`]: dead, ...routes });
+  const { queryClient } = renderScreen(<TodayScreen />);
+  // As in the app, but without the wait between retries.
+  queryClient.setDefaultOptions({ queries: { networkMode: "offlineFirst", retryDelay: 0 } });
+  queryClient.setQueryData(ME_KEY, fakeMe);
+}
+
+afterEach(() => onlineManager.setOnline(true));
+
+test("a session name that cannot be asked for does not hold back the kept figures", async () => {
+  await setMeta("board", { units: "kg", board: boardAnswer(), folds: {} });
+  renderWithoutSignal({
+    "GET /api/v1/today": () => json(todayAnswer({ active_session_id: SESSION_ID })),
+    "POST /api/v1/workouts/prepare": dead,
+    [BOARD]: dead,
+    [`GET /api/v1/sessions/${SESSION_ID}`]: dead,
+  });
+
+  expect(await goalPlate()).toBeVisible();
+  expect(screen.getByRole("button", { name: "Resume" })).toBeVisible();
+});
+
+test("without figures kept or signal, no room stays empty for the plate", async () => {
+  await cachePrepared(PLAN_ID, "w-b", dayB(), await ask());
+  renderWithoutSignal({
+    "GET /api/v1/today": () => json(todayAnswer()),
+    "POST /api/v1/workouts/prepare": dead,
+    [BOARD]: dead,
+  });
+
+  expect(await screen.findByText("Side plank")).toBeVisible();
+  await waitFor(() => expect(document.querySelector(".today__plate--pending")).toBeNull());
+});
+
+// ---- Other day, warm-up with weights, rule lines.
+
+test("a Start from Other day that fails closes the sheet, so that it is seen", async () => {
+  const user = userEvent.setup();
+  renderToday({
+    prepared: () => json(dayB()),
+  });
+  await screen.findByText("Side plank");
+  stubFetch({ "POST /api/v1/workouts/prepare": () => problem(500, "server_error") });
+  await user.click(screen.getByRole("button", { name: "Other day" }));
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: /^Day C/ }),
+  );
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("could not be started");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  // And it can be opened again.
+  await user.click(screen.getByRole("button", { name: "Other day" }));
+  expect(screen.getByRole("dialog")).toBeVisible();
+});
+
+test.each([
+  [
+    "planned",
+    (workout: ReturnType<typeof dayB>) => {
+      const move = workout.session_template.workout.sections![0]!.items![0]!;
+      if (move.type !== "exercise") throw new Error("not a move");
+      move.sets[0]!.weight_kg = "20.000";
+    },
+  ],
+  [
+    "suggested",
+    (workout: ReturnType<typeof dayB>) => {
+      const move = workout.items.find((i) => i.item_id === "w1")!;
+      move.suggestion = { reason: "increase", sets: [{ kg: "20.000", reps: 8 }] };
+    },
+  ],
+])("a section with a %s weight is listed exercise by exercise", async (_, weigh) => {
+  const workout = dayB();
+  workout.session_template.workout.sections![0]!.name = "Warm-up and squats";
+  weigh(workout);
+  renderToday({ prepared: () => json(workout) });
+
+  expect(await screen.findByText("Move 1")).toBeVisible();
+  expect(screen.queryByText("6 quick moves")).not.toBeInTheDocument();
+});
+
+test.each(["---\n\nHeavy day", "* * *\nHeavy day", "___\n> \nHeavy day"])(
+  "rule and empty lines are not the first line of %j",
+  async (notes) => {
+    renderToday({ prepared: () => json(dayB(notes)) });
+
+    expect(await screen.findByText("Heavy day, 58 min")).toBeVisible();
+  },
+);
