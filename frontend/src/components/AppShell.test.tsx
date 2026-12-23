@@ -51,7 +51,7 @@ function signedIn(extra: Partial<typeof fakeMe> = {}) {
 
 /** Both menus: the desktop sidebar first, then the phone tab bar. */
 async function menus() {
-  await screen.findByText("No plan yet");
+  await screen.findByRole("button", { name: "Use the sample plan" });
   const [sidebar, tabBar] = screen.getAllByRole("navigation", { name: "Main" });
   return { sidebar: sidebar!, tabBar: tabBar! };
 }

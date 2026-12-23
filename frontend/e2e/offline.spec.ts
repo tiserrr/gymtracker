@@ -93,7 +93,7 @@ test("sets logged offline survive a reload and sync when back online", async ({
   context,
 }) => {
   await signUp(page, "e2e-offline");
-  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
 
   // The service worker is active (the app shell is cached), and Today has prepared the plan's
@@ -213,7 +213,7 @@ test("two workouts without signal: the second knows what the first won", async (
 // build replaces the old cache and sends the sets.
 test("an old install gets the new build and keeps its unsent sets", async ({ page, context }) => {
   await signUp(page, "e2e-upgrade");
-  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
   await serviceWorkerActive(page);
   await expect.poll(() => preparedCount(page)).toBe(3);
@@ -262,7 +262,7 @@ test("an old install gets the new build and keeps its unsent sets", async ({ pag
 // without signal by the new build, Today still opens.
 test("today kept by the previous version opens offline", async ({ page, context }) => {
   await signUp(page, "e2e-kept-today");
-  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
   await serviceWorkerActive(page);
   await expect.poll(() => preparedCount(page)).toBe(3);

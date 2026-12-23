@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 interface PageProps {
-  title: string;
+  title: ReactNode;
   /** One line under the title. */
   subtitle?: ReactNode;
   /** A lighter line: under the subtitle on the phone, at the title's right on the desktop. */

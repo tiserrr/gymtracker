@@ -9,9 +9,29 @@ test.use({ ...devices["Pixel 7"] });
 
 const WORKOUTS = ["Day A: squat and push", "Day B: hinge and press", "Day C: pull and legs"];
 
+test("the first day: the plate stands clear of the buttons, also on a small phone", async ({
+  page,
+}) => {
+  await signUp(page, "e2e-first-day");
+  const title = page.getByRole("heading", { level: 1, name: "Your first plate is waiting" });
+  await expect(title).toBeVisible();
+  for (const viewport of [{ width: 390, height: 844 }, { width: 375, height: 667 }]) {
+    await page.setViewportSize(viewport);
+    const dock = page.locator(".today__dock");
+    await expect(dock.getByRole("button", { name: "Use the sample plan" })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(dock.getByRole("link", { name: "Build my own" })).toBeInViewport({ ratio: 1 });
+    const plate = (await page.getByRole("img", { name: /^First workout plate/ }).boundingBox())!;
+    const buttons = (await dock.boundingBox())!;
+    expect(plate.y + plate.height).toBeLessThan(buttons.y);
+  }
+  await expectNoAxeViolations(page);
+});
+
 test("a new account picks another day and starts it", async ({ page }) => {
   await signUp(page, "e2e-today");
-  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
 
   // Whatever the weekday, Today names one of the plan's workouts, and Start is in view.
   const title = page.getByRole("heading", { level: 1 });

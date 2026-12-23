@@ -1,4 +1,4 @@
-// The "Try the reference plan" button ships a copy of the repository's invented reference plan.
+// The "Use the sample plan" button ships a copy of the repository's invented reference plan.
 // This guard fails if the two drift apart.
 import original from "../../../../fixtures/reference-plan.json";
 import bundled from "./reference-plan.json";

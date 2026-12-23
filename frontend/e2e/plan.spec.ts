@@ -14,7 +14,7 @@ test("plan on a computer, undo from history, edit on a phone", async ({ page }) 
   await signUp(page, "e2e-plan");
 
   // Today without a plan leads here.
-  await page.getByRole("link", { name: "Create your first plan" }).click();
+  await page.getByRole("link", { name: "Build my own" }).click();
   await expect(page).toHaveURL(/\/plan$/);
   await page.getByRole("button", { name: "Create a plan" }).click();
   await expect(page).toHaveURL(/\/plan\/[0-9a-f-]{36}$/);
@@ -82,7 +82,7 @@ test("plan on a computer, undo from history, edit on a phone", async ({ page }) 
 // Arrow keys move the selection, Alt+↑ moves an item, Delete removes it with an Undo note.
 test("the week by keyboard: move, remove and undo", async ({ page }) => {
   await signUp(page, "e2e-keys");
-  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
   await page.goto("/plan");
   await page.locator(".plan-list__link").first().click();
@@ -108,7 +108,7 @@ test("the week by keyboard: move, remove and undo", async ({ page }) => {
 // held while dragging, and Undo. A plain drag still moves.
 test("copy an exercise to another workout, by menu and by Option-drag", async ({ page }) => {
   await signUp(page, "e2e-copy");
-  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
   await page.goto("/plan");
   await page.locator(".plan-list__link").first().click();

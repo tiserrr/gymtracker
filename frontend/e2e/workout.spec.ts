@@ -40,7 +40,7 @@ test.describe("the reference plan", () => {
 test("log a workout from the reference plan and see the summary", async ({ page }) => {
   await signUp(page, "e2e-workout");
 
-  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
   // Whatever weekday the test runs on, start Day A from Other day.
   await startFromOtherDay(page, DAY_A);
   const sessionId = page.url().split("/").pop()!;

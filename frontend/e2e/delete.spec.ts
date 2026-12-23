@@ -40,5 +40,5 @@ test("delete a workout and a plan, after confirming", async ({ page }) => {
   await page.goto("/progress"); // the logged workouts stay
   await expect(remove).toHaveCount(10);
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "Create your first plan" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Build my own" })).toBeVisible();
 });

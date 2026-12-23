@@ -171,7 +171,7 @@ async function signedOut(page: Page, check: Check) {
   await check("setup");
   await page.getByRole("switch", { name: /I accept the terms/ }).click();
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("button", { name: "Try the reference plan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Use the sample plan" })).toBeVisible();
   await check("today without a plan");
 }
 
@@ -182,7 +182,7 @@ async function signedOut(page: Page, check: Check) {
 async function signedIn(page: Page, check: Check) {
   const h1 = page.getByRole("heading", { level: 1 });
   await signUp(page, "e2e-look");
-  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
   await check("today");
   await page.getByRole("button", { name: "Other day" }).click();
@@ -233,7 +233,7 @@ async function signedIn(page: Page, check: Check) {
 /** The old workout (plan 2 redesigns it), its fields now graphite: Lift and the sets sheet, Rest. */
 async function workout(page: Page, check: Check) {
   await signUp(page, "e2e-look-workout");
-  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
   await startFromOtherDay(page, DAY_A);
   await expectLift(page);
   await skipExercises(page, 6);

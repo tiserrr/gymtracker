@@ -113,24 +113,6 @@ function renderToday(today: Today) {
   return { ...result, fetchMock };
 }
 
-test("without a plan, offers to create one or try the reference plan", async () => {
-  renderToday(answer({ plan_id: null }));
-
-  expect(await screen.findByRole("heading", { name: "No plan yet" })).toBeVisible();
-  expect(screen.getByRole("link", { name: "Create your first plan" })).toHaveAttribute(
-    "href",
-    "/plan",
-  );
-  expect(screen.getByRole("button", { name: "Try the reference plan" })).toBeVisible();
-});
-
-test("without a plan, a workout still going on can be resumed", async () => {
-  renderToday(answer({ plan_id: null, active_session_id: SESSION_ID }));
-
-  expect(await screen.findByRole("button", { name: "Resume" })).toBeVisible();
-  expect(screen.getByRole("link", { name: "Create your first plan" })).toBeVisible();
-});
-
 test("shows today's workout with its predicted time, the week and what is in it", async () => {
   renderToday(
     answer({

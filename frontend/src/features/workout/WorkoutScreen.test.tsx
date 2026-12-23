@@ -482,7 +482,7 @@ describe("leaving with changes this phone could not store", () => {
   const onTodayUnsaved = async (router: { state: { location: { pathname: string } } }) => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(await screen.findByText("No plan yet")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Use the sample plan" })).toBeVisible();
     expect(await screen.findByText(NOT_SAVED)).toBeVisible();
   };
   const openAgain = (router: Awaited<ReturnType<typeof openWorkout>>["router"]) =>
@@ -622,7 +622,7 @@ describe("leaving with changes this phone could not store", () => {
     expect(await screen.findByText(NOT_SAVED)).toBeVisible();
 
     await user.click(screen.getByRole("link", { name: "Leave workout" }));
-    expect(await screen.findByText("No plan yet")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Use the sample plan" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/");
     expect(screen.queryByText(NOT_SAVED)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();

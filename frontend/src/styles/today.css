@@ -429,10 +429,159 @@
   }
 }
 
-/* ---- No plan yet: its buttons side by side, wrapping when they do not fit. */
+/* ---- The first day, without a plan (pictures new-account-*; sizes from source/rest.js): the
+   words, the plate and the two buttons, floating above the tab bar on the phone. From 1100 px the
+   words and buttons stand left of the plate, in the middle of the screen. */
 
-.today__start {
+.first-day {
+  max-width: 600px;
+}
+
+.first-day .today__plate {
+  margin-top: 14px;
+}
+
+/* A plate with nothing under it is centred by itself. */
+.first-day .today__plate .plate:last-child {
+  margin-bottom: 0;
+}
+
+.first-day__plate--pending {
+  min-height: 264px;
+  align-content: center;
+}
+
+.first-day__actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-3);
+}
+
+.first-day__actions .today__start-failed {
+  width: 100%;
+  padding-left: 0;
+}
+
+.first-day__dock {
+  display: grid;
+  gap: 10px;
+  bottom: calc(max(21px, env(safe-area-inset-bottom)) + 62px + 14px);
+}
+
+.first-day__dock .today__start-failed {
+  margin-bottom: 0;
+}
+
+@media (max-width: 899.98px) {
+  .frame:has(.first-day) .frame__title {
+    font-size: 1.875rem;
+    line-height: 2.25rem;
+  }
+
+  .frame:has(.first-day) .frame__subtitle {
+    margin-top: 6px;
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+  }
+
+  /* The room of the words still to come. */
+  .frame:has(.first-day--pending) .frame__head {
+    min-height: 82px;
+  }
+
+  /* Two buttons float here: the content and the fade behind them reach higher than for Start. */
+  .shell:has(.first-day__dock) .shell__main {
+    padding-bottom: calc(224px + env(safe-area-inset-bottom));
+  }
+
+  .shell:has(.first-day__dock) .tab-bar__edge {
+    height: calc(230px + env(safe-area-inset-bottom));
+  }
+
+  /* Resume makes a third button. */
+  .shell:has(.first-day__dock--three) .shell__main {
+    padding-bottom: calc(286px + env(safe-area-inset-bottom));
+  }
+
+  .shell:has(.first-day__dock--three) .tab-bar__edge {
+    height: calc(296px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 899.98px) and (max-height: 700px) {
+  .first-day__plate--pending {
+    min-height: 200px;
+  }
+}
+
+/* One column beside the menu. */
+@media (min-width: 900px) and (max-width: 1099.98px) {
+  .frame:has(.first-day) .frame__head {
+    max-width: 600px;
+  }
+
+  .first-day__actions {
+    margin-top: var(--space-3);
+  }
+}
+
+@media (min-width: 1100px) {
+  .frame:has(.first-day) {
+    display: grid;
+    /* 500, 140 and 400 as drawn; a narrower window narrows them alike. */
+    grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
+    max-width: calc(1040px + 80px);
+    /* The free height goes above and below the words. */
+    grid-template-rows: 1fr auto auto 1fr auto auto;
+    grid-template-areas:
+      ". plate"
+      "head plate"
+      "actions plate"
+      ". plate"
+      "weeks weeks"
+      "won won";
+    column-gap: clamp(32px, 9.7vw, 140px);
+    min-height: 100dvh;
+    padding-bottom: 112px;
+  }
+
+  .frame:has(.first-day) .frame__body,
+  .first-day {
+    display: contents;
+  }
+
+  .frame:has(.first-day) .frame__head {
+    grid-area: head;
+    margin-bottom: 28px;
+  }
+
+  .frame:has(.first-day) .frame__subtitle {
+    margin-top: 10px;
+    font-size: 1.0625rem;
+    line-height: 1.5rem;
+  }
+
+  .first-day__actions {
+    grid-area: actions;
+    align-self: start;
+  }
+
+  .first-day .today__plate {
+    grid-area: plate;
+    align-self: center;
+    margin: 0;
+  }
+
+  .first-day__plate--pending {
+    min-height: 400px;
+  }
+
+  .first-day .today__weeks {
+    grid-area: weeks;
+  }
+
+  .first-day .today__won {
+    grid-area: won;
+  }
 }

@@ -1,6 +1,6 @@
 // Query and mutation definitions shared by screens. Server state lives in TanStack Query;
 // `Me` (who is signed in, their settings and CSRF token) is cached under ME_KEY.
-import { queryOptions } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 
 import { clearOfflineData, rememberedUser, rememberUser } from "../offline/db";
 import { dropAllHealthData, inTurn, startDelete, type Unsynced, unsynced } from "../offline/queue";
@@ -259,14 +259,45 @@ export const prepareQuery = (planId: string, workoutId: string) =>
     staleTime: 60_000,
   });
 
-/** Import the invented reference plan shipped with the app and make it the active plan. */
-export async function tryReferencePlan(): Promise<PlanOut> {
+/** Where setting up the sample plan stands, for one signed-in user. */
+interface Sample {
+  user: string | undefined;
+  /** The plan already made of it, so that trying again does not make a second one. */
+  planId?: string;
+  running?: Promise<PlanOut>;
+}
+
+const samples = new WeakMap<QueryClient, Sample>();
+
+/**
+ * Make the sample plan (the invented reference plan shipped with the app) the active plan. Asked
+ * again while it runs, or after a failure that left the plan made, there is still one plan.
+ */
+export function tryReferencePlan(): Promise<PlanOut> {
+  const client = getQueryClient();
+  const user = client.getQueryData<Me | null>(ME_KEY)?.id;
+  let sample = samples.get(client);
+  if (!sample || sample.user !== user) samples.set(client, (sample = { user }));
+  const its = sample;
+  its.running ??= setUpSample(its).finally(() => (its.running = undefined));
+  return its.running;
+}
+
+async function setUpSample(sample: Sample): Promise<PlanOut> {
+  if (sample.planId) {
+    try {
+      return await activatePlan(sample.planId);
+    } catch (error) {
+      // Deleted since: make it anew.
+      if (!(error instanceof ApiErrorClass && error.status === 404)) throw error;
+    }
+  }
   // Loaded only when asked for, so the plan is not in the main bundle.
   const { default: document } = await import("../features/today/reference-plan.json");
   const plan = await api<PlanOut>("/api/v1/plans/import", { method: "POST", json: { document } });
-  const active = await api<PlanOut>(`/api/v1/plans/${plan.id}/activate`, { method: "POST" });
-  await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
-  return active;
+  sample.planId = plan.id;
+  await getQueryClient().invalidateQueries({ queryKey: plansQuery.queryKey, exact: true });
+  return activatePlan(plan.id);
 }
 
 // ---- Plans and the exercise library (plan editor)

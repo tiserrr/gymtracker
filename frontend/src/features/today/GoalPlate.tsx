@@ -15,7 +15,17 @@ export function liftName(lift: { name: string | null; slug: string | null }): st
   return lift.name ?? readableSlug(lift.slug ?? "");
 }
 
-export function GoalPlate({ goal, units, large }: { goal: Goal; units: Units; large: boolean }) {
+interface GoalPlateProps {
+  goal: Goal;
+  units: Units;
+  large: boolean;
+  /** Instead of Today's own size. */
+  size?: number;
+  /** The plate alone, without the words under it (the first day). */
+  bare?: boolean;
+}
+
+export function GoalPlate({ goal, units, large, size, bare = false }: GoalPlateProps) {
   const { t, i18n } = useTranslation();
   const lift = goal.family === "weight";
   const number = (value: string) =>
@@ -46,15 +56,15 @@ export function GoalPlate({ goal, units, large }: { goal: Goal; units: Units; la
   return (
     <>
       <Plate
-        size={large ? 400 : 236}
+        size={size ?? (large ? 400 : 236)}
         state="next"
         name={name}
         value={value}
         fraction={goal.fraction}
         label={label}
       />
-      <p className="today__to-go">{t("today.to_go", { left })}</p>
-      {now && (
+      {!bare && <p className="today__to-go">{t("today.to_go", { left })}</p>}
+      {!bare && now && (
         <p className="today__now">
           {large
             ? t("today.now_reach", { now, next: number(goal.next) })

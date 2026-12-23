@@ -3,7 +3,7 @@
 // above the tab bar on the phone and sits in the toolbar on the desktop. Today's own workout comes
 // first, else the oldest one still waiting ("Ready when you are."), else "Next is Day C" with a
 // secondary "Start it now". A workout in progress is the title, with Resume. Other day lists the
-// whole week. Without a plan: start one, or try the sample.
+// whole week. Without a plan it is the first day (`FirstDay`).
 //
 // The name and Start never wait: the exercises and the figures come after, each with its own "Try
 // again".
@@ -18,12 +18,10 @@ import { useTranslation } from "react-i18next";
 
 import {
   boardQuery,
-  meQuery,
   planQuery,
   prepareQuery,
   type Today,
   todayQuery,
-  tryReferencePlan,
 } from "../../api/queries";
 import { useSavedHere } from "../../api/savedHere";
 import { Button, buttonClass } from "../../components/Button";
@@ -32,7 +30,6 @@ import { ErrorState } from "../../components/ErrorState";
 import { WIDE } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { roundedMinutes } from "../../lib/time";
-import type { Units } from "../../lib/units";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { keepOnlyPrepared } from "../../offline/db";
 import { startNewDay, userDate } from "../../offline/today";
@@ -44,12 +41,14 @@ import {
   sessionWorkout,
   startWorkout,
 } from "../workout/workoutStore";
+import { FirstDay } from "./FirstDay";
 import { GoalPlate } from "./GoalPlate";
 import { LastWorkouts } from "./LastWorkouts";
 import { NearlyYours } from "./NearlyYours";
 import { offlineToday } from "./offlineToday";
 import { OtherDaySheet, WorkoutChoices } from "./OtherDaySheet";
 import { PlatesWon } from "./PlatesWon";
+import { useUnits } from "./useUnits";
 import { useUserDate } from "./useUserDate";
 import { dayName, weekLine } from "./weekLine";
 import { shortLine, workoutRows } from "./workoutList";
@@ -97,10 +96,6 @@ function useShownWorkout(planId: string, workoutId: string | null) {
     enabled: workoutId !== null,
     structuralSharing: false,
   });
-}
-
-function useUnits(): Units {
-  return useQuery(meQuery).data?.settings.units === "lb" ? "lb" : "kg";
 }
 
 /** A Start that failed, said beside what was pressed. */
@@ -407,42 +402,6 @@ function ChooseWorkout({ today, planId }: { today: Today; planId: string }) {
   );
 }
 
-/** No plan yet, or the active one was deleted: a workout still going on can be resumed. */
-function NoPlan({ active }: { active: string | null }) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const tryIt = useMutation({ mutationFn: tryReferencePlan });
-  return (
-    <Page title={t("nav.today")} tools={<SettingsLink />}>
-      <EmptyState
-        title={t("today.no_plan")}
-        body={t("today.no_plan_body")}
-        action={
-          <div className="today__start">
-            {active && (
-              <Button
-                variant="primary"
-                onClick={() =>
-                  navigate({ to: "/workout/$sessionId", params: { sessionId: active } })
-                }
-              >
-                {t("today.resume")}
-              </Button>
-            )}
-            <Link to="/plan" className={buttonClass(active ? "secondary" : "primary")}>
-              {t("today.create_plan")}
-            </Link>
-            <Button busy={tryIt.isPending} onClick={() => tryIt.mutate()}>
-              {t("today.try_reference")}
-            </Button>
-          </div>
-        }
-      />
-      {tryIt.isError && <ErrorState body={t("errors.unknown")} />}
-    </Page>
-  );
-}
-
 /**
  * An unfinished workout this device holds that the server may not know yet (started offline),
  * checked against the server so a workout finished or deleted elsewhere is not offered.
@@ -510,7 +469,7 @@ export function TodayScreen() {
   const data = offlineToday({ date: answered, today: today.data }, date);
   const planId = data.plan_id;
   const active = data.active_session_id ?? activeLocal;
-  if (!planId) return <NoPlan active={active} />;
+  if (!planId) return <FirstDay active={active} tools={<SettingsLink />} />;
   if (!active && data.workouts.length === 0 && !nextWorkout(data)) {
     // The server always says what is next in a plan with workouts: only an answer that can no
     // longer say what is today's has workouts and no next one.

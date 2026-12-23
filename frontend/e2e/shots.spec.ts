@@ -101,12 +101,17 @@ async function signIn(page: Page, email: string) {
   await page.goto(link.pathname + link.search + link.hash);
 }
 
-/** An account that went through setup and follows the sample plan. */
-async function newAccount(page: Page) {
+/** An account that went through setup and has no plan yet. */
+async function setUp(page: Page) {
   await signIn(page, `shots-${Date.now()}-${Math.round(Math.random() * 1e6)}@example.test`);
   await page.getByRole("switch", { name: /I accept the terms/ }).click();
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Try the reference plan" }).click();
+}
+
+/** An account that went through setup and follows the sample plan. */
+async function newAccount(page: Page) {
+  await setUp(page);
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
 }
 
@@ -188,6 +193,23 @@ test("signed out and setup", async ({ browser }) => {
     await signIn(page, `shots-setup-${Date.now()}@example.test`);
     await expect(page.getByRole("heading", { name: "Before you start" })).toBeVisible();
     await shot(page, name);
+    await page.context().close();
+  }
+});
+
+// The first day, also on the small phone, which has no picture of its own.
+test("today without a plan", async ({ browser }) => {
+  for (const name of ["new-account-desktop", "new-account-phone"]) {
+    const page = await open(browser, name);
+    await setUp(page);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Your first plate is waiting" }),
+    ).toBeVisible();
+    await shot(page, name);
+    if (name === "new-account-phone") {
+      await page.setViewportSize({ width: 375, height: 667 });
+      await shot(page, "new-account-small-phone");
+    }
     await page.context().close();
   }
 });
