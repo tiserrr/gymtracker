@@ -129,7 +129,7 @@ for (const width of [375, 390]) {
   });
 }
 
-// The tool's 44 px target holds a 36 px button, so it is drawn 4 px below these figures.
+// The round tools are drawn 44 px across: their top is what stands 2 px under the status bar.
 test("the top of a phone page: 2 px under the status bar, unchanged without one", async ({
   page,
 }) => {
@@ -138,51 +138,101 @@ test("the top of a phone page: 2 px under the status bar, unchanged without one"
   const settings = 'a[aria-label="Settings"]';
   await expect.poll(async () => (await box(page, settings)).y).toBeCloseTo(20, 0);
   await insets(page, 47, 34);
-  await expect.poll(async () => (await box(page, settings)).y).toBeCloseTo(45, 0);
+  await expect.poll(async () => (await box(page, settings)).y).toBeCloseTo(49, 0);
 });
 
-for (const width of [1100, 1440]) {
-  test(`desktop ${width}: the week line at the title's right, the short line under the title`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await signUp(page, "e2e-layout-week");
-    // Long names, as a library's own, and two workouts done.
-    await page.route("**/api/v1/today", async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as {
-        week: { workout_id: string; name: string; state: string }[];
-        next: { workout_id: string; date: string } | null;
-      };
-      for (const [index, workout] of body.week.entries()) {
-        workout.name = `Invented day ${index + 1}: a long name for the legs and the back`;
-        workout.state = index < 2 ? "done" : "upcoming";
-      }
-      body.next = { workout_id: body.week[2]!.workout_id, date: "2026-12-25" };
-      await route.fulfill({ response, json: body });
-    });
-    await followPlan(page, {
-      ...onePress(),
-      schedule: "weekdays",
-      workouts: ["a", "b", "c"].map((name, index) => ({
-        ...onePress().workouts[0]!,
-        name,
-        weekday: index * 2,
-      })),
-    } as ReturnType<typeof planOf>);
-    await expect(page.locator(".frame__aside")).toBeVisible();
+const NAMES = {
+  short: ["Day A", "Day B", "Day C"],
+  long: ["Day A: squat and push", "Day B: hinge and press", "Day C: pull and legs"],
+};
 
-    const head = await box(page, ".frame__head");
-    const title = await box(page, ".frame__title");
-    const line = await box(page, ".frame__subtitle");
-    const week = await box(page, ".frame__aside");
-    expect(week.x).toBeGreaterThan(title.right);
-    expect(week.y).toBeLessThan(title.bottom);
-    expect(week.right).toBeCloseTo(head.right, 0);
-    expect(week.width).toBeLessThanOrEqual(head.width * 0.45 + 1);
-    expect(line.x).toBeCloseTo(title.x, 0);
-    expect(line.y - title.bottom).toBeLessThanOrEqual(8);
+/** The weekday plan's Today with Day B offered, Day A done and Day C next, under these names. */
+async function weekOf(page: Page, names: string[]) {
+  await page.route("**/api/v1/today", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      week: { workout_id: string; name: string; state: string; predicted_s: number }[];
+      workouts: object[];
+      next: { workout_id: string; date: string } | null;
+    };
+    body.week.forEach((workout, index) => {
+      workout.name = names[index]!;
+      workout.state = ["done", "today", "upcoming"][index]!;
+    });
+    const { workout_id, name, predicted_s } = body.week[1]!;
+    body.workouts = [{ workout_id, name, predicted_s, reason: "weekday" }];
+    body.next = { workout_id: body.week[2]!.workout_id, date: "2026-12-25" };
+    await route.fulfill({ response, json: body });
   });
+}
+
+/** Where the first line of an element's text has its baseline. */
+const baseline = (page: Page, selector: string) =>
+  page.locator(selector).evaluate((element) => {
+    // An empty inline box stands on the baseline; the wrapper keeps it in the text's own line.
+    const wrapper = document.createElement("span");
+    const mark = document.createElement("span");
+    mark.style.cssText = "display:inline-block;width:0;height:0";
+    wrapper.append(mark, ...element.childNodes);
+    element.append(wrapper);
+    const { bottom } = mark.getBoundingClientRect();
+    mark.remove();
+    element.replaceChildren(...wrapper.childNodes);
+    return bottom;
+  });
+
+for (const width of [1100, 1180, 1440]) {
+  for (const length of ["short", "long"] as const) {
+    test(`desktop ${width}, ${length} names: title and week line share a row, the short line runs under both`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await signUp(page, "e2e-layout-week");
+      await weekOf(page, NAMES[length]);
+      await followPlan(page, {
+        ...onePress(),
+        schedule: "weekdays",
+        workouts: NAMES[length].map((name, index) => ({
+          ...onePress().workouts[0]!,
+          id: crypto.randomUUID(),
+          name,
+          weekday: index * 2,
+        })),
+      } as ReturnType<typeof planOf>);
+      await expect(page.locator(".frame__aside")).toBeVisible();
+
+      const head = await box(page, ".frame__head");
+      const title = await box(page, ".frame__title");
+      const line = await box(page, ".frame__subtitle");
+      const week = await box(page, ".frame__aside");
+      expect(week.x).toBeGreaterThanOrEqual(title.right + 20 - 0.5);
+      expect(week.right).toBeCloseTo(head.right, 0);
+      expect(week.width).toBeLessThanOrEqual(head.width * 0.4 + 1);
+      expect(line.x).toBeCloseTo(title.x, 0);
+      expect(line.width).toBeCloseTo(head.width, 0);
+      const text = await page.locator(".frame__aside").evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const lines = new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top)));
+        return { lines: lines.size, bottom: range.getBoundingClientRect().bottom };
+      });
+      // The week line's box is as high as one title line at least, so its words are measured.
+      // Up to two lines of it fit beside the title and push nothing down.
+      if (text.lines <= 2) {
+        expect(line.y - title.bottom).toBeLessThanOrEqual(4.5);
+        expect(text.bottom).toBeLessThanOrEqual(line.y);
+      }
+      // One line stands on the title's baseline.
+      if (text.lines === 1) {
+        const off = (await baseline(page, ".frame__aside")) - (await baseline(page, ".frame__title"));
+        expect(Math.abs(off)).toBeLessThanOrEqual(2);
+      }
+      if (width === 1440) expect(title.height).toBeLessThan(50);
+      console.log(
+        `HEAD ${width} ${length}: title ${Math.round(title.height)}, week ${Math.round(week.width)}px ${text.lines} line(s), gap ${Math.round(line.y - title.bottom)}`,
+      );
+    });
+  }
 }
 
 test("desktop: a short list leaves no gap, and the plate stands where drawn", async ({ page }) => {
@@ -200,10 +250,14 @@ test("desktop: a short list leaves no gap, and the plate stands where drawn", as
   expect((await box(page, ".today__plate .plate")).y).toBeCloseTo(84, 0);
 });
 
-test("a later day without a known workout: space between the list and the plate", async ({
-  page,
-}) => {
-  await page.setViewportSize(PHONE);
+for (const [where, size] of [
+  ["phone", PHONE],
+  ["desktop", DESKTOP],
+] as const) {
+  test(`a later day without a known workout, ${where}: space between the list and the plate`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
   await signUp(page, "e2e-layout-choose-workout");
   await followPlan(page, onePress());
   await page.route("**/api/v1/today", async (route) => {
@@ -217,7 +271,8 @@ test("a later day without a known workout: space between the list and the plate"
   const list = await box(page, ".other-day");
   const plate = await box(page, ".today__plate");
   expect(plate.y - list.bottom).toBeGreaterThanOrEqual(40);
-});
+  });
+}
 
 test("figures that failed are said at the page's margin", async ({ page }) => {
   await page.setViewportSize(PHONE);

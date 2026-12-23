@@ -7,6 +7,11 @@
   max-width: 600px;
 }
 
+/* "Choose a workout": the plate is a section of its own after the list. */
+.today .other-day + .today__plate {
+  margin-top: var(--space-8);
+}
+
 /* ---- The big plate and what is left to it. */
 
 .today__plate {
@@ -297,11 +302,6 @@
   .today__plate .state {
     justify-self: stretch;
     text-align: start;
-  }
-
-  /* "Choose a workout": the plate is a section of its own after the list. */
-  .today .other-day + .today__plate {
-    margin-top: var(--space-8);
   }
 
   /* The content keeps clear of Start and the tab bar; the fade behind them reaches higher. */

@@ -82,13 +82,13 @@ test.each([".demo-line", ".lift", ".rest", ".nothing"])(
   },
 );
 
-// The page's own top row is 4 px inside its 44 px, so the page starts 2 px above the inset and
-// the tools sit 2 px under the status bar, as drawn; without an inset nothing is lower than 20.
-test(".frame starts just above the safe area, never under 20 px", () => {
+// The round tools stand 2 px under the status bar, as drawn; without an inset the page starts
+// 20 px down, as before.
+test(".frame starts just under the safe area, never under 20 px", () => {
   const own = all.filter((rule) => rule.within.length === 0 && rule.selectors.includes(".frame"));
   const padding = own.map((rule) => declared(rule.body, "padding")).find(Boolean);
   expect(padding).toMatch(/^var\(--page-top-gap\)\s/);
-  expect(tokens.get("--page-top-gap")).toBe("max(20px, calc(env(safe-area-inset-top) - 2px))");
+  expect(tokens.get("--page-top-gap")).toBe("max(20px, calc(env(safe-area-inset-top) + 2px))");
 });
 
 // ---- 4: strips that scroll sideways do not slide up and down.

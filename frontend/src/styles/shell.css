@@ -345,20 +345,26 @@
   }
 }
 
-/* From 1100 px the lighter line stands at the title's right, on its baseline, in at most 45 % of
-   the width; long names wrap there. Title and line under it keep together at the left. */
+/* From 1100 px the lighter line shares the title's row, at its right and on its baseline, in at
+   most 40 % of the width; long names wrap there. The line under them runs across both. */
 @media (min-width: 1100px) {
   .frame__head:has(.frame__aside) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) fit-content(45%);
-    /* A line taller than title and subtitle adds its height under them, not between. */
-    grid-template-rows: auto 1fr;
-    align-items: baseline;
+    grid-template-columns: minmax(0, 1fr) fit-content(40%);
+    align-items: start;
     column-gap: var(--space-5);
   }
 
+  /* As high as one title line, its words at the bottom: one line lands on the title's baseline,
+     and two still fit beside the title, so the line under them does not move. */
   .frame__aside {
-    grid-area: 1 / 2 / span 2;
+    grid-area: 1 / 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    position: relative;
+    top: -0.25rem;
+    min-height: 2.5625rem;
     justify-self: end;
     text-align: end;
     font-size: 0.9375rem; /* desktop body 15/20 */
@@ -366,7 +372,6 @@
   }
 
   .frame__head:has(.frame__aside) .frame__subtitle {
-    grid-area: 2 / 1;
-    align-self: start;
+    grid-area: 2 / 1 / auto / -1;
   }
 }

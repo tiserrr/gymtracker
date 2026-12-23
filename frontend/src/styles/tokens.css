@@ -39,9 +39,9 @@
   /* The first row's distance from the top: the safe area, but never under 20, because iOS 26
      reports 0 in a home-screen app and blurs the strip just under the clock. */
   --top-gap: max(20px, env(safe-area-inset-top));
-  /* A page's own top row centres 36 px tools in 44, so under a status bar it starts 2 px above
-     the inset: the tools stand 2 px below the bar, as drawn. */
-  --page-top-gap: max(20px, calc(env(safe-area-inset-top) - 2px));
+  /* A page's top row starts with its round 44 px tools: under a status bar they stand 2 px below
+     it, as drawn. */
+  --page-top-gap: max(20px, calc(env(safe-area-inset-top) + 2px));
 
   /* Radii (§2.3). Buttons and segments are half their height (a capsule). */
   --radius-row: 10px; /* rows and photos */

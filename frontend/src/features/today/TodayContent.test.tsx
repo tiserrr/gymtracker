@@ -165,6 +165,21 @@ test("mobility work is not one of the three while there are others", async () =>
   expect(await screen.findByText("Face pull, Lateral raise and Side plank, 58 min")).toBeVisible();
 });
 
+// Long names are cut at a word, and the cut must not stop on what joins them.
+test("a short line cut after the joining word ends before it", async () => {
+  const names = ["Barbell Incline Bench Press", "Seated Cable Rows", "Hyperextensions"];
+  const ids = ["i-1", "i-2", "i-3"];
+  const workout = prepared(
+    ids.map((id, i) => exerciseItem(id, `slug_${i}`, [repsSet(`p${i}`, 90)])),
+    ids.map((id, i) => preparedItem(id, `slug_${i}`, names[i]!)),
+  );
+  renderToday({ prepared: () => json(workout) });
+
+  expect(
+    await screen.findByText(/^Barbell Incline Bench Press, Seated Cable Rows…, /),
+  ).toBeVisible();
+});
+
 test("a deleted exercise has its slug made readable, with initials for its photo", async () => {
   const workout = prepared(
     [exerciseItem("i-1", "cable_row", [repsSet("p1", 90)])],

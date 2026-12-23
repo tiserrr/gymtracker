@@ -143,12 +143,14 @@ const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
 
 const withoutEndMarks = (text: string) => text.replace(/[\s.,;:]+$/, "");
 
-/** Cut at a word, so that the line stays short. */
-function cut(line: string): string {
+/** Cut at a word, so that the line stays short; a joining word left at the end goes too. */
+function cut(line: string, joiner?: string): string {
   if (line.length <= LONGEST_LINE) return line;
   const head = line.slice(0, LONGEST_LINE + 1);
   const space = head.lastIndexOf(" ");
-  return `${withoutEndMarks(head.slice(0, space > 0 ? space : LONGEST_LINE))}…`;
+  let kept = withoutEndMarks(head.slice(0, space > 0 ? space : LONGEST_LINE));
+  if (joiner && kept.endsWith(` ${joiner}`)) kept = withoutEndMarks(kept.slice(0, -joiner.length));
+  return `${kept}…`;
 }
 
 /** The first line of the workout's notes, else its first three exercises; "" for none. */
@@ -169,5 +171,6 @@ export function shortLine(t: TFunction, prepared: PreparedWorkout): string {
     .flatMap(exercisesOf)
     .filter((exercise) => !find(exercise).mobility);
   const names = (main.length > 0 ? main : all).slice(0, 3).map((exercise) => find(exercise).name);
-  return names.length > 0 ? cut(listNames(t, names)) : "";
+  if (names.length === 0) return "";
+  return cut(listNames(t, names), t("today.week.and", { a: "", b: "" }).trim());
 }
