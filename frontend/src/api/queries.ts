@@ -259,6 +259,21 @@ export const prepareQuery = (planId: string, workoutId: string) =>
     staleTime: 60_000,
   });
 
+/**
+ * `plan` as the server has it now. What is in memory was prepared from another revision of it if
+ * the plan was changed in another tab or on another device: that counts as old from here on,
+ * however new it is, and is asked for again where it is on the screen.
+ */
+export function prepareAgain(plan: PlanOut): void {
+  void getQueryClient().invalidateQueries({
+    queryKey: ["prepare", plan.id],
+    predicate: ({ state }) => {
+      const answer = state.data as PreparedWorkout | undefined;
+      return !!answer && answer.session_template.plan_revision_id !== plan.revision_id;
+    },
+  });
+}
+
 /** Where setting up the sample plan stands, for one signed-in user. */
 interface Sample {
   user: string | undefined;

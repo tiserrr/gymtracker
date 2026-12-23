@@ -121,8 +121,11 @@ test("a plan changed in another tab: the new workout is there on coming back", a
   await other.goto("/plan");
   const row = other.locator(".week-item__open").filter({ hasText: "Face Pull" });
   await row.focus();
+  // The note shows at once; what the first tab can hear of is the change the server has.
+  const saved = other.waitForResponse((answer) => answer.request().method() === "PATCH");
   await other.keyboard.press("Delete");
   await expect(other.getByRole("status").filter({ hasText: "Removed Face Pull" })).toBeVisible();
+  expect((await saved).status()).toBe(200);
 
   await page.bringToFront();
   const asked = page.waitForResponse("**/api/v1/today"); // the app did come back
