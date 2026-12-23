@@ -2,18 +2,19 @@
 // Every function takes `t`, so all text stays in the i18n catalogue.
 import type { TFunction } from "i18next";
 
-import type { components } from "../../api/schema";
 import { toDisplay, type Units } from "../../lib/units";
 import type { SetValues, StepView, Target } from "./workoutMachine";
-
-type PlanItem =
-  components["schemas"]["ExerciseItem-Output"] | components["schemas"]["GroupItem-Output"];
 
 export function formatWeight(kg: string, units: Units, locale = "en"): string {
   const amount = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(
     toDisplay(kg, units),
   );
   return `${amount} ${units}`;
+}
+
+/** "80 kg", "185 lb": a plate's weight, already in the user's unit. */
+export function formatPlateWeight(value: number, units: Units, locale: string): string {
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value)} ${units}`;
 }
 
 /** A set as done (or done last time): "52.5 kg × 8", "8 reps", "40 s", "250 m". */
@@ -61,14 +62,6 @@ export function formatTarget(t: TFunction, target: Target): string {
         easy: target.easy_s,
       });
   }
-}
-
-/** A plan item at a glance: "3 × 8–10", or for a group "3 rounds". */
-export function formatItem(t: TFunction, item: PlanItem): string {
-  if (item.type === "group") return t("figures.rounds", { count: item.rounds });
-  const first = item.sets[0];
-  if (!first) return "";
-  return t("figures.sets_of", { count: item.sets.length, target: formatTarget(t, first.target) });
 }
 
 /**

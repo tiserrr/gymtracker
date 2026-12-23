@@ -305,6 +305,109 @@ def test_trim_skips_an_insert_of_an_id_that_exists_again_and_clamps_indexes() ->
     assert trimmed == [InsertOp(parent_id=SQUAT.id, index=3, entity=new_set)]
 
 
+# A pair and a split replace what was there: the app sends the new things and takes the old out in
+# one change (frontend features/plan/ops.ts, `pairAsSuperset` and `splitGroup`).
+
+LUNGE: dict[str, Any] = {
+    "type": "exercise",
+    "id": "lunge",
+    "exercise": "walking_lunge",
+    "sets": [{"id": "lunge-1", "target": {"kind": "reps", "min": 8, "max": 10}, "rest_s": 90}],
+}
+WITH_LUNGE = apply_ops(REFERENCE, [InsertOp(parent_id=MONDAY_MAIN.id, index=1, entity=LUNGE)]).doc
+PAIR: list[Op] = [
+    InsertOp(
+        parent_id=MONDAY_MAIN.id,
+        index=0,
+        entity={
+            "type": "group",
+            "id": "pair",
+            "kind": "superset",
+            "rounds": 3,
+            "rest_after_round_s": 150,
+            "members": [
+                {"id": f"pair-{n}", "exercise": slug, "target": LUNGE["sets"][0]["target"]}
+                for n, slug in enumerate((SQUAT.exercise, LUNGE["exercise"]))
+            ],
+        },
+    ),
+    DeleteOp(id=SQUAT.id),
+    DeleteOp(id="lunge"),
+]
+SPLIT: list[Op] = [
+    *(
+        InsertOp(
+            parent_id=MONDAY_MAIN.id,
+            index=1 + n,
+            entity={**LUNGE, "id": f"split-{n}", "sets": [{**LUNGE["sets"][0], "id": f"s-{n}"}]},
+        )
+        for n in range(2)
+    ),
+    DeleteOp(id=MONDAY_SUPERSET.id),
+]
+
+
+def monday_ids(doc: PlanDocument) -> list[str]:
+    return [item.id for item in doc.workouts[0].sections[1].items]
+
+
+def undo_after(doc: PlanDocument, ops: list[Op], later: list[Op]) -> list[Op]:
+    """What undoing `ops` would do after `later`."""
+    first = apply_ops(doc, ops)
+    now = apply_ops(first.doc, later).doc
+    return trim_inverse_for_undo(now, first.inverse, changed_fields(later), ops)
+
+
+@pytest.mark.parametrize(("doc", "ops"), [(WITH_LUNGE, PAIR), (REFERENCE, SPLIT)])
+def test_undo_of_a_replacement_puts_back_what_was_there(doc: PlanDocument, ops: list[Op]) -> None:
+    elsewhere: list[Op] = [UpdateOp(id=FRIDAY.id, fields={"name": "Legs"})]
+    trimmed = undo_after(doc, ops, elsewhere)
+    undone = apply_ops(apply_ops(doc, ops).doc, trimmed).doc
+    assert monday_ids(undone) == monday_ids(doc)
+
+
+@pytest.mark.parametrize(
+    ("doc", "ops", "later"),
+    [
+        (WITH_LUNGE, PAIR, [UpdateOp(id="pair", fields={"rounds": 4})]),
+        (WITH_LUNGE, PAIR, [UpdateOp(id="pair-1", fields={"cues": "Slow"})]),
+        (WITH_LUNGE, PAIR, [MoveOp(id="pair", parent_id=FRIDAY.sections[1].id, index=0)]),
+        (WITH_LUNGE, PAIR, [DeleteOp(id="pair")]),
+        # One of the two was changed: the other one must not go either.
+        (REFERENCE, SPLIT, [UpdateOp(id="s-0", fields={"rest_s": 30})]),
+        (REFERENCE, SPLIT, [DeleteOp(id="split-1")]),
+    ],
+)
+def test_undo_of_a_replacement_changed_later_does_nothing(
+    doc: PlanDocument, ops: list[Op], later: list[Op]
+) -> None:
+    assert undo_after(doc, ops, later) == []
+
+
+def test_undo_of_a_replacement_leaves_other_sections_to_be_undone() -> None:
+    ops: list[Op] = [*PAIR, UpdateOp(id=FRIDAY.id, fields={"name": "Legs"})]
+    later: list[Op] = [UpdateOp(id="pair", fields={"rounds": 4})]
+    assert undo_after(WITH_LUNGE, ops, later) == [
+        UpdateOp(id=FRIDAY.id, fields={"name": FRIDAY.name})
+    ]
+
+
+def test_undo_of_a_restore_still_goes_workout_by_workout() -> None:
+    # A restore deletes every workout and puts it back with the same id, so one changed later
+    # stays as it is and the others still go back.
+    renamed = apply_ops(
+        REFERENCE, [UpdateOp(id=w.id, fields={"name": "X"}) for w in (MONDAY, FRIDAY)]
+    )
+    ops = replace_document_ops(renamed.doc, REFERENCE)
+    later: list[Op] = [UpdateOp(id=MONDAY.id, fields={"notes": "Later"})]
+    restored = apply_ops(renamed.doc, ops)
+    now = apply_ops(restored.doc, later).doc
+    trimmed = trim_inverse_for_undo(now, restored.inverse, changed_fields(later), ops)
+    undone = apply_ops(now, trimmed).doc
+    assert {w.id: w.name for w in undone.workouts}[MONDAY.id] == MONDAY.name
+    assert {w.id: w.name for w in undone.workouts}[FRIDAY.id] == "X"
+
+
 # --- Property: the inverse always restores the original ---------------------------------------
 
 LEAF_KINDS = ("set", "member")

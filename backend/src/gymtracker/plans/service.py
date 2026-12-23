@@ -175,7 +175,12 @@ async def undo_revision(
             later_ops = [
                 op for later in await _later_revisions(db, target) for op in _ops(later.ops)
             ]
-            ops = trim_inverse_for_undo(doc, _ops(target.inverse_ops), changed_fields(later_ops))
+            ops = trim_inverse_for_undo(
+                doc,
+                _ops(target.inverse_ops),
+                changed_fields(later_ops),
+                _ops(target.ops),
+            )
             if not ops:
                 # Everything it changed is gone or was changed again later: nothing to record.
                 raise ApiError("nothing_to_undo", 409)

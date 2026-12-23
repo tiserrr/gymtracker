@@ -15,7 +15,7 @@
 // was won before is not known, so there is no goal, plate or record until the server answers.
 //
 // The last part folds a finished workout into a prepared one (`foldOf`, `withFolds`), so the
-// next workout without signal starts from this one's marks. Storing that is `foldIntoCache`'s
+// next workout without signal starts from this one's marks. Storing that is `foldSaved`'s
 // job (workoutStore.ts); here it is plain data in, data out.
 import type { components } from "../../api/schema";
 import { addSession, type Marks, recordIds, type SetFact, withLive } from "../../lib/bests";
@@ -32,6 +32,7 @@ import {
   type LoggedSet,
   liveSets,
   type PreparedWorkout,
+  type SetValues,
   type StepView,
   stepKey,
   type WorkoutState,
@@ -65,7 +66,7 @@ export type PlateView =
   | { kind: "work"; done: number; total: number };
 
 /** Reasons a weight was held (spec §5.3): such a lift has no goal. */
-const HELD = new Set<string>(["hold_pain", "deload"]);
+export const HELD: ReadonlySet<string> = new Set(["hold_pain", "deload"]);
 /** The stacks a prepared workout carries, as the server sends them. */
 const STACKS = 5;
 const NOTHING: Reward = { plates: [], goal: null, goalBefore: null, blocks: [], records: [] };
@@ -372,19 +373,19 @@ export function beatsLast(step: StepView): boolean {
   );
 }
 
-/** The best of some sets; the first one wins a tie, as on the server. */
-function bestOf(sets: Figures[]): Figures | null {
-  let best: Figures | null = null;
-  for (const set of sets) if (best === null || better(set, best)) best = set;
+const figuresOf = (set: SetValues): Figures => ({
+  kg: set.kg,
+  reps: set.reps,
+  seconds: set.duration_s,
+  meters: set.distance_m,
+});
+
+/** The best of some sets (spec §5.5); the first one wins a tie, as on the server. */
+export function bestSet<T extends SetValues>(sets: T[]): T | undefined {
+  let best: T | undefined;
+  for (const set of sets) if (!best || better(figuresOf(set), figuresOf(best))) best = set;
   return best;
 }
-
-const figuresOf = (set: {
-  kg: string | null;
-  reps: number | null;
-  duration_s: number | null;
-  distance_m: number | null;
-}): Figures => ({ kg: set.kg, reps: set.reps, seconds: set.duration_s, meters: set.distance_m });
 
 /** A lift that beat last time on Finish: its best set last time and today. */
 export interface Beaten {
@@ -411,8 +412,9 @@ export function beatLastTime(state: WorkoutState): Beaten[] {
     const member = state.blocks.flatMap((b) => b.members).find((m) => m.itemId === itemId);
     const lastSets =
       member?.plannedSlug === slug ? (state.prepared.items[member.preparedIndex]?.last?.sets ?? []) : [];
-    const last = bestOf(lastSets.map(figuresOf));
-    const today = bestOf(sets.map(figuresOf))!;
+    const lastBest = bestSet(lastSets);
+    const last = lastBest && figuresOf(lastBest);
+    const today = figuresOf(bestSet(sets)!);
     if (last && better(today, last)) {
       beaten.push({ slug, name: liftOf(state, slug).name, last, today });
     }
@@ -436,7 +438,7 @@ export function stackOf(state: WorkoutState): Stack | null {
 }
 
 /** The stacks with `stack` in: in place of the same workout's, else added as the newest. */
-function withStack(stacks: Stack[], stack: Stack): Stack[] {
+export function withStack(stacks: Stack[], stack: Stack): Stack[] {
   const at = stacks.findIndex((s) => s.session_id === stack.session_id);
   return at < 0 ? [...stacks, stack] : stacks.map((s, i) => (i === at ? stack : s));
 }
@@ -474,7 +476,7 @@ export function foldOf(state: WorkoutState): Fold {
 }
 
 /** Each plan item's exercise, from the workout itself (an item's `exercise` may be gone). */
-function plannedSlugs(prepared: PreparedWorkout): Map<string, string> {
+export function plannedSlugs(prepared: PreparedWorkout): Map<string, string> {
   const slugs = new Map<string, string>();
   for (const section of prepared.session_template.workout.sections ?? []) {
     for (const item of section.items ?? []) {

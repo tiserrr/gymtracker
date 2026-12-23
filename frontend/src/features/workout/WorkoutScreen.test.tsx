@@ -1,62 +1,68 @@
 // The workout route (spec §2.1, §4.1): full screen and dark with no navigation, the theme colour,
 // Set done with its sound, logged once per tap, and a failed save. Invented data.
 import { QueryClient } from "@tanstack/react-query";
-import { createMemoryHistory } from "@tanstack/react-router";
+import { createBrowserHistory, createMemoryHistory, type RouterHistory } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { App } from "../../App";
-import { setQueryClient } from "../../api/client";
+import { fetchMe, getQueryClient, ME_KEY, setQueryClient } from "../../api/client";
 import { play } from "../../lib/sound/player";
 import { createAppRouter } from "../../router";
+import { userDeleted } from "../../test/deletes";
 import { fakeMe, json, stubFetch } from "../../test/render";
 import { benchWorkout, prepared, preparedItem, substitute } from "../../test/workoutFixtures";
+import { clearOfflineData, db } from "../../offline/db";
+import { hear, inTurn, listWorkouts, loadSession, queueChanged } from "../../offline/queue";
+import { syncer } from "../../offline/sync";
 import { findResumable, loadWorkout, startWorkout } from "./workoutStore";
 
 vi.mock("../../lib/sound/player", () => ({ play: vi.fn(), unlock: vi.fn() }));
 
-// A save on this phone that fails (storage full or blocked), switched on per test.
-const failing = vi.hoisted(() => ({ saves: false }));
-vi.mock("../../offline/queue", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../offline/queue")>();
-  return {
-    ...real,
-    saveSession: (...args: Parameters<typeof real.saveSession>) =>
-      failing.saves ? Promise.reject(new Error("QuotaExceededError")) : real.saveSession(...args),
-  };
-});
+/** From now on nothing can be written to these stores of this phone (storage full or blocked). */
+function storageFails(...stores: string[]) {
+  const put = IDBObjectStore.prototype.put;
+  return vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    if (stores.includes(this.name)) throw new DOMException("full", "QuotaExceededError");
+    return put.apply(this, args);
+  });
+}
 
 const SESSION = "00000000-0000-4000-8000-00000000c001";
 
 const noPlan = () =>
-  json({ plan_id: null, workouts: [], week: [], next: null, done_this_week: 0, active_session_id: null });
+  json({ plan_id: null, workouts: [], week: [], next: null, done_this_week: 0, done_sessions: [], rotated_from: null, active_session_id: null });
 
 function themeColor() {
   return document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content;
 }
 
-async function openWorkout(workout = benchWorkout(), first = "Bench press") {
+async function openWorkout(
+  workout = benchWorkout(),
+  first = "Bench press",
+  history: RouterHistory = createMemoryHistory({ initialEntries: [`/workout/${SESSION}`] }),
+) {
   stubFetch({
     "GET /api/v1/auth/me": () => json(fakeMe),
     "GET /api/v1/today": noPlan,
-    "POST /api/v1/sync": () => json({ accepted_ids: [], rejected: [] }),
+    "POST /api/v1/sync": () => json({ accepted_ids: [], rejected: [], sessions: [] }),
   });
-  await startWorkout(SESSION, "plan-1", workout);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   setQueryClient(queryClient);
-  const router = createAppRouter(
-    queryClient,
-    createMemoryHistory({ initialEntries: [`/workout/${SESSION}`] }),
-  );
+  await startWorkout(SESSION, "plan-1", workout);
+  const router = createAppRouter(queryClient, history);
   const view = render(<App router={router} queryClient={queryClient} />);
   await screen.findByRole("heading", { level: 1, name: first });
   return { ...view, router };
 }
 
 beforeEach(() => {
-  failing.saves = false;
   vi.mocked(play).mockClear();
 });
+afterEach(() => vi.restoreAllMocks());
 
 test("the workout is full screen and dark, with no navigation around it", async () => {
   const { container } = await openWorkout();
@@ -91,8 +97,212 @@ test("Set done plays the set sound, and a second tap in the same render logs onc
 
   expect(play).toHaveBeenCalledTimes(1);
   expect(play).toHaveBeenCalledWith("set");
-  const saved = await loadWorkout(SESSION);
-  expect(Object.keys(saved.sets)).toHaveLength(1);
+  await waitFor(async () =>
+    expect(Object.keys((await loadWorkout(SESSION)).sets)).toHaveLength(1),
+  );
+});
+
+describe("finished on another device while it is open here", () => {
+  const finishedThere = (...accepted_ids: string[]) =>
+    stubFetch({
+      "GET /api/v1/auth/me": () => json(fakeMe),
+      "GET /api/v1/today": noPlan,
+      "GET /api/v1/progress/board": noPlan,
+      [`GET /api/v1/sessions/${SESSION}/summary`]: () => json({ error: { code: "no" } }, 500),
+      "POST /api/v1/sync": () =>
+        json({
+          accepted_ids: [SESSION, ...accepted_ids],
+          rejected: [],
+          sessions: [{ id: SESSION, status: "finished", ended_at: new Date().toISOString() }],
+        }),
+    });
+
+  test("the next set's sync shows Finish; adding a set there reopens it", async () => {
+    const user = userEvent.setup();
+    await openWorkout();
+    await act(() => syncer.syncNow());
+    finishedThere();
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Day A done" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Set done" })).not.toBeInTheDocument();
+    expect(Object.keys((await loadWorkout(SESSION)).sets)).toHaveLength(1);
+
+    await act(() => syncer.syncNow());
+    stubFetch({}); // no signal: the server does not hear of the reopening
+    await user.click(screen.getByRole("button", { name: "Fix a set" }));
+    await user.click(await screen.findByRole("button", { name: "Add a set" }));
+    expect(await screen.findByRole("button", { name: "Set done" })).toBeVisible();
+    await inTurn(async () => undefined);
+    expect((await listWorkouts()).map(({ is }) => is)).toEqual(["reopened"]);
+  });
+
+  test("with All sets open: a set added on Finish comes back to Lift, not to All sets", async () => {
+    const user = userEvent.setup();
+    await openWorkout();
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+    await user.click(await screen.findByRole("button", { name: "Skip rest" }));
+    await user.click(await screen.findByRole("button", { name: "All sets" }));
+    await act(() => syncer.syncNow());
+    finishedThere();
+    await user.click(screen.getByRole("button", { name: "Add a set" }));
+    await act(() => syncer.syncNow()); // only the workout is sent, no set
+
+    await screen.findByRole("heading", { level: 1, name: "Day A done" });
+    stubFetch({});
+    await user.click(screen.getByRole("button", { name: "Fix a set" }));
+    await user.click(await screen.findByRole("button", { name: "Add a set" }));
+    expect(await screen.findByRole("button", { name: "Set done" })).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("a set logged while the phone looks it up stays on screen", async () => {
+    const user = userEvent.setup();
+    await openWorkout();
+    await act(() => syncer.syncNow());
+    stubFetch({});
+    await act(() =>
+      inTurn(async () => void (await hear(SESSION, { status: "finished", endedAt: Date.now() }))),
+    );
+    let go!: () => void;
+    void inTurn(() => new Promise<void>((resolve) => (go = resolve)));
+    act(() => queueChanged()); // it looks, once its turn comes
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+    go();
+
+    await screen.findByRole("heading", { level: 1, name: "Day A done" });
+    expect(screen.getByText(/\b1 set\b(?! so far)/)).toBeVisible();
+  });
+
+  test("a set this phone could not store stays on screen until it is stored", async () => {
+    const user = userEvent.setup();
+    await openWorkout();
+    await act(() => syncer.syncNow());
+    storageFails("sets");
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+    await screen.findByRole("heading", { level: 1, name: "Rest" });
+    await waitFor(() => expect(syncer.status().unsaved).toBe(true));
+    await act(() =>
+      inTurn(async () => void (await hear(SESSION, { status: "finished", endedAt: Date.now() }))),
+    );
+    await act(() => inTurn(async () => undefined));
+    expect(screen.getByRole("heading", { level: 1, name: "Rest" })).toBeVisible();
+  });
+});
+
+test.each([
+  ["nobody is signed in any more", null, "/sign-in"],
+  ["someone else is signed in", { ...fakeMe, id: "00000000-0000-4000-8000-000000000002" }, "/"],
+])("%s: the open workout leaves the screen", async (_, me, path) => {
+  const { router } = await openWorkout();
+  stubFetch({
+    "GET /api/v1/auth/me": () => (me ? json(me) : json({ error: { code: "no" } }, 401)),
+    "GET /api/v1/auth/providers": () => json({ google: false, demo: false }),
+    "GET /api/v1/today": noPlan,
+    "GET /api/v1/progress/board": noPlan,
+    "GET /api/v1/progress/overview": noPlan,
+  });
+  await act(() => syncer.syncNow()); // what opening it asked has been answered
+  act(() => getQueryClient().setQueryData(ME_KEY, me)); // say, asked as the tab got the focus
+
+  await waitFor(() => expect(router.state.location.pathname).toBe(path));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Set done" })).not.toBeInTheDocument(),
+  );
+});
+
+test("someone else is found to be signed in: the open workout leaves the screen", async () => {
+  const { router } = await openWorkout();
+  await act(() => syncer.syncNow());
+  await act(() => fetchMe());
+  stubFetch({
+    "GET /api/v1/auth/me": () => json({ ...fakeMe, id: "00000000-0000-4000-8000-000000000002" }),
+    "GET /api/v1/today": noPlan,
+    "GET /api/v1/progress/board": noPlan,
+  });
+  await act(() => fetchMe());
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+});
+
+const SIGNED_OUT = () => json({ error: { code: "no" } }, 401);
+
+test("signed out in another tab: the next tap finds out, and the workout leaves the screen", async () => {
+  const { router } = await openWorkout();
+  stubFetch({
+    "GET /api/v1/auth/me": SIGNED_OUT,
+    "GET /api/v1/auth/providers": () => json({ google: false, demo: false }),
+  });
+  await clearOfflineData();
+  fireEvent.click(screen.getByRole("button", { name: "Set done" }));
+
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
+});
+
+describe("someone signs in on the page someone else used", () => {
+  const demo = { ...fakeMe, id: "00000000-0000-4000-8000-000000000002", is_demo: true };
+  const never = () => new Promise<Response>(() => {});
+
+  /** Today, seen by A with a workout to resume; from then on Today gets no answer. */
+  async function todayOfA() {
+    const { router } = await openWorkout();
+    stubFetch({
+      "GET /api/v1/auth/me": () => json(fakeMe),
+      "GET /api/v1/today": async () => json({ ...(await noPlan().json()), active_session_id: SESSION }),
+      "GET /api/v1/progress/board": never,
+      [`GET /api/v1/sessions/${SESSION}`]: () => json({ status: "active" }),
+    });
+    await act(() => router.navigate({ to: "/" }));
+    await screen.findByRole("button", { name: "Resume" });
+    getQueryClient().setQueryData(["progress", "trained"], ["of A"]);
+    stubFetch({
+      "GET /api/v1/auth/me": SIGNED_OUT,
+      "GET /api/v1/auth/providers": () => json({ google: false, demo: true }),
+      "POST /api/v1/demo": () => json(demo),
+      "POST /api/v1/sync": () => json({ accepted_ids: [], rejected: [], sessions: [] }),
+      "GET /api/v1/today": never,
+      "GET /api/v1/progress/board": never,
+      [`GET /api/v1/sessions/${SESSION}`]: SIGNED_OUT,
+    });
+    return router;
+  }
+
+  test("the demo is shown nothing of theirs", async () => {
+    const router = await todayOfA();
+    await clearOfflineData(); // signed out in another tab
+    act(() => getQueryClient().setQueryData(ME_KEY, null));
+    await act(() => router.navigate({ to: "/sign-in" }));
+    await userEvent.click(await screen.findByRole("button", { name: /demo/i }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    await screen.findAllByRole("navigation");
+    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+    expect(getQueryClient().getQueryData(["progress", "trained"])).toBeUndefined();
+  });
+
+  test("this tab learns of it on Today: what it showed goes", async () => {
+    await todayOfA();
+    await clearOfflineData();
+    stubFetch({
+      "GET /api/v1/auth/me": () => json(demo),
+      "GET /api/v1/today": never,
+      "GET /api/v1/progress/board": never,
+    });
+    await act(() => fetchMe());
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument(),
+    );
+  });
+
+  test("the same person again: Today stays as it is", async () => {
+    await todayOfA();
+    stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe) });
+    act(() => getQueryClient().setQueryData(ME_KEY, null));
+    await act(() => fetchMe());
+
+    expect(screen.getByRole("button", { name: "Resume" })).toBeVisible();
+    expect(getQueryClient().getQueryData(["progress", "trained"])).toEqual(["of A"]);
+  });
 });
 
 test("Enter on the desktop is Set done", async () => {
@@ -222,12 +432,201 @@ test("Swap exercise opens the swap sheet; Cancel goes back to All sets", async (
 test("a failed save shows its message and keeps the figures", async () => {
   const user = userEvent.setup();
   await openWorkout();
-  failing.saves = true;
+  storageFails("sessions");
 
   await user.click(screen.getByRole("button", { name: "More weight" }));
 
   expect(await screen.findByText("Could not save on this phone")).toBeVisible();
   expect(screen.getByLabelText("weight")).toHaveValue("55");
+});
+
+test("a set that could not be saved says so during its rest", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+  storageFails("sets");
+
+  await user.click(screen.getByRole("button", { name: "Set done" }));
+
+  expect(await screen.findByRole("heading", { name: "Rest" })).toBeVisible();
+  expect(await screen.findByText("Could not save on this phone")).toBeVisible();
+});
+
+test("a workout that could not be saved as it finished says so on Finish", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+  await user.click(screen.getByRole("button", { name: "Set done" }));
+  await user.click(await screen.findByRole("button", { name: "Skip rest" }));
+  await user.click(await screen.findByRole("button", { name: "All sets" }));
+  storageFails("sessions");
+  await user.click(screen.getByRole("button", { name: "Skip exercise" }));
+
+  expect(await screen.findByRole("button", { name: "Done" })).toBeVisible();
+  expect(await screen.findByText("Could not save on this phone")).toBeVisible();
+});
+
+test("a workout deleted in another tab while it is open here says its sets are not saved", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+  await inTurn(() => userDeleted(SESSION)); // the other tab: the same storage
+
+  await user.click(screen.getByRole("button", { name: "Set done" }));
+
+  expect(await screen.findByText("Could not save on this phone")).toBeVisible();
+});
+
+describe("leaving with changes this phone could not store", () => {
+  const setsStored = async () => (await (await db()).getAllKeys("sets")).length;
+  const allSavesEnded = () => act(() => inTurn(async () => undefined));
+  const NOT_SAVED = "Could not save on this phone";
+  /** On Today, which says that something is not saved, without a question on the way. */
+  const onTodayUnsaved = async (router: { state: { location: { pathname: string } } }) => {
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Use the sample plan" })).toBeVisible();
+    expect(await screen.findByText(NOT_SAVED)).toBeVisible();
+  };
+  const openAgain = (router: Awaited<ReturnType<typeof openWorkout>>["router"]) =>
+    act(() => router.navigate({ to: "/workout/$sessionId", params: { sessionId: SESSION } }));
+
+  let free = () => {};
+  afterEach(() => free()); // a failed test does not hold up the next one
+  /** This phone's storage is busy with something else until `go`. */
+  function storageBusy() {
+    const busy = new Promise<void>((resolve) => (free = resolve));
+    void inTurn(() => busy);
+    return () => act(async () => free());
+  }
+
+  test("Leave: Today says it is not saved, and Resume goes on with the set done", async () => {
+    const user = userEvent.setup();
+    const { router } = await openWorkout();
+    const full = storageFails("sessions", "sets");
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+    await screen.findByText(NOT_SAVED);
+
+    await user.click(screen.getByRole("link", { name: "Leave workout" }));
+    await onTodayUnsaved(router);
+
+    full.mockRestore();
+    await user.click(await screen.findByRole("button", { name: "Resume" }));
+    expect(await screen.findByRole("heading", { name: "Rest" })).toBeVisible();
+    await waitFor(async () => expect(await setsStored()).toBe(1));
+    await waitFor(() => expect(screen.queryByText(NOT_SAVED)).not.toBeInTheDocument());
+  });
+
+  test("Done: the workout opens as finished again, and is stored then", async () => {
+    const user = userEvent.setup();
+    const { router } = await openWorkout();
+    const full = storageFails("sessions", "sets");
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+    await user.click(await screen.findByRole("button", { name: "Skip rest" }));
+    await user.click(await screen.findByRole("button", { name: "All sets" }));
+    await user.click(screen.getByRole("button", { name: "Skip exercise" }));
+    await screen.findByText(NOT_SAVED);
+
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    await onTodayUnsaved(router);
+
+    full.mockRestore();
+    await openAgain(router);
+    expect(await screen.findByRole("button", { name: "Done" })).toBeVisible();
+    await waitFor(async () => expect((await loadSession(SESSION))?.status).toBe("finished"));
+    expect(await setsStored()).toBe(1);
+  });
+
+  test("Back, then Forward: no reload, and the set is still done", async () => {
+    // Today, then the workout, numbered as the router numbers the pages it opens.
+    window.history.replaceState({ __TSR_index: 0, __TSR_key: "today" }, "", "/");
+    window.history.pushState({ __TSR_index: 1, __TSR_key: "workout" }, "", `/workout/${SESSION}`);
+    const { router } = await openWorkout(benchWorkout(), "Bench press", createBrowserHistory());
+    const full = storageFails("sessions", "sets");
+    fireEvent.click(screen.getByRole("button", { name: "Set done" }));
+    await screen.findByText(NOT_SAVED);
+    const reload = vi.spyOn(window.history, "go");
+
+    window.history.back();
+    await onTodayUnsaved(router);
+    window.history.forward();
+
+    expect(await screen.findByRole("heading", { name: "Rest" })).toBeVisible();
+    expect(window.location.pathname).toBe(`/workout/${SESSION}`);
+    expect(reload).not.toHaveBeenCalled(); // the router's own way to undo a step: go(0) reloads
+    full.mockRestore();
+    await act(() => router.navigate({ to: "/" }));
+    await openAgain(router);
+    await waitFor(async () => expect(await setsStored()).toBe(1));
+    // Opening it saves it too: not on the phone of the next test.
+    await screen.findByRole("heading", { name: "Rest" });
+    await allSavesEnded();
+    router.history.destroy();
+  });
+
+  test("a set done just after the tap on Leave, on slow storage that then fails, is not lost", async () => {
+    const { router } = await openWorkout();
+    await allSavesEnded();
+    const go = storageBusy();
+    fireEvent.click(screen.getByRole("link", { name: "Leave workout" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set done" }));
+    const full = storageFails("sessions", "sets");
+    await go();
+    await onTodayUnsaved(router);
+
+    full.mockRestore();
+    await openAgain(router);
+    expect(await screen.findByRole("heading", { name: "Rest" })).toBeVisible();
+    await waitFor(async () => expect(await setsStored()).toBe(1));
+  });
+
+  test("a failed change, Leave, then a set that is saved: it stays done", async () => {
+    const { router } = await openWorkout();
+    await allSavesEnded();
+    const go = storageBusy();
+    fireEvent.click(screen.getByRole("button", { name: "More weight" }));
+    fireEvent.click(screen.getByRole("link", { name: "Leave workout" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set done" }));
+    const put = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+      throw new DOMException("full", "QuotaExceededError"); // the weight; the set is stored
+    });
+    await go();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    for (let i = 0; i < 5; i++) await allSavesEnded(); // also those asked for by the ones before
+
+    expect(put.mock.results[0]?.type).toBe("throw");
+    const stored = (await loadSession(SESSION))!;
+    expect(stored.phase).toBe("rest");
+    expect(Object.keys(stored.sets)).toEqual([stored.lastSetId]);
+    expect(syncer.status().unsaved).toBe(false);
+  });
+
+  test("opened again while the save still waits: it shows the set done, and keeps it", async () => {
+    const { router } = await openWorkout();
+    await allSavesEnded();
+    const go = storageBusy();
+    fireEvent.click(screen.getByRole("button", { name: "Set done" }));
+    fireEvent.click(screen.getByRole("link", { name: "Leave workout" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    await openAgain(router);
+    expect(await screen.findByRole("heading", { name: "Rest" })).toBeVisible();
+
+    await go();
+    await allSavesEnded();
+    const stored = (await loadSession(SESSION))!;
+    expect([stored.phase, Object.keys(stored.sets).length]).toEqual(["rest", 1]);
+  });
+
+  test("deleted in another tab: it can be left, and nothing asks for it afterwards", async () => {
+    const user = userEvent.setup();
+    const { router } = await openWorkout();
+    await inTurn(() => userDeleted(SESSION));
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+    expect(await screen.findByText(NOT_SAVED)).toBeVisible();
+
+    await user.click(screen.getByRole("link", { name: "Leave workout" }));
+    expect(await screen.findByRole("button", { name: "Use the sample plan" })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/");
+    expect(screen.queryByText(NOT_SAVED)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+  });
 });
 
 /** The phone shows the page again `ms` after now (it slept, or the page was in the back). */

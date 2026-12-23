@@ -10,7 +10,9 @@ import type { components } from "../../api/schema";
 import { clearNotices } from "../../lib/notices";
 import { play } from "../../lib/sound/player";
 import { loadSession } from "../../offline/queue";
+import { rememberUser } from "../../offline/db";
 import { fakeMe, json, renderScreen, stubFetch } from "../../test/render";
+import { taken } from "../../test/syncServer";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
 import type { UiEvent } from "./AllSets";
 import { FinishSummary, NothingLogged } from "./FinishSummary";
@@ -25,6 +27,20 @@ import {
 import { saveChange } from "./workoutStore";
 
 vi.mock("../../lib/sound/player", () => ({ play: vi.fn(), unlock: vi.fn() }));
+
+// What happens on this phone right after Done has read that everything was sent, set per test.
+const afterCheck = vi.hoisted(() => ({ run: null as (() => Promise<void>) | null }));
+vi.mock("../../offline/queue", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../offline/queue")>();
+  return {
+    ...real,
+    hasUnsynced: async (sessionId: string) => {
+      const unsynced = await real.hasUnsynced(sessionId);
+      await afterCheck.run?.();
+      return unsynced;
+    },
+  };
+});
 
 type PreparedItem = components["schemas"]["PreparedItem"];
 type Stack = components["schemas"]["Stack"];
@@ -136,7 +152,7 @@ function finished(
 ): WorkoutState {
   const end = Date.now();
   const start = end - lengthMs;
-  let state = createWorkout({ sessionId: "s-9", planId: "plan-1", prepared: workout });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-9", planId: "plan-1", prepared: workout });
   state = reduce(state, { type: "START" }, start);
   if (change) state = change(state, start);
   sets.forEach(([kg, reps], i) => {
@@ -208,7 +224,7 @@ function withSignal(state: WorkoutState, summary: Partial<SessionSummary>) {
   return stubFetch({
     "GET /api/v1/auth/me": () => json(fakeMe),
     "POST /api/v1/sync": () =>
-      json({ accepted_ids: [state.sessionId, ...Object.keys(state.sets)], rejected: [] }),
+      json(taken(state.sessionId, "finished", ...Object.keys(state.sets))),
     "GET /api/v1/sessions/s-9/summary": () =>
       json({
         duration_s: 3360,
@@ -239,7 +255,10 @@ const plateNamed = (name: string) => screen.getByRole("img", { name });
 const stacks = () => [...document.querySelectorAll(".finish .wall__stack")];
 
 beforeEach(() => vi.mocked(play).mockClear());
-afterEach(() => clearNotices());
+afterEach(() => {
+  clearNotices();
+  afterCheck.run = null;
+});
 
 // ---- From the phone alone
 
@@ -605,11 +624,34 @@ test("Done is busy once, and on a hung connection goes to Today after 1.5 s, kee
   }
 });
 
+test.each([
+  { name: "Done lets go of a workout the server has", fix: false },
+  { name: "Done keeps a workout fixed just after it was sent", fix: true },
+])("$name", async ({ fix }) => {
+  const state = finished(dayB(), DAY_B);
+  stubFetch({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "POST /api/v1/sync": () =>
+      json(taken("s-9", "finished", ...Object.keys(state.sets))),
+    "GET /api/v1/sessions/s-9/summary": offline,
+  });
+  const { user, router } = await renderFinish(state);
+  const note: WorkoutEvent = { type: "SET_NOTE", setId: "set-1", note: "Belt" };
+  if (fix) afterCheck.run = () => saveChange(state, reduce(state, note, Date.now()));
+
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+
+  const kept = await loadSession("s-9");
+  if (fix) expect(kept?.sets["set-1"]?.note).toBe("Belt");
+  else expect(kept).toBeNull();
+});
+
 // ---- Nothing logged yet
 
 function nothingLogged(skip: string[]): WorkoutState {
   const now = Date.now();
-  let state = createWorkout({ sessionId: "s-9", planId: "plan-1", prepared: dayB() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-9", planId: "plan-1", prepared: dayB() });
   state = reduce(state, { type: "START" }, now - 5 * MIN);
   for (const itemId of skip) state = reduce(state, { type: "SKIP_ITEM", itemId }, now);
   return reduce(state, { type: "FINISH" }, now);
@@ -647,7 +689,11 @@ test("nothing logged and nothing skipped: Go on goes to the first exercise", asy
 });
 
 test("Delete this workout asks first, deletes it and goes to Today", async () => {
-  const fetchMock = noSignal({ "DELETE /api/v1/sessions/s-9": () => new Response(null, { status: 204 }) });
+  await rememberUser(fakeMe);
+  const fetchMock = noSignal({
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "DELETE /api/v1/sessions/s-9": () => new Response(null, { status: 204 }),
+  });
   const { user, router } = await renderFinish(nothingLogged(["i-rdl"]));
 
   await user.click(screen.getByRole("button", { name: "Delete this workout" }));

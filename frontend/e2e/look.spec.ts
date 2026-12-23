@@ -171,7 +171,7 @@ async function signedOut(page: Page, check: Check) {
   await check("setup");
   await page.getByRole("switch", { name: /I accept the terms/ }).click();
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("button", { name: "Try the reference plan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Use the sample plan" })).toBeVisible();
   await check("today without a plan");
 }
 
@@ -182,7 +182,7 @@ async function signedOut(page: Page, check: Check) {
 async function signedIn(page: Page, check: Check) {
   const h1 = page.getByRole("heading", { level: 1 });
   await signUp(page, "e2e-look");
-  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
   await check("today");
   await page.getByRole("button", { name: "Other day" }).click();
@@ -190,14 +190,13 @@ async function signedIn(page: Page, check: Check) {
   await check("other day");
   await page.keyboard.press("Escape");
 
-  await page.goto("/plan");
-  await expect(h1).toBeVisible();
+  await page.goto("/plans");
+  await expect(page.getByRole("link", { name: "Open this week" })).toBeVisible();
   await check("plans");
-  await page.locator(".plan-list__link").first().click();
-  await expect(page).toHaveURL(/\/plan\/[0-9a-f-]{36}$/);
+  await page.locator(".plans-day__link").first().click();
+  await expect(page).toHaveURL(/\/plan\/[0-9a-f-]{36}\?day=/);
   await expect(page.getByText("Cat-Cow").first()).toBeVisible();
-  // The old plan editor (redesign plan 3 replaces it) cuts long names with an ellipsis.
-  await check("plan week", { old: true });
+  await check("plan week");
 
   await page.goto("/progress");
   await expect(page.getByRole("heading", { level: 1, name: "Progress" })).toBeVisible();
@@ -233,7 +232,7 @@ async function signedIn(page: Page, check: Check) {
 /** The old workout (plan 2 redesigns it), its fields now graphite: Lift and the sets sheet, Rest. */
 async function workout(page: Page, check: Check) {
   await signUp(page, "e2e-look-workout");
-  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
   await startFromOtherDay(page, DAY_A);
   await expectLift(page);
   await skipExercises(page, 6);

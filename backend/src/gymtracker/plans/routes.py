@@ -4,12 +4,13 @@ Every route goes through `service.py` inside the caller's row-level-security tra
 plan or revision id of another user is 404, never 403.
 """
 
+from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.auth.deps import CurrentUserDep, DbDep, NowDep
@@ -20,6 +21,7 @@ from gymtracker.plans.ops import Op
 from gymtracker.plans.prediction import PlanPrediction, predict_plan
 from gymtracker.plans.service import YOU, RevisionSummary, UndoMode
 from gymtracker.users.export import register_exporter
+from gymtracker.workouts.models import WorkoutSession
 
 router = APIRouter(prefix="/plans", tags=["plans"])
 
@@ -48,9 +50,24 @@ class PlanOut(BaseModel):
     revision_id: UUID
     document: PlanDocument
     prediction: PlanPrediction
+    followed_since: datetime | None  # when it last became the active one
+    workouts_done: int  # finished workouts of this plan
 
 
-async def _out(db: AsyncSession, plan: Plan) -> PlanOut:
+async def _workouts_done(db: AsyncSession, plan_ids: list[UUID]) -> dict[UUID, int]:
+    """Finished sessions per plan, for all of them at once. A plan with none is left out."""
+    rows = await db.execute(
+        select(WorkoutSession.plan_id, func.count())
+        .where(WorkoutSession.plan_id.in_(plan_ids), WorkoutSession.status == "finished")
+        .group_by(WorkoutSession.plan_id)
+    )
+    return {plan_id: count for plan_id, count in rows if plan_id is not None}
+
+
+async def _out(db: AsyncSession, plan: Plan, done: dict[UUID, int] | None = None) -> PlanOut:
+    """`done` is passed by the list, which counts for all its plans in one query."""
+    if done is None:
+        done = await _workouts_done(db, [plan.id])
     revision = await service.current_revision(db, plan)
     doc = service.document_of(revision)
     return PlanOut(
@@ -59,15 +76,20 @@ async def _out(db: AsyncSession, plan: Plan) -> PlanOut:
         revision_id=revision.id,
         document=doc,
         prediction=await predict_plan(db, doc),
+        followed_since=plan.followed_since,
+        workouts_done=done.get(plan.id, 0),
     )
 
 
 @router.get("")
 async def list_plans(db: DbDep) -> list[PlanOut]:
-    plans = await db.scalars(
-        select(Plan).where(Plan.archived_at.is_(None)).order_by(Plan.created_at, Plan.id)
-    )
-    return [await _out(db, plan) for plan in plans]
+    plans = (
+        await db.scalars(
+            select(Plan).where(Plan.archived_at.is_(None)).order_by(Plan.created_at, Plan.id)
+        )
+    ).all()
+    done = await _workouts_done(db, [plan.id for plan in plans])
+    return [await _out(db, plan, done) for plan in plans]
 
 
 @router.post("", status_code=201)

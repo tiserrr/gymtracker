@@ -8,9 +8,12 @@ import {
   reduce,
   type WorkoutState,
 } from "../features/workout/workoutMachine";
-import { saveChange } from "../features/workout/workoutStore";
+import { findResumable, saveChange } from "../features/workout/workoutStore";
+import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
-import { counts, loadSession, pending, saveSession, saveSet } from "./queue";
+import { db, rememberUser } from "./db";
+import { countDeletes } from "./marks";
+import { counts, loadSession, pending, saveSession, saveSet, startDelete } from "./queue";
 import {
   BACKOFF_MAX_MS,
   createSyncer,
@@ -29,7 +32,7 @@ type Rejected = SyncResult["rejected"][number];
 const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
 
 function workout(sets = 1): WorkoutState {
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, T0);
   for (let i = 1; i <= sets; i++) {
     state = reduce(state, { type: "SET_DONE", setId: `set-${i}` }, T0 + i * 30_000);
@@ -58,12 +61,13 @@ function fakeServer() {
     loseAnswer: false,
     /** Ids the server cannot validate: a request containing one is refused whole (422). */
     invalid: new Set<string>(),
+    statuses: new Map<string, SyncIn["sessions"][number]["status"]>(),
     bodies: [] as SyncIn[],
     async send(body: SyncIn): Promise<SyncResult> {
       server.bodies.push(body);
       if (server.offline) throw new Error("offline");
-      const ids = [...body.sessions.map((s) => s.id), ...body.sets.map((s) => s.id)];
-      if (ids.some((id) => server.invalid.has(id))) {
+      const sent = [...body.sessions, ...body.sets].map((s) => s.id);
+      if (sent.some((id) => server.invalid.has(id))) {
         throw new ApiErrorClass("validation_error", 422);
       }
       const accepted: string[] = [];
@@ -72,6 +76,7 @@ function fakeServer() {
         if (server.foreign.has(s.id)) rejected.push({ id: s.id, code: "id_conflict" });
         else {
           server.sessions.set(s.id, s.client_updated_at);
+          server.statuses.set(s.id, s.status);
           accepted.push(s.id);
         }
       }
@@ -98,7 +103,11 @@ function fakeServer() {
         server.loseAnswer = false;
         throw new Error("answer lost");
       }
-      return { accepted_ids: accepted, rejected };
+      const ids = new Set([...body.sessions.map((s) => s.id), ...body.sets.map((s) => s.session_id)]);
+      const sessions = [...ids]
+        .filter((id) => server.statuses.has(id))
+        .map((id) => ({ id, status: server.statuses.get(id)!, ended_at: null }));
+      return { accepted_ids: accepted, rejected, sessions };
     },
   };
   return server;
@@ -133,6 +142,8 @@ function syncerFor(server: ReturnType<typeof fakeServer>, timers = fakeTimers())
   let n = 0;
   const deps: SyncDeps = {
     send: (body) => server.send(body),
+    remove: async () => undefined,
+    ready: async () => fakeMe.id,
     setTimer: timers.set,
     clearTimer: timers.clear,
     random: () => 0.5, // the middle of the jitter range: exactly the nominal delay
@@ -226,6 +237,23 @@ test("id_conflict re-queues with new id once", async () => {
   expect(Object.keys(local!.sets).sort()).toEqual(["new-1", "set-2"]);
   // The set logged last was the renamed one? It points at its new id either way.
   expect(local!.sets[local!.lastSetId!]).toBeDefined();
+});
+
+test("a kept answer that cannot be updated for a new id does not stop the sync", async () => {
+  const server = fakeServer();
+  server.foreign.add("s-1");
+  await queueWorkout(workout(1));
+  const other = { ...workout(0), sessionId: "s-2" };
+  await queueWorkout(other);
+  // A copy that cannot be read: working it out again under the new id throws.
+  await (await db()).put("prepared", { key: "broken", prepared: null as never, savedAt: 0 });
+
+  const outcome = await syncerFor(server).syncNow();
+
+  expect(outcome).toEqual({ reached: true, pending: 0, failed: 0 });
+  expect([...server.sessions.keys()].sort()).toEqual(["new-1", "s-2"]);
+  // Each workout and set was settled by the answer that had it: s-2 went once.
+  expect(server.bodies.flatMap((b) => b.sessions).filter((s) => s.id === "s-2")).toHaveLength(1);
 });
 
 test("an id that conflicts twice is given up, not retried forever", async () => {
@@ -369,6 +397,53 @@ test("a set for a session deleted on the server sends the session again, once", 
   expect([...server.sets.keys()]).toEqual(["set-1"]);
 });
 
+test("a set logged while Today hears the workout was finished elsewhere is sent, then let go", async () => {
+  setQueryClient(new QueryClient());
+  const server = fakeServer();
+  const syncer = syncerFor(server);
+  const state = workout(1);
+  await queueWorkout(state);
+  await syncer.syncNow();
+
+  // Finished on a tablet. On weak signal the answer about it is slow; a set is logged meanwhile.
+  const finished = { id: "s-1", status: "finished" };
+  const late = onItsWay(finished);
+  stubFetch({ "GET /api/v1/sessions/s-1": late.answer });
+  const finding = findResumable();
+  await late.asked;
+  await saveChange(state, reduce(state, { type: "SET_DONE", setId: "set-2" }, T0 + 60_000));
+  late.arrive();
+  await finding;
+
+  expect(await syncer.syncNow()).toEqual({ reached: true, pending: 0, failed: 0 });
+  expect([...server.sets.keys()]).toEqual(["set-1", "set-2"]);
+
+  // Everything is on the server: the next time Today opens, the phone lets go of the workout.
+  stubFetch({ "GET /api/v1/sessions/s-1": () => json(finished) });
+  expect(await findResumable()).toBeNull();
+  expect(await loadSession("s-1")).toBeNull();
+  expect(await (await db()).count("sets")).toBe(0);
+});
+
+test("a workout let go of with its screen open: the next set is sent, and none twice", async () => {
+  setQueryClient(new QueryClient());
+  const server = fakeServer();
+  const syncer = syncerFor(server);
+  const state = workout(1);
+  await queueWorkout(state);
+  await syncer.syncNow();
+  stubFetch({ "GET /api/v1/sessions/s-1": () => json({ id: "s-1", status: "finished" }) });
+  await findResumable();
+
+  await saveChange(state, reduce(state, { type: "SET_DONE", setId: "set-2" }, T0 + 60_000));
+  expect(Object.keys((await loadSession("s-1"))!.sets)).toEqual(["set-1", "set-2"]);
+
+  expect(await syncer.syncNow()).toEqual({ reached: true, pending: 0, failed: 0 });
+  expect([...server.sets.keys()]).toEqual(["set-1", "set-2"]);
+  await findResumable(); // everything is on the server: let go of again
+  expect(await loadSession("s-1")).toBeNull();
+});
+
 // ---- Fixing and removing logged sets (plan 2 Task 4)
 
 test("a removed set is sent once, with deleted: true", async () => {
@@ -434,6 +509,8 @@ test("a sync asked for while a run is finishing is not lost", async () => {
   const timers = fakeTimers();
   const syncer = createSyncer({
     send: (body) => server.send(body),
+    remove: async () => undefined,
+    ready: async () => fakeMe.id,
     setTimer: timers.set,
     clearTimer: timers.clear,
     random: () => 0.5,
@@ -475,6 +552,197 @@ test("the network back while a send is failing: it tries again at once, not afte
   expect(timers.waiting()).toBeUndefined();
 });
 
+// ---- Deletes (all of what the user sees of them: deletes.test.ts)
+
+describe("a delete", () => {
+  afterEach(() => vi.useRealTimers());
+
+  async function deleting(remove: () => Promise<void>) {
+    vi.useFakeTimers({ toFake: ["Date"], now: T0 });
+    const timers = fakeTimers();
+    const asked: string[] = [];
+    const syncer = createSyncer({
+      send: (body) => fakeServer().send(body),
+      remove: (id) => {
+        asked.push(id);
+        return remove();
+      },
+      ready: async () => fakeMe.id,
+      setTimer: timers.set,
+      clearTimer: timers.clear,
+      random: () => 0.5,
+      newId: () => "new",
+    });
+    await rememberUser(fakeMe as never);
+    await queueWorkout(workout(1));
+    await startDelete("s-1");
+    return { syncer, timers, asked };
+  }
+
+  test("without a definite answer waits as long as a sync that failed", async () => {
+    const { syncer, timers, asked } = await deleting(async () => {
+      throw new ApiErrorClass("busy", 429);
+    });
+    const delays: (number | undefined)[] = [];
+    for (let i = 0; i < 4; i++) {
+      expect(await syncer.syncNow()).toEqual({ reached: false, pending: 1, failed: 0 });
+      delays.push(timers.waiting());
+    }
+    expect(delays).toEqual([2_000, 4_000, 8_000, 16_000]);
+    expect(asked).toHaveLength(4);
+  });
+
+  test("of something unsent is sent once more after a minute, without being asked", async () => {
+    const { syncer, timers, asked } = await deleting(async () => undefined);
+    expect(await syncer.syncNow()).toEqual({ reached: true, pending: 0, failed: 0 });
+    expect(timers.waiting()).toBe(POLL_MS);
+
+    await syncer.syncNow();
+    expect(asked).toHaveLength(1); // not yet
+    expect(timers.waiting()).toBe(POLL_MS);
+    vi.setSystemTime(T0 + 61_000);
+    await syncer.syncNow();
+    expect(asked).toHaveLength(2);
+    expect(timers.waiting()).toBeUndefined();
+  });
+
+  test("is not sent while someone else is signed in", async () => {
+    const { syncer, asked } = await deleting(async () => undefined);
+    const theirs = createSyncer({
+      send: (body) => fakeServer().send(body),
+      remove: async (id) => void asked.push(id),
+      ready: async () => "someone-else",
+      setTimer: () => 0,
+      clearTimer: () => undefined,
+      random: () => 0.5,
+      newId: () => "new",
+    });
+    await theirs.syncNow();
+    expect(asked).toEqual([]);
+    expect(await countDeletes()).toBe(1);
+    await syncer.syncNow();
+    expect(asked).toEqual(["s-1"]);
+  });
+});
+
+describe("deletes that get no answer", () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** Workouts being deleted, another one with a set to send, and how each DELETE is answered. */
+  async function waiting(ids: string[], remove: (id: string) => Promise<void>) {
+    vi.useFakeTimers({ toFake: ["Date"], now: T0 });
+    const [server, timers] = [fakeServer(), fakeTimers()];
+    const asked: string[] = [];
+    const deps: SyncDeps = {
+      send: (body) => server.send(body),
+      remove: (id) => {
+        asked.push(id);
+        return remove(id);
+      },
+      ready: async () => fakeMe.id,
+      setTimer: timers.set,
+      clearTimer: timers.clear,
+      random: () => 0.5,
+      newId: () => "new",
+    };
+    await rememberUser(fakeMe as never);
+    for (const id of ids) {
+      await saveSession({ ...workout(0), sessionId: id });
+      await startDelete(id);
+    }
+    await queueWorkout({ ...workout(1), sessionId: "other" });
+    /** Let the time for the DELETE under way run out, if there is any. */
+    const timeUp = () => {
+      if (timers.waiting() !== undefined) timers.fire();
+    };
+    return { server, timers, asked, timeUp, deps, syncer: createSyncer(deps) };
+  }
+  const never = () => new Promise<void>(() => undefined);
+
+  test.each([[["a"]], [["a", "b", "c"]]])("%j: another workout's set is sent all the same", async (ids) => {
+    const { server, asked, timeUp, syncer } = await waiting(ids, never);
+    void syncer.syncNow();
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    timeUp();
+
+    await vi.waitFor(() => expect([...server.sets.keys()]).toEqual(["set-1"]));
+    expect(asked).toHaveLength(1); // the others wait for the next run
+    await vi.waitFor(async () => expect(await countDeletes()).toBe(ids.length));
+  });
+
+  test("the one that got no answer goes last the next time, so the others get their turn", async () => {
+    const { asked, timeUp, syncer } = await waiting(["a", "b", "c"], (id) =>
+      id === "a" ? never() : Promise.resolve(),
+    );
+    const first = syncer.syncNow();
+    await vi.waitFor(() => expect(asked).toEqual(["a"]));
+    timeUp();
+    expect(await first).toMatchObject({ reached: false, pending: 3 });
+
+    void syncer.syncNow();
+    await vi.waitFor(() => expect(asked).toEqual(["a", "b", "c", "a"]));
+    expect(await countDeletes()).toBe(1);
+  });
+
+  test("the back-off of the run before does not ask for one more run", async () => {
+    const { timers, asked, timeUp, syncer } = await waiting(["a"], never);
+    const first = syncer.syncNow();
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    timeUp();
+    await first;
+    expect(timers.waiting()).toBe(2_000);
+
+    let ended = false;
+    void syncer.syncNow().then(() => (ended = true)); // say, signing out
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    // Eight seconds go by: every timer set by now goes off, the shortest first.
+    for (const timer of timers.scheduled.filter((t) => !t.cleared).sort((a, b) => a.ms - b.ms)) {
+      timer.cleared = true;
+      timer.run();
+    }
+    await vi.waitFor(() => expect(ended).toBe(true));
+    expect(asked).toHaveLength(2);
+    expect(timers.waiting()).toBe(4_000); // the delete still has its next try
+  });
+
+  test("slow answers count together: a run waits for its deletes once", async () => {
+    const { server, asked, syncer } = await waiting(["a", "b", "c"], async () => {
+      vi.setSystemTime(Date.now() + 5_000);
+      throw new ApiErrorClass("busy", 503);
+    });
+    await syncer.syncNow();
+    expect(asked).toHaveLength(2);
+    expect([...server.sets.keys()]).toEqual(["set-1"]);
+  });
+
+  test("a set logged as such a run ends is sent at once, not after the back-off", async () => {
+    const { server, asked, timeUp, deps } = await waiting(["a"], never);
+    const next = { ...workout(2), sessionId: "other" };
+    let logged = false;
+    const syncer = createSyncer({
+      ...deps,
+      send: async (body) => {
+        const answer = await server.send(body);
+        if (body.sets.length > 0) logged = true;
+        return answer;
+      },
+    });
+    // The counts are the last thing a run looks at; the set is saved just after that.
+    const stop = syncer.subscribe(() => {
+      if (!logged || !syncer.status().stalled) return;
+      stop();
+      void saveSet("other", next.sets["set-2"]!);
+      void syncer.syncNow();
+    });
+    void syncer.syncNow();
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    timeUp();
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    timeUp();
+    await vi.waitFor(() => expect([...server.sets.keys()]).toEqual(["set-1", "set-2"]));
+  });
+});
+
 // ---- After a sync (plan 2 Task 5)
 
 test("a sync that sent a finished or fixed workout calls synced; an active one not", async () => {
@@ -483,6 +751,8 @@ test("a sync that sent a finished or fixed workout calls synced; an active one n
   const timers = fakeTimers();
   const syncer = createSyncer({
     send: (body) => server.send(body),
+    remove: async () => undefined,
+    ready: async () => fakeMe.id,
     setTimer: timers.set,
     clearTimer: timers.clear,
     random: () => 0.5,

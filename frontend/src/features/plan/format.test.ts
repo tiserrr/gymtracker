@@ -1,7 +1,7 @@
 import { t } from "i18next";
 
 import { exerciseItem, repsSet } from "../../test/workoutFixtures";
-import { revisionSubject } from "./format";
+import { historyWhen, revisionSubject } from "./format";
 import type { PlanDocument } from "./ops";
 
 const plan: PlanDocument = {
@@ -42,7 +42,22 @@ test("several things in one workout name the workout", () => {
 
 test("more than one workout, the plan itself, or nothing found: the plan", () => {
   expect(revisionSubject(t, plan, ["p1", "w-b"], nameOf)).toBe("the plan");
-  expect(revisionSubject(t, plan, ["plan"], nameOf)).toBe("the plan");
   expect(revisionSubject(t, plan, ["gone"], nameOf)).toBe("the plan");
   expect(revisionSubject(t, plan, [], nameOf)).toBe("the plan");
+});
+
+test("only the plan's own fields: the plan's settings", () => {
+  expect(revisionSubject(t, plan, ["plan"], nameOf)).toBe("the plan's settings");
+  expect(revisionSubject(t, plan, ["plan", "w-a"], nameOf)).toBe("the plan");
+});
+
+test("history says when: how long ago today, then the day", () => {
+  const now = Date.parse("2026-12-16T15:00:00Z");
+  const when = (iso: string) => historyWhen(iso, "en", "UTC", now);
+  expect(when("2026-12-16T13:00:00Z")).toBe("2 hours ago");
+  expect(when("2026-12-16T14:59:00Z")).toBe("1 minute ago");
+  expect(when("2026-12-15T23:00:00Z")).toBe("Yesterday");
+  expect(when("2026-12-09T10:00:00Z")).toBe("9 Dec");
+  expect(when("2025-11-16T10:00:00Z")).toBe("16 Nov 2025");
+  expect(when("2026-09-28T10:00:00Z")).toBe("28 Sep");
 });

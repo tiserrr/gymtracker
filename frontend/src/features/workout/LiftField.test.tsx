@@ -4,8 +4,8 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { components } from "../../api/schema";
-import { syncer, syncNow } from "../../offline/sync";
-import { renderScreen } from "../../test/render";
+import { syncNow } from "../../offline/sync";
+import { fakeMe, renderScreen } from "../../test/render";
 import {
   exerciseItem,
   exerciseSummary,
@@ -69,7 +69,7 @@ function rdl(item: Partial<PreparedItem> = {}) {
 }
 
 function begin(workout: PreparedWorkout): WorkoutState {
-  return reduce(createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: workout }), { type: "START" }, T0);
+  return reduce(createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: workout }), { type: "START" }, T0);
 }
 
 interface Options {
@@ -283,11 +283,29 @@ test("sets waiting without signal say Not synced yet", async () => {
   expect(await screen.findByText("Not synced yet")).toBeVisible();
 });
 
-test("a failed save shows its message and keeps the figures", async () => {
+/** A save of this workout that the phone's storage refuses. */
+async function failedSave(state: WorkoutState) {
+  const full = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  await act(() => saveChange(null, state).catch(() => undefined));
+  full.mockRestore();
+}
+
+test("another workout's failed save says nothing here", async () => {
+  await failedSave({ ...begin(rdl()), sessionId: "s-other" });
   renderLift(begin(rdl()));
   await screen.findByText("Set 1 of 3");
 
-  act(() => syncer.saved(false));
+  expect(screen.queryByText("Could not save on this phone")).not.toBeInTheDocument();
+});
+
+test("a failed save shows its message and keeps the figures", async () => {
+  const state = begin(rdl());
+  renderLift(state);
+  await screen.findByText("Set 1 of 3");
+
+  await failedSave(state);
 
   expect(screen.getByText("Could not save on this phone")).toBeVisible();
   expect(screen.getByLabelText("weight")).toHaveValue("75");

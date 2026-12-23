@@ -196,3 +196,67 @@ test("in the workout the figure can come first, and Tab follows it: figure, minu
   expect(figure.compareDocumentPosition(less) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(less.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+test("a figure can have words of its own, read back the same way", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  render(
+    <Stepper
+      label="Rest"
+      value={90}
+      step={15}
+      max={900}
+      onChange={onChange}
+      format={clock}
+      read={(typed) => {
+        const [minutes, seconds] = typed.split(":");
+        return seconds === undefined ? Number(minutes) : Number(minutes) * 60 + Number(seconds);
+      }}
+    />,
+  );
+  const input = screen.getByLabelText("Rest");
+  expect(input).toHaveValue("1:30");
+  await user.clear(input);
+  await user.type(input, "2:15{Enter}");
+  expect(onChange).toHaveBeenLastCalledWith(135);
+});
+
+test("no value can have a word, and is then the least there is", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  render(<Stepper label="weight" value={null} step={2.5} empty="None" onChange={onChange} />);
+  expect(screen.getByLabelText("weight")).toHaveAttribute("placeholder", "None");
+  expect(screen.getByRole("button", { name: "Less weight" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "More weight" }));
+  expect(onChange).toHaveBeenLastCalledWith(2.5);
+});
+
+test("on its grid, a step from the end goes back to the round figures", () => {
+  const changes: (number | null)[] = [];
+  function Metres() {
+    const [value, setValue] = useState<number | null>(50);
+    return (
+      <Stepper
+        label="metres"
+        grid
+        value={value}
+        step={50}
+        min={1}
+        onChange={(next) => {
+          setValue(next);
+          changes.push(next);
+        }}
+      />
+    );
+  }
+  render(<Metres />);
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  press("Less metres");
+  press("More metres");
+  press("More metres");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "120" } });
+  fireEvent.blur(screen.getByRole("textbox"));
+  press("Less metres");
+  expect(changes).toEqual([1, 50, 100, 120, 100]);
+});

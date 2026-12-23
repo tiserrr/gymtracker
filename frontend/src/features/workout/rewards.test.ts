@@ -7,11 +7,14 @@ import { setQueryClient } from "../../api/client";
 import type { components } from "../../api/schema";
 import type { Marks } from "../../lib/bests";
 import { milestoneGoal, weightGoal } from "../../lib/plates";
+import { ask } from "../../offline/asks";
 import { cachedPrepared, cachePrepared, db, type PreparedRecord } from "../../offline/db";
 import keptPrepared from "../../offline/kept/prepared.json";
-import { settleSession } from "../../offline/queue";
+import { saveSession } from "../../offline/queue";
+import { finishedWorkouts } from "../../offline/today";
 import { readPrepared } from "../../offline/upgrade";
-import { json, stubFetch } from "../../test/render";
+import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
+import { serverHas } from "../../test/syncServer";
 import {
   benchWorkout,
   exerciseItem,
@@ -41,7 +44,7 @@ import {
   type StepView,
   type WorkoutState,
 } from "./workoutMachine";
-import { foldIntoCache, preparedWorkout, saveChange } from "./workoutStore";
+import { foldSaved, preparedWorkout, saveChange } from "./workoutStore";
 
 type PreparedItem = components["schemas"]["PreparedItem"];
 type Stack = components["schemas"]["Stack"];
@@ -88,7 +91,7 @@ function rdlWorkout(
 }
 
 function begin(workout: PreparedWorkout, sessionId = "s-1", at = T0): WorkoutState {
-  const state = createWorkout({ sessionId, planId: "plan-1", prepared: workout });
+  const state = createWorkout({ owner: fakeMe.id, sessionId, planId: "plan-1", prepared: workout });
   return reduce(state, { type: "START" }, at);
 }
 
@@ -655,7 +658,7 @@ test("folding keeps the last five stacks and updates substitutes and group membe
 test("sets without weight or reps count as sets, not as weight lifted, as on the server", () => {
   // Never started (no START): the workout's time is taken from its record instead.
   const two = rdlWorkout(null, {}, {}, 2);
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: two });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: two });
   state = lift(state, "a", null, 8, T0 + MIN);
   state = lift(skipRest(state, T0 + 2 * MIN), "b", "60.000", 0, T0 + 3 * MIN);
   expect(state.status).toBe("finished");
@@ -762,8 +765,8 @@ describe("kept prepared workouts", () => {
   test("folding twice counts once; a fix folds the fixed workout instead", async () => {
     await keepAnswer();
     let done = await workOut("s-1", ["80.000", "80.000", "80.000"], T0);
-    await foldIntoCache(done);
-    await foldIntoCache(done);
+    await foldSaved(null, null, done, false);
+    await foldSaved(null, null, done, false);
     expect((await cachedPrepared(PLAN, "w-a"))!.totals).toEqual({
       workouts: 41,
       sets: 703,
@@ -814,7 +817,7 @@ describe("kept prepared workouts", () => {
     expect(sessionReward(done, "kg").plates).toEqual([weightPlate(80)]);
 
     // Once the server has it, its answer counts it, and the phone adds nothing.
-    await settleSession("s-1", done.sessionUpdatedAt, null);
+    await serverHas(done);
     const counted = {
       ...withFolds(answer, [foldOf(done)]),
       stacks: [{ ...foldOf(done).stack!, date: "2026-12-07" }],
@@ -829,11 +832,15 @@ describe("kept prepared workouts", () => {
     const done = await workOut("s-1", ["80.000", "80.000", "80.000"], T0);
     // The sync is accepted while a prepare request is on its way; its answer, worked out
     // before the server had the workout, arrives after: it neither lists nor counts it.
-    await settleSession("s-1", done.sessionUpdatedAt, null);
     freshClient();
-    stubFetch({ "POST /api/v1/workouts/prepare": () => json(answer) });
+    const old = onItsWay(answer);
+    stubFetch({ "POST /api/v1/workouts/prepare": old.answer });
+    const asked = preparedWorkout(PLAN, "w-a");
+    await old.asked;
+    await serverHas(done);
+    old.arrive();
 
-    const fresh = await preparedWorkout(PLAN, "w-a");
+    const fresh = await asked;
     expect(fresh.totals!.workouts).toBe(41);
     expect(fresh.items[0]!.marks!.left_kg).toBe("80.000");
   });
@@ -841,7 +848,7 @@ describe("kept prepared workouts", () => {
   test("an answer with five newer stacks counts an older workout it does not list", async () => {
     await keepAnswer();
     const done = await workOut("s-1", ["80.000", "80.000", "80.000"], T0);
-    await settleSession("s-1", done.sessionUpdatedAt, null);
+    await serverHas(done);
     // The server counts s-1, but five newer workouts fill its stacks.
     const newer: Stack[] = [8, 9, 10, 11, 12].map((day) => ({
       session_id: `new-${day}`,
@@ -850,16 +857,64 @@ describe("kept prepared workouts", () => {
       blocks: [false],
     }));
     const counted = { ...withFolds(answer, [foldOf(done)]), stacks: newer };
-    await cachePrepared(PLAN, "w-a", counted, done.endedAt! + DAY, []);
+    await cachePrepared(PLAN, "w-a", counted, await ask());
 
     const fixed = reduce(done, { type: "SET_EDIT", setId: "s-1-0", values: { reps: 5 } }, T0 + DAY);
     await saveChange(done, fixed);
     expect((await cachedPrepared(PLAN, "w-a"))!.totals).toEqual(counted.totals);
 
+    // Reopened and finished again, not sent yet: the server still has it as it was.
+    const reopened = reduce(fixed, { type: "ADD_SET", setKey: "extra" }, T0 + DAY);
+    await saveChange(fixed, reopened);
+    const again = reduce(reopened, { type: "FINISH" }, T0 + DAY + MIN);
+    await saveChange(reopened, again);
+    await cachePrepared(PLAN, "w-a", counted, await ask(), await finishedWorkouts());
+    expect((await cachedPrepared(PLAN, "w-a"))!.totals).toEqual(counted.totals);
+
     // An answer that lists fewer than five workouts and not this one does not count it.
-    await cachePrepared(PLAN, "w-a", answer, done.endedAt! + DAY, []);
-    await foldIntoCache(fixed);
+    await cachePrepared(PLAN, "w-a", answer, await ask());
+    await foldSaved(reopened, reopened, again, false);
     expect((await cachedPrepared(PLAN, "w-a"))!.totals!.workouts).toBe(41);
+  });
+
+  // The kept answer does not list the workout. So one that was only fixed is not added to it, and
+  // one that finished is. `from`: as last stored; `before`: as before this change, stored or not.
+  const second = lift(begin(answer), "a", "80.000", 6, T0 + MIN);
+  const going = lift(skipRest(second, T0 + MIN + 30_000), "b", "80.000", 6, T0 + 2 * MIN);
+  const done = lift(skipRest(going, T0 + 2 * MIN + 30_000), "c", "80.000", 6, T0 + 3 * MIN);
+  const fixed = reduce(done, { type: "SET_EDIT", setId: "a", values: { reps: 5 } }, T0 + DAY);
+  const reopened = reduce(done, { type: "ADD_SET", setKey: "extra" }, T0 + DAY);
+  test.each([
+    { name: "finished now", from: going, before: going, after: done, sent: false, counted: true },
+    { name: "finished now, sent already", from: going, before: going, after: done, sent: true, counted: true },
+    { name: "fixed", from: done, before: done, after: fixed, sent: false, counted: false },
+    { name: "fixed after its finish could not be stored", from: going, before: done, after: fixed, sent: false, counted: true },
+    { name: "opened, not on the server", from: null, before: null, after: done, sent: false, counted: true },
+    { name: "opened, on the server", from: null, before: null, after: done, sent: true, counted: false },
+    { name: "fixed, never stored, not on the server", from: null, before: done, after: fixed, sent: false, counted: true },
+    { name: "fixed, never stored, on the server", from: null, before: done, after: fixed, sent: true, counted: false },
+    { name: "finished, never stored, on the server", from: null, before: going, after: done, sent: true, counted: true },
+  ])("counted or not once saved: $name", async ({ from, before, after, sent, counted }) => {
+    await keepAnswer();
+    await saveSession(after);
+    if (sent) await serverHas(after);
+
+    await foldSaved(from, before, after, false);
+
+    const { totals } = (await cachedPrepared(PLAN, "w-a"))!;
+    expect(totals!.workouts).toBe(counted ? 41 : 40);
+  });
+
+  test.each([
+    { name: "reopened: taken out", reopens: true, workouts: 40 },
+    { name: "a change while it goes on: what is counted stays", reopens: false, workouts: 41 },
+  ])("not finished once saved, $name", async ({ reopens, workouts }) => {
+    await keepAnswer();
+    await foldSaved(null, null, done, false);
+
+    await foldSaved(done, done, reopened, reopens);
+
+    expect((await cachedPrepared(PLAN, "w-a"))!.totals!.workouts).toBe(workouts);
   });
 
   test("a prepare asked while a finished workout is still being saved counts it", async () => {
@@ -903,7 +958,7 @@ describe("kept prepared workouts", () => {
     expect(after.stacks.map((s) => s.session_id)).toEqual(["s-old"]);
 
     // Sent; the server's answer brings what was won.
-    await settleSession("s-old", state.sessionUpdatedAt, null);
+    await serverHas(state);
     const server: PreparedWorkout = {
       ...readPrepared(keptPrepared.prepared),
       totals: { workouts: 12, sets: 150, volume_kg: "30000.000" },

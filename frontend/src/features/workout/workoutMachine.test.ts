@@ -417,3 +417,17 @@ test("REWARD_SHOWN remembers the rest's set, once, without touching the session'
     shown,
   );
 });
+
+test("an exercise gone from the library has a readable name, also after a swap back", () => {
+  const gone = prepared(
+    [exerciseItem("i-row", "cable_row", [repsSet("p1", 90)])],
+    [preparedItem("i-row", "cable_row", "Cable row", { exercise: null })],
+  );
+  const name = (state: WorkoutState) => state.blocks[0]!.members[0]!.name;
+  let state = start(gone);
+  expect(name(state)).toBe("Cable row");
+  state = reduce(state, { type: "SWAP", itemId: "i-row", slug: "one_arm_row" }, T0 + 1_000);
+  expect(name(state)).toBe("One arm row");
+  state = reduce(state, { type: "SWAP", itemId: "i-row", slug: "cable_row" }, T0 + 2_000);
+  expect(name(state)).toBe("Cable row");
+});

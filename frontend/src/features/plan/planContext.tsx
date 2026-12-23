@@ -6,19 +6,20 @@ import { useTranslation } from "react-i18next";
 
 import { type ExerciseDetail, exerciseQuery, meQuery, type PlanOut } from "../../api/queries";
 import type { Units } from "../../lib/units";
+import type { Figures } from "./figures";
 import { type NameOf, slugWords } from "./format";
 import { addWorkout, allItems, newId, type PlanDocument } from "./ops";
-import type { UndoMode } from "./UndoConflict";
 import type { PlanIntent } from "./usePlanMutation";
 
 export interface PlanContextValue {
   plan: PlanOut;
-  change: (intent: PlanIntent) => Promise<PlanOut | null>;
-  /** Undo a revision, in the same queue as changes. */
-  undo: (revisionId: string, mode: UndoMode) => Promise<PlanOut>;
+  /** Resolves with null when it was not saved; null when there was nothing to change. */
+  change: (intent: PlanIntent) => Promise<PlanOut | null> | null;
   units: Units;
   nameOf: NameOf;
   exerciseOf: (slug: string) => ExerciseDetail | undefined;
+  /** What the next workouts suggest, by item or superset member; empty until it is known. */
+  figures: Figures;
 }
 
 const PlanContext = createContext<PlanContextValue | null>(null);
@@ -38,7 +39,12 @@ export function useAddWorkout(): () => string {
   const { t } = useTranslation();
   const { plan, change } = usePlan();
   return () => {
-    const name = t("plan.workout_default", { n: (plan.document.workouts ?? []).length + 1 });
+    const workouts = plan.document.workouts ?? [];
+    // The first number from the count on that no workout has.
+    let n = workouts.length + 1;
+    const numbered = () => t("plan.workout_default", { n });
+    while (workouts.some((workout) => workout.name === numbered())) n++;
+    const name = numbered();
     const id = newId();
     void change((now) => [addWorkout(now, name, id)]);
     return id;

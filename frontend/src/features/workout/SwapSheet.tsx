@@ -11,7 +11,10 @@ import { photoSrc } from "../../components/photoCrops";
 import { Row } from "../../components/Row";
 import { Sheet } from "../../components/Sheet";
 
-type Substitute = components["schemas"]["SubstituteOut"];
+type Substitute = Pick<
+  components["schemas"]["SubstituteOut"],
+  "slug" | "name" | "reason" | "images" | "is_unilateral"
+>;
 
 /** The photo beside each substitute (source: `pic(…, 44)`). */
 const PHOTO = 44;
@@ -20,11 +23,13 @@ interface SwapSheetProps {
   /** The exercise being swapped. */
   name: string;
   substitutes: Substitute[];
+  /** What a swap changes; by default this workout only (the plan's editor changes the plan). */
+  note?: string;
   onPick: (slug: string) => void;
   onCancel: () => void;
 }
 
-export function SwapSheet({ name, substitutes, onPick, onCancel }: SwapSheetProps) {
+export function SwapSheet({ name, substitutes, note, onPick, onCancel }: SwapSheetProps) {
   const { t } = useTranslation();
   // One pick: a second tap before the sheet closes must not swap again.
   const picked = useRef(false);
@@ -37,7 +42,7 @@ export function SwapSheet({ name, substitutes, onPick, onCancel }: SwapSheetProp
   return (
     <Sheet title={t("workout.swap_title")} cancel onClose={onCancel}>
       <h3 className="swap__heading t-1">{t("workout.swap_instead", { name })}</h3>
-      <p className="swap__note">{t("workout.swap_note")}</p>
+      <p className="swap__note">{note ?? t("workout.swap_note")}</p>
       {substitutes.length === 0 ? (
         <p className="swap__note">{t("workout.swap_none")}</p>
       ) : (

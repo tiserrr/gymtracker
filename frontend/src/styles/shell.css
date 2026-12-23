@@ -85,7 +85,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: var(--top-gap) var(--side) 0;
+  padding: var(--page-top-gap) var(--side) 0;
 }
 
 /* The demo line already keeps clear of the status bar. */
@@ -111,6 +111,16 @@
   align-items: center;
   gap: 10px;
   margin-left: auto;
+}
+
+/* A quiet line about the screen (Today's "Offline, saved here"): it takes no room of its own, so
+   nothing moves when it goes. On the phone it lies in the top row, left of the tools. */
+.frame__note {
+  position: absolute;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 44px;
 }
 
 .frame__head {
@@ -175,8 +185,9 @@
   padding: 7px 2px 0;
   border-radius: 31px;
   color: var(--ink-2);
-  font-size: 0.6875rem; /* tab label 11/14 */
-  line-height: 0.875rem;
+  /* Tab label 11/14. It grows with the text size only as far as four still fit side by side. */
+  font-size: min(0.6875rem, 3.6vw);
+  line-height: min(0.875rem, 4.6vw);
   font-weight: 500;
   text-align: center;
   text-decoration: none;
@@ -326,27 +337,41 @@
   .frame__head {
     margin: 0 0 var(--space-5);
   }
+
+  /* Above the title. */
+  .frame__note {
+    margin-top: -24px;
+    line-height: 20px;
+  }
 }
 
-/* From 1100 px the lighter line stands at the title's right, on its baseline. */
+/* From 1100 px the lighter line shares the title's row, at its right and on its baseline, in at
+   most 40 % of the width; long names wrap there. The line under them runs across both. */
 @media (min-width: 1100px) {
   .frame__head:has(.frame__aside) {
     display: grid;
-    /* The title as wide as it needs, the line in what is left but never squeezed to nothing. */
-    grid-template-columns: minmax(0, max-content) minmax(14rem, 1fr);
-    align-items: baseline;
+    grid-template-columns: minmax(0, 1fr) fit-content(40%);
+    align-items: start;
     column-gap: var(--space-5);
   }
 
+  /* As high as one title line, its words at the bottom: one line lands on the title's baseline,
+     and two still fit beside the title, so the line under them does not move. */
   .frame__aside {
     grid-area: 1 / 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    position: relative;
+    top: -0.25rem;
+    min-height: 2.5625rem;
     justify-self: end;
     text-align: end;
     font-size: 0.9375rem; /* desktop body 15/20 */
     line-height: 1.25rem;
   }
 
-  .frame__subtitle {
-    grid-column: 1 / -1;
+  .frame__head:has(.frame__aside) .frame__subtitle {
+    grid-area: 2 / 1 / auto / -1;
   }
 }

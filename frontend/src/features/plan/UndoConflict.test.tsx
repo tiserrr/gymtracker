@@ -22,15 +22,15 @@ test("explains what was changed again later", () => {
   expect(screen.getByText("Bench press on Friday")).toBeVisible();
 });
 
-test("Undo, keep newer edits calls only_this", async () => {
+test("Undo anyway calls only_this", async () => {
   const { onChoose } = setup();
-  await userEvent.click(screen.getByRole("button", { name: "Undo, keep newer edits" }));
+  await userEvent.click(screen.getByRole("button", { name: "Undo anyway" }));
   expect(onChoose).toHaveBeenCalledWith("only_this");
 });
 
-test("Restore plan as it was before calls restore_before", async () => {
+test("Restore the plan as it was calls restore_before", async () => {
   const { onChoose } = setup();
-  await userEvent.click(screen.getByRole("button", { name: "Restore plan as it was before" }));
+  await userEvent.click(screen.getByRole("button", { name: "Restore the plan as it was" }));
   expect(onChoose).toHaveBeenCalledWith("restore_before");
 });
 
@@ -39,4 +39,16 @@ test("Escape cancels", async () => {
   await userEvent.keyboard("{Escape}");
   expect(onCancel).toHaveBeenCalled();
   expect(onChoose).not.toHaveBeenCalled();
+});
+
+test("each button says what it does, and Cancel changes nothing", async () => {
+  const { onCancel } = setup();
+  expect(screen.getByRole("button", { name: "Undo anyway" })).toHaveAccessibleDescription(/later edits stay/);
+  expect(screen.getByRole("button", { name: "Restore the plan as it was" })).toHaveAccessibleDescription(
+    /later edits go too/,
+  );
+  const cancel = screen.getByRole("button", { name: "Cancel" });
+  expect(cancel).toHaveAccessibleDescription("Nothing changes.");
+  await userEvent.click(cancel);
+  expect(onCancel).toHaveBeenCalled();
 });

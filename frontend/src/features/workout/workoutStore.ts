@@ -5,30 +5,51 @@
 //    moves, added sets and the rest timer. The queue also sends it to the server.
 // 2. Another device, or cleared storage: the session is read back from the server
 //    (GET /sessions/{id}), its workout prepared again, and the logged sets matched onto it.
-import { api, ApiErrorClass, getQueryClient, NETWORK_ERROR } from "../../api/client";
-import { prepareQuery } from "../../api/queries";
+import { api, ApiErrorClass, getQueryClient, isNetworkError, ME_KEY, type Me } from "../../api/client";
+import { askedFor, prepareQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { ClearedMeanwhile, clearings } from "../../offline/clearings";
+import { cachedPrepared, cachePrepared, rememberedUser, type ServerCopy } from "../../offline/db";
+import { beingDeleted, deletedHere, onServerAgain, WorkoutDeleted } from "../../offline/marks";
 import {
-  cachedPrepared,
-  cachePrepared,
-  type FinishedWorkout,
-  foldPrepared,
-  LEGACY_WORKOUT_PREFIX,
-} from "../../offline/db";
-import {
-  forgetSession,
+  copyOf,
+  currentSessionId,
+  forgetIfSent,
+  type Here,
+  inTurn,
   listWorkouts,
   loadSession,
-  saveSession,
-  saveSet,
+  saveFetched,
+  saveUpgraded,
+  saveWorkout,
   sessionSent,
 } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
-import { foldOf } from "./rewards";
+import {
+  finishedWorkouts,
+  foldFinished,
+  hearOf,
+  refreshShown,
+  unfold,
+  upgradeToday,
+} from "../../offline/today";
+import {
+  clearUnsaved,
+  countUnsaved,
+  heldFor,
+  hold,
+  isHeld,
+  keepUnsavedOf,
+  onUnsavedChange,
+  saveEnded,
+  toRetry,
+  type Unsaved,
+} from "../../offline/unsaved";
+import { type Known, stateOf } from "../../offline/workoutState";
+import type { Workout } from "../plan/ops";
 import {
   blockSteps,
   carryForward,
-  changedSets,
   createWorkout,
   type LoggedSet,
   type Member,
@@ -44,61 +65,141 @@ type SetOut = components["schemas"]["SetOut"];
 
 // ---- Saving
 
-let writing: Promise<void> = Promise.resolve();
+// The sync status says whether anything at all is unsaved, for every screen outside a workout; the
+// workout screen asks for its own workout (`useUnsaved`).
+onUnsavedChange(() => {
+  syncer.saved(countUnsaved() === 0);
+  if (countUnsaved() === 0) stopRetrying();
+  else retryLater(); // also what was held back for a delete the server then refused
+});
+
+/** Who is signed in on this phone (owner.ts); if its storage cannot be read, in this tab. */
+const signedIn = async (): Promise<string | undefined> => {
+  const inTab = () => getQueryClient().getQueryData<Me | null>(ME_KEY);
+  return (await rememberedUser().catch(inTab))?.id;
+};
 
 /**
- * Save a change: the workout's state, and each set that changed (all of them when `before` is
- * null). Saves run one after another, so a quick second tap never lands before the first.
- * A finished workout (or one reopened) is then folded into the kept prepared workouts.
+ * Save a change: the workout's state and each set that changed (all of them when `before` is
+ * null), in one go and after the saves before it. A finished workout (or one reopened) is then
+ * folded into the kept prepared workouts, Today and its board.
+ *
+ * If it cannot be saved this throws, but the change is not lost: it stays held (offline/unsaved.ts)
+ * and is tried again. The next save, a new one or a try, then writes what this one could not: a
+ * save that works leaves nothing out.
  */
 export function saveChange(before: WorkoutState | null, after: WorkoutState): Promise<void> {
-  const sets = before ? changedSets(before, after) : Object.values(after.sets);
-  const next = writing.then(async () => {
-    await saveSession(after);
-    for (const set of sets) await saveSet(after.sessionId, set);
-    if (after.status === "finished" || before?.status === "finished") {
-      // The workout is saved; a cache that could not be updated is not a failed save.
-      await foldIntoCache(after).catch(() => undefined);
-    }
-  });
-  // The badge says when saving on the phone failed; one failed save must not block the next.
-  writing = next.then(
-    () => syncer.saved(true),
-    () => syncer.saved(false),
-  );
-  return next;
+  const held = hold(before, after);
+  return inTurn(() => store(held, before, after));
 }
 
-/** A new workout, started now and saved on this device. */
+/** The save itself, in its turn. */
+async function store(
+  held: Unsaved,
+  before: WorkoutState | null,
+  after: WorkoutState,
+): Promise<void> {
+  const from = before && held.failed ? held.from : before;
+  const reopened = before?.status === "finished" || (held.failed !== null && held.reopened);
+  try {
+    if (!isHeld(held)) throw new ClearedMeanwhile(); // signed out since it was asked for
+    await saveWorkout(from, after, reopened);
+  } catch (error) {
+    Object.assign(held, { from, reopened });
+    // This tells the listener above, which tries again after a pause.
+    saveEnded(held, error instanceof WorkoutDeleted ? "deleted" : "storage");
+    // This phone is not theirs any more: ask who is signed in, so that their workout leaves the
+    // screen. A question already on its way is not asked again.
+    if (error instanceof ClearedMeanwhile) {
+      void getQueryClient().invalidateQueries({ queryKey: ME_KEY }, { cancelRefetch: false });
+    }
+    throw error;
+  }
+  saveEnded(held, null);
+  // The workout is saved; a cache that could not be updated is not a failed save.
+  await foldSaved(from, before, after, reopened).catch(() => undefined);
+}
+
+/** The pause before a save that failed is tried again. */
+const RETRY_MS = 5_000;
+let retryTimer: number | null = null;
+
+/** Try again after the pause, and after another one for as long as something is still unsaved. */
+function retryLater(): void {
+  if (retryTimer !== null || countUnsaved() === 0) return;
+  retryTimer = window.setTimeout(() => {
+    retryTimer = null;
+    void Promise.all(toRetry().map((held) => inTurn(() => retry(held)).catch(() => undefined)))
+      .then(retryLater);
+  }, RETRY_MS);
+}
+
+function stopRetrying(): void {
+  if (retryTimer !== null) window.clearTimeout(retryTimer);
+  retryTimer = null;
+}
+
+/**
+ * One more try to store a change that failed. Everything is looked at now, in its turn: a newer
+ * save that waits writes it all itself, and with none waiting `after` is the newest state, so an
+ * older one is never written over it.
+ */
+async function retry(held: Unsaved): Promise<void> {
+  // Another tab may have signed in someone else on this phone. With nobody, it is still held: they
+  // may sign in again.
+  const user = await rememberedUser();
+  if (user) keepUnsavedOf(user.id);
+  if (!toRetry().includes(held)) return;
+  held.waiting += 1;
+  await store(held, held.before, held.after);
+}
+
+/**
+ * Count a finished workout once in every kept answer that does not count it yet, so the next workout
+ * without signal starts from its marks and Today says the same. Runs when it finishes and again
+ * when it is fixed; a `reopened` one is taken out until it finishes again. `from` is the workout as
+ * it was last stored, so as it was counted. Saved as a whole (`from` null: opened, or no save of
+ * it worked yet) it is counted only if the server has not got it: one it has is in the kept
+ * answers, or beside them since it was finished.
+ */
+export async function foldSaved(
+  from: WorkoutState | null,
+  before: WorkoutState | null,
+  after: WorkoutState,
+  reopened: boolean,
+): Promise<void> {
+  if (after.status !== "finished") {
+    if (reopened) await unfold(after.sessionId);
+    return;
+  }
+  const unsent = from === null && !(await sessionSent(after.sessionId));
+  // `from` null after failed saves: if the server has it, the kept answers have it as `before`.
+  const counted = from ?? (unsent ? null : before);
+  if (counted?.status === "finished") await foldFinished(after, "fixed");
+  else if (counted || unsent) await foldFinished(after, "finished");
+}
+
+/** A new workout, started now and saved on this device. It is of who this tab shows, as `prepared`
+ * is: the save refuses it if someone else is signed in by now. */
 export async function startWorkout(
   sessionId: string,
   planId: string,
   prepared: PreparedWorkout,
 ): Promise<WorkoutState> {
-  const created = createWorkout({ sessionId, planId, prepared });
+  const shown = getQueryClient().getQueryData<Me | null>(ME_KEY);
+  const owner = shown === undefined ? await signedIn() : shown?.id;
+  const created = createWorkout({ sessionId, planId, prepared, owner });
   const state = reduce(created, { type: "START" }, Date.now());
-  await saveChange(null, state);
+  try {
+    await saveChange(null, state);
+  } catch (error) {
+    clearUnsaved(sessionId); // the caller deals with it: it is not tried again
+    throw error;
+  }
   return state;
 }
 
 // ---- Prepared workouts, also without signal
-
-const isNetworkError = (error: unknown) =>
-  error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
-
-function finishedWorkout(state: WorkoutState, sent: boolean): FinishedWorkout {
-  return { fold: foldOf(state), endedAt: state.endedAt ?? state.sessionUpdatedAt, sent };
-}
-
-/**
- * Count this workout once in every kept prepared workout that cannot count it yet, so the next
- * workout without signal starts from its marks (Review Focus 1). Runs when a workout finishes
- * and again when it is fixed; a reopened workout is taken out until it finishes again.
- */
-export async function foldIntoCache(state: WorkoutState): Promise<void> {
-  if (state.status !== "finished") return foldPrepared(state.sessionId, null);
-  return foldPrepared(state.sessionId, finishedWorkout(state, await sessionSent(state.sessionId)));
-}
 
 /**
  * The prepared workout: from the server (and kept for later), else the copy kept offline. Both
@@ -113,12 +214,16 @@ export async function preparedWorkout(
     const client = getQueryClient();
     const query = prepareQuery(planId, workoutId);
     const answer = await client.fetchQuery(query);
-    const receivedAt = client.getQueryState(query.queryKey)?.dataUpdatedAt ?? Date.now();
-    await writing; // a workout finished a moment ago is saved (and folded) before it is read
-    const finished = (await listWorkouts())
-      .filter(({ state }) => state.status === "finished")
-      .map(({ state, sent }) => finishedWorkout(state, sent));
-    return await cachePrepared(planId, workoutId, answer, receivedAt, finished);
+    // In turn: a workout finished a moment ago is saved (and folded) before it is read.
+    return await inTurn(async () =>
+      cachePrepared(
+        planId,
+        workoutId,
+        answer,
+        askedFor.get(answer)!,
+        await finishedWorkouts(),
+      ),
+    );
   } catch (error) {
     const kept = isNetworkError(error) ? await cachedPrepared(planId, workoutId) : null;
     if (kept) return kept;
@@ -126,71 +231,111 @@ export async function preparedWorkout(
   }
 }
 
-/** Today prepares its workouts ahead, so they can start at the gym without signal. */
+/**
+ * Today prepares its workouts ahead, so they can start at the gym without signal. The figures
+ * on Today are then worked out again: their goals come from these copies.
+ */
 export async function prefetchPrepared(planId: string, workoutIds: string[]): Promise<void> {
   await Promise.all(workoutIds.map((id) => preparedWorkout(planId, id).catch(() => undefined)));
+  await refreshShown().catch(() => undefined);
 }
 
 // ---- Workouts this device holds
 
-/** Task 15 kept workouts in localStorage; move them into the queue once, then remove them. */
-export async function migrateLegacyWorkouts(): Promise<void> {
-  const keys: string[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key?.startsWith(LEGACY_WORKOUT_PREFIX)) keys.push(key);
-  }
-  for (const key of keys) {
-    type Legacy = { version: number; state: WorkoutState } | null;
-    let saved: Legacy = null;
-    try {
-      saved = JSON.parse(localStorage.getItem(key) ?? "null") as Legacy;
-    } catch {
-      // Unreadable: nothing to rescue.
-    }
-    try {
-      if (saved?.version === 1) await saveChange(null, saved.state);
-      localStorage.removeItem(key); // only once IndexedDB has it
-    } catch {
-      // Not saved: keep the old copy and try again on the next start.
+/**
+ * What this phone has of a workout: the newest state, also while it could not be stored. It may be
+ * held under the id from before an `id_conflict`.
+ */
+async function onPhone(sessionId: string): Promise<WorkoutState | null> {
+  const user = await signedIn();
+  const held = () => heldFor(user);
+  const asked = held().find(({ after }) => after.sessionId === sessionId);
+  if (asked) return asked.after;
+  if (held().length > 0) {
+    const id = await currentSessionId(sessionId);
+    for (const entry of held()) {
+      const same = (await currentSessionId(entry.after.sessionId)) === id;
+      if (same && isHeld(entry)) return entry.after;
     }
   }
+  return loadSession(sessionId);
 }
 
-type ServerStatus = "active" | "ended" | "unknown" | "unreachable";
+/**
+ * Every workout on this phone (`listWorkouts`), those with changes not stored yet as they are held.
+ * If the storage cannot even be read, those alone.
+ */
+async function workoutsHere(): Promise<Here[]> {
+  const held = heldFor(await signedIn()); // before the storage is read: stored since, it is in both
+  const stored = await listWorkouts().catch((error: unknown) => {
+    if (held.length === 0) throw error;
+    return [];
+  });
+  const newest = await Promise.all(
+    held.map(async ({ before, after, reopened }) => {
+      const id = await currentSessionId(after.sessionId).catch(() => after.sessionId);
+      const copy = stored.find(({ state }) => state.sessionId === id);
+      const known: Known = {
+        here: after.status,
+        unsent: true,
+        reopened: reopened || before?.status === "finished" || copy?.known.reopened === true,
+        server: copy?.known.server ?? null,
+      };
+      return { state: { ...after, sessionId: id }, known, is: stateOf(known) };
+    }),
+  );
+  const ids = new Set(newest.map(({ state }) => state.sessionId));
+  return [...stored.filter(({ state }) => !ids.has(state.sessionId)), ...newest];
+}
 
-async function serverStatus(sessionId: string): Promise<ServerStatus> {
+/** The session as the server has it. That it has one also ends "deleted here" (marks.ts). */
+async function fetchSession(sessionId: string): Promise<SessionDetail> {
+  const deletedThen = await deletedHere();
+  const detail = await api<SessionDetail>(`/api/v1/sessions/${sessionId}`);
+  await onServerAgain([sessionId], deletedThen);
+  return detail;
+}
+
+/** The server's copy of a workout; null: it could not be asked. */
+async function onServer(sessionId: string): Promise<ServerCopy | null> {
   try {
-    const detail = await api<{ status: string }>(`/api/v1/sessions/${sessionId}`);
-    return detail.status === "active" ? "active" : "ended";
+    return copyOf(await fetchSession(sessionId));
   } catch (error) {
-    if (error instanceof ApiErrorClass && error.status === 404) return "unknown";
-    return "unreachable";
+    const none = error instanceof ApiErrorClass && error.status === 404;
+    return none ? { status: "none", endedAt: null } : null;
   }
 }
 
 /**
- * The unfinished workout Today offers to resume, if any. Tidies up on the way: a finished
- * workout the server has is forgotten here, and so is an unfinished one the server says was
- * finished or deleted, once nothing of it is left to send. A finished one still to send is
- * saved again, so one that only reads as finished (an older version's "all done") is sent.
+ * The unfinished workout Today offers to resume, if any: the server is asked whether another
+ * device finished or deleted it. Tidies up on the way: one that is over is forgotten here once
+ * nothing of it is left to send (asked again as it is forgotten: a set may be logged while the
+ * server answers). One that only reads as finished (an older version's "all done") is saved so,
+ * to be sent.
  */
 export async function findResumable(): Promise<string | null> {
-  const local = await listWorkouts();
-  for (const { state, unsynced } of local) {
-    if (state.status !== "finished") continue;
-    if (unsynced) await saveSession(state);
-    else await forgetSession(state.sessionId);
+  // Tidying writes, which may fail (storage full): what is here can still be resumed.
+  const upgraded = await upgradeToday().then(
+    () => true,
+    () => false,
+  );
+  const local = await workoutsHere();
+  for (const { state, known, is } of upgraded ? local : []) {
+    if (is !== "finished") continue;
+    const tidied = known.unsent ? saveUpgraded(state.sessionId) : forgetIfSent(state.sessionId);
+    await tidied.catch(() => undefined);
   }
-  const active = local
-    .filter(({ state }) => state.status === "active")
+  const open = local
+    .filter(({ is }) => is !== "finished")
     .sort((a, b) => (b.state.startedAt ?? 0) - (a.state.startedAt ?? 0));
-  for (const { state, unsynced } of active) {
-    const status = await serverStatus(state.sessionId);
-    if (status === "active" || status === "unreachable") return state.sessionId;
-    if (!unsynced) await forgetSession(state.sessionId);
-    // Never reached the server yet (started offline): still this device's to resume.
-    else if (status === "unknown") return state.sessionId;
+  for (const { state, known } of open) {
+    const id = state.sessionId;
+    const server = await onServer(id);
+    if (server) await inTurn(() => hearOf(id, server)).catch(() => undefined);
+    const is = stateOf({ ...known, server: server?.status ?? known.server });
+    if (is === "active" || is === "reopened") return id;
+    // A change that could not be stored yet keeps it here too.
+    if (!known.unsent) await forgetIfSent(id).catch(() => undefined);
   }
   return null;
 }
@@ -220,61 +365,65 @@ function fromServer(set: SetOut, stepKeyFound: string | null): LoggedSet {
   };
 }
 
-function swappedTo(prepared: PreparedWorkout, exercise: Member, slug: string): Member {
-  const substitute = prepared.items[exercise.preparedIndex]?.substitutes.find(
-    (s) => s.slug === slug,
-  );
-  return {
-    ...exercise,
-    slug,
-    name: substitute?.name ?? slug,
-    measure: substitute?.measure ?? exercise.measure,
+/**
+ * The workout as it was being done on the device that sent the session: its snapshot has the
+ * swaps, and the sets added and removed. What is not in the plan is marked as a change to it.
+ */
+function asPerformed(planned: WorkoutState, snapshot: Workout): WorkoutState {
+  const { prepared } = planned;
+  const session_template = { ...prepared.session_template, workout: snapshot };
+  const performed = createWorkout({ ...planned, prepared: { ...prepared, session_template } });
+  const inPlan = new Map(planned.blocks.flatMap((b) => b.members).map((m) => [m.itemId, m]));
+  const withSets = (done: Member): Member => {
+    const plan = inPlan.get(done.itemId);
+    if (!plan) return done;
+    const keys = new Set(plan.sets.map((set) => set.key));
+    const sets = done.sets.map((set) =>
+      keys.has(set.key)
+        ? set
+        : { ...set, key: set.prescriptionId ?? set.key, prescriptionId: null, added: true },
+    );
+    return { ...plan, sets };
   };
+  const blocks = performed.blocks.map((b) => ({ ...b, members: b.members.map(withSets) }));
+  return performed.blocks
+    .flatMap((block) => block.members)
+    .reduce<WorkoutState>(
+      (state, { itemId, slug }) => reduce(state, { type: "SWAP", itemId, slug }, 0),
+      { ...planned, blocks },
+    );
 }
 
-/** A freshly prepared workout with the session's logged sets put back onto its steps. */
-export function restoreSession(detail: SessionDetail, prepared: PreparedWorkout): WorkoutState {
-  const base = createWorkout({ sessionId: detail.id, planId: detail.plan_id, prepared });
-  // Where each (item, kind, position, side) is in the workout, and which exercise is there.
-  const steps = new Map<string, { key: string; blockIndex: number; memberIndex: number }>();
+/** A freshly prepared workout as the session has it, its logged sets put back onto its steps. */
+export function restoreSession(
+  detail: SessionDetail,
+  prepared: PreparedWorkout,
+  owner?: string,
+): WorkoutState {
+  const base = asPerformed(
+    createWorkout({ sessionId: detail.id, planId: detail.plan_id, prepared, owner }),
+    detail.snapshot as unknown as Workout, // checked by the server when it was synced
+  );
+  // The key of each (item, kind, position, side) in the workout.
+  const steps = new Map<string, string>();
   base.blocks.forEach((block, itemIndex) => {
     for (const cursor of blockSteps(block, itemIndex)) {
       const exercise = block.members[cursor.memberIndex]!;
       const set = exercise.sets[cursor.setIndex]!;
-      steps.set(`${exercise.itemId}/${set.kind}/${set.index}/${cursor.side ?? ""}`, {
-        key: stepKey(set, cursor.side),
-        blockIndex: itemIndex,
-        memberIndex: cursor.memberIndex,
-      });
+      const place = `${exercise.itemId}/${set.kind}/${set.index}/${cursor.side ?? ""}`;
+      steps.set(place, stepKey(set, cursor.side));
     }
   });
-
-  let blocks = base.blocks;
   const sets: Record<string, LoggedSet> = {};
   for (const set of detail.sets) {
-    const step = steps.get(`${set.item_id}/${set.kind}/${set.set_index}/${set.side ?? ""}`);
-    sets[set.id] = fromServer(set, step?.key ?? null);
-    const exercise = step ? blocks[step.blockIndex]!.members[step.memberIndex]! : undefined;
-    if (step && exercise && exercise.slug !== set.exercise_slug) {
-      // Swapped during the session: the rest of the exercise continues with the swap.
-      blocks = blocks.map((block, i) =>
-        i !== step.blockIndex
-          ? block
-          : {
-              ...block,
-              members: block.members.map((m, mi) =>
-                mi === step.memberIndex ? swappedTo(prepared, m, set.exercise_slug) : m,
-              ),
-            },
-      );
-    }
+    const place = `${set.item_id}/${set.kind}/${set.set_index}/${set.side ?? ""}`;
+    sets[set.id] = fromServer(set, steps.get(place) ?? null);
   }
 
   const last = Object.values(sets).sort((a, b) => b.completedAt - a.completedAt)[0];
   const startedAt = new Date(detail.started_at).getTime();
   const restored: WorkoutState = {
     ...base,
-    blocks,
     sets,
     startedAt,
     liftStartedAt: Date.now(),
@@ -291,30 +440,39 @@ export function restoreSession(detail: SessionDetail, prepared: PreparedWorkout)
       endedAt: ended,
     });
   }
-  // Plan edits made during the session (skips, added sets, moves) are only on the device that
-  // made them; a workout resumed on another device starts from the plan again for those.
+  // Exercises skipped or moved during the session are so only on the device where that was done; a
+  // workout resumed on another device starts from the plan again for those.
   // Recompute the cursor the same way every event does. With every set logged it is finished
   // (an older version left such a workout active), at its last set rather than now. The sets
   // still to do start from the sets logged before them, as on the phone that logged them.
   return carryForward(settle(restored, last?.completedAt ?? Date.now()));
 }
 
-/** This device's copy, else the server's. */
+/** This device's copy, else the server's. Not one the user is deleting: the server may have it. */
 export async function loadWorkout(sessionId: string): Promise<WorkoutState> {
-  const local = await loadSession(sessionId);
+  const id = await currentSessionId(sessionId).catch(() => sessionId);
+  const leaving = await beingDeleted().catch(() => new Set<string>());
+  if (leaving.has(id)) throw new WorkoutDeleted();
+  const local = await onPhone(sessionId);
   if (local) return local;
-  const detail = await api<SessionDetail>(`/api/v1/sessions/${sessionId}`);
+  const since = clearings();
+  const owner = await signedIn();
+  const detail = await fetchSession(sessionId);
   if (!detail.plan_id) throw new Error("session without a plan cannot be resumed");
-  return restoreSession(detail, await preparedWorkout(detail.plan_id, detail.workout_id));
+  const prepared = await preparedWorkout(detail.plan_id, detail.workout_id);
+  const state = restoreSession(detail, prepared, owner);
+  // The server has it as it is: nothing to send, and nothing to count again.
+  if (state.status === detail.status) await saveFetched(since, state);
+  return state;
 }
 
 /** Which workout of the plan a session is: from this device's copy, else from the server. */
 export async function sessionWorkout(sessionId: string): Promise<{ id: string; name: string }> {
-  const local = await loadSession(sessionId);
+  const local = await onPhone(sessionId);
   if (local) {
     const { id, name } = local.prepared.session_template.workout;
     return { id, name };
   }
-  const detail = await api<SessionDetail>(`/api/v1/sessions/${sessionId}`);
+  const detail = await fetchSession(sessionId);
   return { id: detail.workout_id, name: detail.workout_name };
 }

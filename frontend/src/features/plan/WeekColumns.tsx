@@ -1,6 +1,6 @@
-// The whole week in the middle of the plan workspace (mockup desktop-workspace.html, Plan): one
-// column per workout with its predicted minutes, section headers, and every item with its own
-// minutes and a one-line summary.
+// The days in the middle of the desktop's week (picture week-desktop): a column per workout with its
+// line, section names and rows. The selected row has the two arrows. Many workouts scroll sideways
+// here, never the page.
 //
 // Keyboard (one tab stop for all items, "roving" focus):
 //   ↑ / ↓        the item above / below (selection follows focus)
@@ -9,13 +9,14 @@
 //   Delete       remove it (with an Undo note)
 // Mouse: drag an item to another place or workout (hold Option, Alt on Windows, to copy it
 // there instead), or drag an exercise in from the library.
-import { type DragEvent, type KeyboardEvent, useEffect, useRef } from "react";
+import { type DragEvent, type KeyboardEvent, type RefObject, useLayoutEffect } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { PlanOut } from "../../api/queries";
-import { itemName, itemSummary, minutes, weekdayName } from "./format";
-import type { CopyHandler } from "./ItemEditor";
+import { Icon } from "../../components/Icon";
+import { itemWords } from "./figures";
+import { groupSummary, rowName } from "./format";
 import { EXERCISE_DRAG } from "./LibraryPanel";
+import { MoveArrows } from "./MoveArrows";
 import {
   addExerciseToWorkout,
   copyItem,
@@ -23,26 +24,29 @@ import {
   findItem,
   itemsOf,
   move,
-  moveItem,
   newId,
   type PlanOp,
-  removeEntity,
   sectionsOf,
   type Workout,
 } from "./ops";
 import { usePlan } from "./planContext";
-import type { PlanIntent } from "./usePlanMutation";
+import { usePlanNotes } from "./planNotes";
+import { rowOf, type useMoves } from "./weekFocus";
 
 const ITEM_DRAG = "application/x-gymtracker-item";
 
 interface WeekColumnsProps {
+  /** Holds the rows, for the focus to find them (weekFocus.ts). */
+  root: RefObject<HTMLDivElement | null>;
   selectedItemId: string | null;
-  activeWorkoutId: string | null;
-  onSelectItem: (itemId: string, workoutId: string) => void;
-  onSelectWorkout: (workoutId: string) => void;
-  onRemove: (intent: PlanIntent, name: string) => void;
-  /** Copy with an Undo note: an item dropped with Option held. */
-  onCopy: CopyHandler;
+  moves: ReturnType<typeof useMoves>;
+  lineOf: (workout: Workout) => string;
+  onSelect: (itemId: string) => void;
+  /** Select an item and take the focus to it. */
+  onGoTo: (itemId: string) => void;
+  onRemove: (itemId: string) => void;
+  onSettings: (workoutId: string) => void;
+  onAddTo: (workoutId: string) => void;
 }
 
 /** Item ids of a workout, top to bottom, across its sections. */
@@ -50,53 +54,58 @@ function columnIds(workout: Workout): string[] {
   return sectionsOf(workout).flatMap((s) => itemsOf(s).map((i) => i.id));
 }
 
+/**
+ * Bring a day into view whole: the selected row's arrows are at its end. Only the days scroll, the
+ * page stays where it is.
+ */
+function showDay(days: HTMLElement, day: Element): void {
+  const view = days.getBoundingClientRect();
+  const at = day.getBoundingClientRect();
+  if (at.right > view.right) days.scrollLeft += at.right - view.right;
+  else if (at.left < view.left) days.scrollLeft -= view.left - at.left;
+}
+
 const dragKinds = (event: DragEvent) => [...event.dataTransfer.types];
 
 export function WeekColumns({
+  root,
   selectedItemId,
-  activeWorkoutId,
-  onSelectItem,
-  onSelectWorkout,
+  moves,
+  lineOf,
+  onSelect,
+  onGoTo,
   onRemove,
-  onCopy,
+  onSettings,
+  onAddTo,
 }: WeekColumnsProps) {
   const { t, i18n } = useTranslation();
-  const { plan, change, nameOf, units } = usePlan();
+  const { plan, change, nameOf, units, figures } = usePlan();
+  const { withUndo } = usePlanNotes();
   const doc = plan.document;
   const workouts = doc.workouts ?? [];
-  const root = useRef<HTMLDivElement>(null);
-  const focusAfterRender = useRef<string | null>(null);
 
   const rovingId =
     (selectedItemId && findItem(doc, selectedItemId) ? selectedItemId : null) ??
     workouts.map(columnIds).find((ids) => ids.length > 0)?.[0] ??
     null;
 
-  useEffect(() => {
-    const id = focusAfterRender.current;
-    if (!id) return;
-    focusAfterRender.current = null;
-    root.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"]`)?.focus();
-  });
-
-  const focusItem = (itemId: string, workoutId: string) => {
-    focusAfterRender.current = itemId;
-    onSelectItem(itemId, workoutId);
-  };
+  useLayoutEffect(() => {
+    const day = selectedItemId && rowOf(root, selectedItemId)?.closest(".week-column");
+    if (root.current && day) showDay(root.current, day);
+  }, [root, selectedItemId]);
 
   const onKeyDown = (event: KeyboardEvent, itemId: string, column: number) => {
     const ids = columnIds(workouts[column]!);
     const row = ids.indexOf(itemId);
     if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
-      focusAfterRender.current = itemId;
-      void change((now) => moveItem(now, itemId, event.key === "ArrowUp" ? -1 : 1));
+      moves.moveBy(itemId, event.key === "ArrowUp" ? -1 : 1, ".week-item__open");
       return;
     }
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       const next = ids[row + (event.key === "ArrowUp" ? -1 : 1)];
-      if (next) focusItem(next, workouts[column]!.id);
+      if (next) onGoTo(next);
       return;
     }
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -105,7 +114,7 @@ export function WeekColumns({
       for (let c = column + step; c >= 0 && c < workouts.length; c += step) {
         const other = columnIds(workouts[c]!);
         if (other.length > 0) {
-          focusItem(other[Math.min(row, other.length - 1)]!, workouts[c]!.id);
+          onGoTo(other[Math.min(row, other.length - 1)]!);
           return;
         }
       }
@@ -113,11 +122,7 @@ export function WeekColumns({
     }
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
-      const place = findItem(doc, itemId);
-      if (!place) return;
-      const neighbour = ids[row + 1] ?? ids[row - 1];
-      if (neighbour) focusItem(neighbour, workouts[column]!.id);
-      onRemove(() => [removeEntity(itemId)], itemName(t, place.item, nameOf));
+      onRemove(itemId);
     }
   };
 
@@ -156,7 +161,11 @@ export function WeekColumns({
     if (event.altKey) {
       const copyId = newId();
       const name = workouts.find((w) => w.id === workoutId)?.name ?? "";
-      onCopy((now) => copyItem(now, itemId, { workoutId, sectionId, index }, copyId), name);
+      withUndo(
+        (now) => copyItem(now, itemId, { workoutId, sectionId, index }, copyId),
+        t("plan.copied", { workout: name }),
+        itemId,
+      );
       return;
     }
     void change((now): PlanOp[] => {
@@ -178,50 +187,47 @@ export function WeekColumns({
   };
 
   return (
-    <div
-      ref={root}
-      className="days"
-      style={{ gridTemplateColumns: `repeat(${Math.max(1, workouts.length)}, minmax(220px, 1fr))` }}
-    >
+    <div ref={root} className="week-days">
+      <p className="visually-hidden" role="status">
+        {moves.said}
+      </p>
       {workouts.map((workout, column) => {
-        const sections = sectionsOf(workout);
-        const total = minutes(prediction(plan, workout.id));
+        const line = lineOf(workout);
         return (
           <section
             key={workout.id}
-            className={workout.id === activeWorkoutId ? "day day--active" : "day"}
+            className="week-column"
             aria-label={workout.name}
+            data-day={workout.id}
             onDragOver={allowDrop}
             onDrop={(event) => dropOnDay(event, workout)}
           >
-            <header className="day__head">
+            <h2 className="week-column__title">
               <button
                 type="button"
-                className="day__title"
-                aria-pressed={workout.id === activeWorkoutId}
-                onClick={() => onSelectWorkout(workout.id)}
+                className="week-column__settings"
+                title={t("plan.workout_settings")}
+                aria-haspopup="dialog"
+                onClick={() => onSettings(workout.id)}
               >
-                <b>{workout.name}</b>
-                {doc.schedule === "weekdays" &&
-                  workout.weekday !== null &&
-                  workout.weekday !== undefined && (
-                    <small className="mute">{weekdayName(workout.weekday, i18n.language)}</small>
-                  )}
+                {workout.name}
               </button>
-              {total !== null && (
-                <span className="mute num">{t("figures.minutes", { count: total })}</span>
-              )}
-            </header>
-            {sections.map((section) => (
-              <div key={section.id} className="day__section">
-                {section.name && <h3 className="day__section-name">{section.name}</h3>}
-                <ul className="day__items">
+            </h2>
+            <p className="week-column__line">{line}</p>
+            {sectionsOf(workout).map((section) => (
+              <div key={section.id}>
+                {section.name && <h3 className="week-day__section-name">{section.name}</h3>}
+                <ul className="week-column__items">
                   {itemsOf(section).map((item, index) => {
-                    const itemMin = minutes(plan.prediction.workouts[workout.id]?.by_item[item.id]);
                     const selected = item.id === selectedItemId;
+                    const classes = ["week-item"];
+                    if (selected) classes.push("week-item--on");
+                    if (item.id === moves.markedId) classes.push("week-item--moved");
                     return (
                       <li
                         key={item.id}
+                        data-item-id={item.id}
+                        className={classes.join(" ")}
                         draggable
                         onDragStart={(event) => {
                           event.dataTransfer.setData(ITEM_DRAG, item.id);
@@ -232,33 +238,36 @@ export function WeekColumns({
                       >
                         <button
                           type="button"
-                          data-item-id={item.id}
-                          className={selected ? "it it--on" : "it"}
+                          className="week-item__open"
                           tabIndex={item.id === rovingId ? 0 : -1}
                           aria-current={selected || undefined}
-                          onClick={() => onSelectItem(item.id, workout.id)}
+                          onClick={() => onSelect(item.id)}
                           onKeyDown={(event) => onKeyDown(event, item.id, column)}
                         >
-                          <b>{itemName(t, item, nameOf)}</b>
-                          <span className="mute num">
-                            {itemMin !== null && t("figures.minutes", { count: itemMin })}
+                          <span className="week-item__name">{rowName(t, item, nameOf)}</span>{" "}
+                          <span className="week-item__words">
+                            {item.type === "exercise"
+                              ? itemWords(t, item, figures, units, i18n.language)
+                              : groupSummary(t, item)}
                           </span>
-                          <small>{itemSummary(t, item, units, i18n.language)}</small>
                         </button>
+                        {selected && <MoveArrows item={item} onMove={moves.moveBy} />}
                       </li>
                     );
                   })}
                 </ul>
               </div>
             ))}
-            {columnIds(workout).length === 0 && <p className="day__empty mute">{t("plan.empty_workout")}</p>}
+            {columnIds(workout).length === 0 && (
+              <p className="week-day__empty">{t("today.empty")}</p>
+            )}
+            <button type="button" className="week-column__add" onClick={() => onAddTo(workout.id)}>
+              <Icon name="plus" />
+              {t("plan.add_exercise")}
+            </button>
           </section>
         );
       })}
     </div>
   );
-}
-
-function prediction(plan: PlanOut, workoutId: string): number | undefined {
-  return plan.prediction.workouts[workoutId]?.total_s;
 }

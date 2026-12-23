@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { isNetworkError } from "../api/client";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { ErrorState } from "./ErrorState";
@@ -39,7 +40,10 @@ export function ConfirmDelete({
         {question}
       </h2>
       <p>{body}</p>
-      {removal.isError && <ErrorState body={t("delete.failed")} />}
+      {removal.isError && (
+        // Anything but silence from the server is not the connection's fault; the button tries again.
+        <ErrorState body={t(isNetworkError(removal.error) ? "delete.failed" : "delete.refused")} />
+      )}
       <div className="workout__actions">
         <Button onClick={keep}>
           {t("delete.keep")}

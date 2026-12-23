@@ -397,7 +397,10 @@ def changed_fields(ops: Iterable[Op]) -> dict[str, set[str]]:
 
 
 def trim_inverse_for_undo(
-    doc: PlanDocument, inverse: list[Op], changed_later: dict[str, set[str]]
+    doc: PlanDocument,
+    inverse: list[Op],
+    changed_later: dict[str, set[str]],
+    forward: Iterable[Op] = (),
 ) -> list[Op]:
     """The part of a revision's inverse that can still be applied to today's `doc`.
 
@@ -409,19 +412,55 @@ def trim_inverse_for_undo(
     - a move is skipped if a later revision moved the entity again (the newer place wins);
     - a delete (undoing an insert) is skipped if a later revision changed anything inside the
       entity or put anything into it, so later work is never thrown away;
-    - an index past the end of today's list is moved to the end.
+    - an index past the end of today's list is moved to the end;
+    - what replaced something (two exercises made a superset, or a superset split) goes back
+      whole or not at all, see `_kept_replacements`. `forward` is the revision's own ops, which
+      say where each thing was put.
 
     Raises `OpError` if a kept op still cannot apply (the caller reports it).
     """
     tree = doc.model_dump(mode="json")
+    skipped = _kept_replacements(_index(tree), inverse, changed_later, forward)
     kept: list[Op] = []
     for op in inverse:
+        if _entity_id(op) in skipped:
+            continue
         adjusted = _still_applicable(op, _index(tree), changed_later)
         if adjusted is None:
             continue
         _apply_one(tree, adjusted)
         kept.append(adjusted)
     return kept
+
+
+def _entity_id(op: Op) -> str:
+    return str(op.entity["id"]) if isinstance(op, InsertOp) else op.id
+
+
+def _kept_replacements(
+    nodes: dict[str, _Node],
+    inverse: list[Op],
+    changed_later: dict[str, set[str]],
+    forward: Iterable[Op],
+) -> set[str]:
+    """The ids whose deletes and inserts are left out, because what the revision put in their
+    place was changed since and stays: with both the new and the old in one parent, everything
+    would be there twice; with only some of the new gone, part of it would be lost.
+
+    An id both deleted and inserted is the same thing put back (a restore), not a replacement.
+    """
+    put_in = {_entity_id(op): op.parent_id for op in forward if isinstance(op, InsertOp)}
+    deleted = {op.id: put_in.get(op.id) for op in inverse if isinstance(op, DeleteOp)}
+    inserted = {_entity_id(op): op.parent_id for op in inverse if isinstance(op, InsertOp)}
+    going = {id_: parent for id_, parent in deleted.items() if id_ not in inserted}
+    coming = {id_: parent for id_, parent in inserted.items() if id_ not in deleted}
+    stays = {
+        parent
+        for id_, parent in going.items()
+        if id_ not in nodes or _ids_inside(nodes[id_].entity) & changed_later.keys()
+    }
+    replaced = stays & set(coming.values())
+    return {id_ for id_, parent in (going | coming).items() if parent in replaced}
 
 
 def _still_applicable(

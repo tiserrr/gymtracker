@@ -73,7 +73,7 @@ test("the top gap is 20 px or the safe area, whichever is more", () => {
   expect(tokens.get("--top-gap")).toBe("max(20px, env(safe-area-inset-top))");
 });
 
-test.each([".demo-line", ".frame", ".lift", ".rest", ".nothing"])(
+test.each([".demo-line", ".lift", ".rest", ".nothing"])(
   "%s starts its first row below the top gap",
   (selector) => {
     const own = all.filter((rule) => rule.within.length === 0 && rule.selectors.includes(selector));
@@ -81,6 +81,15 @@ test.each([".demo-line", ".frame", ".lift", ".rest", ".nothing"])(
     expect(padding, selector).toMatch(/^var\(--top-gap\)\s/);
   },
 );
+
+// The round tools stand 2 px under the status bar, as drawn; without an inset the page starts
+// 20 px down, as before.
+test(".frame starts just under the safe area, never under 20 px", () => {
+  const own = all.filter((rule) => rule.within.length === 0 && rule.selectors.includes(".frame"));
+  const padding = own.map((rule) => declared(rule.body, "padding")).find(Boolean);
+  expect(padding).toMatch(/^var\(--page-top-gap\)\s/);
+  expect(tokens.get("--page-top-gap")).toBe("max(20px, calc(env(safe-area-inset-top) + 2px))");
+});
 
 // ---- 4: strips that scroll sideways do not slide up and down.
 

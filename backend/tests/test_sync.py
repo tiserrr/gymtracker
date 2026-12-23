@@ -352,7 +352,8 @@ async def test_newer_of_two_devices_edits_wins_and_a_repeat_gets_the_same_answer
     late = await sync(http, [], [phone])  # older, arrives later (the phone was offline)
     again = await sync(http, [], [phone])
 
-    assert first == late == again == {"accepted_ids": [base["id"]], "rejected": []}
+    assert first == late == again
+    assert (first["accepted_ids"], first["rejected"]) == ([base["id"]], [])
     assert (await stored_set(owner_engine, base["id"]) or {})["reps"] == 6
 
 
@@ -374,7 +375,7 @@ async def test_set_removed_on_another_device_stays_removed_when_an_older_edit_ar
     await sync(http, [], [removed])
     result = await sync(http, [], [older_fix])
 
-    assert result == {"accepted_ids": [base["id"]], "rejected": []}
+    assert (result["accepted_ids"], result["rejected"]) == ([base["id"]], [])
     assert (await http.get(f"/api/v1/sessions/{session['id']}")).json()["sets"] == []
 
 

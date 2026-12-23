@@ -15,7 +15,8 @@ import { roundedMinutes } from "../../lib/time";
 import { fromDisplay, stepFor, toDisplay, type Units } from "../../lib/units";
 import { useSyncStatus } from "../../offline/useSyncStatus";
 import { useOnline } from "../../offline/useOnline";
-import { lastFigures, liftLine } from "./format";
+import { useUnsaved } from "../../offline/useUnsaved";
+import { formatPlateWeight, lastFigures, liftLine } from "./format";
 import { beatsLast, liftPlate, type PlateView } from "./rewards";
 import { type AdjustField, type StepView, timeLeftS, type WorkoutState } from "./workoutMachine";
 
@@ -42,11 +43,12 @@ interface LiftFieldProps {
  * turned down, or sets waiting for a signal. Empty while all is well, so it does not flicker
  * after every Set done. Always in the page, so screen readers hear it change.
  */
-function SyncLine() {
+function SyncLine({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation();
   const status = useSyncStatus();
+  const unsaved = useUnsaved(sessionId);
   const online = useOnline();
-  const text = status.unsaved
+  const text = unsaved
     ? t("sync.unsaved")
     : status.failed > 0
       ? t("sync.failed")
@@ -75,18 +77,13 @@ export function WorkoutTop({ state, children }: { state: WorkoutState; children?
       <Link to="/" className="icon-button lift__leave" aria-label={t("workout.leave")}>
         <Icon name="chevron-down" />
       </Link>
-      <SyncLine />
+      <SyncLine sessionId={state.sessionId} />
       {minutes > 0 && (
         <p className="lift__left num">{t("workout.min_left", { count: minutes })}</p>
       )}
       {children}
     </div>
   );
-}
-
-/** "80 kg", "185 lb": a plate's weight, already in the user's unit. */
-function plateWeight(value: number, units: Units, locale: string): string {
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value)} ${units}`;
 }
 
 function LiftPlate({ view, step, units }: { view: PlateView; step: StepView; units: Units }) {
@@ -109,7 +106,7 @@ function LiftPlate({ view, step, units }: { view: PlateView; step: StepView; uni
       />
     );
   }
-  const weight = plateWeight(view.goal.next, units, i18n.language);
+  const weight = formatPlateWeight(view.goal.next, units, i18n.language);
   return (
     <Plate
       size={PHONE_PLATE}
@@ -121,7 +118,7 @@ function LiftPlate({ view, step, units }: { view: PlateView; step: StepView; uni
       label={t("plate.to_go_label", {
         name: step.name,
         weight,
-        left: plateWeight(view.goal.toGo, units, i18n.language),
+        left: formatPlateWeight(view.goal.toGo, units, i18n.language),
       })}
     />
   );

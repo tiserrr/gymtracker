@@ -2,8 +2,8 @@
 //
 // Nothing here touches the network, the clock or random ids: `now` is passed in, and events that
 // create something (SET_DONE, ADD_SET) carry the new id. That keeps every rule testable as plain
-// data in, data out. The screen turns state changes into writes (`changedSets`) and hands them
-// to an injected `persist` (Task 15: POST /sync; Task 16: the offline queue).
+// data in, data out. The screen hands each change to `saveChange` (workoutStore.ts), which stores
+// the sets that changed (`changedSets`) on this device; from there they are sent.
 //
 // How a prepared workout becomes something to walk through
 // --------------------------------------------------------
@@ -54,6 +54,7 @@
 // of the set before it, which it was copied from.
 import type { components } from "../../api/schema";
 import { MAX_GROUP_ROUNDS } from "../plan/ops";
+import { readableSlug } from "../today/workoutList";
 
 type Schemas = components["schemas"];
 export type Totals = Schemas["Totals"];
@@ -176,6 +177,8 @@ export type PlannedChange =
 
 export interface WorkoutState {
   sessionId: string;
+  /** The user whose workout it is (offline/owner.ts); absent: not known. */
+  owner?: string;
   planId: string | null;
   prepared: PreparedWorkout;
   blocks: Block[];
@@ -271,7 +274,7 @@ function member(
     itemId,
     plannedSlug: slug,
     slug,
-    name: item?.exercise?.name ?? slug,
+    name: item?.exercise?.name ?? readableSlug(slug),
     measure: item?.exercise?.measure ?? "weight_reps",
     preparedIndex,
     sets: sets(item),
@@ -357,10 +360,12 @@ export function createWorkout(args: {
   sessionId: string;
   planId: string | null;
   prepared: PreparedWorkout;
+  owner?: string;
 }): WorkoutState {
   const blocks = buildBlocks(args.prepared);
   return {
     sessionId: args.sessionId,
+    owner: args.owner,
     planId: args.planId,
     prepared: args.prepared,
     blocks,
@@ -517,8 +522,8 @@ function reopen(state: WorkoutState, now: number): WorkoutState {
 }
 
 /**
- * A workout read back from this device. The version before plan 2 stopped at "done" with the
- * workout still active, waiting for Finish; such a workout is finished now, at its last set.
+ * A workout read back from this device. An older version stopped at "done" with the workout still
+ * active, waiting for Finish; such a workout is finished now, at its last set.
  * Its sets still to do follow the sets logged before them, as after any event.
  */
 export function settleLoaded(state: WorkoutState): WorkoutState {
@@ -751,7 +756,7 @@ function swap(state: WorkoutState, itemId: string, slug: string, now: number): W
       return {
         ...m,
         slug,
-        name: planned ? (item?.exercise?.name ?? slug) : (substitute?.name ?? slug),
+        name: (planned ? item?.exercise?.name : substitute?.name) ?? readableSlug(slug),
         measure: planned
           ? (item?.exercise?.measure ?? m.measure)
           : (substitute?.measure ?? m.measure),
@@ -891,21 +896,32 @@ function moveItem(state: WorkoutState, itemId: string, toIndex: number, now: num
 function finish(state: WorkoutState, now: number): WorkoutState {
   // Nothing logged: nothing to finish. The user brings an exercise back or deletes the workout.
   if (liveSets(state).length === 0) return { ...state, ...NO_REST, phase: "empty" };
+  return touchSession(ended(writeRest(state, now), now), now);
+}
+
+/** Finished with what is logged; an exercise without a set is left out of it. */
+function ended(state: WorkoutState, endedAt: number): WorkoutState {
   const blocks = state.blocks.map((b) =>
     b.skipped || isStarted(state, b) ? b : { ...b, skipped: "unlogged" as const },
   );
-  return touchSession(
-    {
-      ...writeRest(state, now),
-      blocks,
-      cursor: null,
-      phase: "done",
-      status: "finished",
-      endedAt: now,
-      ...NO_REST,
-    },
-    now,
-  );
+  return {
+    ...state,
+    blocks,
+    cursor: null,
+    phase: "done",
+    status: "finished",
+    endedAt,
+    ...NO_REST,
+  };
+}
+
+/**
+ * The workout was finished on another device, at `endedAt` (null: not known, so at its last set
+ * here). Its stamp stays: this phone has changed nothing, so there is nothing to send.
+ */
+export function endedElsewhere(state: WorkoutState, endedAt: number | null): WorkoutState {
+  if (state.status === "finished") return state;
+  return ended(state, endedAt ?? liveSets(state).at(-1)?.completedAt ?? state.sessionUpdatedAt);
 }
 
 /** "Go on" from "Nothing logged yet": back to the first open exercise. */

@@ -4,7 +4,11 @@
 //             the finished workouts its answer cannot count yet (see "Folding" below)
 //   sessions  by id: a workout's state (reducer state without its sets) plus its sync status
 //   sets      by id: each logged set plus its sync status; indexes `synced` and `sessionId`
-//   meta      key-value: the signed-in user (no tokens), today's answer, renamed ids
+//   meta      key-value: the signed-in user (no tokens); renamed ids; why a workout left this
+//             device (`left:<id>`, offline/marks.ts; one being deleted is kept in there until the
+//             server confirms); the last answers of Today and its board, with the finished workouts
+//             they cannot count (offline/today.ts); and that older records were given their owner
+//             (`OWNERS_GIVEN`, offline/upgrade.ts)
 //
 // `synced` is 0 or 1 rather than a boolean because IndexedDB cannot index booleans. An item the
 // server refused for good keeps `synced: 0` and gets a `failed` code; it is not sent again.
@@ -13,16 +17,20 @@
 // the demo or deletes the account, and pain is removed when health consent is withdrawn.
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
 
-import type { components } from "../api/schema";
-import { type Fold, withFolds } from "../features/workout/rewards";
+import type { Me } from "../api/client";
+import { type Fold, type Plate, type Stack, withFolds } from "../features/workout/rewards";
 import type {
   LoggedSet,
   PreparedWorkout,
   WorkoutState,
 } from "../features/workout/workoutMachine";
-import { readPrepared } from "./upgrade";
-
-type Me = components["schemas"]["Me"];
+import { type Ask, isOlder, nowKept } from "./asks";
+import { ClearedMeanwhile, clearings, deviceEmptied } from "./clearings";
+import { deletedByUser } from "./marks";
+import { onlyIfOf, userIn } from "./owner";
+import { clearAllUnsaved, keepUnsavedOf } from "./unsaved";
+import { giveOwners, OWNERS_GIVEN, readPrepared } from "./upgrade";
+import type { Status } from "./workoutState";
 
 /** A workout's state as stored: its sets live in their own store. */
 export type StoredWorkout = Omit<WorkoutState, "sets">;
@@ -40,6 +48,18 @@ export interface SessionRecord extends SyncFields {
   state: StoredWorkout;
   /** Sent again once already because the server had lost it (`unknown_session`). */
   resent?: boolean;
+  /** What the server last said it has, whatever changed here since (absent: see `serverCopy` in
+   * queue.ts). */
+  server?: ServerCopy;
+  /** It was finished on this phone and reopened, which the server has not heard yet, or ("sent")
+   * has not answered. Absent in records of older versions, which did not note it. */
+  reopened?: boolean | "sent";
+}
+
+/** The server's copy of a workout; "none": it has none (any more). */
+export interface ServerCopy {
+  status: Status | "none";
+  endedAt: number | null;
 }
 
 export interface SetRecord extends SyncFields {
@@ -52,7 +72,7 @@ export interface PreparedRecord {
   key: string;
   /** The server's answer as it came. */
   prepared: PreparedWorkout;
-  /** When the answer arrived (versions before plan 2: when it was kept). */
+  /** When the answer was asked for (older versions: when it arrived); orders the copies. */
   savedAt: number;
   /** Finished workouts on this device the answer cannot count, by session id. */
   folds?: Record<string, Fold>;
@@ -69,13 +89,16 @@ export type OfflineDB = IDBPDatabase<OfflineSchema>;
 
 const DB_NAME = "gymtracker";
 const DB_VERSION = 1;
-/** Where Task 15 kept workouts before IndexedDB; read once by the migration, then removed. */
-export const LEGACY_WORKOUT_PREFIX = "gt.workout.";
 
 let opening: Promise<OfflineDB> | null = null;
 
 export function db(): Promise<OfflineDB> {
-  opening ??= openDB<OfflineSchema>(DB_NAME, DB_VERSION, {
+  opening ??= openUpgraded();
+  return opening;
+}
+
+async function openUpgraded(): Promise<OfflineDB> {
+  const database = await openDB<OfflineSchema>(DB_NAME, DB_VERSION, {
     upgrade(database) {
       database.createObjectStore("prepared", { keyPath: "key" });
       database.createObjectStore("sessions", { keyPath: "id" }).createIndex("synced", "synced");
@@ -85,7 +108,9 @@ export function db(): Promise<OfflineDB> {
       database.createObjectStore("meta");
     },
   });
-  return opening;
+  // Failed (storage full): what has no owner is not shown until the next start tries again.
+  await giveOwners(database).catch(() => undefined);
+  return database;
 }
 
 export const preparedKey = (planId: string, workoutId: string) => `${planId}:${workoutId}`;
@@ -101,58 +126,97 @@ export const preparedKey = (planId: string, workoutId: string) => `${planId}:${w
 
 /** A finished workout on this device, as folding needs it. */
 export interface FinishedWorkout {
+  planId: string | null;
+  workoutId: string;
   fold: Fold;
-  endedAt: number;
-  /** The server has its session record (status and times) as it is now. */
-  sent: boolean;
+  /** What it won, as Finish shows it (for the board). */
+  plates: Plate[];
 }
 
-/** The stacks a prepared answer carries at most (the server's last five workouts). */
-const STACKS = 5;
-
 /**
- * Whether a kept answer already counts this workout. The answer's stacks list every workout it
- * counts, up to its newest five: listed, it counts it; not listed, it does not, even if it
- * arrived after the workout was sent (it may have been worked out before). Only a workout older
- * than all five of a full list may be counted without being listed: then it counts if it had
- * reached the server as finished before the answer arrived (`savedAt`). A workout without a
- * working set adds nothing either way.
+ * Whether an answer counts this workout, by what the answer itself shows: its stacks list the
+ * newest workouts it counts. A workout without a working set adds nothing either way. (One older
+ * than all it lists may be counted unseen: see `Ask.sent` for that.)
  */
-function answerCounts(record: PreparedRecord, workout: FinishedWorkout): boolean {
-  const { stack, sessionId } = workout.fold;
-  if (stack === null) return true;
-  const { stacks } = readPrepared(record.prepared);
-  if (stacks.some((s) => s.session_id === sessionId)) return true;
-  const offTheList = stacks.length >= STACKS && stacks.every((s) => s.date >= stack.date);
-  return offTheList && workout.sent && workout.endedAt <= record.savedAt;
-}
-
-function folded(record: PreparedRecord): PreparedWorkout {
-  return withFolds(readPrepared(record.prepared), Object.values(record.folds ?? {}));
+export function listed(stacks: Stack[], { stack, sessionId }: Fold): boolean {
+  return stack === null || stacks.some((s) => s.session_id === sessionId);
 }
 
 /**
- * Keep a fresh answer (received at `receivedAt`) with the finished workouts it cannot count yet
- * folded in; returns the prepared workout as the phone uses it.
+ * The folds of a new answer, from the workouts finished on this phone and the folds of the answer
+ * before it (a workout is let go of once sent, while an older answer can still arrive). `counts`
+ * says which ones the new answer has.
+ */
+export function carried<T>(
+  before: Record<string, T>,
+  here: Record<string, T>,
+  counts: (id: string, entry: T) => boolean,
+): Record<string, T> {
+  const all = Object.entries({ ...before, ...here });
+  return Object.fromEntries(all.filter(([id, entry]) => !counts(id, entry)));
+}
+
+/** The folds of the workouts the user did not delete (`leaving`: `deletedByUser`). */
+export function staying<T>(folds: Record<string, T>, leaving: ReadonlySet<string>): T[] {
+  return Object.entries(folds)
+    .filter(([id]) => !leaving.has(id))
+    .map(([, fold]) => fold);
+}
+
+/**
+ * A deleted workout leaves the stacks at once, also when the answer counts it. Not the marks,
+ * totals and plates: what they are without it only the next answer can say.
+ */
+export const stacksWithout = (stacks: Stack[], leaving: ReadonlySet<string>): Stack[] =>
+  stacks.filter((stack) => !leaving.has(stack.session_id));
+
+function folded(record: PreparedRecord, leaving: ReadonlySet<string>): PreparedWorkout {
+  const prepared = readPrepared(record.prepared);
+  const stacks = stacksWithout(prepared.stacks, leaving);
+  return withFolds({ ...prepared, stacks }, staying(record.folds ?? {}, leaving));
+}
+
+/**
+ * Keep a fresh answer with the finished workouts it does not count folded in; returns the
+ * prepared workout as the phone uses it. `asked` is what was known when it was asked for. An
+ * answer older than the one kept is not kept.
  */
 export async function cachePrepared(
   planId: string,
   workoutId: string,
   prepared: PreparedWorkout,
-  receivedAt = Date.now(),
+  asked: Ask,
   finished: FinishedWorkout[] = [],
 ): Promise<PreparedWorkout> {
+  const key = preparedKey(planId, workoutId);
+  const database = await db();
+  const before = await database.get("prepared", key);
+  if (asked.clearing !== clearings()) throw new ClearedMeanwhile();
+  if (before && isOlder(key, asked)) return folded(before, await deletedByUser());
+  const { stacks } = readPrepared(prepared);
   const record: PreparedRecord = {
-    key: preparedKey(planId, workoutId),
+    key,
     prepared,
-    savedAt: receivedAt,
-    folds: {},
+    savedAt: asked.at,
+    folds: carried(
+      before?.folds ?? {},
+      Object.fromEntries(finished.map(({ fold }) => [fold.sessionId, fold])),
+      (id, fold) => asked.sent.has(id) || listed(stacks, fold),
+    ),
   };
-  for (const workout of finished) {
-    if (!answerCounts(record, workout)) record.folds![workout.fold.sessionId] = workout.fold;
-  }
-  await (await db()).put("prepared", record);
-  return folded(record);
+  nowKept(key, asked);
+  // No await since the check: a clearing from here on comes after this write.
+  const tx = database.transaction(["prepared", "meta"], "readwrite");
+  await onlyIfOf(asked.user, tx.objectStore("meta"));
+  await tx.objectStore("prepared").put(record);
+  await tx.done;
+  return folded(record, await deletedByUser());
+}
+
+/** The workouts folded into any kept prepared workout, by session id. */
+export async function foldedIds(): Promise<string[]> {
+  const records = await (await db()).getAll("prepared");
+  return records.flatMap((record) => Object.keys(record.folds ?? {}));
 }
 
 export async function cachedPrepared(
@@ -160,25 +224,48 @@ export async function cachedPrepared(
   workoutId: string,
 ): Promise<PreparedWorkout | null> {
   const record = await (await db()).get("prepared", preparedKey(planId, workoutId));
-  return record ? folded(record) : null;
+  return record ? folded(record, await deletedByUser()) : null;
 }
 
-/**
- * Fold one workout into every kept prepared workout that cannot count it yet, in place of its
- * earlier fold; `null` takes its fold out (a finished workout reopened).
- */
-export async function foldPrepared(
-  sessionId: string,
-  workout: FinishedWorkout | null,
-): Promise<void> {
+/** Every kept prepared workout (of one plan, if given), the oldest answer first. */
+export async function allPrepared(planId: string | null): Promise<PreparedWorkout[]> {
+  const records = await (await db()).getAll("prepared");
+  const leaving = await deletedByUser();
+  return records
+    .filter((r) => planId === null || r.key.startsWith(preparedKey(planId, "")))
+    .sort((a, b) => a.savedAt - b.savedAt)
+    .map((record) => folded(record, leaving));
+}
+
+/** The workouts of a plan that can start without signal. */
+export async function preparedIds(planId: string): Promise<string[]> {
+  const prefix = preparedKey(planId, "");
+  const keys = await (await db()).getAllKeys("prepared");
+  return keys.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+}
+
+/** Drop the prepared workouts that are not among these of the plan: it is followed no longer, or
+ * the workout was taken out of it. */
+export async function keepOnlyPrepared(planId: string, workoutIds: string[]): Promise<void> {
+  const keep = new Set(workoutIds.map((id) => preparedKey(planId, id)));
   const tx = (await db()).transaction("prepared", "readwrite");
-  for await (const cursor of tx.store) {
+  for (const key of await tx.store.getAllKeys()) if (!keep.has(key)) await tx.store.delete(key);
+  await tx.done;
+}
+
+/** Change the folds of every kept prepared workout of `user`'s; `change` returns the same object
+ * for none. */
+export async function changeFolds(
+  user: string | undefined,
+  change: (folds: Record<string, Fold>, stacks: Stack[]) => Record<string, Fold>,
+): Promise<void> {
+  const tx = (await db()).transaction(["prepared", "meta"], "readwrite");
+  await onlyIfOf(user, tx.objectStore("meta"));
+  for await (const cursor of tx.objectStore("prepared")) {
     const record = cursor.value;
-    const folds = { ...record.folds };
-    const had = sessionId in folds;
-    if (workout === null) delete folds[sessionId];
-    else if (had || !answerCounts(record, workout)) folds[sessionId] = workout.fold;
-    if (had || sessionId in folds) await cursor.update({ ...record, folds });
+    const folds = record.folds ?? {};
+    const changed = change(folds, readPrepared(record.prepared).stacks);
+    if (changed !== folds) await cursor.update({ ...record, folds: changed });
   }
   await tx.done;
 }
@@ -187,44 +274,74 @@ export async function getMeta<T>(key: string): Promise<T | undefined> {
   return (await (await db()).get("meta", key)) as T | undefined;
 }
 
-export async function setMeta(key: string, value: unknown): Promise<void> {
-  await (await db()).put("meta", value, key);
+/** Write a value that was read or asked for before a wait: not if the device was cleared since, or
+ * someone else is signed in. */
+export async function setMetaSince(
+  { clearing, user }: Pick<Ask, "clearing" | "user">,
+  key: string,
+  value: unknown,
+): Promise<void> {
+  const tx = (await db()).transaction("meta", "readwrite");
+  if (clearing !== clearings()) throw new ClearedMeanwhile();
+  await onlyIfOf(user, tx.store);
+  await tx.store.put(value, key);
+  await tx.done;
 }
+
+const everything = (database: OfflineDB) =>
+  database.transaction(["prepared", "sessions", "sets", "meta"], "readwrite");
 
 /**
  * Remember who is signed in, so the app opens without signal. Kept without the CSRF token: no
  * token is stored on the device, and a fresh one is fetched before anything is sent.
- * If someone else signed in on this device, the previous user's offline data goes first, so it
- * can never be synced into the wrong account.
+ * If someone else signed in on this device, the previous user's offline data goes first. Answers
+ * kept with nobody remembered have no known owner and go too. Workouts without a known owner stay,
+ * and stay nobody's.
+ *
+ * `asked`: for an answer that was waited for, who the phone remembered then. If it remembers
+ * another by now, or nobody, and the answer names neither, it is about the person before, and is
+ * refused.
  */
-export async function rememberUser(me: Me): Promise<void> {
-  const previous = await getMeta<Me>("me");
-  if (previous && previous.id !== me.id) await clearOfflineData();
-  await setMeta("me", { ...me, csrf_token: "" });
+export async function rememberUser(me: Me, asked?: Pick<Ask, "user">): Promise<void> {
+  const tx = everything(await db());
+  tx.done.catch(() => undefined); // what failed is thrown below
+  const meta = tx.objectStore("meta");
+  const previous = await userIn(meta);
+  if (previous !== me.id) {
+    if (asked && asked.user !== previous) throw new ClearedMeanwhile();
+    await empty(tx, "owned");
+    await meta.put(true, OWNERS_GIVEN); // also if the update could not: they are not this user's
+  }
+  await meta.put({ ...me, csrf_token: "" }, "me");
+  await tx.done;
+  keepUnsavedOf(me.id);
 }
 
 /** Who was signed in when the app last reached the server (without the CSRF token). */
 export const rememberedUser = () => getMeta<Me>("me");
 
-function removeLegacyCopies(): void {
-  const keys: string[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key?.startsWith(LEGACY_WORKOUT_PREFIX)) keys.push(key);
+/** Take everything out of the stores; "owned": but for the workouts whose owner is not known. It
+ * only deletes, so that it works with the storage full. */
+async function empty(tx: ReturnType<typeof everything>, what: "all" | "owned"): Promise<void> {
+  await tx.objectStore("prepared").clear();
+  const nobodys = new Set<string>();
+  for await (const cursor of tx.objectStore("sessions")) {
+    if (what === "owned" && !cursor.value.state.owner) nobodys.add(cursor.key);
+    else await cursor.delete();
   }
-  for (const key of keys) localStorage.removeItem(key);
+  for await (const cursor of tx.objectStore("sets")) {
+    if (!nobodys.has(cursor.value.sessionId)) await cursor.delete();
+  }
+  for await (const cursor of tx.objectStore("meta")) {
+    if (cursor.key !== OWNERS_GIVEN) await cursor.delete();
+  }
 }
 
 /** Forget every workout, set and cached answer on this device (sign-out, demo, deletion). */
 export async function clearOfflineData(): Promise<void> {
-  const database = await db();
-  const tx = database.transaction(["prepared", "sessions", "sets", "meta"], "readwrite");
-  await Promise.all([
-    tx.objectStore("prepared").clear(),
-    tx.objectStore("sessions").clear(),
-    tx.objectStore("sets").clear(),
-    tx.objectStore("meta").clear(),
-    tx.done,
-  ]);
-  removeLegacyCopies();
+  deviceEmptied(); // first: an answer, a save or a fold still under way is not written behind this
+  clearAllUnsaved();
+  const tx = everything(await db());
+  await empty(tx, "all");
+  await tx.done;
 }

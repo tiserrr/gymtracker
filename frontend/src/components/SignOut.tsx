@@ -8,13 +8,9 @@ import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { signOut, UnsyncedWork } from "../api/queries";
+import type { Unsynced } from "../offline/queue";
 import { Button, type ButtonVariant } from "./Button";
 import { Dialog } from "./Dialog";
-
-interface Unsynced {
-  sets: number;
-  workouts: number;
-}
 
 function ConfirmSheet({
   unsynced,
@@ -31,12 +27,14 @@ function ConfirmSheet({
   const message =
     unsynced.sets > 0
       ? t("sign_out.unsynced", { count: unsynced.sets })
-      : t("sign_out.unsynced_workout");
+      : unsynced.workouts > 0
+        ? t("sign_out.unsynced_workout")
+        : t("sign_out.unsynced_delete");
   return (
     // "Keep" comes first, so it has the focus; Escape means Keep unless signing out already runs.
     <Dialog role="alertdialog" labelledBy="sign-out-confirm" onClose={() => !busy && onKeep()}>
       <p id="sign-out-confirm">{message}</p>
-      <div className="workout__actions">
+      <div className="workout__actions workout__actions--wrap">
         <Button variant="primary" onClick={onKeep}>
           {t("sign_out.keep")}
         </Button>

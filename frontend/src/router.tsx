@@ -5,7 +5,7 @@
 //     /onboarding                          only while the terms are not yet accepted
 //     /workout/$sessionId                  terms accepted; full screen, dark, no menu (spec §2.1)
 //     (shell)                              terms accepted, else -> /onboarding; AppShell frame
-//       /, /plan, /plan/$planId, /plan/$planId/history,
+//       /, /plan, /plans, /plan/$planId, /plan/$planId/history,
 //       /exercises, /exercises/$slug, /progress, /settings, /settings/sounds, /rehab, /agents
 //
 // Guards read `Me` through the query cache (`ensureQueryData`), so a guard and the screens
@@ -35,7 +35,7 @@ import { ExerciseList } from "./features/exercises/ExerciseList";
 import { LaterPlaceholder } from "./features/placeholders/Placeholders";
 import { HistoryScreen } from "./features/plan/HistoryScreen";
 import { PlanList } from "./features/plan/PlanList";
-import { PlanScreen } from "./features/plan/PlanScreen";
+import { PlanHome, PlanScreen } from "./features/plan/PlanScreen";
 import { PrivacyPage } from "./features/privacy/PrivacyPage";
 import { ProgressScreen } from "./features/progress/ProgressScreen";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
@@ -149,12 +149,27 @@ function shellPage<TPath extends string>(path: TPath, component: () => React.Rea
 
 const shellPages = [
   shellPage("/", TodayScreen),
-  shellPage("/plan", PlanList),
-  shellPage("/plan/$planId", PlanScreen),
+  shellPage("/plan", PlanHome),
+  shellPage("/plans", () => <PlanList />),
+  createRoute({
+    getParentRoute: () => shellRoute,
+    path: "/plan/$planId",
+    // The plan list opens the week at one of its days.
+    validateSearch: (search: Record<string, unknown>): { day?: string } =>
+      typeof search.day === "string" ? { day: search.day } : {},
+    component: PlanScreen,
+  }),
   shellPage("/plan/$planId/history", HistoryScreen),
   shellPage("/exercises", ExerciseList),
   shellPage("/exercises/$slug", ExerciseDetail),
-  shellPage("/progress", ProgressScreen),
+  createRoute({
+    getParentRoute: () => shellRoute,
+    path: "/progress",
+    // Today's "See all" asks for the Plates view; the screen reads it once it has views.
+    validateSearch: (search: Record<string, unknown>): { view?: "plates" } =>
+      search.view === "plates" ? { view: "plates" } : {},
+    component: ProgressScreen,
+  }),
   shellPage("/settings", SettingsScreen),
   shellPage("/settings/sounds", SoundsScreen),
   shellPage("/rehab", () => <LaterPlaceholder title="nav.rehab" body="placeholder.rehab" />),

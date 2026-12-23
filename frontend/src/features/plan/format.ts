@@ -5,14 +5,15 @@ import type { TFunction } from "i18next";
 import type { RevisionSummary } from "../../api/queries";
 import { roundedMinutes } from "../../lib/time";
 import { toDisplay, type Units } from "../../lib/units";
-import { formatTarget, formatWeight, joinNames } from "../workout/format";
+import { dayIn } from "../today/offlineToday";
+import { joinNames } from "../workout/format";
 import {
   allItems,
+  type GroupItem,
   type PlanDocument,
   type PlanItem,
   type Section,
   sectionsOf,
-  type SetPrescription,
   type Workout,
 } from "./ops";
 
@@ -44,22 +45,6 @@ export function slugWords(slug: string): string {
 
 export type NameOf = (slug: string) => string;
 
-/** "3 × 8–12, 50 kg" (weight from the first set that has one). */
-export function setsSummary(
-  t: TFunction,
-  sets: SetPrescription[],
-  units: Units,
-  locale: string,
-): string {
-  const first = sets[0];
-  if (!first) return t("plan.no_sets");
-  const shape = t("figures.sets_of", { count: sets.length, target: formatTarget(t, first.target) });
-  const weighted = sets.find((s) => s.weight_kg && Number(s.weight_kg) > 0);
-  return weighted
-    ? t("plan.with_weight", { shape, weight: formatWeight(weighted.weight_kg!, units, locale) })
-    : shape;
-}
-
 /** An item's name: the exercise, or "Superset: A + B". */
 export function itemName(t: TFunction, item: PlanItem, nameOf: NameOf): string {
   if (item.type === "exercise") return nameOf(item.exercise);
@@ -72,17 +57,21 @@ export function itemName(t: TFunction, item: PlanItem, nameOf: NameOf): string {
   });
 }
 
-/** The line under an item's name. */
-export function itemSummary(
-  t: TFunction,
-  item: PlanItem,
-  units: Units,
-  locale: string,
-): string {
-  if (item.type === "exercise") return setsSummary(t, item.sets, units, locale);
-  return t("plan.group_summary", {
-    rounds: t("figures.rounds", { count: item.rounds }),
-    rest: formatRest(item.rest_after_round_s),
+/** What a row of the week is called: the exercise, or "Face pull + Lateral raise". */
+export function rowName(t: TFunction, item: PlanItem, nameOf: NameOf): string {
+  if (item.type === "exercise") return nameOf(item.exercise);
+  return joinNames(
+    t,
+    item.members.map((member) => nameOf(member.exercise)),
+  );
+}
+
+/** The line under a superset's names: "Superset, 3 rounds, rest 1:15". */
+export function groupSummary(t: TFunction, group: GroupItem): string {
+  return t("plan.group_line", {
+    kind: t(group.kind === "superset" ? "today.superset" : "today.circuit"),
+    rounds: t("figures.rounds", { count: group.rounds }),
+    rest: formatRest(group.rest_after_round_s),
   });
 }
 
@@ -155,7 +144,8 @@ export function describeId(
 /**
  * What one revision changed, for "You changed {{what}}": the exercise and its workout when it
  * touched one item ("Barbell Squat in Day A"), the workout when several things in one workout,
- * else "the plan" (the plan's own fields, several workouts, or nothing still in the plan).
+ * "the plan's settings" when it touched only the plan's own fields, else "the plan" (several
+ * workouts, or nothing still in the plan).
  */
 export function revisionSubject(
   t: TFunction,
@@ -164,7 +154,9 @@ export function revisionSubject(
   nameOf: NameOf,
 ): string {
   const thePlan = t("history.the_plan");
-  if (touchedIds.length === 0 || touchedIds.includes("plan")) return thePlan;
+  if (touchedIds.length === 0) return thePlan;
+  if (touchedIds.every((id) => id === "plan")) return t("history.the_settings");
+  if (touchedIds.includes("plan")) return thePlan;
   const found = touchedIds.map((id) => locate(doc, id)).filter((w): w is Located => w !== null);
   if (found.length === 0) return thePlan;
   const workouts = new Set(found.map((w) => w.workout.id));
@@ -207,4 +199,35 @@ export function timeAgo(iso: string, locale: string, now = Date.now()): string {
     value /= size;
   }
   return format.format(Math.round(value), "year");
+}
+
+/**
+ * When a change was made, as History says it (plan-history-*): how long ago today, then
+ * "Yesterday", then the day ("9 Dec", with the year once it is another one).
+ */
+export function historyWhen(iso: string, locale: string, zone: string, now = Date.now()): string {
+  const day = dayIn(zone, Date.parse(iso));
+  const today = dayIn(zone, now);
+  const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
+  let when: string;
+  if (day === today) when = timeAgo(iso, locale, now);
+  else if (day === yesterday) {
+    when = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-1, "day");
+  } else {
+    const format = new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "short",
+      year: day.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric",
+      timeZone: "UTC",
+    });
+    // The app's English puts the day first, as the pictures do: "9 Dec" ("Sep", not "Sept").
+    if (locale === "en") {
+      const parts = format.formatToParts(Date.parse(day));
+      const part = (type: string) => parts.find((p) => p.type === type)?.value;
+      when = [part("day"), part("month"), part("year")].filter(Boolean).join(" ");
+    } else {
+      when = format.format(Date.parse(day));
+    }
+  }
+  return when.charAt(0).toLocaleUpperCase(locale) + when.slice(1);
 }

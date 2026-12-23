@@ -1,31 +1,45 @@
 // Query and mutation definitions shared by screens. Server state lives in TanStack Query;
 // `Me` (who is signed in, their settings and CSRF token) is cached under ME_KEY.
-import { queryOptions } from "@tanstack/react-query";
+import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 
+import { clearOfflineData, rememberedUser, rememberUser } from "../offline/db";
+import { dropAllHealthData, inTurn, startDelete, type Unsynced, unsynced } from "../offline/queue";
+import { type Ask, ask, outdateAsks } from "../offline/asks";
+import { beingDeleted } from "../offline/marks";
+import { sendDelete, syncer } from "../offline/sync";
+import { holdBack } from "../offline/unsaved";
 import {
-  clearOfflineData,
-  foldPrepared,
-  getMeta,
-  rememberedUser,
-  rememberUser,
-  setMeta,
-} from "../offline/db";
-import { dropAllHealthData, forgetSession, hasUnsynced, unsynced } from "../offline/queue";
-import { syncer, TRAINING_KEYS } from "../offline/sync";
-import { readToday } from "../offline/upgrade";
+  BOARD_KEY,
+  type Chosen,
+  keepBoard,
+  keepToday,
+  keptBoard,
+  keptToday,
+  refreshShown,
+  userDate,
+} from "../offline/today";
 import { forgetPlanQueues } from "./planQueues";
-import { api, ApiErrorClass, getQueryClient, ME_KEY, type Me, NETWORK_ERROR } from "./client";
+import { noteSource } from "./savedHere";
+import {
+  api,
+  ApiErrorClass,
+  fetchMe,
+  getQueryClient,
+  isNetworkError,
+  ME_KEY,
+  type Me,
+  showTo,
+  signedInAs,
+} from "./client";
 import type { components } from "./schema";
 
 export type Settings = components["schemas"]["SettingsOut"];
 export type SettingsIn = components["schemas"]["SettingsIn"];
 export type Providers = components["schemas"]["Providers"];
 export type Today = components["schemas"]["Today"];
+export type Board = components["schemas"]["Board"];
 export type PlanOut = components["schemas"]["PlanOut"];
 export type PreparedWorkout = components["schemas"]["PreparedWorkout"];
-
-const isNetworkError = (error: unknown) =>
-  error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
 
 /**
  * The signed-in user, or null when signed out. Without signal: the user remembered on this
@@ -35,13 +49,14 @@ export const meQuery = queryOptions({
   queryKey: ME_KEY,
   queryFn: async (): Promise<Me | null> => {
     try {
-      const me = await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true });
-      await rememberUser(me);
-      return me;
+      return await fetchMe();
     } catch (error) {
       if (error instanceof ApiErrorClass && error.status === 401) return null;
       const remembered = isNetworkError(error) ? await rememberedUser() : undefined;
-      if (remembered) return remembered;
+      if (remembered) {
+        showTo(remembered);
+        return remembered;
+      }
       throw error;
     }
   },
@@ -60,17 +75,13 @@ export function startEmailSignIn(email: string): Promise<void> {
 
 /** Spend an emailed link; on success the session cookie is set and `Me` is cached. */
 export async function verifyEmailToken(token: string): Promise<Me> {
-  const me = await api<Me>("/api/v1/auth/email/verify", { method: "POST", json: { token } });
-  await rememberUser(me);
-  getQueryClient().setQueryData(ME_KEY, me);
-  return me;
+  return signedInAs(
+    await api<Me>("/api/v1/auth/email/verify", { method: "POST", json: { token } }),
+  );
 }
 
 export async function startDemo(): Promise<Me> {
-  const me = await api<Me>("/api/v1/demo", { method: "POST" });
-  await rememberUser(me);
-  getQueryClient().setQueryData(ME_KEY, me);
-  return me;
+  return signedInAs(await api<Me>("/api/v1/demo", { method: "POST" }));
 }
 
 /** This device forgets the user: cached answers, and every workout and set kept offline. */
@@ -83,16 +94,18 @@ async function forgetEverything(): Promise<void> {
   client.setQueryData(ME_KEY, null);
 }
 
-/** Signing out would delete logged sets, or workouts, that have not reached the server. */
-export class UnsyncedWork extends Error {
+/** Signing out would lose logged sets, workouts, or deletes that have not reached the server. */
+export class UnsyncedWork extends Error implements Unsynced {
   readonly sets: number;
   readonly workouts: number;
+  readonly deletes: number;
 
-  constructor({ sets, workouts }: { sets: number; workouts: number }) {
+  constructor({ sets, workouts, deletes }: Unsynced) {
     super("unsynced_work");
     this.name = "UnsyncedWork";
     this.sets = sets;
     this.workouts = workouts;
+    this.deletes = deletes;
   }
 }
 
@@ -102,9 +115,11 @@ export class UnsyncedWork extends Error {
  * the server, this throws `UnsyncedWork` unless the user chose `discardUnsynced`.
  */
 export async function signOut({ discardUnsynced = false } = {}): Promise<void> {
-  await syncer.syncNow();
-  const left = await unsynced();
-  if ((left.sets > 0 || left.workouts > 0) && !discardUnsynced) throw new UnsyncedWork(left);
+  if (!discardUnsynced) {
+    await syncer.syncNow();
+    const left = await unsynced();
+    if (left.sets + left.workouts + left.deletes > 0) throw new UnsyncedWork(left);
+  }
   try {
     await api<void>("/api/v1/auth/logout", { method: "POST", allowUnauthenticated: true });
   } catch (error) {
@@ -124,6 +139,7 @@ export async function signOut({ discardUnsynced = false } = {}): Promise<void> {
 export async function withdrawHealthConsent(): Promise<void> {
   await api<void>("/api/v1/me/consent/health", { method: "DELETE" });
   await dropAllHealthData();
+  getQueryClient().setQueryData<Me | null>(ME_KEY, (me) => me && { ...me, health_consent: false });
   getQueryClient().removeQueries({ queryKey: ["prepare"] });
   getQueryClient().removeQueries({ queryKey: ["progress"] });
   await getQueryClient().fetchQuery({ ...meQuery, staleTime: 0 });
@@ -162,31 +178,60 @@ export async function completeOnboarding(current: Settings, choices: OnboardingC
 
 // ---- Training
 
-/** The user's calendar date, in their time zone (spec: the user's zone decides "today"). */
-function userDate(): string {
-  const timeZone = getQueryClient().getQueryData<Me | null>(ME_KEY)?.settings.timezone ?? "UTC";
-  return new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
-}
-
-/** Today's workouts. Without signal: the answer kept earlier the same day, if any. */
+/**
+ * Today's workouts, with those finished on this phone that the answer cannot know of. Without
+ * signal: the answer kept last. On a later day it offers nothing as today's; the plan's workouts
+ * kept on the phone are there to choose from (`features/today/offlineToday.ts`).
+ */
 export const todayQuery = queryOptions({
   queryKey: ["today"],
   queryFn: async (): Promise<Today> => {
     const date = userDate();
     try {
-      const today = await api<Today>("/api/v1/today");
-      await setMeta("today", { date, today });
+      const asked = await ask();
+      const today = await keepToday(asked, date, await api<Today>("/api/v1/today"));
+      noteSource(["today"], false);
       return today;
     } catch (error) {
-      const kept = isNetworkError(error)
-        ? await getMeta<{ date: string; today: unknown }>("today")
-        : undefined;
-      // Kept perhaps by an older version of the app, without the fields added since.
-      if (kept?.date === date) return readToday(kept.today);
+      const kept = isNetworkError(error) ? await keptToday(date) : null;
+      if (kept) {
+        noteSource(["today"], true);
+        return kept;
+      }
       throw error;
     }
   },
 });
+
+/**
+ * Today's figures: the plate, nearly yours, the last workouts and the plates won. `chosen` is the
+ * workout Today shows, also one ahead of its day; null when it shows none. Without signal: the
+ * figures kept last, whatever workout they were asked for, with everything finished on this
+ * phone counted in and the goal worked out for `chosen`.
+ */
+export const boardQuery = (chosen: Chosen | null) =>
+  queryOptions({
+    queryKey: [...BOARD_KEY, chosen],
+    queryFn: async ({ queryKey }): Promise<Board> => {
+      const params = new URLSearchParams(
+        chosen ? { plan_id: chosen.planId, workout_id: chosen.workoutId } : {},
+      );
+      try {
+        const asked = await ask();
+        const board = await api<Board>(`/api/v1/progress/board${chosen ? `?${params}` : ""}`);
+        const shown = await keepBoard(asked, chosen, board);
+        noteSource(queryKey, false);
+        return shown;
+      } catch (error) {
+        const kept = isNetworkError(error) ? await keptBoard(chosen) : null;
+        if (kept) {
+          noteSource(queryKey, true);
+          return kept;
+        }
+        throw error;
+      }
+    },
+  });
 
 export const planQuery = (planId: string) =>
   queryOptions({
@@ -194,26 +239,91 @@ export const planQuery = (planId: string) =>
     queryFn: () => api<PlanOut>(`/api/v1/plans/${planId}`),
   });
 
+/** What was known when each prepared workout in memory was asked for (`preparedWorkout`). */
+export const askedFor = new WeakMap<PreparedWorkout, Ask>();
+
 /** Everything the phone needs for one workout. A POST, but it changes nothing on the server. */
 export const prepareQuery = (planId: string, workoutId: string) =>
   queryOptions({
     queryKey: ["prepare", planId, workoutId],
-    queryFn: () =>
-      api<PreparedWorkout>("/api/v1/workouts/prepare", {
+    queryFn: async () => {
+      const asked = await ask();
+      const answer = await api<PreparedWorkout>("/api/v1/workouts/prepare", {
         method: "POST",
         json: { plan_id: planId, workout_id: workoutId },
-      }),
+      });
+      askedFor.set(answer, asked);
+      return answer;
+    },
+    structuralSharing: false, // `askedFor` goes by the answer itself, not a merged copy
     staleTime: 60_000,
   });
 
-/** Import the invented reference plan shipped with the app and make it the active plan. */
-export async function tryReferencePlan(): Promise<PlanOut> {
+/**
+ * `plan` as the server has it now. What is in memory was prepared from another revision of it if
+ * the plan was changed in another tab or on another device: that counts as old from here on,
+ * however new it is, and is asked for again where it is on the screen.
+ */
+export function prepareAgain(plan: PlanOut): void {
+  void getQueryClient().invalidateQueries({
+    queryKey: ["prepare", plan.id],
+    predicate: ({ state }) => {
+      const answer = state.data as PreparedWorkout | undefined;
+      return !!answer && answer.session_template.plan_revision_id !== plan.revision_id;
+    },
+  });
+}
+
+/** Where setting up the sample plan stands, for one signed-in user. */
+interface Sample {
+  user: string | undefined;
+  /** A plan made of it and not yet activated, so that trying again does not make a second one. */
+  planId?: string;
+  running?: Promise<PlanOut>;
+}
+
+const samples = new WeakMap<QueryClient, Sample>();
+
+/**
+ * Make the sample plan (the invented reference plan shipped with the app) the active plan. Asked
+ * again while it runs, or after an activation that got no answer, there is still one plan.
+ */
+export function tryReferencePlan(): Promise<PlanOut> {
+  const client = getQueryClient();
+  const user = client.getQueryData<Me | null>(ME_KEY)?.id;
+  let sample = samples.get(client);
+  if (!sample || sample.user !== user) samples.set(client, (sample = { user }));
+  const its = sample;
+  its.running ??= setUpSample(its).finally(() => {
+    its.running = undefined;
+    // Not waited for: without signal it would pause, and the button would spin.
+    void client.invalidateQueries({ queryKey: plansQuery.queryKey, exact: true });
+  });
+  return its.running;
+}
+
+async function setUpSample(sample: Sample): Promise<PlanOut> {
+  if (sample.planId) {
+    try {
+      return await activateSample(sample, sample.planId);
+    } catch (error) {
+      if (isNetworkError(error)) throw error;
+      // The server refuses it (deleted since, say): make it anew.
+      delete sample.planId;
+    }
+  }
   // Loaded only when asked for, so the plan is not in the main bundle.
   const { default: document } = await import("../features/today/reference-plan.json");
   const plan = await api<PlanOut>("/api/v1/plans/import", { method: "POST", json: { document } });
-  const active = await api<PlanOut>(`/api/v1/plans/${plan.id}/activate`, { method: "POST" });
+  sample.planId = plan.id;
+  return activateSample(sample, plan.id);
+}
+
+async function activateSample(sample: Sample, planId: string): Promise<PlanOut> {
+  const plan = await api<PlanOut>(`/api/v1/plans/${planId}/activate`, { method: "POST" });
+  delete sample.planId; // done: asked for later, it is a new one
   await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
-  return active;
+  return plan;
 }
 
 // ---- Plans and the exercise library (plan editor)
@@ -283,9 +393,27 @@ export async function createPlan(document: PlanDocumentIn): Promise<PlanOut> {
 
 export async function activatePlan(planId: string): Promise<PlanOut> {
   const plan = await api<PlanOut>(`/api/v1/plans/${planId}/activate`, { method: "POST" });
-  await getQueryClient().invalidateQueries({ queryKey: plansQuery.queryKey, exact: true });
-  await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+  const { asked } = await planChanged(planId);
+  await asked;
   return plan;
+}
+
+/**
+ * A plan was changed, or is the followed one now: what was worked out from it is asked for again
+ * where it is on the screen, and when it is next shown elsewhere. An answer still on its way is
+ * from before the change, so it is dropped: arriving late, it would count as new. Resolves once
+ * nothing old counts as new any more; `asked` once the new answers are there.
+ */
+export async function planChanged(planId: string): Promise<{ asked: Promise<unknown> }> {
+  const client = getQueryClient();
+  const workedOut: { queryKey: QueryKey; exact?: boolean }[] = [
+    { queryKey: ["prepare", planId] },
+    { queryKey: BOARD_KEY },
+    { queryKey: todayQuery.queryKey },
+    { queryKey: plansQuery.queryKey, exact: true },
+  ];
+  await Promise.all(workedOut.map((filter) => client.cancelQueries(filter)));
+  return { asked: Promise.all(workedOut.map((filter) => client.invalidateQueries(filter))) };
 }
 
 /** Delete a plan. The server keeps the workouts logged with it, so progress is unchanged. */
@@ -306,21 +434,16 @@ export function revisionConflicts(planId: string, revisionId: string): Promise<s
   return api<string[]>(`/api/v1/plans/${planId}/revisions/${revisionId}/conflicts`);
 }
 
-/** Undo one revision (recorded as a new one). Refreshes the plan and its history. */
-export async function undoRevision(
+/** Undo one revision (recorded as a new one). For the plan's queue, which shows the answer. */
+export function undoRevision(
   planId: string,
   revisionId: string,
   mode: "only_this" | "restore_before",
 ): Promise<PlanOut> {
-  const plan = await api<PlanOut>(`/api/v1/plans/${planId}/revisions/${revisionId}/undo`, {
+  return api<PlanOut>(`/api/v1/plans/${planId}/revisions/${revisionId}/undo`, {
     method: "POST",
     json: { mode },
   });
-  const client = getQueryClient();
-  client.setQueryData(planQuery(planId).queryKey, plan);
-  await client.invalidateQueries({ queryKey: revisionsQuery(planId).queryKey });
-  await client.invalidateQueries({ queryKey: todayQuery.queryKey });
-  return plan;
 }
 
 // ---- Exercise library and progress screens
@@ -354,9 +477,18 @@ export const trainedExercisesQuery = queryOptions({
 export const overviewQuery = (weeks = 8) =>
   queryOptions({
     queryKey: ["progress", "overview", weeks],
-    queryFn: () => api<Overview>(`/api/v1/progress/overview?weeks=${weeks}`),
+    queryFn: async () => {
+      const overview = await api<Overview>(`/api/v1/progress/overview?weeks=${weeks}`);
+      return withoutRecent(overview, await beingDeleted());
+    },
     staleTime: 60_000,
   });
+
+/** The latest workouts without those being deleted, which the server may still list. */
+const withoutRecent = (overview: Overview, leaving: ReadonlySet<string>): Overview => ({
+  ...overview,
+  recent_sessions: overview.recent_sessions.filter(({ id }) => !leaving.has(id)),
+});
 
 /** A DELETE where "not found" is fine: it was already deleted, say on another device. */
 async function deleteOnServer(path: string): Promise<void> {
@@ -367,20 +499,31 @@ async function deleteOnServer(path: string): Promise<void> {
   }
 }
 
+/** How long the user waits for the server's answer to a delete, on weak signal. */
+const DELETE_PATIENCE_MS = 5_000;
+
 /**
- * Delete a workout and its sets, on the server and on this device. Anything of it still waiting
- * is sent first: a late sync would otherwise create the workout again.
+ * Delete a workout and its sets, on the server and on this device; also without signal. From here
+ * on it is on this phone no more, and the DELETE is sent until the server answers it (the states
+ * are in offline/marks.ts). Throws only if the server refuses, and then the workout is as it was,
+ * or if this phone could not note the delete.
  */
 export async function deleteSession(sessionId: string): Promise<void> {
-  if (await hasUnsynced(sessionId)) await syncer.syncNow();
-  await deleteOnServer(`/api/v1/sessions/${sessionId}`);
-  await forgetSession(sessionId);
-  await foldPrepared(sessionId, null); // the kept prepared workouts stop counting it
   const client = getQueryClient();
-  // Today's next workout, "last time" and suggestions, and progress are all computed from it.
-  await Promise.all(
-    [...TRAINING_KEYS, ["local-workout"]].map((queryKey) => client.invalidateQueries({ queryKey })),
+  const ids = await inTurn(async () => {
+    const all = await startDelete(sessionId, client.getQueryData<Me | null>(ME_KEY)?.id);
+    holdBack(all);
+    outdateAsks(); // an answer on its way may still count it
+    return all;
+  });
+  // It is deleted; what is on screen catching up is not part of that.
+  await refreshShown().catch(() => undefined);
+  void client.invalidateQueries({ queryKey: ["local-workout"] });
+  client.setQueriesData<Overview>({ queryKey: ["progress", "overview"] }, (overview) =>
+    overview && withoutRecent(overview, new Set(ids)),
   );
+  const answer = await sendDelete(ids[0]!, DELETE_PATIENCE_MS);
+  if (answer === "refused") throw new Error("delete_refused");
 }
 
 // ---- Settings
@@ -403,13 +546,15 @@ export function saveSettings(settings: SettingsIn): Promise<void> {
 let settingsSaves: Promise<void> = Promise.resolve();
 
 async function putSettings(settings: SettingsIn): Promise<void> {
-  const saved = await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
   const client = getQueryClient();
-  const me = client.getQueryData<Me | null>(ME_KEY);
-  if (me) {
+  const cached = () => client.getQueryData<Me | null>(ME_KEY);
+  const asked = { user: cached()?.id };
+  const saved = await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
+  const me = cached();
+  if (me && me.id === asked.user) {
     const updated = { ...me, settings: saved };
+    await rememberUser(updated, asked);
     client.setQueryData(ME_KEY, updated);
-    await rememberUser(updated);
   }
   for (const key of [["today"], ["prepare"], ["plans"], ["progress"]]) {
     await client.invalidateQueries({ queryKey: key });

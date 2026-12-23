@@ -23,6 +23,8 @@ function today(parts: Partial<Today>): Today {
     week: [],
     next: null,
     done_this_week: 0,
+    done_sessions: [],
+    rotated_from: null,
     active_session_id: null,
     ...parts,
   };

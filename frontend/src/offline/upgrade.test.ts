@@ -1,17 +1,22 @@
 import type { Today } from "../api/queries";
 import { createWorkout, reduce } from "../features/workout/workoutMachine";
 import { saveChange } from "../features/workout/workoutStore";
+import { fakeMe } from "../test/render";
 import { benchWorkout, exerciseSummary } from "../test/workoutFixtures";
 import { cachedPrepared, db, type PreparedRecord, type SessionRecord, type SetRecord } from "./db";
 import keptPrepared from "./kept/prepared.json";
+import keptToday from "./kept/today.json";
 import keptSets from "./kept/sets.json";
 import keptWorkout from "./kept/workout.json";
 import keptBeforePrefill from "./kept/workout-before-prefill.json";
-import { listWorkouts, loadSession, pending } from "./queue";
+import { listWorkouts, loadSession, pending, renameSet } from "./queue";
 import { toSessionUpsert, toSetUpsert } from "./sync";
-import { readPrepared, readSet, readToday, readWorkout } from "./upgrade";
+import { giveOwners, OWNERS_GIVEN, readKeptToday, readPrepared, readSet, readToday, readWorkout } from "./upgrade";
 
 const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
+
+/** What an answer from before the server named the sessions it counted reads as. */
+const NO_IDS = { done_sessions: [], rotated_from: null };
 
 const PLAN_ID = "00000000-0000-4000-8000-0000000000b1";
 
@@ -22,7 +27,7 @@ test("a Today answer kept by an older version gets an empty week", () => {
     active_session_id: null,
   };
 
-  expect(readToday(old)).toEqual({ ...old, week: [], next: null, done_this_week: 0 });
+  expect(readToday(old)).toEqual({ ...old, week: [], next: null, done_this_week: 0, ...NO_IDS });
 });
 
 test("a Today answer kept by this version is read as it is", () => {
@@ -41,10 +46,25 @@ test("a Today answer kept by this version is read as it is", () => {
     ],
     next: { workout_id: "A", date: "2026-12-21" },
     done_this_week: 1,
+    done_sessions: ["s-1"],
+    rotated_from: null,
     active_session_id: null,
   };
 
   expect(readToday(current)).toEqual(current);
+});
+
+// `kept/today.json` is the `today` record as the version before plan 3 wrote it. Which workouts it
+// counts is not known (`finished: null`); `offline/today.ts` then takes it to count none here.
+test("a Today record kept by the previous version names no sessions", () => {
+  expect(readKeptToday(keptToday)).toEqual({
+    date: keptToday.date,
+    today: { ...keptToday.today, ...NO_IDS },
+    finished: null,
+  });
+  const finished = { "s-1": { sessionId: "s-1", planId: PLAN_ID, workoutId: "A", startedAt: T0 } };
+  const current = { ...readKeptToday(keptToday), finished };
+  expect(readKeptToday(current)).toEqual(current);
 });
 
 // ---- The workout stores (plan 2 Task 4)
@@ -96,7 +116,22 @@ async function keepOldRecords() {
   await store.put("prepared", keptPrepared as unknown as PreparedRecord);
   await store.put("sessions", keptWorkout as unknown as SessionRecord);
   for (const record of keptSets) await store.put("sets", record as unknown as SetRecord);
+  // As on the first start of this version.
+  await store.delete("meta", OWNERS_GIVEN);
+  await giveOwners(store);
 }
+
+test("a rest running in a workout kept by an older version stays on its set under a new id", async () => {
+  await keepOldRecords();
+  await renameSet(keptWorkout.state.lastSetId, "set-new"); // after an id conflict
+
+  const { phase, lastSetId, restSetId } = (await loadSession(SESSION))!;
+  expect({ phase, lastSetId, restSetId }).toEqual({
+    phase: "rest",
+    lastSetId: "set-new",
+    restSetId: "set-new",
+  });
+});
 
 test("an unfinished workout kept by an older version loads, goes on and finishes", async () => {
   await keepOldRecords();
@@ -130,7 +165,7 @@ test("a prepared workout kept by an older version starts offline and finishes", 
   const prepared = (await cachedPrepared("00000000-0000-4000-8000-0000000000b1", "w-a"))!;
   expect(prepared.totals).toBeNull();
 
-  let state = createWorkout({ sessionId: "s-new", planId: "plan-1", prepared });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-new", planId: "plan-1", prepared });
   state = reduce(state, { type: "START" }, T0);
   for (const [i, id] of ["x1", "x2", "x3"].entries()) {
     state = reduce(state, { type: "SET_DONE", setId: id }, T0 + (i + 1) * 60_000);
@@ -171,6 +206,6 @@ test("fixing a set of a workout kept before the marks leaves the user's figures 
 });
 
 test("a planned set kept by this version is read as it is", () => {
-  const current = createWorkout({ sessionId: SESSION, planId: PLAN_ID, prepared: benchWorkout() });
+  const current = createWorkout({ owner: fakeMe.id, sessionId: SESSION, planId: PLAN_ID, prepared: benchWorkout() });
   expect(readWorkout(current)).toEqual({ ...current });
 });

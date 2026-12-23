@@ -5,13 +5,14 @@ Pure functions, nothing stored. The phone has the same rules in `lib/plates.ts`;
 app shows them (`toDisplay` in `lib/units.ts`): kg to 3 decimals, lb to 1.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from itertools import count, takewhile
 from typing import Literal
 
-from gymtracker.progress.bests import Marks
+from gymtracker.progress.bests import LoggedFact, Marks, best_after_sessions
 from gymtracker.training.rounding import KG_PER_LB
 
 Units = Literal["kg", "lb"]
@@ -121,3 +122,47 @@ def milestone_goal(family: Family, value: Decimal) -> Goal:
     goal = next(milestone for milestone in _milestones(family) if milestone > value)
     base = max([Decimal(0), *milestones_won(family, value)])
     return Goal(family, goal, base, value, _fraction(value, base, goal), goal - value)
+
+
+# --- The day each plate was won (ADR 0005 row 19) ------------------------------------------
+
+
+def won_days(
+    facts: Sequence[LoggedFact], equipment: str, units: Units
+) -> list[tuple[Decimal, date]]:
+    """The weight plates of one lift, lowest first, each with the day the best first reached it.
+
+    `facts` are that lift's, oldest session first.
+    """
+    days = list({logged.fact.session: logged.day for logged in facts}.values())
+    bests = best_after_sessions([logged.fact for logged in facts])
+    start: Decimal | None = None
+    found: list[tuple[Decimal, date]] = []
+    for day, best_kg in zip(days, bests, strict=True):
+        if best_kg is None:
+            continue
+        best = in_units(best_kg, units)
+        if start is None:
+            start = best
+        # The best never falls, so the plates already found are the first of those won now.
+        found += [(plate, day) for plate in won(start, best, equipment, units)[len(found) :]]
+    return found
+
+
+def milestone_days(
+    sessions: Sequence[tuple[date, Decimal]],
+    family: Literal["workouts", "lifted"],
+    units: Units,
+) -> list[tuple[Decimal, date]]:
+    """The workouts or weight-lifted milestones, lowest first, each with the day it was passed.
+
+    `sessions` holds (day, kg lifted) of every finished session with a working set, oldest
+    first (a mobility-only session counts: timed sets are working sets).
+    """
+    volume_kg = Decimal(0)
+    found: list[tuple[Decimal, date]] = []
+    for count_so_far, (day, session_kg) in enumerate(sessions, start=1):
+        volume_kg += session_kg
+        value = Decimal(count_so_far) if family == "workouts" else lifted(volume_kg, units)
+        found += [(n, day) for n in milestones_won(family, value)[len(found) :]]
+    return found

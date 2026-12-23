@@ -284,7 +284,7 @@ async def exercise_progress(
 # --- Trained exercises -------------------------------------------------------------------
 
 
-async def _names(db: AsyncSession, exercises: list[Exercise]) -> dict[UUID, str]:
+async def exercise_names(db: AsyncSession, exercises: list[Exercise]) -> dict[UUID, str]:
     """Exercise names in the user's language, falling back to English. One query."""
     lang = await db.scalar(select(UserSettings.locale)) or "en"
     rows = await db.execute(
@@ -323,7 +323,7 @@ async def trained_exercises(db: AsyncSession) -> list[TrainedExercise]:
     ).all()
     # Shared exercises and the caller's own; a deleted custom exercise is simply absent.
     found = {e.slug: e for e in await db.scalars(select(Exercise).where(Exercise.slug.in_(slugs)))}
-    names = await _names(db, list(found.values())) if found else {}
+    names = await exercise_names(db, list(found.values())) if found else {}
     trained: list[TrainedExercise] = []
     for slug in slugs:
         exercise = found.get(slug)

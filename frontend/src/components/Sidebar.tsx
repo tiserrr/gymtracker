@@ -1,9 +1,10 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { NAV_ITEMS } from "./navItems";
+import { usePlanStays } from "./usePlanStays";
 
 /**
  * The menu from 900 px: the logo, the four places, and Settings at the foot (spec §2.3, §2.9).
@@ -11,6 +12,8 @@ import { NAV_ITEMS } from "./navItems";
  */
 export function Sidebar() {
   const { t } = useTranslation();
+  const path = useLocation({ select: (location) => location.pathname });
+  const planStays = usePlanStays();
   return (
     <nav className="sidebar" aria-label={t("nav.label")}>
       <div className="sidebar__brand">
@@ -20,12 +23,14 @@ export function Sidebar() {
         <Link
           key={item.to}
           to={item.to}
+          replace={item.to === "/plan" && planStays}
           className="sidebar__link"
           activeOptions={{ exact: item.to === "/" }}
+          aria-current={path === item.also ? "page" : undefined}
         >
           {({ isActive }) => (
             <>
-              <Icon name={item.icon} filled={isActive} />
+              <Icon name={item.icon} filled={isActive || path === item.also} />
               {t(item.label)}
             </>
           )}

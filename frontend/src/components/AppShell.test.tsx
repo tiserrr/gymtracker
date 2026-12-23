@@ -27,6 +27,8 @@ const noPlan = () =>
     week: [],
     next: null,
     done_this_week: 0,
+    done_sessions: [],
+    rotated_from: null,
     active_session_id: null,
   });
 
@@ -49,7 +51,7 @@ function signedIn(extra: Partial<typeof fakeMe> = {}) {
 
 /** Both menus: the desktop sidebar first, then the phone tab bar. */
 async function menus() {
-  await screen.findByText("No plan yet");
+  await screen.findByRole("button", { name: "Use the sample plan" });
   const [sidebar, tabBar] = screen.getAllByRole("navigation", { name: "Main" });
   return { sidebar: sidebar!, tabBar: tabBar! };
 }
@@ -89,6 +91,19 @@ test("the current place is marked and its icon is filled", async () => {
     expect(plan.querySelector("svg")!.outerHTML).not.toBe(filledIcon("plan"));
   }
 });
+
+test.each(["/plan", "/plans", "/plan/p1", "/plan/p1/history"])(
+  "Plan is the marked place on %s",
+  async (path) => {
+    signedIn();
+    renderAppAt(path);
+    const navs = await screen.findAllByRole("navigation", { name: "Main" });
+    for (const nav of navs) {
+      expect(within(nav).getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
+      expect(within(nav).getByRole("link", { name: "Today" })).not.toHaveAttribute("aria-current");
+    }
+  },
+);
 
 test("Rehab and Agents are in neither menu", async () => {
   signedIn();

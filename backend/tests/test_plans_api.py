@@ -300,6 +300,42 @@ async def test_undo_insert_keeps_later_work_and_reports_conflict(
     assert current["document"]["workouts"][0]["sections"][0]["items"][0]["id"] == MONDAY_SQUAT["id"]
 
 
+async def test_a_pair_changed_since_is_never_there_twice(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    section = MONDAY["sections"][1]
+    split = [
+        {
+            "op": "insert",
+            "parent_id": section["id"],
+            "index": 1 + n,
+            "entity": {
+                **MONDAY_SQUAT,
+                "id": f"split-{n}",
+                "sets": [{**MONDAY_SQUAT["sets"][0], "id": f"s-{n}"}],
+            },
+        }
+        for n in range(2)
+    ]
+    rev2 = await patch(http, plan, [*split, {"op": "delete", "id": section["items"][1]["id"]}])
+    rev3 = await patch(http, rev2, [rest_update("s-0", 30)])
+
+    refused = await http.post(
+        f"{PLANS}/{plan['id']}/revisions/{rev2['revision_id']}/undo", json={"mode": "only_this"}
+    )
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "nothing_to_undo"
+
+    # The plan as it was before the split can still be had whole.
+    await undo(http, plan["id"], rev3["revision_id"], "only_this")
+    current = (await http.get(f"{PLANS}/{plan['id']}")).json()
+    assert set_in(current["document"], "s-0")["rest_s"] == MONDAY_SQUAT["sets"][0]["rest_s"]
+    restored = await undo(http, plan["id"], rev2["revision_id"], "restore_before")
+    assert restored["document"] == REFERENCE
+
+
 async def test_restore_before_returns_snapshot(signed_in_client: SignedInClient) -> None:
     http = await signed_in_client("a@example.org")
     plan = await create(http)

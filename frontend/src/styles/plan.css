@@ -1,0 +1,1406 @@
+/* The plan list, the history, undo and the plan's settings (spec redesign §7, §8; pictures
+   plans-*, plan-history-*). Flat: rows and hairlines, no cards but Settings' grouped rows. */
+
+/* ---- The followed plan. */
+
+.plans-followed {
+  margin-bottom: var(--space-7);
+}
+
+.plans-followed__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.plans-followed__title {
+  min-width: 0;
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.plans-followed__line {
+  margin-bottom: var(--space-2);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* ---- Its days: rows of photos on the phone. */
+
+.plans-days {
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.plans-day + .plans-day {
+  border-top: 0.5px solid var(--separator);
+}
+
+.plans-day__link {
+  display: block;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.plans-day__link--row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  padding: var(--space-4) 0;
+}
+
+.plans-day__link--row > .icon {
+  grid-area: 1 / 2 / span 2;
+  width: 20px;
+  height: 20px;
+}
+
+.plans-day__text {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plans-day__name {
+  font-size: 1.0625rem;
+  font-weight: 500;
+  line-height: 1.375rem;
+}
+
+.plans-day__line {
+  display: block;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.plans-day__photos {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+/* ---- The other plans. The link is stretched over the row, so that the whole of it opens the
+   plan, while the menu stays a control of its own above it. */
+
+.plans-others__title {
+  margin-bottom: var(--space-2);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.625rem;
+}
+
+.plans-others__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plans-other {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-height: 68px;
+  padding: var(--space-3) 0;
+}
+
+.plans-other + .plans-other {
+  border-top: 0.5px solid var(--separator);
+}
+
+.plans-other__link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.plans-other__link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.plans-other__text {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plans-other__name {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.plans-other__detail {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.plans-other__photos {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.plans-other > .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--ink-2);
+}
+
+.plans-other__failed {
+  flex-basis: 100%;
+  color: var(--danger);
+  font-size: 0.875rem;
+}
+
+/* "…": quiet beside a name, raised over the row's link; over the rows below while it is open. */
+.plans-menu {
+  position: relative;
+  z-index: 1;
+  flex: none;
+}
+
+.plans-menu:has([aria-expanded="true"]) {
+  z-index: 2;
+}
+
+.plans-menu .menu__button {
+  padding: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 1.25rem;
+}
+
+/* The glyph's dots sit on the baseline; lifted to the middle of the button. */
+.plans-menu .menu__button > span {
+  position: relative;
+  top: -0.25em;
+}
+
+@media (min-width: 900px) {
+  .plans-followed__line {
+    margin-bottom: var(--space-6);
+    font-size: 1rem;
+  }
+
+  /* Columns of 3; a longer plan wraps to further rows of them. */
+  .plans-days {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-6) 30px;
+    margin-bottom: 0;
+  }
+
+  .plans-day + .plans-day {
+    border-top: 0;
+  }
+
+  .plans-day__name {
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.625rem;
+  }
+
+  .plans-day__line {
+    font-size: 0.9375rem;
+  }
+
+  .plans-day__rows {
+    margin: var(--space-1) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .plans-day__row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 44px;
+    padding: var(--space-1) 0;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+  }
+
+  /* The hairline starts after the photo. */
+  .plans-day__row + .plans-day__row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 50px;
+    height: 0.5px;
+    background: var(--separator);
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1099.98px) {
+  .plans-days {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---- History. */
+
+.history {
+  max-width: 760px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history__row {
+  display: flex;
+  flex-wrap: wrap; /* large text: the button goes under the words */
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+.history__row + .history__row {
+  border-top: 0.5px solid var(--separator);
+}
+
+/* The words give way before the button leaves their line. */
+.history__text {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.history__detail {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+/* ---- "Removed Bench press. Undo" and History's outcome of an undo. The live region stands
+   where the toast goes and takes the note's size, so it is always in the page. */
+
+.toast-region {
+  position: fixed;
+  z-index: 40;
+  bottom: calc(62px + var(--space-9) + env(safe-area-inset-bottom));
+  left: 50%;
+  width: min(calc(100% - 2 * var(--side)), 480px);
+  transform: translateX(-50%);
+}
+
+.toast-region .toast {
+  position: static;
+  width: 100%;
+  transform: none;
+}
+
+@media (min-width: 900px) {
+  .toast-region {
+    bottom: var(--space-7);
+  }
+}
+
+/* The same in an open sheet, at its foot: over the sheet's own bottom space, and in view however
+   far it is scrolled. In the exercise's sheet the place is kept free (`keepRoom`), so that the note
+   never comes over a figure or under a finger. */
+.sheet-notes {
+  --foot: calc(var(--space-7) + env(safe-area-inset-bottom));
+  position: sticky;
+  z-index: 1;
+  bottom: calc(-1 * var(--foot)); /* a sticky place is counted inside the padding */
+}
+
+.modal--dialog .sheet-notes {
+  --foot: var(--space-6);
+}
+
+.sheet-notes--on,
+.sheet-notes--room {
+  margin-bottom: calc(-1 * var(--foot));
+  padding: var(--space-2) 0 calc(var(--space-2) + env(safe-area-inset-bottom));
+  background: var(--raised);
+}
+
+.sheet-notes--room {
+  box-sizing: border-box;
+  min-height: calc(52px + 2 * var(--space-2) + env(safe-area-inset-bottom));
+}
+
+.modal__panel:has(.sheet-notes--room) {
+  scroll-padding-bottom: calc(52px + 3 * var(--space-2) + env(safe-area-inset-bottom));
+}
+
+.sheet-notes .toast-region {
+  position: static;
+  width: 100%;
+  transform: none;
+}
+
+.sheet-notes .plan-error {
+  margin-bottom: var(--space-2);
+}
+
+/* ---- Undo conflict. */
+
+.undo-conflict {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.undo-conflict__title {
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+}
+
+.undo-conflict__list {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.2em;
+  font-weight: 500;
+}
+
+.undo-conflict__what {
+  margin-top: var(--space-1);
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+/* ---- Plan and workout settings: grouped rows, on the page's ground so the groups show. */
+
+.modal__panel:has(.plan-settings) {
+  background: var(--bg);
+}
+
+.modal__panel:has(.plan-settings) .sheet-notes--on {
+  background: var(--bg);
+}
+
+.plan-settings {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.plan-settings .grouped__heading {
+  margin-bottom: 6px;
+}
+
+.plan-settings .grouped {
+  margin-bottom: var(--space-3);
+  padding: 0 var(--space-3);
+}
+
+.plan-settings .grouped > * {
+  padding: var(--space-3) 0;
+}
+
+.plan-settings .grouped > * + * {
+  border-top: 0.5px solid var(--separator);
+}
+
+.plan-settings .num-field {
+  max-width: none;
+}
+
+/* A switch row brings its own height. */
+.plan-settings .grouped .switch-row {
+  padding: 14px 0;
+}
+
+.plan-settings .notes {
+  background: none;
+}
+
+.settings-row {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.settings-row__label {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+/* Seven in a row on a phone of 390; with large text they wrap. */
+.weekdays__day {
+  flex: 1 0 44px;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: var(--fill);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.weekdays__day[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+}
+
+.weekdays__day[aria-disabled="true"] {
+  color: var(--ink-2);
+  text-decoration: line-through;
+  cursor: default;
+}
+
+.subs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.subs__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.subs__remove {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.subs__add,
+.sections-add {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sections-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sections-list__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.sections-list__row .num-field {
+  flex: 1 1 10rem;
+}
+
+.plan-settings__title {
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+/* A failed save, with a way to reload. */
+.plan-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-menu);
+  background: var(--fill);
+}
+
+/* ---- The week on the phone (picture week-phone): every workout, one after the other. */
+
+@media (max-width: 1099.98px) {
+  .week {
+    padding-top: var(--space-3);
+    overflow-anchor: none; /* see useKeepPlace.ts */
+  }
+
+  /* "All plans" is a capsule: it stands 16 from the edge, as "Edit" does. */
+  .frame__back:has(> .button) {
+    margin-left: -4px;
+  }
+}
+
+.week-day {
+  margin-bottom: var(--space-8);
+}
+
+.week-day__name {
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  scroll-margin-top: calc(var(--top-gap) + var(--space-3));
+}
+
+.week-day__line,
+.week-column__line {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.week-day__section {
+  margin-top: var(--space-3);
+}
+
+.week-day__section + .week-day__section {
+  margin-top: var(--space-4);
+}
+
+.week-day__section-name {
+  padding-top: var(--space-2);
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.week-day__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-day__empty {
+  padding: var(--space-3) 0;
+  color: var(--ink-2);
+}
+
+.week-day__tools,
+.week-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.week-day__tools {
+  margin-top: var(--space-3);
+}
+
+/* The margins keep a row that scrolls into view clear of the menu and the Undo note. */
+.week-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  scroll-margin-block: calc(var(--top-gap) + var(--space-3))
+    calc(62px + var(--space-9) + 64px + env(safe-area-inset-bottom));
+}
+
+.week-row__open {
+  flex: 1;
+  min-width: 0;
+}
+
+.week-row .row {
+  gap: 14px;
+  min-height: 64px;
+  padding: 10px 0;
+}
+
+.week-row .row__title,
+.member__name {
+  font-weight: 500;
+}
+
+.week-row .row__trailing .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.week-row__together {
+  display: block;
+}
+
+/* The hairline starts after the photo; inside a superset there is none. */
+.week-row {
+  position: relative;
+}
+
+.week-row .row + .row::before {
+  content: none;
+}
+
+.week-row + .week-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 58px;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+/* Where a moved row is now, for about a second. */
+.week-row--moved,
+.week-item--moved {
+  border-radius: var(--radius-row);
+  animation: week-moved 1s;
+}
+
+/* The mark without the fading, taken away by the class. */
+@media (prefers-reduced-motion: reduce) {
+  .week-row--moved,
+  .week-item--moved {
+    background: var(--fill);
+  }
+}
+
+@keyframes week-moved {
+  from,
+  60% {
+    background: var(--fill);
+  }
+}
+
+.move-arrows {
+  display: flex;
+  flex: none;
+}
+
+.move-arrows .icon-button {
+  background: none;
+}
+
+.move-arrows .icon-button:active:not(:disabled) {
+  background: var(--fill-press);
+}
+
+.move-arrows .icon-button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.move-arrows .icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* ---- An exercise's sheet (picture edit-exercise-phone) and the desktop's column. */
+
+.item-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.item-head__text,
+.member__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.item-head__plate,
+.item-plate {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.figure {
+  display: flex;
+  flex-wrap: wrap; /* large text: the stepper goes under its name */
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  width: 100%;
+  min-height: 54px;
+  padding: 5px 0;
+}
+
+.figure--row {
+  flex-wrap: nowrap;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.figure--row .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-2);
+}
+
+/* After the button's own "no border". */
+.figures > * + *,
+.figures + .figure--row {
+  border-top: 0.5px solid var(--separator);
+}
+
+/* The figure is as wide as in the picture, whatever it says, so the buttons stand in line. */
+.figure .stepper {
+  gap: 0;
+}
+
+.figure .stepper__value {
+  min-width: 68px;
+  padding-inline: var(--space-1); /* large text: "None" stays clear of the round buttons */
+}
+
+.figure__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.figure--row .figure__label {
+  flex: 1;
+  min-width: auto; /* its longest word fits; the figure wraps first */
+}
+
+.figure__value {
+  font-weight: 500;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: var(--space-4);
+}
+
+/* "Swap" and "Remove from Day B" share a line in nearly equal halves, long words wrapping inside
+   them; the rest goes under them. */
+.item-actions > .button {
+  flex: 1 1 40%;
+  padding-inline: var(--space-2);
+}
+
+.item-actions > .button--danger {
+  flex-grow: 1.6;
+}
+
+.item-actions > .menu {
+  flex: 1 1 auto;
+}
+
+.item-actions .menu__button {
+  width: 100%;
+}
+
+.item-actions .menu__list {
+  right: auto;
+  left: 0;
+}
+
+.member {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 0.5px solid var(--separator);
+}
+
+.member__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.member__name {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+/* Fields: small labelled inputs, in rows that wrap. */
+.item-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.item-fields__heading {
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+  margin-top: var(--space-2);
+}
+
+.num-field,
+.text-field {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.num-field__label {
+  font-size: var(--text-sm);
+  color: var(--mute);
+}
+
+.num-field__input,
+.text-field__input {
+  min-height: var(--target);
+  width: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius-sm);
+  background: var(--input);
+  font-size: var(--text-md);
+}
+
+.text-field__input {
+  padding: 10px;
+  font: inherit;
+  font-size: var(--text-md);
+  resize: vertical;
+}
+
+/* iOS zooms into a field whose text is under 16 px when it is tapped: on touch screens the
+   15 px fields are 16. Pinch zoom stays on (no maximum-scale in the viewport). */
+@media (pointer: coarse) {
+  .num-field__input,
+  .text-field__input {
+    font-size: 1rem;
+  }
+}
+
+.set-rows {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set-row {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) 0;
+}
+
+.set-row + .set-row {
+  border-top: 0.5px solid var(--separator);
+}
+
+.set-row__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.set-row__title {
+  grid-column: 1 / -1;
+  padding: 0;
+  font-weight: var(--weight-bold);
+}
+
+.set-row__remove {
+  justify-self: start;
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mute);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.set-row__remove:disabled {
+  display: none;
+}
+
+/* Last time's sets beside the plan's. */
+.sets-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sets-table th,
+.sets-table td {
+  padding: 6px 0;
+  font-weight: 400;
+  text-align: right;
+}
+
+.sets-table thead th {
+  color: var(--ink-2);
+}
+
+.sets-table tbody :is(th, td) {
+  border-top: 0.5px solid var(--separator);
+}
+
+.sets-table th:first-child {
+  text-align: left;
+}
+
+.sets-table .sets-table__target {
+  font-weight: 500;
+}
+
+/* ---- The library: the desktop's left column, and a sheet on the phone. */
+
+.library {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.library__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.library__head .menu__button {
+  padding: 0;
+  background: none;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.library__head .menu:only-child {
+  margin-left: auto;
+}
+
+.library__head .menu__list {
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+}
+
+.library__search {
+  position: relative;
+}
+
+.library__search .icon {
+  position: absolute;
+  top: calc(50% - 9px);
+  left: 12px;
+  width: 18px;
+  height: 18px;
+  color: var(--ink-2);
+  pointer-events: none;
+}
+
+.library__input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--space-3) 0 38px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.library__list {
+  flex: 1;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.library__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 52px;
+  padding: var(--space-1) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  line-height: 1.25rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.library__item:hover {
+  background: var(--fill);
+}
+
+.library__item:disabled {
+  color: var(--ink-2);
+  cursor: not-allowed;
+}
+
+.library__list li + li .library__item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 50px;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.library__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.library__note {
+  padding: var(--space-3) 0;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+}
+
+/* ---- The week from 1100 px (picture week-desktop): library, the days, the exercise. */
+
+@media (min-width: 1100px) {
+  .week-grid {
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr) 230px;
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+  }
+
+  .week-grid > .library {
+    /* The library is far longer than the week: it scrolls in the height of the week's columns. */
+    max-height: max(560px, calc(100dvh - 300px));
+    padding-right: 18px;
+  }
+
+  .week-grid .library__input {
+    min-height: 36px;
+    font-size: 0.9375rem;
+  }
+
+  .week-grid .library__item {
+    min-height: 44px;
+  }
+
+  .week-grid .library__list {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .week-grid__empty {
+    padding: 0 18px;
+    border-left: 0.5px solid var(--separator);
+    color: var(--ink-2);
+  }
+
+  /* Four workouts and more scroll sideways here; the padding leaves room for the focus ring. */
+  .week-days {
+    display: grid;
+    grid-auto-columns: minmax(180px, 1fr);
+    grid-auto-flow: column;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .week-column {
+    min-width: 0;
+    padding: 0 18px var(--space-2);
+    border-left: 0.5px solid var(--separator);
+  }
+
+  .week-details {
+    min-width: 0;
+    padding: 0 0 0 18px;
+    border-left: 0.5px solid var(--separator);
+  }
+
+  .week-column__title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.625rem;
+    overflow-wrap: anywhere;
+  }
+
+  /* A 44 px target around a line of 26: the title stands where the picture has it. With large
+     text the filter goes under the title, which would break in the middle of the word beside it. */
+  .library__head {
+    flex-wrap: wrap;
+    min-height: 26px;
+    margin-bottom: 10px;
+  }
+
+  .library__head .menu {
+    margin-block: -9px;
+  }
+
+  .week-column__settings {
+    width: calc(100% + 12px);
+    min-height: 44px;
+    margin: -9px -6px;
+    padding: 9px 6px;
+    border: 0;
+    border-radius: var(--radius-row);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .week-column__settings:hover {
+    background: var(--fill);
+  }
+
+  .week-column__line {
+    position: relative; /* above the title's target */
+    min-height: 1.25rem;
+    margin-bottom: 11px;
+    pointer-events: none;
+  }
+
+  .week-column__items {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .week-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin: 0 -10px;
+    scroll-margin-bottom: 96px;
+  }
+
+  .week-item + .week-item::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 10px;
+    left: 10px;
+    height: 0.5px;
+    background: var(--separator);
+  }
+
+  .week-item--on {
+    border-radius: var(--radius-row);
+    background: var(--fill);
+  }
+
+  .week-item--on::before,
+  .week-item--on + .week-item::before {
+    content: none !important;
+  }
+
+  .week-item__open {
+    flex: 1;
+    min-width: 0;
+    min-height: 52px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: var(--radius-row);
+    background: none;
+    color: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .week-item__open:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .week-item__name {
+    display: block;
+    font-weight: 500;
+  }
+
+  .week-item__words {
+    display: block;
+    color: var(--ink-2);
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+  }
+
+  /* Beside the name, so that the rows under it do not move when it is selected. */
+  .week-item--on .week-item__open {
+    padding-right: 0;
+  }
+
+  .week-item .move-arrows .icon-button {
+    width: 32px;
+  }
+
+  .week-item .move-arrows .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .week-column__add {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .week-column__add .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .week-details__photo {
+    margin-bottom: var(--space-2);
+  }
+
+  .week-details .figure {
+    min-height: 44px;
+    padding: var(--space-1) 0;
+  }
+
+  .week-details .figures > .figure__steppers {
+    border-top: 0;
+  }
+
+  .item-plate {
+    margin-top: var(--space-3);
+  }
+
+  .item-actions--column {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .item-actions--column > * {
+    width: 100%;
+  }
+
+  .item-actions--column > .button {
+    flex: none; /* 40% is a share of a line, not of the column's height */
+  }
+
+  .item-actions--column .menu__button {
+    min-height: 36px;
+  }
+
+  .item-actions--column > .menu .menu__list {
+    right: 0;
+    left: auto;
+  }
+
+  .week-foot {
+    margin: var(--space-6) 0;
+  }
+}
+
+/* On touch screens (an iPad) targets are 44, and the field 16, so iOS does not zoom in on it. */
+@media (pointer: coarse) {
+  .week-item .move-arrows .icon-button {
+    width: 44px;
+  }
+
+  .item-actions--column .menu__button {
+    min-height: 44px;
+  }
+
+  .week-grid .library__input {
+    font-size: 1rem;
+  }
+}
+
+/* Weekly working sets per muscle (footer): a table drawn as bars. */
+.muscles {
+  padding-top: var(--space-4);
+  border-top: 0.5px solid var(--separator);
+}
+
+.muscles__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.muscles__title {
+  font-weight: var(--weight-bold);
+  text-align: left;
+}
+
+.muscles__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 22px;
+  margin-top: 10px;
+}
+
+.muscles__row {
+  display: grid;
+  grid-template-columns: 92px 1fr 28px;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--text-xs);
+}
+
+.muscles__name {
+  font-weight: var(--weight-regular);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.muscles__value {
+  display: contents;
+}
+
+.muscles__value span {
+  text-align: right;
+}
+
+.muscles__bar {
+  display: block;
+  height: 8px;
+  border-radius: 0 4px 4px 0;
+  background: var(--bar);
+  transition: width 0.3s;
+}
+
+.muscles__bar {
+  justify-self: start;
+}
+
+.muscles__empty {
+  margin-top: 6px;
+  font-size: var(--text-xs);
+}

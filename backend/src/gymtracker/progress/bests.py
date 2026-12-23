@@ -128,6 +128,17 @@ def marks(sets: Sequence[SetFact]) -> Marks:
     return Marks(start, sides.left, sides.right, reps, seconds, meters, len(sessions))
 
 
+def best_after_sessions(sets: Sequence[SetFact]) -> list[Decimal | None]:
+    """The lift's best weight (`Marks.best_kg`) as it stood after each of its sessions."""
+    sides = _Sides()
+    bests = []
+    for session in _by_session(sets):
+        for fact in session:
+            sides = sides.add(fact)
+        bests.append(sides.best)
+    return bests
+
+
 def _weight_record(session: Sequence[SetFact], before: _Sides) -> str | None:
     """The first set of the session that reached the session's best, if that beats `before`."""
     running = list(accumulate(session, _Sides.add, initial=before))[1:]  # the state after each set

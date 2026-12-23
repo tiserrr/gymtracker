@@ -5,7 +5,7 @@
 // events with the current time and fresh ids, and saves each change to the offline queue, which
 // sends it to the server when it can (offline/sync.ts; right away after each "Set done").
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, Navigate, useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -18,7 +18,10 @@ import { play, unlock } from "../../lib/sound/player";
 import { setThemeColor } from "../../lib/themeColor";
 import { formatClock } from "../../lib/time";
 import type { Units } from "../../lib/units";
+import { belongsTo } from "../../offline/owner";
+import { inTurn, loadSession, onQueueChange } from "../../offline/queue";
 import { syncNow } from "../../offline/sync";
+import { isUnsaved } from "../../offline/unsaved";
 import { FinishSummary, NothingLogged } from "./FinishSummary";
 import { LiftField } from "./LiftField";
 import { RestField, restClock, useSpokenRest } from "./RestField";
@@ -28,6 +31,7 @@ import { useRestTimer } from "./useRestTimer";
 import { useWakeLock } from "./useWakeLock";
 import {
   currentStep,
+  endedElsewhere,
   reduce,
   type WorkoutEvent,
   type WorkoutState,
@@ -56,7 +60,8 @@ export function useWorkout(initial: WorkoutState) {
     if (after === before) return;
     latest.current = after;
     setState(after);
-    // A failed save shows in the badge ("Could not save on this phone"); nothing to do here.
+    // A failed save shows in the top line ("Could not save on this phone") and is tried again, also
+    // after this screen has gone (workoutStore.ts); nothing to do here.
     const saved = saveChange(before, after).then(
       () => true,
       () => false,
@@ -66,6 +71,27 @@ export function useWorkout(initial: WorkoutState) {
         if (ok) void syncNow();
       });
     }
+  }, []);
+
+  // Another device may finish it while it is open here; a sync then says so. The next change here
+  // is a person's answer to Finish on the screen, so adding a set reopens it.
+  useEffect(() => {
+    let left = false;
+    const look = async () => {
+      const shown = latest.current;
+      if (shown.status !== "active") return;
+      const kept = await inTurn(() => loadSession(shown.sessionId));
+      // Changed since, or not stored yet: that is newer than what is kept.
+      const newer = latest.current !== shown || isUnsaved(shown.sessionId);
+      if (left || newer || kept?.status !== "finished") return;
+      latest.current = endedElsewhere(shown, kept.endedAt);
+      setState(latest.current);
+    };
+    const stop = onQueueChange(() => void look().catch(() => undefined));
+    return () => {
+      left = true;
+      stop();
+    };
   }, []);
   return [state, dispatch, latest] as const;
 }
@@ -112,6 +138,13 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
     dispatch(event);
   };
 
+  const step = currentStep(state);
+  const lifting = state.phase === "lift" && step !== null;
+  // All sets belongs to the Lift it was opened from: when the workout moves on without it
+  // (nothing left to log, finished on another device), it does not come back by itself.
+  if (cover !== null && !lifting) setCover(null);
+  const sheetOpen = lifting && cover !== null;
+
   if (state.status === "finished") {
     return (
       // Taps here unlock sound too (see below); Finish's "win" plays as it opens.
@@ -125,13 +158,6 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
       </main>
     );
   }
-
-  const step = currentStep(state);
-  const lifting = state.phase === "lift" && step !== null;
-  // All sets belongs to the Lift it was opened from: when the workout moves on without it
-  // (nothing left to log), it does not come back by itself.
-  if (cover !== null && !lifting) setCover(null);
-  const sheetOpen = lifting && cover !== null;
 
   /**
    * Set done for the set on screen. A second tap that lands before React draws the next screen
@@ -218,14 +244,18 @@ export function WorkoutScreen() {
     setThemeColor("dark");
     return () => setThemeColor("light");
   }, []);
+  // Left and opened again at once, the copy of the visit before can still be in the cache.
+  const [visit] = useState(() => crypto.randomUUID());
   const workout = useQuery({
-    queryKey: ["workout", sessionId],
+    queryKey: ["workout", sessionId, visit],
     queryFn: () => loadWorkout(sessionId),
     // The device copy is the truth while the screen is open; read it again on every visit.
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
   });
+
+  const me = useQuery(meQuery).data;
 
   if (workout.isPending) {
     return (
@@ -249,6 +279,10 @@ export function WorkoutScreen() {
         />
       </main>
     );
+  }
+  // Signed out, or someone else signed in, say in another tab: it is not theirs to see.
+  if (me !== undefined && !belongsTo(workout.data.owner, me?.id)) {
+    return <Navigate to={me ? "/" : "/sign-in"} replace />;
   }
   return <WorkoutRunner key={sessionId} initial={workout.data} />;
 }

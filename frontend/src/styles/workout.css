@@ -609,6 +609,10 @@ body:has(.workout) {
   color: var(--ink-2);
 }
 
+.finish__unsaved {
+  margin-top: var(--space-3);
+}
+
 .finish__won {
   display: grid;
   justify-items: center;

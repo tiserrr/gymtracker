@@ -44,14 +44,15 @@ def choose_goals(lifts: Sequence[LiftGoal], today: Collection[str], held: Collec
                  workouts: int) -> tuple[LiftGoal, list[LiftGoal]]: ...
 def won_days(facts: Sequence[LoggedFact], equipment: str, units: Units) -> list[tuple[Decimal, date]]
 def milestone_days(sessions: Sequence[tuple[date, Decimal]], family: Literal["workouts", "lifted"], units: Units) -> list[tuple[Decimal, date]]
-    # (day, kg lifted) of every finished session, oldest first, also those without a working set
+    # (day, kg lifted) of every finished session with a working set, oldest first, as totals_of
+    # counts them (Ruling T1a, spec §1: one count of workouts done on every screen)
 GET /api/v1/progress/board?plan_id&workout_id -> Board     # both or neither
 ```
 
 Rules, spec §3: the goal is today's lift with the highest fraction, not held; ties by the order in the workout; none: the next workouts plate. Nearly: up to three others with fraction at least 0.5, not held, highest first, each lift once. Held is known only for lifts of the given workout (`hold_pain`, `deload`); in a lighter week every lift counts as held. `won_days` and `milestone_days` go to `plates.py`. Plates won on the same day: weights first, heaviest first, then workouts, then lifted.
 
-- [ ] **Step 1: Failing tests:** `test_goal_is_todays_closest`, `test_held_lift_gives_no_goal`, `test_no_goal_left_shows_workouts`, `test_nearly_leaves_out_the_goal_and_low_fractions`, `test_same_lift_twice_once`, `test_lighter_week_is_quiet`, `test_won_days` (80 reached on 2 and 9 December: 2 December; the second side on the 9th: the 9th), `test_milestone_days` (the fifth session's day wins 5 workouts; a mobility-only session counts; 10 tonnes on the day the sum passes it), `test_same_day_order`, `test_new_account` (goal 1 workout, fraction 0, all lists empty), `test_only_mobility`, `test_pounds`; routes: one id alone is 422, unknown or another user's plan is 404 `plan_not_found` (written out as a cross-user test: the inventory covers only ids in the path), signed out 401, query count the same for 3 and 30 lifts.
-- [ ] **Step 2:** Run, FAIL. **Step 3:** Implement. **Step 4:** `make gen-api`, run, PASS. **Step 5:** Commit `feat(progress): the figures on Today`.
+- [x] **Step 1: Failing tests:** `test_goal_is_todays_closest`, `test_held_lift_gives_no_goal`, `test_no_goal_left_shows_workouts`, `test_nearly_leaves_out_the_goal_and_low_fractions`, `test_same_lift_twice_once`, `test_lighter_week_is_quiet`, `test_won_days` (80 reached on 2 and 9 December: 2 December; the second side on the 9th: the 9th), `test_milestone_days` (the fifth session's day wins 5 workouts; a mobility-only session counts; 10 tonnes on the day the sum passes it), `test_same_day_order`, `test_new_account` (goal 1 workout, fraction 0, all lists empty), `test_only_mobility`, `test_pounds`; routes: one id alone is 422, unknown or another user's plan is 404 `plan_not_found` (written out as a cross-user test: the inventory covers only ids in the path), signed out 401, query count the same for 3 and 30 lifts.
+- [x] **Step 2:** Run, FAIL. **Step 3:** Implement. **Step 4:** `make gen-api`, run, PASS. **Step 5:** Commit `feat(progress): the figures on Today`.
 
 ---
 
@@ -61,10 +62,21 @@ Rules, spec §3: the goal is today's lift with the highest fraction, not held; t
 
 **Produces:** `offlineToday(kept: { date: string; today: Today }, date: string): Today`. Same date: the kept answer. Another date: `workouts` empty, `week` with states `open`, `next` null. The board is kept the same way and shown on any date, after `foldIntoBoard(board: Board, unsent: WorkoutState[], prepared: PreparedWorkout[]): Board` (in `offlineToday.ts`): every finished workout not yet on the server adds its stack and its plates, and the goal and nearly yours are worked out again from the kept prepared workouts with `weightGoal`, by the rules of Task 1; a nearly entry for a lift that is in none of them stays as the server sent it. So Today and Lift never show a different "to go". If totals are not known (plan 2 Task 4) the board stays as it was. Every workout of the active plan is prepared ahead, as already happens; new is that they can be chosen on a later day.
 
-- [ ] **Step 1: Failing tests:** same day kept; next day offers no workout as today's but lists all under "Choose a workout" (Review Focus 3); a workout finished offline shows as done on the same day; the 80 won offline: Today aims at the 90, with the plate and the stack added, and says the same "to go" as Lift; the same after the sync, counted once; nothing kept: the error screen; every workout of the plan is in the `prepared` store after Today loads; workouts no longer in the plan are dropped from it; signing in as someone else clears all.
-- [ ] **Step 2:** Run, FAIL. **Step 3:** Implement. **Step 4:** Run, PASS. **Step 5:** Commit `fix(today): start a workout offline after midnight`.
+- [x] **Step 1: Failing tests:** same day kept; next day offers no workout as today's but lists all under "Choose a workout" (Review Focus 3); a workout finished offline shows as done on the same day; the 80 won offline: Today aims at the 90, with the plate and the stack added, and says the same "to go" as Lift; the same after the sync, counted once; nothing kept: the error screen; every workout of the plan is in the `prepared` store after Today loads; workouts no longer in the plan are dropped from it; signing in as someone else clears all.
+- [x] **Step 2:** Run, FAIL. **Step 3:** Implement. **Step 4:** Run, PASS. **Step 5:** Commit `fix(today): start a workout offline after midnight`.
 
 ---
+
+### Added while building: workouts that are saved, sent and deleted safely
+
+Not foreseen by this plan. Found in review after Task 2, and done before Task 3, because Today shows what these keep.
+
+- [x] **L1:** The phone lets go of a workout only once the server has every set of it.
+- [x] **L2:** A change the phone could not store is held, shown as not saved, and tried again (`offline/unsaved.ts`).
+- [x] **L3:** A deleted workout stays deleted, with or without signal (`offline/marks.ts`).
+- [x] **L4:** Everything kept on the phone belongs to who is signed in, and reaches nobody else (`offline/owner.ts`).
+- [x] **2b:** A finished workout stays finished until a person reopens it; one function says what state a workout is in ([ADR 0007](../../adr/0007-finished-stays-finished.md)).
+- [x] **2c:** The same code read as a whole and made plainer, with no change in behaviour, and [one page](../../how-workouts-are-saved.md) on how a workout is saved, sent and deleted.
 
 ### Task 3: Today
 
@@ -72,8 +84,8 @@ Rules, spec §3: the goal is today's lift with the highest fraction, not held; t
 
 **Consumes:** `Plate`, `Wall`, `Photo`, `weekLine`, `OtherDaySheet`, `boardQuery`, `prepareQuery`.
 
-- [ ] **Step 1: Failing tests:** order of content on the phone and in each desktop column as in spec §3; "To beat it" for a workout ahead of its day; the Today figure is the best suggested set (75 × 8 of 65, 70, 75); a row: photo, name, "Last time 75 × 7", "75 × 8"; superset text; a warm-up section as one row "6 quick moves, 8 min"; subtitle from the first line of the notes, else three exercises; a deleted exercise has its slug made readable and initials (Review Focus 2); an empty workout: "Nothing in this workout yet" and "Open the plan"; waiting, nothing planned, resume, offline line; rotation plans; plates label and "See all" to `/progress?view=plates`; no section for an empty list; lighter week line; figures still loading: the workout and Start are there; figures failed: one sentence and "Try again", Start still works; Start is inside the first 844 px.
-- [ ] **Step 2:** Run, FAIL. **Step 3:** Implement to the pictures `today-*`. Desktop columns 600 and 460 px. **Step 4:** Run, PASS. **Step 5:** Commit `feat(today): plates, blocks and the week`.
+- [x] **Step 1: Failing tests:** order of content on the phone and in each desktop column as in spec §3; "To beat it" for a workout ahead of its day; the Today figure is the best suggested set (75 × 8 of 65, 70, 75); a row: photo, name, "Last time 75 × 7", "75 × 8"; superset text; a warm-up section as one row "6 quick moves, 8 min"; subtitle from the first line of the notes, else three exercises; a deleted exercise has its slug made readable and initials (Review Focus 2); an empty workout: "Nothing in this workout yet" and "Open the plan"; waiting, nothing planned, resume, offline line; rotation plans; plates label and "See all" to `/progress?view=plates`; no section for an empty list; lighter week line; figures still loading: the workout and Start are there; figures failed: one sentence and "Try again", Start still works; Start is inside the first 844 px.
+- [x] **Step 2:** Run, FAIL. **Step 3:** Implement to the pictures `today-*`. Desktop columns 600 and 460 px. **Step 4:** Run, PASS. **Step 5:** Commit `feat(today): plates, blocks and the week`.
 
 ---
 
@@ -81,8 +93,8 @@ Rules, spec §3: the goal is today's lift with the highest fraction, not held; t
 
 **Files:** Create `features/today/FirstDay.tsx` (+ test). Modify `TodayScreen.tsx`.
 
-- [ ] **Step 1: Failing tests:** no plan, no history: "Your first plate is waiting", the 1-workout plate with an empty ring, "Use the sample plan" (main), "Build my own"; the sample button makes the plan active and shows its workout; twice quickly makes one plan; a failure shows its message and the button works again; no plan but history: "Choose a plan to follow" and the next workouts plate; plan but no history: the normal Today.
-- [ ] **Step 2:** Run, FAIL. **Step 3:** Implement to `new-account-*`. **Step 4:** Run, PASS. **Step 5:** Commit `feat(today): an inviting first day`.
+- [x] **Step 1: Failing tests:** no plan, no history: "Your first plate is waiting", the 1-workout plate with an empty ring, "Use the sample plan" (main), "Build my own"; the sample button makes the plan active and shows its workout; twice quickly makes one plan; a failure shows its message and the button works again; no plan but history: "Choose a plan to follow" and the next workouts plate; plan but no history: the normal Today.
+- [x] **Step 2:** Run, FAIL. **Step 3:** Implement to `new-account-*`. **Step 4:** Run, PASS. **Step 5:** Commit `feat(today): an inviting first day`.
 
 ---
 
@@ -94,8 +106,15 @@ Rules, spec §3: the goal is today's lift with the highest fraction, not held; t
 
 Logic, ops and shortcuts stay: each change saves at once, with Undo. `WeekColumns` and `ItemEditor` read `prepareQuery` for each workout of the open plan, followed or not: the row's weight is the best of `suggestion`; "You're at 75 kg. Next plate 80 kg" comes from `marks` with `weightGoal`. While loading, or offline without a kept copy, the row shows the planned weight and the line is left out. A plan change makes these queries stale. `ItemEditor` is the sheet on the phone, the right column on the desktop.
 
-- [ ] **Step 1: Failing tests:** `/plan` with an active plan shows its week, without one the list; All plans: the active one with its days and minutes, others with "Follow this plan", delete; a week day: its exercises with sets and weight, minutes, "Rest day"; "Start Day B" only when offered; phone "Edit"; edit exercise as spec §7: each stepper changes all sets in one revision (reps are two steppers, fewest and most, each for all sets: the owner asked for fewest on 2026-12-21; fewest above most raises most, most below fewest lowers fewest), unequal sets say "Different in each set" and keep their rows, "Starting weight" beside "You're at 75 kg", planned weight while figures load, warm-up, heavier warm-up, increase, superset rounds and rest all still reachable, next plate line (not for a held or unweighted lift), swap, remove; "Copy to…" and Option-drag still copy (added 2026-12-21, `copyItem`); history rows with who, what, when, Undo; undo conflict: "Undo anyway", "Restore the plan as it was", Cancel; plan settings as grouped rows. The existing plan tests keep passing with new labels.
-- [ ] **Step 2:** Run, FAIL. **Step 3:** Implement to `plans-*`, `week-*`, `edit-exercise-phone`, `plan-history-*`. **Step 4:** Run, PASS. **Step 5:** Commit `feat(plan): the plan screens in the new look`.
+**Added 2026-12-18 (owner's decisions), spec §7:**
+
+1. *Supersets on the phone.* The exercise sheet has "Make a superset with <name>": the next exercise of the same section, else the one before it; neither (or a superset there): the button is left out. Sets, weight and rest come from the first of the two, cues of both are kept, and the sheet then shows the new superset. The superset sheet has "Split superset" (`splitGroup(doc, groupId, ids)` in `ops.ts`): each member becomes an exercise again, in the same place and order, with one set per round, its target, weight, side and cues, and the round's rest. Both are one revision with the Undo toast. The desktop column has the same two buttons.
+2. *Arrows instead of "Move up" and "Move down".* In the phone's Edit mode every row has an up and a down arrow button, 44 px each. After a move the row scrolls into view if it left it and is highlighted for about a second (no animation with reduced motion), and focus stays on the arrow pressed, or on the other one if that arrow is now off. The buttons inside the exercise go, on the desktop too, where the selected row carries the same arrows beside drag and Alt with the arrow keys (WCAG 2.5.7 needs a way without dragging). A superset is one row to the arrows: it moves whole, and an exercise steps over it, never into it. At a section's edge the row goes to the neighbouring section; at the first and last place of the workout the arrow is off. Arrows never change the day: "Copy to…" and desktop drag do. Closes follow-up P7.
+
+Tests for both: `ops.test` (split, pair with the one before, cues kept, pair then split keeps exercises, order and weights; a gone id gives no ops), `ItemEditor.test`, `PlanEditor.test` (arrows, edges, superset as one, highlight, focus, no "Move up" in the sheet), `plan.spec` on the phone.
+
+- [x] **Step 1: Failing tests:** `/plan` with an active plan shows its week, without one the list; All plans: the active one with its days and minutes, others with "Follow this plan", delete; a week day: its exercises with sets and weight, minutes, "Rest day"; "Start Day B" only when offered; phone "Edit"; edit exercise as spec §7: each stepper changes all sets in one revision (reps are two steppers, fewest and most, each for all sets: the owner asked for fewest on 2026-12-21; fewest above most raises most, most below fewest lowers fewest), unequal sets say "Different in each set" and keep their rows, "Starting weight" beside "You're at 75 kg", planned weight while figures load, warm-up, heavier warm-up, increase, superset rounds and rest all still reachable, next plate line (not for a held or unweighted lift), swap, remove; "Copy to…" and Option-drag still copy (added 2026-12-21, `copyItem`); history rows with who, what, when, Undo; undo conflict: "Undo anyway", "Restore the plan as it was", Cancel; plan settings as grouped rows. The existing plan tests keep passing with new labels.
+- [x] **Step 2:** Run, FAIL. **Step 3:** Implement to `plans-*`, `week-*`, `edit-exercise-phone`, `plan-history-*`. **Step 4:** Run, PASS. **Step 5:** Commit `feat(plan): the plan screens in the new look`.
 
 ---
 
@@ -103,8 +122,8 @@ Logic, ops and shortcuts stay: each change saves at once, with Undo. `WeekColumn
 
 **Files:** Modify `e2e/{today,plan,offline,delete}.spec.ts`; create `e2e/new-account.spec.ts`.
 
-- [ ] **Step 1: Write:** a new account takes the sample plan, finishes a one-set workout, and Today shows the first plate; the demo account's Today with all sections at 1440 and 390; offline with the clock moved to the next day: choose a workout and start it; plan edited in a second tab, focus returns to the first: the new workout shows (Review Focus 5); edit, undo, history, follow another plan, delete; axe on every screen below at both sizes and at 200% text.
-- [ ] **Step 2:** Run `make check`, `make e2e`. Expected: PASS. **Step 3:** Compare with the pictures as in plan 1 Task 9 Step 5. **Step 4:** Privacy audit, commit, ask the owner before the pull request.
+- [x] **Step 1: Write:** a new account takes the sample plan, finishes a one-set workout, and Today shows the first plate; the demo account's Today with all sections at 1440 and 390; offline with the clock moved to the next day: choose a workout and start it; plan edited in a second tab, focus returns to the first: the new workout shows (Review Focus 5); edit, undo, history, follow another plan, delete; axe on every screen below at both sizes and at 200% text.
+- [x] **Step 2:** Run `make check`, `make e2e`. Expected: PASS. **Step 3:** Compare with the pictures as in plan 1 Task 9 Step 5. **Step 4:** Privacy audit, commit, ask the owner before the pull request.
 
 ## Every rule and screen has a test
 
@@ -125,4 +144,5 @@ Logic, ops and shortcuts stay: each change saves at once, with Undo. `WeekColumn
 | Plan settings | `PlanSettings.test`, `plan.spec` |
 | Week number, workouts done | `planWeek.test`, `test_plans_api.py` |
 | Every editor control still there | `ItemEditor.test` |
+| Make and split a superset, arrows in Edit mode | `ops.test`, `ItemEditor.test`, `PlanEditor.test`, `plan.spec` |
 | `no-connection-phone` | `TodayScreen.test` |

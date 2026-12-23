@@ -30,9 +30,10 @@ test("delete a workout and a plan, after confirming", async ({ page }) => {
   await expect(remove).toHaveCount(10); // an older one moved up
   await expect(page.getByRole("button", { name: label, exact: true })).toHaveCount(0);
 
-  await page.goto("/plan");
-  await page.getByRole("button", { name: /^Delete / }).click();
-  await expect(dialog).toContainText("This is your active plan");
+  await page.goto("/plans");
+  await page.getByRole("button", { name: /^More for / }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(dialog).toContainText("You follow this plan");
   await expectNoAxeViolations(page);
   await dialog.getByRole("button", { name: "Delete plan" }).click();
   await expect(page.getByRole("heading", { name: "No plan yet" })).toBeVisible();
@@ -40,5 +41,5 @@ test("delete a workout and a plan, after confirming", async ({ page }) => {
   await page.goto("/progress"); // the logged workouts stay
   await expect(remove).toHaveCount(10);
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "Create your first plan" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Build my own" })).toBeVisible();
 });

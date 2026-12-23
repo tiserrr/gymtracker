@@ -36,8 +36,11 @@ export function useModal(
       if (items.length === 0) return;
       const first = items[0]!;
       const last = items.at(-1)!;
-      const inside = layer.current.contains(document.activeElement);
-      if (event.shiftKey && (document.activeElement === first || !inside)) {
+      const active = document.activeElement;
+      const inside = layer.current.contains(active);
+      // A heading given the focus first sits before everything Tab can reach.
+      const ahead = !!active && !!(active.compareDocumentPosition(first) & 4);
+      if (event.shiftKey && (active === first || !inside || ahead)) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && (document.activeElement === last || !inside)) {

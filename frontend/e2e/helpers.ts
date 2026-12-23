@@ -87,13 +87,24 @@ export async function skipExercises(page: Page, count: number) {
 
 /** A POST as the app sends it: the session cookie and the CSRF token from `Me`. */
 export async function apiPost<T>(page: Page, path: string, json: unknown): Promise<T> {
-  const me = (await (await page.request.get("/api/v1/auth/me")).json()) as { csrf_token: string };
-  const response = await page.request.post(path, {
-    data: json,
-    headers: { "X-CSRF-Token": me.csrf_token },
-  });
+  const response = await page.request.post(path, { data: json, headers: await csrf(page) });
   expect(response.ok(), `${path}: ${response.status()} ${await response.text()}`).toBe(true);
   return (await response.json()) as T;
+}
+
+async function csrf(page: Page) {
+  const me = (await (await page.request.get("/api/v1/auth/me")).json()) as { csrf_token: string };
+  return { "X-CSRF-Token": me.csrf_token };
+}
+
+export async function apiDelete(page: Page, path: string) {
+  const response = await page.request.delete(path, { headers: await csrf(page) });
+  expect(response.ok(), `${path}: ${response.status()}`).toBe(true);
+}
+
+export async function apiPatch(page: Page, path: string, json: unknown) {
+  const response = await page.request.patch(path, { data: json, headers: await csrf(page) });
+  expect(response.ok(), `${path}: ${response.status()} ${await response.text()}`).toBe(true);
 }
 
 /** A custom exercise of this user; returns its slug. */
@@ -233,6 +244,7 @@ export interface SessionSet {
   weight_kg: string | null;
   reps: number | null;
   duration_s: number | null;
+  rest_taken_s: number | null;
 }
 
 export interface ServerSession {
@@ -285,12 +297,13 @@ export async function expectStillAndAccessible(page: Page) {
 
 /**
  * Pairs of text that overlap on screen, by their words ("Set done" over "Last time 60 × 5").
+ * Text scrolled out of a list that scrolls is not on screen and does not count.
  * Each text node's boxes are cut to its line height, as the eye reads a line: a glyph box of
  * tall display type with a tight line height reaches past its line by design. The figures in
  * the steppers are text fields and count as text too. With `allowUnderStickyBar`, text that
- * scrolls under a bar stuck to the edge of the screen with its own background (Lift's buttons
- * with large text, by design) is hidden there, not overlapped: such a pair is left out. Without
- * it every pair counts.
+ * scrolls under a bar stuck to the edge of the screen with its own background, or under a
+ * floating button (Lift's buttons with large text and Start over the list, by design), is hidden
+ * there, not overlapped: such a pair is left out. Without it every pair counts.
  */
 export function overlappingText(
   page: Page,
@@ -313,6 +326,20 @@ export function overlappingText(
       const box = el.getBoundingClientRect();
       return box.width > 1 && box.height > 1 && getComputedStyle(el).visibility !== "hidden";
     };
+    /** The part of a box that its scrolling or clipping ancestors let through, if any. */
+    const clipped = (box: Box, from: Element): Box | null => {
+      let { left, right, top, bottom } = box;
+      for (let at: Element | null = from; at && at !== document.body; at = at.parentElement) {
+        const style = getComputedStyle(at);
+        if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+        const frame = at.getBoundingClientRect();
+        left = Math.max(left, frame.left);
+        right = Math.min(right, frame.right);
+        top = Math.max(top, frame.top);
+        bottom = Math.min(bottom, frame.bottom);
+      }
+      return right > left && bottom > top ? { ...box, left, right, top, bottom } : null;
+    };
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node.textContent?.trim();
@@ -322,20 +349,20 @@ export function overlappingText(
       const range = document.createRange();
       range.selectNodeContents(node);
       const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
-      boxes.push(
-        rects.map((r) => {
-          const height = Number.isNaN(lineHeight) ? r.height : Math.min(r.height, lineHeight);
-          const middle = r.top + r.height / 2;
-          return {
-            text,
-            owner: parent,
-            left: r.left,
-            right: r.right,
-            top: middle - height / 2,
-            bottom: middle + height / 2,
-          };
-        }),
-      );
+      const shown = rects.flatMap((r) => {
+        const height = Number.isNaN(lineHeight) ? r.height : Math.min(r.height, lineHeight);
+        const middle = r.top + r.height / 2;
+        const box = {
+          text,
+          owner: parent,
+          left: r.left,
+          right: r.right,
+          top: middle - height / 2,
+          bottom: middle + height / 2,
+        };
+        return clipped(box, parent) ?? [];
+      });
+      if (shown.length > 0) boxes.push(shown);
     }
     for (const input of root.querySelectorAll("input")) {
       if (!input.value || !visible(input)) continue;
@@ -345,12 +372,18 @@ export function overlappingText(
       ]);
     }
     const found: string[] = [];
-    /** A bar stuck to an edge with a background of its own, which content scrolls under. */
+    /**
+     * A bar stuck to an edge with a background of its own, or a button or link with one that
+     * floats in a bar without (as Start does), which content scrolls under.
+     */
     const stuckBar = (el: Element | null): Element | null => {
+      let floating = false;
       for (let at = el; at && at !== root; at = at.parentElement) {
         const style = getComputedStyle(at);
         const opaque = !/rgba\(.*,\s*0\)|transparent/.test(style.backgroundColor);
-        if ((style.position === "sticky" || style.position === "fixed") && opaque) return at;
+        floating ||= opaque && at.matches("button, a");
+        const stuck = style.position === "sticky" || style.position === "fixed";
+        if (stuck && (opaque || floating)) return at;
       }
       return null;
     };
@@ -380,4 +413,45 @@ export function overlappingText(
     }
     return found;
   }, [within, options.allowUnderStickyBar ?? false] as const);
+}
+
+/**
+ * The browser's own text size, not the page's: it is what an `em` in a media query follows, so
+ * only this shows what someone with large text sees.
+ */
+export async function textSize(page: Page, percent: number) {
+  const client = await page.context().newCDPSession(page);
+  await client.send("Page.enable");
+  await client.send("Page.setFontSizes", { fontSizes: { standard: (16 * percent) / 100 } });
+}
+
+/** Fill the phone's storage, as far as the page can tell; `repairStorage` empties it again. */
+export async function breakStorage(page: Page) {
+  await page.evaluate(() => {
+    const kept = window as unknown as { gtPut?: IDBObjectStore["put"] };
+    kept.gtPut ??= IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException("full", "QuotaExceededError");
+    };
+  });
+}
+
+export async function repairStorage(page: Page) {
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = (window as unknown as { gtPut: IDBObjectStore["put"] }).gtPut;
+  });
+}
+
+/**
+ * The app is left and come back to, as the browser tells it: hidden, then visible again. Headless
+ * Chromium keeps every tab "visible", so switching tabs alone says nothing.
+ */
+export async function comeBack(page: Page) {
+  await page.evaluate(() => {
+    for (const state of ["hidden", "visible"]) {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    }
+    window.dispatchEvent(new Event("focus"));
+  });
 }

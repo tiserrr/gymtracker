@@ -93,6 +93,9 @@ async def sync_from_device(body: SyncIn, current: CurrentUserDep, at: NowDep) ->
       user has not consented to health data. Its id is *also* in `accepted_ids`; the phone
       drops the pain score locally.
 
+    `sessions` says the status each of these workouts has now. A finished one stays finished
+    unless the request says a person `reopens` it, so the status may differ from the one sent.
+
     More than 500 sets in one request is 422 `too_many_sets`: send them in batches.
     """
     if len(body.sets) > MAX_SETS:

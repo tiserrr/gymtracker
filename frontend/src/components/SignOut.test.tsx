@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 
 import { ME_KEY } from "../api/client";
 import { createWorkout, reduce } from "../features/workout/workoutMachine";
-import { loadSession, saveSession, saveSet } from "../offline/queue";
+import { rememberUser } from "../offline/db";
+import { loadSession, saveSession, saveSet, startDelete } from "../offline/queue";
 import { fakeMe, renderScreen, stubFetch } from "../test/render";
 import { benchWorkout } from "../test/workoutFixtures";
 import { SignOutButton } from "./SignOut";
@@ -14,7 +15,7 @@ const offline = () => {
 const loggedOut = () => new Response(null, { status: 204 });
 
 async function oneSetOffline() {
-  let state = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
+  let state = createWorkout({ owner: fakeMe.id, sessionId: "s-1", planId: "plan-1", prepared: benchWorkout() });
   state = reduce(state, { type: "START" }, Date.now());
   state = reduce(state, { type: "SET_DONE", setId: "set-1" }, Date.now());
   await saveSession(state);
@@ -82,6 +83,35 @@ test("with sets not synced, Sign out anyway deletes them and signs out", async (
   await user.click(await screen.findByRole("button", { name: "Sign out anyway" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
   expect(await loadSession("s-1")).toBeNull();
+});
+
+describe("with a delete the server has not confirmed", () => {
+  const noSignal = () =>
+    stubFetch({ "GET /api/v1/auth/me": offline, "POST /api/v1/auth/logout": loggedOut });
+  const message = async () => {
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Sign out" }));
+    return screen.findByRole("alertdialog");
+  };
+
+  test("it says what may happen to it", async () => {
+    await oneSetOffline();
+    await rememberUser(fakeMe);
+    await startDelete("s-1");
+    noSignal();
+    renderButton();
+    expect(await message()).toHaveTextContent(
+      "A workout is still being deleted. If you sign out now, it may come back.",
+    );
+  });
+
+  test("and sets not synced: the sets are what would be lost", async () => {
+    await rememberUser(fakeMe);
+    await startDelete("s-9");
+    await oneSetOffline();
+    noSignal();
+    renderButton();
+    expect(await message()).toHaveTextContent("1 set has not reached the server yet.");
+  });
 });
 
 test("a double tap signs out once", async () => {

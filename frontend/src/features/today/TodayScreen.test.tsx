@@ -1,11 +1,20 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ME_KEY } from "../../api/client";
 import type { Today } from "../../api/queries";
-import { cachedPrepared } from "../../offline/db";
-import { fakeMe, json, renderScreen, stubFetch } from "../../test/render";
+import { ask } from "../../offline/asks";
+import { allPrepared, cachedPrepared, cachePrepared, keepOnlyPrepared, rememberUser } from "../../offline/db";
+import { listWorkouts, loadSession } from "../../offline/queue";
+import { userDate } from "../../offline/today";
+import { setMeta } from "../../test/meta";
+import { fakeMe, json, onItsWay, renderScreen, stubFetch } from "../../test/render";
+import { serverHas, taken } from "../../test/syncServer";
+import { boardAnswer } from "../../test/todayFixtures";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
+import { syncer } from "../../offline/sync";
+import { createWorkout, reduce, type WorkoutState } from "../workout/workoutMachine";
+import { saveChange } from "../workout/workoutStore";
 import { TodayScreen } from "./TodayScreen";
 
 const PLAN_ID = "00000000-0000-4000-8000-0000000000b1";
@@ -81,15 +90,21 @@ function answer(parts: Partial<Today>): Today {
     week: [],
     next: null,
     done_this_week: 0,
+    done_sessions: [],
+    rotated_from: null,
     active_session_id: null,
     ...parts,
   };
 }
 
+const noFigures = () =>
+  json(boardAnswer({ nearly: [], stacks: [], plates: [], plates_total: 0 }));
+
 function renderToday(today: Today) {
   const fetchMock = stubFetch({
     "GET /api/v1/today": () => json(today),
     "POST /api/v1/workouts/prepare": () => json(benchOnly),
+    "GET /api/v1/progress/board": noFigures,
     [`GET /api/v1/plans/${PLAN_ID}`]: () => json(planOut),
     [`GET /api/v1/sessions/${SESSION_ID}`]: () =>
       json({ id: SESSION_ID, plan_id: PLAN_ID, workout_id: "w-b", workout_name: "Day B" }),
@@ -98,24 +113,6 @@ function renderToday(today: Today) {
   result.queryClient.setQueryData(ME_KEY, fakeMe);
   return { ...result, fetchMock };
 }
-
-test("without a plan, offers to create one or try the reference plan", async () => {
-  renderToday(answer({ plan_id: null }));
-
-  expect(await screen.findByRole("heading", { name: "No plan yet" })).toBeVisible();
-  expect(screen.getByRole("link", { name: "Create your first plan" })).toHaveAttribute(
-    "href",
-    "/plan",
-  );
-  expect(screen.getByRole("button", { name: "Try the reference plan" })).toBeVisible();
-});
-
-test("without a plan, a workout still going on can be resumed", async () => {
-  renderToday(answer({ plan_id: null, active_session_id: SESSION_ID }));
-
-  expect(await screen.findByRole("button", { name: "Resume" })).toBeVisible();
-  expect(screen.getByRole("link", { name: "Create your first plan" })).toBeVisible();
-});
 
 test("shows today's workout with its predicted time, the week and what is in it", async () => {
   renderToday(
@@ -127,10 +124,10 @@ test("shows today's workout with its predicted time, the week and what is in it"
   );
 
   expect(await screen.findByRole("heading", { level: 1, name: "Day A" })).toBeVisible();
-  expect(screen.getByText("About 62 min")).toBeVisible();
+  expect(screen.getByText(/62 min/)).toBeVisible();
   expect(screen.getByText("Day B is Wednesday.")).toBeVisible();
   expect(await screen.findByText("Bench press")).toBeVisible();
-  expect(screen.getByText("2 × 8–10")).toBeVisible();
+  expect(screen.getByText("50 × 8")).toBeVisible();
   expect(screen.getByRole("button", { name: "Start workout" })).toHaveClass("button--primary");
   expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
 });
@@ -145,7 +142,7 @@ test("a waiting workout is offered by its name, ready when you are", async () =>
   );
 
   expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
-  expect(screen.getByText("Ready when you are. About 58 min")).toBeVisible();
+  expect(screen.getByText(/^Ready when you are\. .*58 min/)).toBeVisible();
   expect(screen.getByText("Day C is Friday.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Start workout" })).toHaveClass("button--primary");
 });
@@ -161,7 +158,7 @@ test("with nothing planned today, the next workout can be started now", async ()
   );
 
   expect(await screen.findByRole("heading", { level: 1, name: "Next is Day C" })).toBeVisible();
-  expect(screen.getByText("Friday. About 44 min")).toBeVisible();
+  expect(screen.getByText(/^Friday\. .*44 min/)).toBeVisible();
   expect(screen.getByText("Day A and Day B done.")).toBeVisible();
   const start = screen.getByRole("button", { name: "Start it now" });
   expect(start).toHaveClass("button--secondary");
@@ -178,12 +175,14 @@ test("resuming with nothing offered: the session is the title, and the next is s
       week: [dayA("done", "2026-12-14"), dayB("done", "2026-12-16"), dayC],
       next: toFriday,
       done_this_week: 2,
+      done_sessions: [],
+      rotated_from: null,
       active_session_id: SESSION_ID,
     }),
   );
 
   expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
-  expect(screen.getByText("About 58 min")).toBeVisible();
+  expect(screen.getByText(/58 min/)).toBeVisible();
   expect(screen.getByText("Day A and Day B done. Day C is Friday.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Resume" })).toBeVisible();
   expect(screen.queryByText(/Ready when you are/)).not.toBeInTheDocument();
@@ -227,10 +226,14 @@ test("Other day lists the week, and choosing a workout starts it", async () => {
   await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
 });
 
-test("a plan with no workouts says it is a rest day", async () => {
+test("a plan with no workouts says so and leads to the plan", async () => {
   renderToday(answer({}));
 
-  expect(await screen.findByRole("heading", { name: "Rest day" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "No workouts yet" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open the plan" })).toHaveAttribute(
+    "href",
+    `/plan/${PLAN_ID}`,
+  );
 });
 
 test("prepares every workout of the plan ahead, for starting without signal", async () => {
@@ -247,4 +250,361 @@ test("prepares every workout of the plan ahead, for starting without signal", as
     expect(await cachedPrepared(PLAN_ID, "w-b")).toEqual(benchOnly);
     expect(await cachedPrepared(PLAN_ID, "w-c")).toEqual(benchOnly);
   });
+});
+
+test("workouts no longer in the plan are dropped from the phone", async () => {
+  await cachePrepared(PLAN_ID, "w-gone", benchOnly, await ask());
+  await cachePrepared("another-plan", "w-a", benchOnly, await ask());
+  renderToday(answer({ week: [dayA("open"), dayB("open"), dayC], next: toFriday }));
+
+  await vi.waitFor(async () => {
+    expect(await cachedPrepared(PLAN_ID, "w-c")).toEqual(benchOnly);
+    expect(await allPrepared(null)).toHaveLength(3);
+  });
+  expect(await cachedPrepared(PLAN_ID, "w-gone")).toBeNull();
+});
+
+const wednesday = answer({
+  workouts: [{ workout_id: "w-b", name: "Day B", predicted_s: 3480, reason: "weekday" }],
+  week: [dayA("done", "2026-12-14"), dayB("today"), dayC],
+  next: toFriday,
+  done_this_week: 1,
+});
+
+/** No signal at all: every request fails. */
+function renderOffline() {
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  const result = renderScreen(<TodayScreen />);
+  result.queryClient.setQueryData(ME_KEY, fakeMe);
+  return result;
+}
+
+test("on a later day without signal: choose a workout, and it starts", async () => {
+  const user = userEvent.setup();
+  for (const id of ["w-a", "w-b", "w-c"]) await cachePrepared(PLAN_ID, id, benchOnly, await ask());
+  await setMeta("today", { date: userDate(Date.now() - 24 * 3_600_000), today: wednesday });
+  const { router } = renderOffline();
+
+  expect(await screen.findByRole("heading", { name: "Choose a workout" })).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+  const rows = screen.getAllByRole("button", { name: /^Day/ });
+  expect(rows.map((row) => row.textContent)).toEqual([
+    "Day AMonday, 62 minutes",
+    "Day BWednesday, 58 minutes",
+    "Day CFriday, 44 minutes",
+  ]);
+  expect(screen.queryByRole("button", { name: "Start workout" })).not.toBeInTheDocument();
+
+  await user.click(rows[1]!);
+  await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
+});
+
+test("without signal and with nothing kept: the error screen", async () => {
+  renderOffline();
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeVisible();
+  expect(screen.queryByText("Choose a workout")).not.toBeInTheDocument();
+});
+
+test("the app left open past midnight stops calling yesterday's workout today's", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-16T20:00:00Z") });
+  try {
+    renderToday(wednesday);
+    expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+
+    // Only this one is on the phone, so only this one can start whatever the network does.
+    await vi.waitFor(async () => expect(await allPrepared(null)).toHaveLength(3));
+    await keepOnlyPrepared(PLAN_ID, ["w-b"]);
+    vi.stubGlobal("fetch", () => new Promise(() => {})); // the network hangs
+    vi.setSystemTime(Date.parse("2026-12-17T07:00:00Z"));
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+
+    expect(screen.getByRole("heading", { name: "Choose a workout" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Start workout" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Day/ })).toHaveLength(1));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("past midnight with signal, the new day is asked for without a touch", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-16T20:00:00Z") });
+  try {
+    const { fetchMock } = renderToday(wednesday);
+    expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+    await vi.waitFor(async () => expect(await allPrepared(null)).toHaveLength(3));
+    const asked = () => fetchMock.mock.calls.filter(([url]) => url === "/api/v1/today").length;
+    const before = asked();
+    vi.setSystemTime(Date.parse("2026-12-18T07:00:00Z"));
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(() => expect(asked()).toBe(before + 1));
+    expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// ---- The plan changed in another tab or on another device, a moment after this one prepared it
+
+describe("back on Today after the plan was changed elsewhere", () => {
+  const pull = exerciseItem("i-2", "face_pull", [repsSet("p3", 60)]);
+  const both = prepared(
+    [exerciseItem("i-1", "bench_press", [repsSet("p1", 90), repsSet("p2", 90)]), pull],
+    [
+      preparedItem("i-1", "bench_press", "Bench press"),
+      preparedItem("i-2", "face_pull", "Face pull"),
+    ],
+  );
+  const NEXT = "00000000-0000-4000-8000-0000000000ab";
+  const without = structuredClone(benchOnly);
+  without.session_template.plan_revision_id = NEXT;
+
+  /**
+   * Today with both exercises, prepared; `change()` removes the second one on the server, and
+   * `prepares(false)` makes preparing fail.
+   */
+  async function opened(today = wednesday) {
+    let changed = false;
+    let working = true;
+    const fetchMock = stubFetch({
+      "GET /api/v1/today": () => json(today),
+      "POST /api/v1/workouts/prepare": () =>
+        working ? json(changed ? without : both) : json({ error: { code: "x" } }, 500),
+      "GET /api/v1/progress/board": noFigures,
+      [`GET /api/v1/plans/${PLAN_ID}`]: () =>
+        json(changed ? { ...planOut, revision_id: NEXT } : planOut),
+      [`GET /api/v1/sessions/${SESSION_ID}`]: () =>
+        json({ id: SESSION_ID, plan_id: PLAN_ID, workout_id: "w-b", workout_name: "Day B" }),
+    });
+    const result = renderScreen(<TodayScreen />);
+    result.queryClient.setQueryData(ME_KEY, fakeMe);
+    expect(await screen.findByText("Face pull")).toBeVisible();
+    await vi.waitFor(async () => expect(await allPrepared(null)).toHaveLength(3));
+    await waitFor(() => expect(result.queryClient.isFetching()).toBe(0));
+    const asked = (path: string) => fetchMock.mock.calls.filter(([url]) => url === path).length;
+    const change = () => void (changed = true);
+    return { ...result, asked, change, prepares: (works: boolean) => void (working = works) };
+  }
+  // It bubbles, as the browser's does: the query client listens on the window.
+  const comeBack = () =>
+    act(() => void document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+
+  test("the list, every copy kept for the gym and Start have the plan as it is now", async () => {
+    const user = userEvent.setup();
+    const { change, router } = await opened();
+    change();
+    comeBack();
+
+    await waitFor(() => expect(screen.queryByText("Face pull")).not.toBeInTheDocument());
+    expect(screen.getByText("Bench press")).toBeVisible();
+    await vi.waitFor(async () => {
+      for (const id of ["w-a", "w-b", "w-c"]) {
+        expect(await cachedPrepared(PLAN_ID, id)).toEqual(without);
+      }
+    });
+
+    await user.click(screen.getByRole("button", { name: "Start workout" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
+    const started = (await listWorkouts()).map(({ state }) => state.prepared);
+    expect(started.map((p) => p.session_template.plan_revision_id)).toEqual([NEXT]);
+  });
+
+  test("copies that could not be prepared are tried again on the next return", async () => {
+    const { asked, change, prepares, queryClient } = await opened();
+    change();
+    prepares(false);
+    const before = asked("/api/v1/workouts/prepare");
+    comeBack();
+    await waitFor(() => expect(asked("/api/v1/workouts/prepare")).toBeGreaterThan(before));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(await cachedPrepared(PLAN_ID, "w-b")).toEqual(both);
+
+    prepares(true);
+    comeBack();
+    await vi.waitFor(async () => {
+      for (const id of ["w-a", "w-b", "w-c"]) {
+        expect(await cachedPrepared(PLAN_ID, id)).toEqual(without);
+      }
+    });
+  });
+
+  test("the plan is as it was: nothing is prepared again", async () => {
+    const { asked, queryClient } = await opened();
+    const [prepares, todays] = [asked("/api/v1/workouts/prepare"), asked("/api/v1/today")];
+    comeBack();
+    await waitFor(() => expect(asked("/api/v1/today")).toBe(todays + 1));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(asked("/api/v1/workouts/prepare")).toBe(prepares);
+  });
+
+  test("without signal the kept workout stays, and starts", async () => {
+    const user = userEvent.setup();
+    const { change, router, queryClient } = await opened();
+    change();
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    comeBack();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+
+    expect(screen.getByText("Face pull")).toBeVisible();
+    expect(await allPrepared(null)).toHaveLength(3);
+    await user.click(screen.getByRole("button", { name: "Start workout" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
+  });
+
+  test("a workout already started keeps what it started with", async () => {
+    const created = createWorkout({
+      owner: fakeMe.id,
+      sessionId: SESSION_ID,
+      planId: PLAN_ID,
+      prepared: both,
+    });
+    const started = reduce(created, { type: "START" }, Date.now());
+    await saveChange(null, started);
+    const { change, asked } = await opened({ ...wednesday, active_session_id: SESSION_ID });
+    const before = asked("/api/v1/workouts/prepare");
+    change();
+    comeBack();
+    await waitFor(() => expect(asked("/api/v1/workouts/prepare")).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.queryByText("Face pull")).not.toBeInTheDocument());
+    expect((await loadSession(SESSION_ID))!.prepared).toEqual(both);
+  });
+});
+
+// ---- "2 workouts this week" from the last set to the server's next answer, on screen
+
+describe("the count of the week never drops around a sync", () => {
+  const rotationOf = (next: "w-b" | "w-c", done: string[], from: string, at: number): Today =>
+    answer({
+      workouts: [
+        {
+          workout_id: next,
+          name: next === "w-b" ? "Day B" : "Day C",
+          predicted_s: 3480,
+          reason: "next_in_rotation",
+        },
+      ],
+      week: [dayA("open"), dayB("open"), dayC].map((w) => ({ ...w, weekday: null, state: "open" })),
+      done_this_week: done.length,
+      done_sessions: done,
+      rotated_from: { session_id: from, started_at: new Date(at).toISOString() },
+    });
+
+  test.each(["before", "after"])("the old answer arrives %s the fresh one", async (order) => {
+    // Wednesday, so that "this week" holds both workouts whatever day the tests run.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-16T18:00:00Z") });
+    const texts: string[] = [];
+    try {
+      const now = Date.now();
+      const before = rotationOf("w-b", ["s-0"], "s-0", now - 24 * 3_600_000);
+      const after = rotationOf("w-c", ["s-0", SESSION_ID], SESSION_ID, now);
+      let todayAnswer: () => Response | Promise<Response> = () => json(before);
+      const dayBOnly = structuredClone(benchOnly);
+      dayBOnly.session_template.workout.id = "w-b";
+      stubFetch({
+        "GET /api/v1/today": () => todayAnswer(),
+        "POST /api/v1/workouts/prepare": () => json(dayBOnly),
+        "GET /api/v1/progress/board": noFigures,
+        [`GET /api/v1/plans/${PLAN_ID}`]: () => json(planOut),
+        [`GET /api/v1/sessions/${SESSION_ID}`]: () => json({ status: "finished" }),
+        "GET /api/v1/auth/me": () => json(fakeMe),
+        "POST /api/v1/sync": () => json(taken(SESSION_ID, "finished", "set-1")),
+      });
+      await rememberUser(fakeMe);
+      const { queryClient } = renderScreen(<TodayScreen />);
+      queryClient.setQueryData(ME_KEY, fakeMe);
+      expect(await screen.findByText("1 workout this week")).toBeVisible();
+
+      let state: WorkoutState = createWorkout({
+        owner: fakeMe.id,
+        sessionId: SESSION_ID,
+        planId: PLAN_ID,
+        prepared: dayBOnly,
+      });
+      state = reduce(state, { type: "START" }, now);
+      state = reduce(state, { type: "SET_DONE", setId: "set-1" }, now + 60_000);
+      const done = reduce(state, { type: "FINISH" }, now + 120_000);
+      // An answer worked out before the sync is on its way from here on.
+      const old = onItsWay(before);
+      todayAnswer = old.answer;
+      void queryClient.invalidateQueries({ queryKey: ["today"] });
+      await act(() => saveChange(state, done));
+      expect(await screen.findByText("2 workouts this week")).toBeVisible();
+
+      const look = () => texts.push(`${document.querySelector("h1")?.textContent}: ${
+        document.body.textContent?.match(/\d workouts? this week/)?.[0]
+      }`);
+      const observer = new MutationObserver(look);
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      look();
+
+      const fresh = onItsWay(after);
+      todayAnswer = fresh.answer;
+      await act(() => syncer.syncNow()); // accepted: Today is asked again
+      await act(() => queryClient.invalidateQueries({ queryKey: ["local-workout"] }));
+      const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+      await pause();
+      for (const one of order === "before" ? [old, fresh] : [fresh, old]) {
+        one.arrive();
+        await pause();
+        look();
+      }
+      observer.disconnect();
+      expect(new Set(texts)).toEqual(new Set(["Day C: 2 workouts this week"]));
+
+      // Opened again without signal, it still says so.
+      vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+      await act(() => queryClient.resetQueries({ queryKey: ["today"] }));
+      expect(await screen.findByText("2 workouts this week")).toBeVisible();
+      expect(screen.getByRole("heading", { level: 1, name: "Day C" })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+test("a counted workout reopened on this phone is resumed, not called done", async () => {
+  const workout = structuredClone(benchOnly);
+  workout.session_template.workout.id = "w-b";
+  workout.session_template.workout.name = "Day B";
+  const now = Date.now();
+  let state = createWorkout({ owner: fakeMe.id, sessionId: SESSION_ID, planId: PLAN_ID, prepared: workout });
+  state = reduce(state, { type: "START" }, now);
+  state = reduce(state, { type: "SET_DONE", setId: "set-1" }, now + 60_000);
+  const done = reduce(state, { type: "FINISH" }, now + 120_000);
+  await saveChange(state, done);
+  await serverHas(done); // the server has it, finished
+  await saveChange(done, reduce(done, { type: "ADD_SET", setKey: "extra" }, now + 180_000));
+  // The server has not heard of the reopening: it still counts the finished workout.
+  renderToday(
+    answer({
+      week: [dayA("open"), dayB("done", "2026-12-16"), dayC],
+      next: toFriday,
+      done_this_week: 1,
+      done_sessions: [SESSION_ID],
+    }),
+  );
+  expect(await screen.findByRole("button", { name: "Resume" })).toBeVisible();
+  expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+  expect(screen.queryByText(/Day B done/)).not.toBeInTheDocument();
+});
+
+test("a workout finished on another device is done here, though a change still waits", async () => {
+  const workout = structuredClone(benchOnly);
+  workout.session_template.workout.id = "w-b";
+  const now = Date.now();
+  let state = createWorkout({ owner: fakeMe.id, sessionId: SESSION_ID, planId: PLAN_ID, prepared: workout });
+  state = reduce(state, { type: "START" }, now);
+  await saveChange(null, state);
+  await serverHas(state);
+  await saveChange(state, reduce(state, { type: "ADD_SET", setKey: "extra" }, now + 60_000));
+  renderToday(
+    answer({
+      week: [dayA("open"), dayB("done", "2026-12-16"), dayC],
+      next: toFriday,
+      done_this_week: 1,
+      done_sessions: [SESSION_ID],
+    }),
+  );
+  expect(await screen.findByText(/Day B done/)).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Choose a workout" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
 });

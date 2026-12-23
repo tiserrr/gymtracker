@@ -13,6 +13,8 @@ const REPEAT_MS = 90;
 interface StepperProps {
   value: number | null;
   step: number;
+  /** A step goes to the next multiple of `step`: 50 m, then 1, then 50 again and not 51. */
+  grid?: boolean;
   min?: number;
   max?: number;
   /** Shown after the figure: "kg", "lb", "reps". */
@@ -26,6 +28,11 @@ interface StepperProps {
   moreLabel?: string;
   /** The figure first, then − and + (the workout, pictures lift-*); else − figure +. */
   figureFirst?: boolean;
+  /** How the figure is written ("2:00" for 120 seconds) and what a typed one means. */
+  format?: (value: number) => string;
+  read?: (typed: string) => number | null | undefined;
+  /** The word for no value ("None"), which is then below every figure. */
+  empty?: string;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -42,6 +49,7 @@ function parse(typed: string): number | null | undefined {
 export function Stepper({
   value,
   step,
+  grid = false,
   min = 0,
   max = 9999,
   unit,
@@ -51,6 +59,9 @@ export function Stepper({
   lessLabel,
   moreLabel,
   figureFirst = false,
+  format = String,
+  read = parse,
+  empty,
 }: StepperProps) {
   const { t } = useTranslation();
   const id = useId();
@@ -76,8 +87,10 @@ export function Stepper({
   /** One step; false once the value is at the end it was moving towards. */
   const nudge = (direction: 1 | -1): boolean => {
     const from = latest.current ?? min;
+    let to = from + direction * step;
+    if (grid) to = direction === 1 ? Math.floor(to / step) * step : Math.ceil(to / step) * step;
     // Rounded to the step's precision so 0.1 + 0.2 style float tails never show.
-    const next = clamp(Math.round((from + direction * step) * 1000) / 1000, min, max);
+    const next = clamp(Math.round(to * 1000) / 1000, min, max);
     if (latest.current !== null && next === latest.current) return false;
     latest.current = next;
     onChange(next);
@@ -105,7 +118,7 @@ export function Stepper({
 
   const commit = () => {
     if (draft === null) return;
-    const typed = parse(draft);
+    const typed = read(draft);
     setDraft(null);
     if (typed !== undefined) onChange(typed === null ? null : clamp(typed, min, max));
   };
@@ -115,7 +128,13 @@ export function Stepper({
       type="button"
       className="stepper__button"
       aria-label={name}
-      disabled={value !== null && (direction === 1 ? value >= max : value <= min)}
+      disabled={
+        value === null
+          ? empty !== undefined && direction === -1
+          : direction === 1
+            ? value >= max
+            : value <= min
+      }
       onPointerDown={press(direction)}
       onPointerUp={stop}
       onPointerLeave={abandon}
@@ -143,12 +162,13 @@ export function Stepper({
         id={id}
         className="stepper__input"
         inputMode="decimal"
-        value={draft ?? (value === null ? "" : String(value))}
+        placeholder={empty}
+        value={draft ?? (value === null ? "" : format(value))}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => event.key === "Enter" && commit()}
       />
-      {unit && (
+      {unit && !(empty && value === null) && (
         <span className="stepper__unit" aria-hidden="true">
           {unit}
         </span>

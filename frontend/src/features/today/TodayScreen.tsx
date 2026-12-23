@@ -1,24 +1,30 @@
-// Today (spec redesign §3, pictures today-*): the workout to do now, with its predicted time, the
-// week line and what is in it; Start floats above the tab bar on the phone and sits in the
-// toolbar on the desktop. Today's own workout comes first, else the oldest one still waiting
-// ("Ready when you are."), else "Next is Day C" with a secondary "Start it now". A workout in
-// progress is the title, with Resume. Other day lists the whole week. Plates, nearly yours,
-// last two weeks and plates won come in plan 3. Without a plan: start one, or try the sample.
+// Today (spec redesign §3, pictures today-*): the workout to do now, with its short line, the week
+// line, the plate, what is in it, nearly yours, the last workouts and the plates won. Start floats
+// above the tab bar on the phone and sits in the toolbar on the desktop. Today's own workout comes
+// first, else the oldest one still waiting ("Ready when you are."), else "Next is Day C" with a
+// secondary "Start it now". A workout in progress is the title, with Resume. Other day lists the
+// whole week. Without a plan it is the first day (`FirstDay`).
+//
+// The name and Start never wait: the exercises and the figures come after, each with its own "Try
+// again".
 //
 // Offline (spec §9.3): Today prepares the plan's workouts ahead and keeps them on the device,
-// so a workout can start at the gym without signal.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+// so a workout can start at the gym without signal. On a later day without signal nothing is
+// known to be today's, so it lists the kept workouts under "Choose a workout".
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
+  boardQuery,
   planQuery,
+  prepareAgain,
   prepareQuery,
   type Today,
   todayQuery,
-  tryReferencePlan,
 } from "../../api/queries";
+import { useSavedHere } from "../../api/savedHere";
 import { Button, buttonClass } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
@@ -26,19 +32,37 @@ import { WIDE } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { roundedMinutes } from "../../lib/time";
 import { useMediaQuery } from "../../lib/useMediaQuery";
-import { Page } from "../placeholders/Page";
-import { formatItem, joinNames } from "../workout/format";
-import {
-  findResumable,
-  prefetchPrepared,
-  preparedWorkout,
-  sessionWorkout,
-  startWorkout,
-} from "../workout/workoutStore";
-import { OtherDaySheet } from "./OtherDaySheet";
+import { keepOnlyPrepared } from "../../offline/db";
+import { startNewDay, userDate } from "../../offline/today";
+import { Loading, Page } from "../placeholders/Page";
+import { prefetchPrepared, preparedWorkout, sessionWorkout } from "../workout/workoutStore";
+import { FirstDay } from "./FirstDay";
+import { GoalPlate } from "./GoalPlate";
+import { LastWorkouts } from "./LastWorkouts";
+import { NearlyYours } from "./NearlyYours";
+import { offlineToday } from "./offlineToday";
+import { OtherDaySheet, WorkoutChoices } from "./OtherDaySheet";
+import { PlatesWon } from "./PlatesWon";
+import { StartFailed, type StartWorkout, useLocalWorkout, useStartWorkout } from "./startWorkout";
+import { useUnits } from "./useUnits";
+import { useUserDate } from "./useUserDate";
 import { dayName, weekLine } from "./weekLine";
+import { shortLine, workoutRows } from "./workoutList";
+import { WorkoutRows } from "./WorkoutRows";
+
+/** From this width Today has two columns and the large plate. */
+const COLUMNS = "(min-width: 1100px)";
 
 type WeekWorkout = Today["week"][number];
+
+function OpenPlan({ planId }: { planId: string }) {
+  const { t } = useTranslation();
+  return (
+    <Link to="/plan/$planId" params={{ planId }} className={buttonClass("secondary")}>
+      {t("today.open_plan")}
+    </Link>
+  );
+}
 
 /** The phone's way to Settings, top right of Today's title area; the sidebar has it on desktop. */
 function SettingsLink() {
@@ -51,55 +75,61 @@ function SettingsLink() {
 }
 
 /**
- * Starting means: prepare the workout (or take the copy kept offline), create the session on
- * this device, open it. The server hears of it through the offline queue.
+ * The workout as the phone would start it: from the server, else the kept copy. Keyed under
+ * "prepare", so it is asked again whenever prepared workouts are.
  */
-function useStart(planId: string) {
-  const navigate = useNavigate();
-  return useMutation({
-    mutationFn: async (workoutId: string) => {
-      const prepared = await preparedWorkout(planId, workoutId);
-      const state = await startWorkout(crypto.randomUUID(), planId, prepared);
-      return state.sessionId;
-    },
-    onSuccess: (sessionId) => navigate({ to: "/workout/$sessionId", params: { sessionId } }),
+function useShownWorkout(planId: string, workoutId: string | null) {
+  return useQuery({
+    queryKey: [...prepareQuery(planId, workoutId ?? "").queryKey, "shown"],
+    queryFn: () => preparedWorkout(planId, workoutId!),
+    enabled: workoutId !== null,
+    structuralSharing: false,
   });
 }
 
-function WorkoutContents({ planId, workoutId }: { planId: string; workoutId: string }) {
+/** The plate, nearly yours, the last workouts and the plates won, each left out when empty. */
+function useFigures(chosen: Parameters<typeof boardQuery>[0], enabled = true) {
   const { t } = useTranslation();
-  const prepared = useQuery(prepareQuery(planId, workoutId));
-  if (!prepared.data) return null;
-  const names = new Map(prepared.data.items.map((i) => [i.item_id, i.exercise?.name]));
-  const items = (prepared.data.session_template.workout.sections ?? []).flatMap(
-    (s) => s.items ?? [],
-  );
-
-  return (
-    <>
-      {prepared.data.deload_week && <p className="today__note">{t("today.deload")}</p>}
-      <ul className="today__items" aria-label={t("today.contents")}>
-        {items.map((item) => {
-          const name =
-            item.type === "exercise"
-              ? (names.get(item.id) ?? item.exercise)
-              : t("today.group", {
-                  kind: t(item.kind === "superset" ? "today.superset" : "today.circuit"),
-                  names: joinNames(
-                    t,
-                    item.members.map((m) => names.get(m.id) ?? m.exercise),
-                  ),
-                });
-          return (
-            <li key={item.id} className="today__item">
-              <span className="today__name">{name}</span>
-              <span className="num mute">{formatItem(t, item)}</span>
-            </li>
-          );
-        })}
-      </ul>
-    </>
-  );
+  const units = useUnits();
+  const large = useMediaQuery(COLUMNS);
+  const board = useQuery({ ...boardQuery(chosen), enabled });
+  const figures = board.data;
+  let plate = null;
+  if (figures || board.isError) {
+    plate = (
+      <div key="plate" className="today__plate">
+        {figures ? (
+          <GoalPlate goal={figures.goal} units={units} large={large} />
+        ) : (
+          <ErrorState body={t("today.figures_failed")} onRetry={() => void board.refetch()} />
+        )}
+      </div>
+    );
+  } else if (!large && board.fetchStatus !== "paused") {
+    // Its room in one column, so that the list does not jump when it comes. Paused for lack of
+    // signal, it may not come at all.
+    plate = <div key="plate" className="today__plate today__plate--pending" aria-hidden="true" />;
+  }
+  return {
+    /** The key of the figures on screen, if any are. */
+    onScreen: figures && boardQuery(chosen).queryKey,
+    plate,
+    nearly: figures && figures.nearly.length > 0 && (
+      <NearlyYours key="nearly" lifts={figures.nearly} units={units} />
+    ),
+    weeks: figures && figures.stacks.length > 0 && (
+      <LastWorkouts key="weeks" stacks={figures.stacks} large={large} />
+    ),
+    won: figures && figures.plates.length > 0 && (
+      <PlatesWon
+        key="won"
+        plates={figures.plates}
+        total={figures.plates_total}
+        units={units}
+        large={large}
+      />
+    ),
+  };
 }
 
 /** The workout after today's, when nothing is offered today ("Next is Day C"). */
@@ -114,20 +144,22 @@ function useSessionWorkout(sessionId: string | null) {
     queryFn: () => sessionWorkout(sessionId!),
     enabled: sessionId !== null,
   });
-  return sessionId ? (workout.data ?? null) : null;
+  return {
+    workout: sessionId ? (workout.data ?? null) : null,
+    /** Being found out. A lookup paused for lack of signal is not waited for. */
+    asking: sessionId !== null && workout.isPending && workout.fetchStatus !== "paused",
+  };
 }
 
 /** Other day: a toolbar button and its sheet. */
 function OtherDay({
   today,
   current,
-  busy,
-  onStart,
+  start,
 }: {
   today: Today;
   current: string | null;
-  busy: boolean;
-  onStart: (workoutId: string) => void;
+  start: StartWorkout;
 }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -142,8 +174,9 @@ function OtherDay({
           week={today.week}
           current={current}
           locale={i18n.language}
-          busy={busy}
-          onStart={onStart}
+          busy={start.isPending}
+          // A failure is said on the screen behind, so the sheet gets out of the way.
+          onStart={(id) => start.mutate(id, { onError: () => setOpen(false) })}
           onClose={() => setOpen(false)}
         />
       )}
@@ -163,25 +196,46 @@ function PlannedToday({
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const wide = useMediaQuery(WIDE);
-  const start = useStart(planId);
-  const inProgress = useSessionWorkout(active);
+  const large = useMediaQuery(COLUMNS);
+  const units = useUnits();
+  const start = useStartWorkout(planId);
+  const session = useSessionWorkout(active);
   const offered = today.workouts[0];
   const next = offered ? undefined : nextWorkout(today);
 
   // What the screen is about: the workout going on, else today's (or the waiting) one, else the
-  // next one. TodayScreen sends a day with none of these to RestDay.
+  // next one. TodayScreen sends a plan with none of these elsewhere. While it is not known which
+  // workout is going on, no other stands in for it beside Resume.
   const shownId = active
-    ? (inProgress?.id ?? offered?.workout_id ?? null)
+    ? (session.workout?.id ?? null)
     : (offered?.workout_id ?? next!.workout_id);
+  // A session's workout may have left the plan: then there is nothing to prepare or to ask for.
+  const listId = today.week.some((w) => w.workout_id === shownId) ? shownId : null;
+  const list = useShownWorkout(planId, listId);
+  const rows = list.data && workoutRows(t, list.data, units, i18n.language);
+  const empty = rows?.length === 0;
+  const { plate, nearly, weeks, won, onScreen } = useFigures(
+    listId ? { planId, workoutId: listId } : null,
+    !session.asking,
+  );
+
+  const savedHere = useSavedHere(todayQuery.queryKey, onScreen);
+
   const predicted =
-    today.week.find((w) => w.workout_id === shownId)?.predicted_s ?? offered?.predicted_s;
-  const about =
-    predicted === undefined ? undefined : t("today.about_min", { count: roundedMinutes(predicted) });
+    today.week.find((w) => w.workout_id === shownId)?.predicted_s ??
+    (active ? undefined : offered?.predicted_s);
+  const detail = list.data ? shortLine(t, list.data) : "";
+  let about: string | undefined;
+  if (predicted !== undefined && !empty) {
+    const count = roundedMinutes(predicted);
+    if (detail) about = t(wide ? "today.short_about" : "today.short_min", { detail, count });
+    else about = t(wide ? "today.about_minutes" : "today.minutes", { count });
+  }
 
   let title: string;
   let subtitle = about;
   if (active) {
-    title = inProgress?.name ?? offered?.name ?? t("nav.today");
+    title = session.workout?.name ?? t("nav.today");
   } else if (offered) {
     title = offered.name;
     // A workout from earlier in the week (spec §3): the pictures open its subtitle with this.
@@ -189,33 +243,61 @@ function PlannedToday({
   } else {
     title = t("today.next_is", { name: next!.name });
     if (today.next?.date) {
-      subtitle = t("today.next_when", {
-        day: dayName(today.next.date, i18n.language),
-        count: roundedMinutes(next!.predicted_s),
-      });
+      const day = dayName(today.next.date, i18n.language);
+      subtitle = about ? t("today.next_when", { day, rest: about }) : day;
     }
   }
 
   const size = wide ? "small" : "regular";
-  const action = active ? (
-    <Button
-      variant="primary"
-      size={size}
-      block={!wide}
-      onClick={() => navigate({ to: "/workout/$sessionId", params: { sessionId: active } })}
-    >
-      {t("today.resume")}
-    </Button>
-  ) : (
-    <Button
-      variant={offered ? "primary" : "secondary"}
-      size={size}
-      block={!wide}
-      busy={start.isPending}
-      onClick={() => start.mutate(shownId!)}
-    >
-      {offered ? t("today.start") : t("today.start_now")}
-    </Button>
+  let action = null;
+  if (active) {
+    action = (
+      <Button
+        variant="primary"
+        size={size}
+        block={!wide}
+        onClick={() => navigate({ to: "/workout/$sessionId", params: { sessionId: active } })}
+      >
+        {t("today.resume")}
+      </Button>
+    );
+  } else if (!empty) {
+    action = (
+      <Button
+        variant={offered ? "primary" : "secondary"}
+        size={size}
+        block={!wide}
+        busy={start.isPending}
+        onClick={() => start.mutate(shownId!)}
+      >
+        {offered ? t("today.start") : t("today.start_now")}
+      </Button>
+    );
+  }
+
+  const exercises = (
+    <div key="exercises" className="today__exercises">
+      {list.data?.deload_week && <p className="today__note">{t("today.deload")}</p>}
+      {list.isPending && listId && <Loading />}
+      {list.isError && !list.data && (
+        <ErrorState body={t("today.list_failed")} onRetry={() => void list.refetch()} />
+      )}
+      {rows && !empty && <WorkoutRows rows={rows} wide={wide} ahead={!offered && !active} />}
+      {empty && (
+        <EmptyState
+          title={t("today.empty")}
+          action={<OpenPlan planId={planId} />}
+        />
+      )}
+    </div>
+  );
+
+  // Under the plate, where it stays in a screen too low to float it over the page.
+  const dock = !wide && (action || start.isError) && (
+    <div key="dock" className="today__dock">
+      {start.isError && <StartFailed />}
+      {action}
+    </div>
   );
 
   return (
@@ -223,124 +305,137 @@ function PlannedToday({
       title={title}
       subtitle={subtitle}
       aside={weekLine(t, today, i18n.language, active !== null)}
+      note={savedHere ? t("today.offline") : undefined}
       tools={
         <>
-          <OtherDay
-            today={today}
-            current={shownId}
-            busy={start.isPending}
-            onStart={(id) => start.mutate(id)}
-          />
+          <OtherDay today={today} current={shownId} start={start} />
+          {wide && start.isError && <StartFailed />}
           {wide && action}
           <SettingsLink />
         </>
       }
     >
-      <div className="today">
-        {shownId && <WorkoutContents planId={planId} workoutId={shownId} />}
-        {start.isError && <ErrorState body={t("today.start_failed")} />}
-        {!wide && <div className="today__dock">{action}</div>}
+      <div className="today today--planned">
+        {/* In the order the eye reads: two columns row by row, or the phone's one. */}
+        {large
+          ? [exercises, plate, weeks, nearly, won]
+          : [plate, dock, exercises, nearly, weeks, won]}
       </div>
     </Page>
   );
 }
 
-/** A plan without a workout to offer (it has none yet): say so; Other day lists any there are. */
-function RestDay({ today, planId }: { today: Today; planId: string }) {
+/** A plan with no workouts yet: there is nothing to offer, so it leads to the plan. */
+function NoWorkouts({ planId }: { planId: string }) {
   const { t } = useTranslation();
-  const start = useStart(planId);
+  const savedHere = useSavedHere(todayQuery.queryKey);
   return (
     <Page
       title={t("nav.today")}
-      tools={
-        <>
-          <OtherDay
-            today={today}
-            current={null}
-            busy={start.isPending}
-            onStart={(id) => start.mutate(id)}
-          />
-          <SettingsLink />
-        </>
-      }
+      note={savedHere ? t("today.offline") : undefined}
+      tools={<SettingsLink />}
     >
-      <EmptyState title={t("today.rest_day")} body={t("today.rest_day_body")} />
-      {start.isError && <ErrorState body={t("today.start_failed")} />}
-    </Page>
-  );
-}
-
-/** No plan yet, or the active one was deleted: a workout still going on can be resumed. */
-function NoPlan({ active }: { active: string | null }) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const tryIt = useMutation({ mutationFn: tryReferencePlan });
-  return (
-    <Page title={t("nav.today")} tools={<SettingsLink />}>
       <EmptyState
-        title={t("today.no_plan")}
-        body={t("today.no_plan_body")}
-        action={
-          <div className="today__start">
-            {active && (
-              <Button
-                variant="primary"
-                onClick={() =>
-                  navigate({ to: "/workout/$sessionId", params: { sessionId: active } })
-                }
-              >
-                {t("today.resume")}
-              </Button>
-            )}
-            <Link to="/plan" className={buttonClass(active ? "secondary" : "primary")}>
-              {t("today.create_plan")}
-            </Link>
-            <Button busy={tryIt.isPending} onClick={() => tryIt.mutate()}>
-              {t("today.try_reference")}
-            </Button>
-          </div>
-        }
+        title={t("plan.no_workouts_title")}
+        body={t("plan.no_workouts")}
+        action={<OpenPlan planId={planId} />}
       />
-      {tryIt.isError && <ErrorState body={t("errors.unknown")} />}
     </Page>
   );
 }
 
 /**
- * An unfinished workout this device holds that the server may not know yet (started offline),
- * checked against the server so a workout finished or deleted elsewhere is not offered.
+ * A later day without signal, or a counted workout deleted just now: which workout is today's is
+ * not known, so the user chooses.
  */
-function useLocalWorkout(): string | null {
-  const local = useQuery({ queryKey: ["local-workout"], queryFn: findResumable, staleTime: 0 });
-  return local.data ?? null;
+function ChooseWorkout({ today, planId }: { today: Today; planId: string }) {
+  const { t, i18n } = useTranslation();
+  const start = useStartWorkout(planId);
+  // No workout is known to be today's, so the figures are asked for without one.
+  const { plate, nearly, weeks, won, onScreen } = useFigures(null);
+  const savedHere = useSavedHere(todayQuery.queryKey, onScreen);
+  return (
+    <Page
+      title={t("nav.today")}
+      note={savedHere ? t("today.offline") : undefined}
+      tools={<SettingsLink />}
+    >
+      <div className="today">
+        <h2 className="t-3">{t("today.choose")}</h2>
+        {start.isError && <StartFailed />}
+        <WorkoutChoices
+          week={today.week}
+          current={null}
+          locale={i18n.language}
+          busy={start.isPending}
+          onStart={(id) => start.mutate(id)}
+        />
+        {[plate, nearly, weeks, won]}
+      </div>
+    </Page>
+  );
 }
 
 /**
  * Prepare the plan's workouts ahead and keep them on the device, so any of them can start at
  * the gym without signal: today's first, then the others (the next one in the rotation is
- * among them; a plan has a handful).
+ * among them; a plan has a handful). Copies of workouts no longer in the plan are dropped.
+ *
+ * The plan is asked for whenever Today opens or the app comes back to it. If it was changed
+ * meanwhile, in another tab or on another device, what was prepared from it is asked for again:
+ * the list, Start and the copies for the gym are then of the plan as it is now.
  */
 function usePrefetchWorkouts(today: Today | undefined) {
   const queryClient = useQueryClient();
-  const planId = today?.plan_id;
+  const planId = today?.plan_id ?? null;
   const todays = today?.workouts.map((w) => w.workout_id).join(",") ?? "";
+  const all = today?.week.map((w) => w.workout_id).join(",") ?? "";
+  const plan = useQuery({ ...planQuery(planId ?? ""), enabled: planId !== null });
+  // Without signal the plan is not known now: nothing is asked for again, and nothing dropped.
+  const known = plan.isSuccess && plan.isFetchedAfterMount ? plan.data : undefined;
+
+  useEffect(() => {
+    if (planId && todays) void prefetchPrepared(planId, todays.split(","));
+  }, [planId, todays]);
+
+  // Today has other workouts than before: the plan was changed. The answer on its way will do.
   useEffect(() => {
     if (!planId) return;
-    const first = todays ? todays.split(",") : [];
+    const filter = { queryKey: planQuery(planId).queryKey, exact: true };
+    void queryClient.invalidateQueries(filter, { cancelRefetch: false });
+  }, [queryClient, planId, all]);
+
+  useEffect(() => {
+    if (known) prepareAgain(known);
+    // With every answer, not only a new plan: a workout may have been prepared before a change
+    // that this plan already had.
+  }, [known, plan.dataUpdatedAt]);
+
+  useEffect(() => {
+    if (!known) return;
+    let current = true;
+    const ids = (known.document.workouts ?? []).map((w) => w.id);
     void (async () => {
-      await prefetchPrepared(planId, first);
-      const plan = await queryClient.fetchQuery(planQuery(planId)).catch(() => null);
-      const others = (plan?.document.workouts ?? [])
-        .map((w) => w.id)
-        .filter((id) => !first.includes(id));
-      await prefetchPrepared(planId, others);
+      await keepOnlyPrepared(known.id, ids);
+      if (current) await prefetchPrepared(known.id, ids); // else perhaps another plan by now
     })();
-  }, [queryClient, planId, todays]);
+    return () => {
+      current = false;
+    };
+    // With every answer here too: a copy that could not be prepared is tried again. What is
+    // still new is not asked for.
+  }, [known, plan.dataUpdatedAt]);
 }
 
 export function TodayScreen() {
   const { t } = useTranslation();
   const today = useQuery(todayQuery);
+  const date = useUserDate();
+  // An answer still in memory from yesterday is not today's, whatever the network does.
+  const answered = today.data ? userDate(today.dataUpdatedAt) : date;
+  useEffect(() => {
+    if (answered !== date) void startNewDay();
+  }, [answered, date]);
   const activeLocal = useLocalWorkout();
   usePrefetchWorkouts(today.data);
 
@@ -354,11 +449,18 @@ export function TodayScreen() {
       </Page>
     );
   }
-  const planId = today.data.plan_id;
-  const active = today.data.active_session_id ?? activeLocal;
-  if (!planId) return <NoPlan active={active} />;
-  if (!active && today.data.workouts.length === 0 && !nextWorkout(today.data)) {
-    return <RestDay today={today.data} planId={planId} />;
+  const data = offlineToday({ date: answered, today: today.data }, date);
+  const planId = data.plan_id;
+  const active = data.active_session_id ?? activeLocal;
+  if (!planId) return <FirstDay active={active} tools={<SettingsLink />} />;
+  if (!active && data.workouts.length === 0 && !nextWorkout(data)) {
+    // The server always says what is next in a plan with workouts: only an answer that can no
+    // longer say what is today's has workouts and no next one.
+    return data.week.length > 0 && data.next === null ? (
+      <ChooseWorkout today={data} planId={planId} />
+    ) : (
+      <NoWorkouts planId={planId} />
+    );
   }
-  return <PlannedToday today={today.data} planId={planId} active={active} />;
+  return <PlannedToday today={data} planId={planId} active={active} />;
 }

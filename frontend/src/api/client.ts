@@ -9,6 +9,8 @@
 //   app keeps kg as strings end to end (see lib/units.ts `kgString`), so no float ever drifts.
 import { QueryClient } from "@tanstack/react-query";
 
+import { rememberedUser, rememberUser } from "../offline/db";
+import { forgetPlanQueues } from "./planQueues";
 import type { components } from "./schema";
 
 export type Me = components["schemas"]["Me"];
@@ -32,6 +34,9 @@ export class ApiErrorClass extends Error {
 /** Thrown when the request never got an answer (offline, server down). */
 export const NETWORK_ERROR = "network";
 
+export const isNetworkError = (error: unknown) =>
+  error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
+
 const PUBLIC_PATHS = ["/sign-in", "/auth/verify", "/privacy"];
 
 // "offlineFirst": the first attempt runs even when the browser says it is offline (the default,
@@ -53,6 +58,33 @@ export function getQueryClient(): QueryClient {
 
 export function setQueryClient(client: QueryClient): void {
   queryClient = client;
+  shownTo = undefined;
+}
+
+/** Whose answers the query cache has. */
+let shownTo: string | undefined;
+
+/**
+ * `me` is who this tab shows from now on. Answers for someone else before them go: what is on
+ * screen is asked again. Not an open workout, which leaves the screen by its owner.
+ */
+export function showTo(me: Me): void {
+  const before = shownTo;
+  shownTo = me.id;
+  queryClient.setQueryData(ME_KEY, me); // first: what is asked again goes by their settings
+  if (before !== undefined && before !== me.id) {
+    forgetPlanQueues(queryClient);
+    const theirs = ({ queryKey: [key] }: { queryKey: readonly unknown[] }) =>
+      key !== ME_KEY[0] && key !== "workout";
+    void queryClient.resetQueries({ predicate: theirs });
+  }
+}
+
+/** `me` is signed in here now: on this phone (`rememberUser`), then in this tab. */
+export async function signedInAs(me: Me, asked?: { user: string | undefined }): Promise<Me> {
+  await rememberUser(me, asked);
+  showTo(me);
+  return me;
 }
 
 export interface ApiInit extends Omit<RequestInit, "body"> {
@@ -89,17 +121,26 @@ async function readError(response: Response): Promise<ApiErrorClass> {
 }
 
 /**
+ * Ask who is signed in, and store the answer on this phone and in the cache: the one way to do so.
+ * Throws if the answer comes too late, when someone signed out or in meanwhile (`rememberUser`).
+ */
+export async function fetchMe(): Promise<Me> {
+  const asked = { user: (await rememberedUser())?.id };
+  return signedInAs(await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true }), asked);
+}
+
+/**
  * The CSRF token from the cached `Me`. A `Me` remembered offline has none (no token is stored on
- * the device): ask the server again before the write, so it does not fail with a 403.
+ * the device): ask the server again before the write, so it does not fail with a 403. None if it
+ * is someone else by now: the write is not theirs.
  */
 async function csrfToken(): Promise<string | null> {
   const me = queryClient.getQueryData<Me | null>(ME_KEY);
   if (!me) return null;
   if (me.csrf_token) return me.csrf_token;
   try {
-    const fresh = await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true });
-    queryClient.setQueryData(ME_KEY, fresh);
-    return fresh.csrf_token;
+    const fresh = await fetchMe();
+    return fresh.id === me.id ? fresh.csrf_token : null;
   } catch {
     return null; // still offline or signed out: the write fails on its own terms
   }

@@ -472,6 +472,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/progress/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Board
+         * @description Today's figures: the plate, nearly yours, the last workouts and the plates won.
+         *
+         *     `plan_id` and `workout_id` name the workout Today shows; give both, or neither when there is
+         *     none. One alone is 422 `invalid_input`; a plan or workout that is not the caller's is 404
+         *     `plan_not_found` or `workout_not_found`.
+         */
+        get: operations["board_api_v1_progress_board_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/progress/exercises": {
         parameters: {
             query?: never;
@@ -626,6 +650,9 @@ export interface paths {
          *       user has not consented to health data. Its id is *also* in `accepted_ids`; the phone
          *       drops the pain score locally.
          *
+         *     `sessions` says the status each of these workouts has now. A finished one stays finished
+         *     unless the request says a person `reopens` it, so the status may differ from the one sent.
+         *
          *     More than 500 sets in one request is 422 `too_many_sets`: send them in batches.
          */
         post: operations["sync_from_device_api_v1_sync_post"];
@@ -673,6 +700,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Board */
+        Board: {
+            goal: components["schemas"]["LiftGoal"];
+            /** Nearly */
+            nearly: components["schemas"]["LiftGoal"][];
+            /** Plates */
+            plates: components["schemas"]["WonPlate"][];
+            /** Plates Total */
+            plates_total: number;
+            /** Stacks */
+            stacks: components["schemas"]["Stack"][];
+        };
         /** ComparedToLast */
         ComparedToLast: {
             /** Kg Delta Top */
@@ -1124,6 +1163,29 @@ export interface components {
             side: string | null;
         };
         /**
+         * LiftGoal
+         * @description The next plate of a lift, or of the workouts done (no `slug`). In the user's unit.
+         */
+        LiftGoal: {
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "weight" | "workouts" | "lifted";
+            /** Fraction */
+            fraction: number;
+            /** Name */
+            name: string | null;
+            /** Next */
+            next: string;
+            /** Now */
+            now: string;
+            /** Slug */
+            slug: string | null;
+            /** To Go */
+            to_go: string;
+        };
+        /**
          * MarksOut
          * @description A lift's marks as the phone gets them (`Marks` in `bests.py`; weights as kg decimals).
          */
@@ -1266,6 +1328,8 @@ export interface components {
         /** PlanOut */
         PlanOut: {
             document: components["schemas"]["PlanDocument-Output"];
+            /** Followed Since */
+            followed_since: string | null;
             /**
              * Id
              * Format: uuid
@@ -1279,6 +1343,8 @@ export interface components {
              * Format: uuid
              */
             revision_id: string;
+            /** Workouts Done */
+            workouts_done: number;
         };
         /** PlanPrediction */
         PlanPrediction: {
@@ -1549,6 +1615,22 @@ export interface components {
             undoes_revision_id: string | null;
         };
         /**
+         * RotatedFrom
+         * @description The latest finished session of the plan, which a rotation goes on from.
+         */
+        RotatedFrom: {
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /**
          * Section
          * @description A named part of a workout ("Warm-up", "Main"). `name` None: one unnamed block, no header.
          */
@@ -1667,6 +1749,21 @@ export interface components {
             /** Sets */
             sets: components["schemas"]["SetRow"][];
         };
+        /** SessionStatus */
+        SessionStatus: {
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "finished" | "abandoned";
+        };
         /** SessionSummary */
         SessionSummary: {
             /** Duration S */
@@ -1719,6 +1816,8 @@ export interface components {
             plan_revision_id?: string | null;
             /** Predicted S */
             predicted_s?: number | null;
+            /** Reopens */
+            reopens?: boolean | null;
             snapshot: components["schemas"]["Workout-Input"];
             /**
              * Started At
@@ -2073,6 +2172,8 @@ export interface components {
             accepted_ids: string[];
             /** Rejected */
             rejected: components["schemas"]["Rejected"][];
+            /** Sessions */
+            sessions: components["schemas"]["SessionStatus"][];
         };
         /**
          * TimeTarget
@@ -2093,11 +2194,14 @@ export interface components {
         Today: {
             /** Active Session Id */
             active_session_id: string | null;
+            /** Done Sessions */
+            done_sessions: string[];
             /** Done This Week */
             done_this_week: number;
             next: components["schemas"]["NextWorkout"] | null;
             /** Plan Id */
             plan_id: string | null;
+            rotated_from: components["schemas"]["RotatedFrom"] | null;
             /** Week */
             week: components["schemas"]["WeekWorkout"][];
             /** Workouts */
@@ -2241,6 +2345,25 @@ export interface components {
             weekday: number | null;
             /** Workout Id */
             workout_id: string;
+        };
+        /** WonPlate */
+        WonPlate: {
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "weight" | "workouts" | "lifted";
+            /** Name */
+            name: string | null;
+            /** Slug */
+            slug: string | null;
+            /** Value */
+            value: string;
+            /**
+             * Won On
+             * Format: date
+             */
+            won_on: string;
         };
         /**
          * Workout
@@ -3166,6 +3289,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    board_api_v1_progress_board_get: {
+        parameters: {
+            query?: {
+                plan_id?: string | null;
+                workout_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
                 };
             };
             /** @description Validation Error */
