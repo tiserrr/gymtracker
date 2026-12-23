@@ -354,12 +354,17 @@ describe("back on Today after the plan was changed elsewhere", () => {
   const without = structuredClone(benchOnly);
   without.session_template.plan_revision_id = NEXT;
 
-  /** Today with both exercises, prepared; `change()` removes the second one on the server. */
+  /**
+   * Today with both exercises, prepared; `change()` removes the second one on the server, and
+   * `prepares(false)` makes preparing fail.
+   */
   async function opened(today = wednesday) {
     let changed = false;
+    let working = true;
     const fetchMock = stubFetch({
       "GET /api/v1/today": () => json(today),
-      "POST /api/v1/workouts/prepare": () => json(changed ? without : both),
+      "POST /api/v1/workouts/prepare": () =>
+        working ? json(changed ? without : both) : json({ error: { code: "x" } }, 500),
       "GET /api/v1/progress/board": noFigures,
       [`GET /api/v1/plans/${PLAN_ID}`]: () =>
         json(changed ? { ...planOut, revision_id: NEXT } : planOut),
@@ -372,7 +377,8 @@ describe("back on Today after the plan was changed elsewhere", () => {
     await vi.waitFor(async () => expect(await allPrepared(null)).toHaveLength(3));
     await waitFor(() => expect(result.queryClient.isFetching()).toBe(0));
     const asked = (path: string) => fetchMock.mock.calls.filter(([url]) => url === path).length;
-    return { ...result, asked, change: () => void (changed = true) };
+    const change = () => void (changed = true);
+    return { ...result, asked, change, prepares: (works: boolean) => void (working = works) };
   }
   // It bubbles, as the browser's does: the query client listens on the window.
   const comeBack = () =>
@@ -396,6 +402,25 @@ describe("back on Today after the plan was changed elsewhere", () => {
     await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
     const started = (await listWorkouts()).map(({ state }) => state.prepared);
     expect(started.map((p) => p.session_template.plan_revision_id)).toEqual([NEXT]);
+  });
+
+  test("copies that could not be prepared are tried again on the next return", async () => {
+    const { asked, change, prepares, queryClient } = await opened();
+    change();
+    prepares(false);
+    const before = asked("/api/v1/workouts/prepare");
+    comeBack();
+    await waitFor(() => expect(asked("/api/v1/workouts/prepare")).toBeGreaterThan(before));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(await cachedPrepared(PLAN_ID, "w-b")).toEqual(both);
+
+    prepares(true);
+    comeBack();
+    await vi.waitFor(async () => {
+      for (const id of ["w-a", "w-b", "w-c"]) {
+        expect(await cachedPrepared(PLAN_ID, id)).toEqual(without);
+      }
+    });
   });
 
   test("the plan is as it was: nothing is prepared again", async () => {

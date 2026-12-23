@@ -97,10 +97,13 @@ export function usePlanMutation(planId: string) {
   const key = useMemo(() => planQuery(planId).queryKey, [planId]);
   const [error, setError] = useState<string | null>(null);
 
-  /** The server's plan with every change still waiting shown on top. */
+  /**
+   * The server's plan with every change still waiting shown on top. Not for a queue forgotten by a
+   * sign-out meanwhile: its answers are of someone else than who is here now.
+   */
   const showWithWaiting = useCallback(
-    (server: PlanOut) => {
-      const queue = queueFor(client, planId);
+    (queue: Queue, server: PlanOut) => {
+      if (queueFor(client, planId) !== queue) return;
       let document = server.document;
       for (const change of queue.waiting) document = workOut(change, document)?.document ?? document;
       client.setQueryData(key, { ...server, document });
@@ -121,7 +124,7 @@ export function usePlanMutation(planId: string) {
           queueFor(client, planId).waiting.length > 0 &&
           event.query.queryHash === hashKey(key)
         ) {
-          showWithWaiting(event.action.data as PlanOut);
+          showWithWaiting(queueFor(client, planId), event.action.data as PlanOut);
         }
       }),
     [client, key, planId, showWithWaiting],
@@ -133,7 +136,7 @@ export function usePlanMutation(planId: string) {
       queue.confirmed = plan;
       queue.saved = true;
       void client.cancelQueries({ queryKey: key, exact: true });
-      showWithWaiting(plan);
+      showWithWaiting(queue, plan);
       void client.invalidateQueries({ queryKey: revisionsQuery(planId).queryKey });
     },
     [client, key, planId, showWithWaiting],
@@ -144,7 +147,7 @@ export function usePlanMutation(planId: string) {
       const leave = () => queue.waiting.splice(queue.waiting.indexOf(change), 1);
       const fail = (message: string) => {
         leave();
-        showWithWaiting(queue.confirmed!);
+        showWithWaiting(queue, queue.confirmed!);
         // The first thing that went wrong is why the ones behind it did.
         setError((now) => now ?? message);
         return null;

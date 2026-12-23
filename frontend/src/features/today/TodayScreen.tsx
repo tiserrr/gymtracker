@@ -420,7 +420,9 @@ function usePrefetchWorkouts(today: Today | undefined) {
     return () => {
       current = false;
     };
-  }, [known]);
+    // With every answer here too: a copy that could not be prepared is tried again. What is
+    // still new is not asked for.
+  }, [known, plan.dataUpdatedAt]);
 }
 
 export function TodayScreen() {
