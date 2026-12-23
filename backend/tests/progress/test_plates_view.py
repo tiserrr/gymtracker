@@ -8,9 +8,10 @@ from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
+from gymtracker.progress.goals import LiftGoal
 from gymtracker.progress.log import TrainingLog
 from gymtracker.progress.periods import Period
-from gymtracker.progress.plates_view import PlatesView, plates_view
+from gymtracker.progress.plates_view import PlatesView, Road, plates_view
 from progress.test_trend import ALL, MON, daily, done, log_of, singles, timed
 
 TODAY = ALL.last  # 23 December 2026
@@ -31,6 +32,11 @@ def with_equipment(log: TrainingLog, slug: str, equipment: str) -> TrainingLog:
 def values(*found: object) -> tuple[object, ...]:
     """For comparing Decimals with plain numbers, which compare equal."""
     return found
+
+
+def goal_of(road: Road | None) -> LiftGoal:
+    assert road is not None and road.goal is not None
+    return road.goal
 
 
 def road_slug(view: PlatesView) -> str | None:
@@ -66,8 +72,8 @@ def test_the_road_runs_from_the_last_plate_to_the_one_after_next() -> None:
     assert (road.slug, road.name) == ("squat", "Squat")
     assert road.last is not None
     assert values(road.last.value, road.last.won_on) == (70, week(1))
-    assert values(road.goal.next, road.goal.now, road.goal.to_go) == (80, 75, 5)
-    assert road.goal.fraction == 0.5  # 75 between 70 and 80
+    assert values(goal_of(road).next, goal_of(road).now, goal_of(road).to_go) == (80, 75, 5)
+    assert goal_of(road).fraction == 0.5  # 75 between 70 and 80
     assert road.far == 90
     # A line of 2 kg a week through the five sessions: 5 kg to go from the best.
     assert road.pace_weeks == 3
@@ -86,7 +92,7 @@ def test_before_the_first_plate_there_is_no_last_one() -> None:
 
     assert view.road is not None
     assert view.road.last is None
-    assert values(view.road.goal.next, view.road.far, view.road.pace_weeks) == (70, 80, None)
+    assert values(goal_of(view.road).next, view.road.far, view.road.pace_weeks) == (70, 80, None)
     assert view.ladder == [70]
 
 
@@ -139,7 +145,7 @@ def test_the_road_takes_nothing_from_another_lift() -> None:
     road = view.road
     assert road is not None and road.last is not None
     # Dumbbells: every 2 kg to 10, then every 5.
-    assert values(road.last.value, road.goal.next, road.far) == (15, 20, 25)
+    assert values(road.last.value, goal_of(road).next, road.far) == (15, 20, 25)
     assert view.ladder == [10, 15, 20]
     assert [point.record for point in view.points] == [False, True, False]
 
@@ -187,7 +193,7 @@ def test_a_chosen_lift_keeps_its_road_in_a_period_without_it() -> None:
     view = plates_view(log, Period(TODAY, TODAY), "squat")
 
     assert view.road is not None and view.road.last is not None
-    assert values(view.road.goal.next, view.road.last.value) == (80, 70)
+    assert values(goal_of(view.road).next, view.road.last.value) == (80, 70)
     assert view.ladder == [70, 80]
     assert view.points == []
 
@@ -307,8 +313,8 @@ def test_pounds() -> None:
     view = plates_view(log, ALL, None)
 
     assert view.road is not None and view.road.last is not None
-    assert values(view.road.last.value, view.road.goal.next, view.road.far) == (140, 160, 180)
-    assert view.road.goal.to_go == 10
+    assert values(view.road.last.value, goal_of(view.road).next, view.road.far) == (140, 160, 180)
+    assert goal_of(view.road).to_go == 10
     assert view.ladder == [140, 160]
     assert [point.kg for point in view.points] == [Decimal("61.235"), Decimal("68.039")]
     # 129.274 kg is 285 lb: 0.1425 tons of 2000 lb, rounded to 0.143.
@@ -328,4 +334,51 @@ def test_a_single_session_of_singles_is_enough_for_a_road() -> None:
     view = plates_view(log, ALL, None)
 
     assert view.road is not None
-    assert values(view.road.goal.next, view.road.goal.fraction, view.road.far) == (110, 0.0, 120)
+    assert values(goal_of(view.road).next, goal_of(view.road).fraction, view.road.far) == (
+        110,
+        0.0,
+        120,
+    )
+
+
+# --- Held lifts (spec §5.3) ---------------------------------------------------------------
+
+
+def held(log: TrainingLog, *slugs: str) -> TrainingLog:
+    return replace(log, held=dict.fromkeys(slugs, "pain"))
+
+
+def test_a_held_lift_keeps_its_road_without_goal_and_pace() -> None:
+    log = weekly("squat", "62.5", "70", "72.5", "75", "70")
+
+    open_view = plates_view(log, ALL, "squat")
+    view = plates_view(held(log, "squat"), ALL, "squat")
+
+    assert view.road is not None and open_view.road is not None
+    assert (view.road.held, view.road.goal, view.road.pace_weeks) == ("pain", None, None)
+    assert values(view.road.next, view.road.now, view.road.far) == (80, 75, 90)
+    assert open_view.road.held is None
+    assert values(open_view.road.next, open_view.road.now) == (80, 75)
+    assert view.road.last == open_view.road.last
+    assert (view.ladder, view.points) == (open_view.ladder, open_view.points)
+
+
+def test_the_road_passes_over_a_held_lift() -> None:
+    log = two_lifts(TODAY, TODAY)
+
+    assert road_slug(plates_view(held(log, "bench"), ALL, None)) == "squat"
+
+
+def test_an_old_lift_is_shown_rather_than_a_recent_held_one() -> None:
+    log = two_lifts(TODAY - timedelta(days=100), TODAY)
+
+    assert road_slug(plates_view(held(log, "bench"), ALL, None)) == "squat"
+
+
+def test_with_every_lift_held_the_road_is_the_closest_of_all() -> None:
+    log = two_lifts(TODAY, TODAY)
+
+    view = plates_view(held(log, "squat", "bench"), ALL, None)
+
+    assert road_slug(view) == "bench"
+    assert view.road is not None and view.road.goal is None

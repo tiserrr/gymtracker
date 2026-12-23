@@ -12,11 +12,11 @@ from gymtracker.errors import ApiError
 from gymtracker.exercises.models import Exercise
 from gymtracker.plans.document import Id
 from gymtracker.progress import plates_view, queries, today_board, trend, wall
+from gymtracker.progress.facts import logged_by_lift
 from gymtracker.progress.log import load_log
 from gymtracker.progress.periods import Period, PeriodKey
 from gymtracker.progress.periods import period as period_of
 from gymtracker.progress.plates_view import PlatesView
-from gymtracker.progress.queries import Overview, TrainedExercise
 from gymtracker.progress.today_board import Board
 from gymtracker.progress.trend import ExerciseProgress, Strength
 from gymtracker.progress.wall import WallView
@@ -32,13 +32,6 @@ async def _known_exercise(db: AsyncSession, slug: str) -> Exercise | None:
     if exercise is None and not await queries.has_own_sets(db, slug):
         raise ApiError("exercise_not_found", 404)
     return exercise
-
-
-@router.get("/exercises")
-async def trained_exercises(db: DbDep) -> list[TrainedExercise]:
-    """Every exercise the user has done (working sets, finished sessions), most recent first,
-    each with its newest point. A deleted custom exercise stays, with `name` None."""
-    return await queries.trained_exercises(db)
 
 
 @router.get("/strength")
@@ -66,9 +59,9 @@ async def wall_view(
 async def plates(
     db: DbDep, at: NowDep, period: PeriodKey = "12w", slug: str | None = None
 ) -> PlatesView:
-    """The road to a lift's next plate (without `slug`: the closest one), every plate won, the
-    plates won each month of the period, and the next workouts and weight-lifted plates. An
-    unknown `slug` is 404 `exercise_not_found`."""
+    """The road to a lift's next plate (without `slug`: the closest one that is not held),
+    every plate won, the plates won each month of the period, and the next workouts and
+    weight-lifted plates. An unknown `slug` is 404 `exercise_not_found`."""
     if slug is not None:
         await _known_exercise(db, slug)
     log = await load_log(db, at)
@@ -91,8 +84,9 @@ async def exercise_progress(
     `invalid_input`. An exercise in the library the user never trained is 200 with no points. A
     slug with no library row (or someone else's custom exercise) is 404 `exercise_not_found`,
     unless the user has logged sets for it (a deleted custom exercise): then the history is
-    served. `records`, the per-point `records` flags, `goal` and `pace_weeks` are all-time; a
-    one-sided exercise is flagged per side.
+    served. `records`, the per-point `records` flags, a session's `record`, `goal` and
+    `pace_weeks` are all-time; a one-sided exercise is flagged per side. `held` is about today:
+    a held lift has no `goal` and no `pace_weeks`.
     """
     if period is not None and (first is not None or last is not None):
         raise ApiError("invalid_input", 422, {"fields": ["query.period"]})
@@ -106,16 +100,11 @@ async def exercise_progress(
         span = Period(None, log.today)
     else:  # a Period without a first day is "all", so give the open end a day of its own
         span = Period(first or date.min, last or date.max)
-    series = await queries.exercise_progress(db, slug, exercise, first, last)
+    sets = [x for session in log.sessions for x in session.sets]
+    series = queries.exercise_series(
+        logged_by_lift(sets).get(slug, []), exercise, log.records, first, last
+    )
     return trend.exercise_page(log, slug, span, series)
-
-
-@router.get("/overview")
-async def overview(
-    db: DbDep, at: NowDep, weeks: Annotated[int, Query(ge=1, le=52)] = 8
-) -> Overview:
-    """Workouts done against planned per week (Monday to Sunday, user's zone), oldest first."""
-    return await queries.overview(db, at, weeks)
 
 
 @router.get("/board")

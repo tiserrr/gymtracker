@@ -496,27 +496,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/progress/exercises": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Trained Exercises
-         * @description Every exercise the user has done (working sets, finished sessions), most recent first,
-         *     each with its newest point. A deleted custom exercise stays, with `name` None.
-         */
-        get: operations["trained_exercises_api_v1_progress_exercises_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/progress/exercises/{slug}": {
         parameters: {
             query?: never;
@@ -533,30 +512,11 @@ export interface paths {
          *     `invalid_input`. An exercise in the library the user never trained is 200 with no points. A
          *     slug with no library row (or someone else's custom exercise) is 404 `exercise_not_found`,
          *     unless the user has logged sets for it (a deleted custom exercise): then the history is
-         *     served. `records`, the per-point `records` flags, `goal` and `pace_weeks` are all-time; a
-         *     one-sided exercise is flagged per side.
+         *     served. `records`, the per-point `records` flags, a session's `record`, `goal` and
+         *     `pace_weeks` are all-time; a one-sided exercise is flagged per side. `held` is about today:
+         *     a held lift has no `goal` and no `pace_weeks`.
          */
         get: operations["exercise_progress_api_v1_progress_exercises__slug__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/progress/overview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Overview
-         * @description Workouts done against planned per week (Monday to Sunday, user's zone), oldest first.
-         */
-        get: operations["overview_api_v1_progress_overview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -574,9 +534,9 @@ export interface paths {
         };
         /**
          * Plates
-         * @description The road to a lift's next plate (without `slug`: the closest one), every plate won, the
-         *     plates won each month of the period, and the next workouts and weight-lifted plates. An
-         *     unknown `slug` is 404 `exercise_not_found`.
+         * @description The road to a lift's next plate (without `slug`: the closest one that is not held),
+         *     every plate won, the plates won each month of the period, and the next workouts and
+         *     weight-lifted plates. An unknown `slug` is 404 `exercise_not_found`.
          */
         get: operations["plates_api_v1_progress_plates_get"];
         put?: never;
@@ -1011,6 +971,8 @@ export interface components {
         /** ExerciseProgress */
         ExerciseProgress: {
             goal: components["schemas"]["LiftGoal"] | null;
+            /** Held */
+            held: ("pain" | "deload") | null;
             /** Measure */
             measure: string;
             /** Pace Weeks */
@@ -1401,13 +1363,6 @@ export interface components {
             /** Workout Id */
             workout_id: string;
         };
-        /** Overview */
-        Overview: {
-            /** Recent Sessions */
-            recent_sessions: components["schemas"]["RecentSession"][];
-            /** Weeks */
-            weeks: components["schemas"]["WeekCount"][];
-        };
         /** PlanChange */
         PlanChange: {
             /**
@@ -1692,23 +1647,6 @@ export interface components {
             /** Until Week */
             until_week: number;
         };
-        /** RecentSession */
-        RecentSession: {
-            /**
-             * Date
-             * Format: date
-             */
-            date: string;
-            /** Duration S */
-            duration_s: number | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Workout Name */
-            workout_name: string;
-        };
         /** Record */
         Record: {
             /**
@@ -1797,10 +1735,16 @@ export interface components {
         Road: {
             /** Far */
             far: string;
-            goal: components["schemas"]["LiftGoal"];
+            goal: components["schemas"]["LiftGoal"] | null;
+            /** Held */
+            held: ("pain" | "deload") | null;
             last: components["schemas"]["WonPlate"] | null;
             /** Name */
             name: string | null;
+            /** Next */
+            next: string;
+            /** Now */
+            now: string;
             /** Pace Weeks */
             pace_weeks: number | null;
             /** Slug */
@@ -1933,6 +1877,8 @@ export interface components {
              * Format: date
              */
             date: string;
+            /** Record */
+            record: boolean;
             /**
              * Session Id
              * Format: uuid
@@ -2299,8 +2245,12 @@ export interface components {
             /** Lifts */
             lifts: components["schemas"]["LiftRow"][];
             line: components["schemas"]["StrengthLine"];
+            /** Since */
+            since: string | null;
             /** Summary Lift */
             summary_lift: string | null;
+            /** Workouts */
+            workouts: number;
         };
         /** StrengthLine */
         StrengthLine: {
@@ -2445,19 +2395,6 @@ export interface components {
             /** Workouts */
             workouts: number;
         };
-        /**
-         * TrainedExercise
-         * @description An exercise the user has done, with its newest point (the Progress screen's list).
-         */
-        TrainedExercise: {
-            latest: components["schemas"]["Point"];
-            /** Measure */
-            measure: string;
-            /** Name */
-            name: string | null;
-            /** Slug */
-            slug: string;
-        };
         /** UndoIn */
         UndoIn: {
             /**
@@ -2565,18 +2502,6 @@ export interface components {
             percent: number;
             /** Reps */
             reps: number;
-        };
-        /** WeekCount */
-        WeekCount: {
-            /** Done */
-            done: number;
-            /** Planned */
-            planned: number;
-            /**
-             * Week Start
-             * Format: date
-             */
-            week_start: string;
         };
         /** WeekPercent */
         WeekPercent: {
@@ -3604,26 +3529,6 @@ export interface operations {
             };
         };
     };
-    trained_exercises_api_v1_progress_exercises_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TrainedExercise"][];
-                };
-            };
-        };
-    };
     exercise_progress_api_v1_progress_exercises__slug__get: {
         parameters: {
             query?: {
@@ -3646,37 +3551,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExerciseProgress"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    overview_api_v1_progress_overview_get: {
-        parameters: {
-            query?: {
-                weeks?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Overview"];
                 };
             };
             /** @description Validation Error */

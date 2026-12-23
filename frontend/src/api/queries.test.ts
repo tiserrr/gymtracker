@@ -73,12 +73,14 @@ function progressWithPain(): ExerciseProgress {
     rep_bests: [],
     goal: null,
     pace_weeks: null,
+    held: null,
     results: [],
     records_count: 0,
     sessions: [
       {
         session_id: "s-1",
         date: "2026-12-07",
+        record: false,
         sets: [
           {
             set_index: 0,

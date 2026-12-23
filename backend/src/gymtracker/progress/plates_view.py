@@ -3,7 +3,7 @@ each month and the other plates coming.
 
 A pure function of the training log, a period and a lift: nothing here reads the database or
 the clock. Plates and goals are in the user's unit, points are kilograms. A held lift keeps its
-road here: holding is about what the app asks for today, not about where the plate is.
+road, without a goal or a pace (spec §5.3).
 """
 
 from collections import Counter
@@ -16,11 +16,12 @@ from pydantic import BaseModel
 from gymtracker.progress.bests import LoggedFact, best_after_sessions
 from gymtracker.progress.facts import logged_by_lift, sessions_of, totals_of
 from gymtracker.progress.goals import LiftGoal
+from gymtracker.progress.held import Held
 from gymtracker.progress.log import TrainingLog
 from gymtracker.progress.periods import Period
 from gymtracker.progress.plates import ladder, lifted, milestone_goal
 from gymtracker.progress.today_board import WonPlate, finished_sessions, plates_won
-from gymtracker.progress.trend import goal_and_pace, heaviest_per_session, lift_goal
+from gymtracker.progress.trend import goal_and_pace, heaviest_per_session, next_plate_of
 
 RECENT = timedelta(days=56)  # "trained in the last 8 weeks"
 
@@ -29,7 +30,10 @@ class Road(BaseModel):
     slug: str
     name: str | None  # None when the library row is gone
     last: WonPlate | None  # the highest plate won
-    goal: LiftGoal
+    held: Held | None
+    goal: LiftGoal | None  # None for a held lift
+    next: Decimal  # the next plate and the lift's best, also when held
+    now: Decimal
     far: Decimal  # the plate after the next one
     pace_weeks: int | None
 
@@ -60,14 +64,15 @@ def _sets(log: TrainingLog) -> list[LoggedFact]:
 
 def _closest_lift(log: TrainingLog) -> str | None:
     """The lift closest to its plate among those trained lately, else among all; the one
-    logged first wins a tie, as on Today."""
-    goals = []  # (trained lately, goal), in the order the lifts were first logged
+    logged first wins a tie, as on Today. Held lifts are passed over unless all are held."""
+    plates = []  # (trained lately, next plate), in the order the lifts were first logged
     for slug, history in logged_by_lift(_sets(log)).items():
-        if goal := lift_goal(log, slug, history):
-            goals.append((log.today - history[-1].day <= RECENT, goal))
-    lately = [goal for recent, goal in goals if recent]
+        if plate := next_plate_of(log, slug):
+            plates.append((log.today - history[-1].day <= RECENT, plate))
+    plates = [found for found in plates if found[1].slug not in log.held] or plates
+    lately = [plate for recent, plate in plates if recent]
     closest = max(
-        lately or [goal for _, goal in goals], key=lambda goal: goal.fraction, default=None
+        lately or [plate for _, plate in plates], key=lambda plate: plate.fraction, default=None
     )
     return closest.slug if closest else None
 
@@ -76,9 +81,10 @@ def _road(
     log: TrainingLog, slug: str, won: Sequence[WonPlate]
 ) -> tuple[Road | None, list[Decimal]]:
     """The road of one lift and its ladder; `won` holds every plate won."""
-    goal, pace_weeks = goal_and_pace(log, slug)
-    if goal is None:
+    plate = next_plate_of(log, slug)
+    if plate is None:
         return None, []
+    goal, pace_weeks = goal_and_pace(log, slug, plate)
     own = sorted((p for p in won if p.slug == slug), key=lambda p: p.value)
     next_plate = ladder(log.lifts[slug].equipment, log.units)
     assert next_plate is not None  # a lift with a goal has plates
@@ -86,12 +92,15 @@ def _road(
         slug=slug,
         name=log.lifts[slug].name,
         last=own[-1] if own else None,
+        held=log.held.get(slug),
         goal=goal,
-        far=next_plate(goal.next),
+        next=plate.next,
+        now=plate.now,
+        far=next_plate(plate.next),
         pace_weeks=pace_weeks,
     )
     # Every plate between the start and the next one has been won.
-    return road, [*(p.value for p in own), goal.next]
+    return road, [*(p.value for p in own), plate.next]
 
 
 def _points(log: TrainingLog, p: Period, slug: str) -> list[HeaviestPoint]:

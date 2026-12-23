@@ -29,6 +29,7 @@ from gymtracker.progress.facts import (
     totals_of,
 )
 from gymtracker.progress.goals import LiftGoal
+from gymtracker.progress.held import Held
 from gymtracker.progress.log import LoggedSession, TrainingLog
 from gymtracker.progress.periods import Period, monday
 from gymtracker.progress.plates import in_units, weight_goal
@@ -93,6 +94,8 @@ class Strength(BaseModel):
     first_latest: list[FirstLatest]
     lifts: list[LiftRow]
     summary_lift: str | None  # the lift of the sections under the overall line
+    workouts: int  # finished workouts with a working set, over the whole history
+    since: date | None  # the first day of the period that a main lift (else any) was trained
 
 
 class RepBest(BaseModel):
@@ -107,6 +110,7 @@ class Pace(BaseModel):
 
 class ExerciseProgress(ExerciseSeries):
     rep_bests: list[RepBest]
+    held: Held | None  # why the weight is not to go up; then no goal and no pace
     goal: LiftGoal | None  # the next plate, from the whole history
     pace_weeks: int | None
     results: list[Result]  # one for each of `sessions`
@@ -319,6 +323,16 @@ def lift_rows(log: TrainingLog, p: Period) -> list[LiftRow]:
     ]
 
 
+def _since(log: TrainingLog, p: Period, main: Sequence[str]) -> date | None:
+    days = (
+        session.day
+        for session in log.within(p)
+        for logged in session.sets
+        if not main or logged.fact.slug in main
+    )
+    return next(days, None)
+
+
 def strength_view(log: TrainingLog, p: Period) -> Strength:
     line = strength(log, p)
     return Strength(
@@ -327,6 +341,8 @@ def strength_view(log: TrainingLog, p: Period) -> Strength:
         first_latest=first_latest(log, p),
         lifts=lift_rows(log, p),
         summary_lift=line.lifts[0] if line.lifts else None,
+        workouts=sum(1 for session in log.sessions if session.sets),
+        since=_since(log, p, line.lifts),
     )
 
 
@@ -374,26 +390,29 @@ def pace(points: Sequence[tuple[date, Decimal]], goal: Decimal) -> Pace | None:
     return Pace(weeks=weeks) if weeks <= PACE_WEEKS else None
 
 
-def lift_goal(log: TrainingLog, slug: str, history: Sequence[LoggedFact]) -> LiftGoal | None:
-    """The next plate, as Today works it out, from the lift's whole `history`; None for a lift
-    without plates or without a start."""
+def next_plate_of(log: TrainingLog, slug: str) -> LiftGoal | None:
+    """The lift's next plate, held or not, as Today works it out from the whole history. None
+    for a lift never done, without plates or without a start."""
+    history = [x.fact for session in log.sessions for x in session.sets if x.fact.slug == slug]
+    if not history:
+        return None
     lift = log.lifts[slug]
-    goal = weight_goal(marks([x.fact for x in history]), lift.equipment, log.units)
+    goal = weight_goal(marks(history), lift.equipment, log.units)
     return LiftGoal.of(goal, slug, lift.name) if goal else None
 
 
-def goal_and_pace(log: TrainingLog, slug: str) -> tuple[LiftGoal | None, int | None]:
-    """The lift's next plate and the weeks to it at the recent pace, both from the whole
-    history. No goal for a lift never done."""
-    history = [x for session in log.sessions for x in session.sets if x.fact.slug == slug]
-    goal = lift_goal(log, slug, history) if history else None
-    if goal is None:
+def goal_and_pace(
+    log: TrainingLog, slug: str, plate: LiftGoal | None
+) -> tuple[LiftGoal | None, int | None]:
+    """What the app sets the person to reach: the lift's next `plate` and the weeks to it at the
+    recent pace, from the whole history. Neither for a held lift."""
+    if plate is None or slug in log.held:
         return None, None
     points = [
         (day, in_units(kg, log.units)) for day, kg in heaviest_per_session(log.sessions, slug)
     ]
-    found = pace(points, goal.next)
-    return goal, found.weeks if found else None
+    found = pace(points, plate.next)
+    return plate, found.weeks if found else None
 
 
 def exercise_page(
@@ -401,10 +420,11 @@ def exercise_page(
 ) -> ExerciseProgress:
     """`series` and the figures worked out from the log. Rep bests, results and the records
     counted follow the period; the goal and the pace always use the whole history."""
-    goal, pace_weeks = goal_and_pace(log, slug)
+    goal, pace_weeks = goal_and_pace(log, slug, next_plate_of(log, slug))
     return ExerciseProgress(
         **dict(series),
         rep_bests=rep_bests(log, slug, p),
+        held=log.held.get(slug),
         goal=goal,
         pace_weeks=pace_weeks,
         results=_results(_by_lift(log.sessions).get(slug, []), {x.id for x in log.within(p)}),

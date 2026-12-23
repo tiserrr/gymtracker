@@ -307,6 +307,11 @@ def last_sets_of(lift: Sequence[LoggedFact]) -> list[LoggedFact]:
     return sorted(sessions[-1], key=lambda logged: (logged.set_index, logged.started_at))
 
 
+def highest_pain(pains: Iterable[int | None]) -> int | None:
+    """The worst pain reported; None if none was."""
+    return max((pain for pain in pains if pain is not None), default=None)
+
+
 def last_set_out(logged: LoggedFact) -> LastSetOut:
     fact = logged.fact
     return LastSetOut(

@@ -17,6 +17,7 @@ from workouts_support import (
     PLANK,
     ROW,
     SQUAT,
+    activate,
     counted_queries,
     create_plan,
     plan_document,
@@ -284,7 +285,35 @@ async def test_another_users_sets_never_appear(signed_in_client: SignedInClient)
     assert set(log.lifts) == {SQUAT}
 
 
-async def test_at_most_six_queries_however_many_lifts(
+async def test_held_lifts_come_from_the_active_plan(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("ada@example.org")
+    await http.post("/api/v1/me/consent/health")
+    plan = await create_plan(http, plan_document())
+    await train(http, plan, MONDAY, [{"pain": 6}])
+    assert (await read(http)).held == {}  # no plan is followed yet
+
+    await activate(http, plan["id"])
+
+    assert (await read(http)).held == {SQUAT: "pain"}
+
+
+async def test_the_lighter_week_is_the_users_own_day(signed_in_client: SignedInClient) -> None:
+    """Sunday 6 December, 23:00 UTC, is Monday in Helsinki: already week 2."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(
+        http, plan_document(started_on="2026-11-30", deload={"every_weeks": 2})
+    )
+    await activate(http, plan["id"])
+    await train(http, plan, MONDAY - timedelta(days=7), [{}])
+    sunday_night = datetime(2026, 12, 6, 23, 0, tzinfo=UTC)
+    assert (await read(http, sunday_night)).held == {}
+
+    await change_settings(http, timezone="Europe/Helsinki")
+
+    assert (await read(http, sunday_night)).held == {SQUAT: "deload"}
+
+
+async def test_at_most_eight_queries_however_many_lifts(
     signed_in_client: SignedInClient, sample_dataset: list[dict[str, Any]]
 ) -> None:
     slugs = [record["id"].lower() for record in sample_dataset][:40]
@@ -293,6 +322,7 @@ async def test_at_most_six_queries_however_many_lifts(
     for email, lifts in [("few@example.org", 3), ("many@example.org", 40)]:
         http = await signed_in_client(email)
         plan = await create_plan(http, plan_document())
+        await activate(http, plan["id"])
         await train(http, plan, MONDAY, [{"slug": slug} for slug in slugs[:lifts]])
         user_id = await user_of(http)
 
@@ -304,4 +334,4 @@ async def test_at_most_six_queries_however_many_lifts(
         assert all(lift.name for lift in log.lifts.values())
         counts.append(len(statements))
 
-    assert counts[0] == counts[1] <= 6
+    assert counts[0] == counts[1] <= 8

@@ -21,6 +21,7 @@ from workouts_support import (
     MONDAY,
     ROW,
     SQUAT,
+    activate,
     counted_queries,
     create_plan,
     plan_document,
@@ -273,6 +274,22 @@ async def test_held_for_pain_gives_no_goal(signed_in_client: SignedInClient) -> 
     board = await _board(http, plan)
 
     assert board["goal"]["family"] == "workouts"
+    assert board["nearly"] == []
+
+
+async def test_a_painful_lift_of_another_day_is_not_nearly_yours(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    await http.post("/api/v1/me/consent/health")
+    plan = await create_plan(http, plan_document())
+    await activate(http, plan["id"])
+    await _log(http, plan, 0, [("60", 8)])
+    await _log(http, plan, 2, [("75", 8)], pain=6)
+
+    # Day C is the row alone.
+    board = await _board(http, plan, "day-c")
+
     assert board["nearly"] == []
 
 

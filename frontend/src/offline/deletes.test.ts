@@ -7,7 +7,6 @@ import {
   boardQuery,
   deleteAccount,
   deleteSession,
-  overviewQuery,
   signOut,
   todayQuery,
   UnsyncedWork,
@@ -143,10 +142,6 @@ function fakeServer() {
     if (path === "/api/v1/workouts/prepare") return json(prepare());
     if (path === "/api/v1/today") return json(today());
     if (path === "/api/v1/progress/board") return json(board());
-    if (path === "/api/v1/progress/overview") {
-      const recent_sessions = [...server.sessions.values()].map((row) => ({ id: row.id }));
-      return json({ weeks: [], recent_sessions });
-    }
     if (path.startsWith("/api/v1/sessions/")) {
       const row = server.sessions.get(id);
       return row ? json({ ...row, sets: [] }) : refused(404);
@@ -592,20 +587,11 @@ describe("without signal", () => {
 
     const shown = await getQueryClient().fetchQuery(todayQuery);
     expect(shown).toMatchObject({ done_sessions: [], done_this_week: 0, active_session_id: null });
-    expect((await getQueryClient().fetchQuery(overviewQuery())).recent_sessions).toEqual([]);
     await expect(loadWorkout(OTHER)).rejects.toThrow();
     await saveFetched(clearings(), begun(OTHER)); // read from the server just before the tap
     expect(await loadSession(OTHER)).toBeNull();
     expect(await findResumable()).toBeNull();
     expect((await counts()).pending).toBe(2); // both deletes still wait
-  });
-
-  test("the list of workouts in Progress leaves it out at once", async () => {
-    await sent();
-    await getQueryClient().fetchQuery(overviewQuery());
-    server.offline = true;
-    await deleteSession(ID);
-    expect(getQueryClient().getQueryData(overviewQuery().queryKey)!.recent_sessions).toEqual([]);
   });
 });
 

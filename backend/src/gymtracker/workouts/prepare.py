@@ -43,6 +43,7 @@ from gymtracker.progress.facts import (
     MarksOut,
     Stack,
     Totals,
+    highest_pain,
     last_set_out,
     last_sets_of,
     load_facts,
@@ -353,13 +354,12 @@ async def prepare_workout(
         body_region = exercise[0].body_region if exercise else ""
         step = increment_for(equipment, increments)
         last = _last_session(history.get(p.slug, []))
-        pains = [s.pain for s in last.sets if s.pain is not None] if last else []
         suggestion = _rounded(
             suggest(
                 p.rule,
                 p.sets,
                 for_progression(last) if last else None,
-                last_max_pain=max(pains, default=None),
+                last_max_pain=highest_pain(s.pain for s in last.sets) if last else None,
                 step=default_increment(body_region, equipment),
                 deload_week=deload_week,
                 set_factor=set_factor,

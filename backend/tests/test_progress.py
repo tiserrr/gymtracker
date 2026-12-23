@@ -1,4 +1,4 @@
-"""Progress: the per-exercise series with records, and the weekly overview (spec §9.7)."""
+"""Progress: the per-exercise series with records, Strength, Wall and Plates (spec §6, §9.7)."""
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -352,205 +352,6 @@ async def test_history_stays_after_a_custom_exercise_is_deleted(
     assert (await bob.get(progress_url(slug))).status_code == 404
 
 
-# --- Trained exercises (the Progress screen's list) ----------------------------------------
-
-TRAINED_URL = "/api/v1/progress/exercises"
-
-
-async def test_trained_exercises_newest_first_with_latest_point(
-    signed_in_client: SignedInClient,
-) -> None:
-    http = await signed_in_client("ada@example.org")
-    plan = await create_plan(http, plan_document())
-    await train(http, plan, MONDAY, SQUAT, [{"kg": "60", "reps": 8}])
-    await train(http, plan, MONDAY + timedelta(days=2), SQUAT, [{"kg": "62.5", "reps": 8}])
-    await train(http, plan, MONDAY + timedelta(days=1), PUSHUPS, [{"kg": "0", "reps": 15}])
-    # Unfinished sessions and other exercises never trained are not listed.
-    await train(
-        http,
-        plan,
-        MONDAY,
-        SIDE_PLANK,
-        [{"kg": None, "reps": None, "duration_s": 40}],
-        status="active",
-    )
-
-    response = await http.get(TRAINED_URL)
-
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert [e["slug"] for e in body] == [SQUAT, PUSHUPS]
-    squat, pushups = body
-    assert squat["name"] == "Barbell Squat"
-    assert squat["measure"] == "weight_reps"
-    assert Decimal(squat["latest"]["heaviest_kg"]) == Decimal("62.5")
-    assert pushups["measure"] == "reps"
-    assert pushups["latest"]["heaviest_kg"] is None  # bodyweight: no kilograms
-    assert pushups["latest"]["best_reps"] == 15
-
-
-async def test_trained_exercises_keep_a_deleted_custom_exercise(
-    signed_in_client: SignedInClient,
-) -> None:
-    ada = await signed_in_client("ada@example.org")
-    bob = await signed_in_client("bob@example.org")
-    plan = await create_plan(ada, plan_document())
-    slug = (await ada.post("/api/v1/exercises", json=CUSTOM)).json()["slug"]
-    await train(ada, plan, MONDAY, slug, [{"kg": "40", "reps": 10}])
-    assert (await ada.delete(f"/api/v1/exercises/{slug}")).status_code == 204
-
-    [entry] = (await ada.get(TRAINED_URL)).json()
-
-    assert entry["slug"] == slug
-    assert entry["name"] is None  # the library row is gone; the history stays
-    assert (await bob.get(TRAINED_URL)).json() == []  # never someone else's
-
-
-# --- Overview -----------------------------------------------------------------------------
-
-
-async def overview(http: httpx2.AsyncClient, **params: Any) -> dict[str, Any]:
-    response = await http.get("/api/v1/progress/overview", params=params)
-    assert response.status_code == 200, response.text
-    body: dict[str, Any] = response.json()
-    return body
-
-
-async def test_overview_done_vs_planned(signed_in_client: SignedInClient, clock: FakeClock) -> None:
-    http = await signed_in_client("ada@example.org")
-    plan = await create_plan(http, plan_document())  # Monday, Wednesday, Friday
-    await activate(http, plan["id"])
-    clock.current = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)  # Thursday
-    last_week = MONDAY - timedelta(days=6)
-    first = await log_session(http, plan, last_week, [("60", 8)])
-    second = await log_session(http, plan, MONDAY, [("60", 8)])
-    third = await log_session(http, plan, MONDAY + timedelta(days=2), [("60", 8)])
-    await log_session(http, plan, MONDAY + timedelta(days=1), [("60", 8)], status="active")
-
-    body = await overview(http, weeks=3)
-
-    assert body["weeks"] == [
-        # Nothing for 2026-11-23: the weeks start with the first finished workout's week.
-        {"week_start": "2026-11-30", "done": 1, "planned": 3},
-        {"week_start": "2026-12-07", "done": 2, "planned": 3},
-    ]
-    assert [s["id"] for s in body["recent_sessions"]] == [third, second, first]  # newest first
-    newest = body["recent_sessions"][0]
-    assert newest["date"] == "2026-12-09"
-    assert newest["workout_name"] == "Day A"
-    assert newest["duration_s"] == 3600
-
-
-async def test_overview_without_active_plan_plans_nothing(
-    signed_in_client: SignedInClient, clock: FakeClock
-) -> None:
-    http = await signed_in_client("ada@example.org")
-    body = await overview(http, weeks=2)
-
-    assert [w["planned"] for w in body["weeks"]] == [0]
-    assert body["recent_sessions"] == []
-
-
-async def test_overview_shows_no_weeks_before_the_first_workout(
-    signed_in_client: SignedInClient, clock: FakeClock
-) -> None:
-    http = await signed_in_client("ada@example.org")
-    plan = await create_plan(http, plan_document())
-    clock.current = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
-
-    async def week_starts() -> list[str]:
-        return [w["week_start"] for w in (await overview(http, weeks=3))["weeks"]]
-
-    assert await week_starts() == ["2026-12-07"]  # a new account: only this week
-    # A week without a workout after the first one still counts.
-    test_workout = await log_session(http, plan, MONDAY - timedelta(weeks=2), [("60", 8)])
-    assert await week_starts() == ["2026-11-23", "2026-11-30", "2026-12-07"]
-    # An older first workout does not widen the window that was asked for.
-    await log_session(http, plan, MONDAY - timedelta(weeks=6), [("60", 8)])
-    assert await week_starts() == ["2026-11-23", "2026-11-30", "2026-12-07"]
-
-    assert (await http.delete(f"/api/v1/sessions/{test_workout}")).status_code == 204
-    body = await overview(http, weeks=3)
-    assert [w["done"] for w in body["weeks"]] == [0, 0, 0]
-
-
-async def test_deleted_workout_leaves_progress(
-    signed_in_client: SignedInClient, clock: FakeClock
-) -> None:
-    http = await signed_in_client("ada@example.org")
-    plan = await create_plan(http, plan_document())
-    clock.current = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
-    session = await log_session(http, plan, MONDAY, [("60", 8)])
-    assert len((await progress(http, SQUAT))["points"]) == 1
-
-    assert (await http.delete(f"/api/v1/sessions/{session}")).status_code == 204
-
-    assert (await progress(http, SQUAT))["points"] == []
-    assert (await http.get(TRAINED_URL)).json() == []
-    body = await overview(http, weeks=2)
-    assert [w["done"] for w in body["weeks"]] == [0]
-    assert body["recent_sessions"] == []
-
-
-async def test_overview_rotation_plans_every_workout(
-    signed_in_client: SignedInClient,
-) -> None:
-    http = await signed_in_client("ada@example.org")
-    document = plan_document(schedule="rotation")
-    for workout in document["workouts"]:
-        workout["weekday"] = None
-    plan = await create_plan(http, document)
-    await activate(http, plan["id"])
-
-    body = await overview(http, weeks=1)
-
-    assert body["weeks"][0]["planned"] == 3
-
-
-async def test_overview_weeks_follow_the_user_timezone(
-    signed_in_client: SignedInClient, clock: FakeClock
-) -> None:
-    http = await signed_in_client("ada@example.org")
-    plan = await create_plan(http, plan_document())
-    clock.current = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
-    # Sunday 23:30 UTC is already Monday 01:30 in Helsinki: next week's first workout.
-    await log_session(http, plan, datetime(2026, 12, 6, 23, 30, tzinfo=UTC), [("60", 8)])
-
-    utc_weeks = (await overview(http, weeks=2))["weeks"]
-    current = (await http.get("/api/v1/me/settings")).json()
-    await http.put("/api/v1/me/settings", json={**current, "timezone": "Europe/Helsinki"})
-    helsinki = await overview(http, weeks=2)
-
-    assert [w["done"] for w in utc_weeks] == [1, 0]
-    assert [(w["week_start"], w["done"]) for w in helsinki["weeks"]] == [("2026-12-07", 1)]
-    assert helsinki["recent_sessions"][0]["date"] == "2026-12-07"
-
-
-async def test_overview_rejects_silly_week_counts(signed_in_client: SignedInClient) -> None:
-    http = await signed_in_client("ada@example.org")
-
-    assert (await http.get("/api/v1/progress/overview", params={"weeks": 0})).status_code == 422
-    assert (await http.get("/api/v1/progress/overview", params={"weeks": 53})).status_code == 422
-
-
-async def test_other_users_sessions_never_counted(
-    signed_in_client: SignedInClient, clock: FakeClock
-) -> None:
-    ada = await signed_in_client("ada@example.org")
-    bob = await signed_in_client("bob@example.org")
-    plan = await create_plan(bob, plan_document())
-    await activate(bob, plan["id"])
-    await log_session(bob, plan, MONDAY, [("100", 5)])
-
-    ada_exercise = await progress(ada, SQUAT)
-    ada_overview = await overview(ada, weeks=2)
-
-    assert ada_exercise["points"] == []
-    assert ada_exercise["records"]["heaviest"] is None
-    assert [(w["done"], w["planned"]) for w in ada_overview["weeks"]] == [(0, 0)]
-    assert ada_overview["recent_sessions"] == []
-
-
 # --- Strength and what it adds to an exercise ---------------------------------------------
 
 STRENGTH_URL = "/api/v1/progress/strength"
@@ -560,6 +361,7 @@ NEW_NOTHING: dict[str, Any] = {
     "pace_weeks": None,
     "results": [],
     "records_count": 0,
+    "held": None,
 }
 
 
@@ -596,6 +398,8 @@ async def test_strength_covers_the_asked_period(
     assert (squat["slug"], squat["name"], squat["sessions"]) == (SQUAT, "Barbell Squat", sessions)
     assert body["summary_lift"] == SQUAT
     assert body["line"]["lifts"] == [SQUAT]
+    assert body["workouts"] == 60  # the whole history, whatever the period
+    assert body["since"] == (MONDAY - timedelta(weeks=sessions - 1)).date().isoformat()
     assert [row["slug"] for row in body["lifts"]] == [SQUAT]
 
 
@@ -622,6 +426,8 @@ async def test_strength_of_an_empty_account(signed_in_client: SignedInClient) ->
         "first_latest": [],
         "lifts": [],
         "summary_lift": None,
+        "workouts": 0,
+        "since": None,
     }
 
 
@@ -672,9 +478,21 @@ async def test_the_new_fields_follow_the_days_asked_but_goal_and_pace_do_not(
     assert [s["date"] for s in body["sessions"]] == days
     assert body["results"] == ["better" if day != "2026-11-02" else "first" for day in days]
     assert body["records_count"] == len([day for day in days if day != "2026-11-02"])
+    assert [s["record"] for s in body["sessions"]] == [day != "2026-11-02" for day in days]
     assert [r["day"] for r in body["rep_bests"]] == [days[-1]]
     assert Decimal(body["goal"]["next"]) == 80
     assert body["pace_weeks"] == 1
+
+
+async def test_a_session_says_whether_it_set_a_record(
+    signed_in_client: SignedInClient, thursday: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    await weekly_squats(http, "70", "72.5", "70")
+
+    body = await progress(http, SQUAT)
+
+    assert [s["record"] for s in body["sessions"]] == [False, True, False]
 
 
 async def test_a_period_cuts_the_points_and_all_cuts_nothing(
@@ -753,6 +571,33 @@ async def test_goal_and_pace_are_in_pounds_for_a_pound_user(
     assert Decimal(body["goal"]["to_go"]) == 10
     # 10 lb at 5 lb a week. In kg it would be 1.96 kg to the 70 at 2.27 kg a week: one week.
     assert body["pace_weeks"] == 2
+
+
+async def test_deleted_workout_leaves_progress(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    session = await log_session(http, plan, MONDAY, [("60", 8)])
+    assert len((await progress(http, SQUAT))["points"]) == 1
+
+    assert (await http.delete(f"/api/v1/sessions/{session}")).status_code == 204
+
+    assert (await progress(http, SQUAT))["points"] == []
+    body = (await http.get(STRENGTH_URL)).json()
+    assert (body["workouts"], body["since"], body["lifts"]) == (0, None, [])
+
+
+async def test_other_users_sessions_never_counted(signed_in_client: SignedInClient) -> None:
+    ada = await signed_in_client("ada@example.org")
+    bob = await signed_in_client("bob@example.org")
+    plan = await create_plan(bob, plan_document())
+    await log_session(bob, plan, MONDAY, [("100", 5)])
+
+    exercise = await progress(ada, SQUAT)
+    body = (await ada.get(STRENGTH_URL)).json()
+
+    assert exercise["points"] == []
+    assert exercise["records"]["heaviest"] is None
+    assert (body["workouts"], body["since"], body["lifts"]) == (0, None, [])
 
 
 # --- Wall ---------------------------------------------------------------------------------
@@ -938,7 +783,6 @@ async def test_plates_knows_which_lifts_exist(signed_in_client: SignedInClient) 
 async def test_the_road_has_the_goal_of_today_and_of_the_exercise_page(
     signed_in_client: SignedInClient, thursday: None
 ) -> None:
-    """Also for a lift held for pain: Today leaves it out, Progress keeps it."""
     http = await signed_in_client("ada@example.org")
     await weekly_squats(http, "70", "72.5", "75", "77.5")
 
@@ -949,16 +793,8 @@ async def test_the_road_has_the_goal_of_today_and_of_the_exercise_page(
     assert [road["goal"]] == board["nearly"]  # no workout chosen: the squat is nearly yours
     assert road["goal"] == page["goal"]
     assert road["pace_weeks"] == page["pace_weeks"] == 1
-
-    await http.post("/api/v1/me/consent/health")
-    plan = await create_plan(http, plan_document(name="Second plan"))
-    await train(http, plan, MONDAY + timedelta(days=1), SQUAT, [{"kg": "77.5", "pain": 6}])
-    # Today holds the weights of the workout it shows.
-    chosen = {"plan_id": plan["id"], "workout_id": "day-a"}
-    held = (await http.get("/api/v1/progress/board", params=chosen)).json()
-
-    assert (held["goal"]["slug"], held["nearly"]) == (None, [])
-    assert (await plates(http))["road"]["goal"] == road["goal"]
+    assert road["held"] is page["held"] is None
+    assert (Decimal(road["next"]), Decimal(road["now"])) == (Decimal(80), Decimal("77.5"))
 
 
 async def test_plates_are_in_pounds_for_a_pound_user(
@@ -996,3 +832,110 @@ async def test_plates_keeps_a_deleted_custom_exercise(
 
     assert (road["slug"], road["name"]) == (slug, None)
     assert Decimal(road["goal"]["next"]) == 50
+
+
+# --- Held lifts (spec §5.3) ---------------------------------------------------------------
+
+
+async def followed_plan(
+    http: httpx2.AsyncClient, *, active: bool = True, **overrides: Any
+) -> dict[str, Any]:
+    """A plan with the squat on days A and B and the row on days A and C."""
+    await http.post("/api/v1/me/consent/health")
+    plan = await create_plan(http, plan_document(**overrides))
+    if active:
+        await activate(http, plan["id"])
+    return plan
+
+
+async def squat_and_row(
+    http: httpx2.AsyncClient, plan: dict[str, Any], *, pain: int | None = None
+) -> None:
+    """The squat is half way to its plate, the row at its start; `pain` in the last squat."""
+    await train(http, plan, MONDAY, SQUAT, [{"kg": "70"}])
+    await train(http, plan, MONDAY + timedelta(days=1), ROW, [{"kg": "20"}])
+    await train(http, plan, MONDAY + timedelta(days=2), SQUAT, [{"kg": "75", "pain": pain}])
+
+
+async def board_of_day_c(http: httpx2.AsyncClient, plan: dict[str, Any]) -> dict[str, Any]:
+    """Day C has the row only, so the squat is a lift of another day."""
+    params = {"plan_id": plan["id"], "workout_id": "day-c"}
+    response = await http.get("/api/v1/progress/board", params=params)
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+async def held_everywhere(http: httpx2.AsyncClient, plan: dict[str, Any]) -> tuple[Any, ...]:
+    """What the three routes say about the squat: held on the page and on the road, and
+    whether Today still shows it as nearly yours."""
+    page = await progress(http, SQUAT)
+    road = (await plates(http, slug=SQUAT))["road"]
+    nearly = [lift["slug"] for lift in (await board_of_day_c(http, plan))["nearly"]]
+    return page["held"], road["held"], SQUAT in nearly
+
+
+async def test_a_painful_lift_of_another_day_is_held_everywhere(
+    signed_in_client: SignedInClient, thursday: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await followed_plan(http)
+    await squat_and_row(http, plan, pain=6)
+
+    page = await progress(http, SQUAT)
+    road = (await plates(http, slug=SQUAT))["road"]
+    closest = (await plates(http))["road"]
+
+    assert await held_everywhere(http, plan) == ("pain", "pain", False)
+    assert (page["goal"], page["pace_weeks"]) == (None, None)
+    assert (road["goal"], road["pace_weeks"]) == (None, None)
+    assert [Decimal(road[key]) for key in ("next", "now", "far")] == [80, 75, 90]
+    assert road["last"] is None  # 70 is where it started
+    assert closest["slug"] == ROW  # the squat is closer to its plate, but held
+
+
+async def test_a_plan_that_is_not_followed_holds_nothing(
+    signed_in_client: SignedInClient, thursday: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await followed_plan(http, active=False)
+    await squat_and_row(http, plan, pain=6)
+
+    assert (await progress(http, SQUAT))["held"] is None
+    road = (await plates(http))["road"]
+    assert (road["slug"], road["held"]) == (SQUAT, None)
+    assert Decimal(road["goal"]["next"]) == 80
+
+
+async def test_a_lighter_week_holds_on_the_page_and_the_road(
+    signed_in_client: SignedInClient, thursday: None
+) -> None:
+    """10 December is in the second week from 30 November."""
+    http = await signed_in_client("ada@example.org")
+    plan = await followed_plan(http, started_on="2026-11-30", deload={"every_weeks": 2})
+    await squat_and_row(http, plan)
+
+    page = await progress(http, SQUAT)
+    road = (await plates(http))["road"]
+
+    assert await held_everywhere(http, plan) == ("deload", "deload", False)
+    assert (page["goal"], road["goal"]) == (None, None)
+    assert road["slug"] == SQUAT  # every lift is held: the closest of all
+
+
+async def test_another_users_plan_and_pain_hold_nothing(
+    signed_in_client: SignedInClient, thursday: None
+) -> None:
+    ada = await signed_in_client("ada@example.org")
+    bob = await signed_in_client("bob@example.org")
+    theirs = await followed_plan(bob, started_on="2026-11-30", deload={"every_weeks": 2})
+    await squat_and_row(bob, theirs, pain=9)
+
+    # Ada follows no plan: Bob's lighter week is not hers.
+    plan = await create_plan(ada, plan_document())
+    await squat_and_row(ada, plan)
+    assert await held_everywhere(ada, plan) == (None, None, True)
+
+    # Ada follows her own plan: Bob's pain is not hers.
+    await activate(ada, plan["id"])
+    assert await held_everywhere(ada, plan) == (None, None, True)

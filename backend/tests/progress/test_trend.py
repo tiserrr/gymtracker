@@ -5,6 +5,7 @@ sums readable. Every name and number is invented.
 """
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from itertools import count
@@ -21,10 +22,12 @@ from gymtracker.progress.trend import (
     best_set,
     compare,
     first_latest,
+    goal_and_pace,
     heaviest_per_session,
     lift_rows,
     main_lifts,
     most_improved,
+    next_plate_of,
     pace,
     rep_bests,
     strength,
@@ -119,6 +122,7 @@ def log_of(*sessions: tuple[date, Sequence[SetFact]]) -> TrainingLog:
         records=records_of(facts),
         units="kg",
         today=ALL.last,
+        held={},
     )
 
 
@@ -543,3 +547,50 @@ def test_an_empty_log_gives_empty_views() -> None:
     assert (view.improved, view.first_latest, view.lifts, view.summary_lift) == ([], [], [], None)
     assert (view.line.percent, view.line.points, view.line.sessions_missing) == (None, [], 6)
     assert rep_bests(log_of(), "squat", ALL) == []
+
+
+# --- What the Strength screen says under its headline -------------------------------------
+
+
+def test_workouts_are_those_with_a_working_set_of_the_whole_history() -> None:
+    log = daily([done("squat", "60")], [], [done("squat", "60")])
+
+    view = strength_view(log, Period(MON + timedelta(days=2), ALL.last))
+
+    assert view.workouts == 2
+
+
+def test_since_is_the_first_day_of_a_main_lift_in_the_period() -> None:
+    """Push-ups have no weight, so they are not a main lift."""
+    log = daily([done("squat", "60")], [done("pushups", None, 10)], [done("squat", "60")])
+
+    view = strength_view(log, Period(MON + timedelta(days=1), ALL.last))
+
+    assert view.since == MON + timedelta(days=2)
+
+
+def test_without_a_main_lift_since_is_the_first_day_of_any() -> None:
+    log = daily([done("pushups", None, 10)], [timed("plank", 30)])
+
+    assert strength_view(log, ALL).since == MON
+
+
+def test_a_period_without_a_workout_has_no_since() -> None:
+    log = daily([done("squat", "60")])
+
+    assert strength_view(log, Period(ALL.last, ALL.last)).since is None
+
+
+def test_a_held_lift_has_no_goal_and_no_pace() -> None:
+    log = log_of(
+        *(
+            (MON + timedelta(weeks=n), [done("squat", kg)])
+            for n, kg in enumerate(["70", "72.5", "75", "77.5"])
+        )
+    )
+    held = replace(log, held={"squat": "pain"})
+
+    goal, weeks = goal_and_pace(log, "squat", next_plate_of(log, "squat"))
+
+    assert goal is not None and weeks == 1
+    assert goal_and_pace(held, "squat", next_plate_of(held, "squat")) == (None, None)

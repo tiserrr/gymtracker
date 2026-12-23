@@ -5,7 +5,6 @@ import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { clearOfflineData, rememberedUser, rememberUser } from "../offline/db";
 import { dropAllHealthData, inTurn, startDelete, type Unsynced, unsynced } from "../offline/queue";
 import { type Ask, ask, outdateAsks } from "../offline/asks";
-import { beingDeleted } from "../offline/marks";
 import { sendDelete, syncer } from "../offline/sync";
 import { holdBack } from "../offline/unsaved";
 import {
@@ -407,7 +406,6 @@ export async function deletePlan(planId: string): Promise<void> {
   await Promise.all([
     client.invalidateQueries({ queryKey: plansQuery.queryKey, exact: true }),
     client.invalidateQueries({ queryKey: todayQuery.queryKey }),
-    client.invalidateQueries({ queryKey: ["progress", "overview"] }), // "planned" per week
   ]);
 }
 
@@ -438,8 +436,6 @@ export async function undoRevision(
 // ---- Exercise library and progress screens
 
 export type ExerciseIn = components["schemas"]["ExerciseIn"];
-export type TrainedExercise = components["schemas"]["TrainedExercise"];
-export type Overview = components["schemas"]["Overview"];
 
 export const equipmentQuery = queryOptions({
   queryKey: ["equipment"],
@@ -454,30 +450,6 @@ export async function createExercise(body: ExerciseIn): Promise<ExerciseDetail> 
   await getQueryClient().invalidateQueries({ queryKey: ["exercises"] });
   return exercise;
 }
-
-/** Every exercise the user has trained, most recent first, with its newest point. */
-export const trainedExercisesQuery = queryOptions({
-  queryKey: ["progress", "trained"],
-  queryFn: () => api<TrainedExercise[]>("/api/v1/progress/exercises"),
-  staleTime: 60_000,
-});
-
-/** Workouts done against planned, per week (oldest first). */
-export const overviewQuery = (weeks = 8) =>
-  queryOptions({
-    queryKey: ["progress", "overview", weeks],
-    queryFn: async () => {
-      const overview = await api<Overview>(`/api/v1/progress/overview?weeks=${weeks}`);
-      return withoutRecent(overview, await beingDeleted());
-    },
-    staleTime: 60_000,
-  });
-
-/** The latest workouts without those being deleted, which the server may still list. */
-const withoutRecent = (overview: Overview, leaving: ReadonlySet<string>): Overview => ({
-  ...overview,
-  recent_sessions: overview.recent_sessions.filter(({ id }) => !leaving.has(id)),
-});
 
 /** A DELETE where "not found" is fine: it was already deleted, say on another device. */
 async function deleteOnServer(path: string): Promise<void> {
@@ -508,9 +480,6 @@ export async function deleteSession(sessionId: string): Promise<void> {
   // It is deleted; what is on screen catching up is not part of that.
   await refreshShown().catch(() => undefined);
   void client.invalidateQueries({ queryKey: ["local-workout"] });
-  client.setQueriesData<Overview>({ queryKey: ["progress", "overview"] }, (overview) =>
-    overview && withoutRecent(overview, new Set(ids)),
-  );
   const answer = await sendDelete(ids[0]!, DELETE_PATIENCE_MS);
   if (answer === "refused") throw new Error("delete_refused");
 }

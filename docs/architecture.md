@@ -63,7 +63,7 @@ and publish no ports (spec §16). TLS ends at the edge Caddy. Details and comman
 | `plans/` | The plan document, id-addressed operations, revisions and undo ([ADR 0003](adr/0003-plans-as-documents.md)), time prediction for a plan |
 | `training/` | Pure rules with no database: rounding to increments, warm-ups, estimated one-rep max, double progression, time prediction, weekly sets |
 | `workouts/` | Preparing today's workout, offline sync (idempotent, newest edit wins; a finished workout stays finished, [ADR 0007](adr/0007-finished-stays-finished.md)), finishing and the summary |
-| `progress/` | Per-exercise series, records and the weekly overview; plates and personal bests as pure rules (`plates.py`, `bests.py`) |
+| `progress/` | Strength, Wall, Plates and Today's figures from one training log; per-exercise series and records; held lifts; plates and personal bests as pure rules (`plates.py`, `bests.py`) |
 | `demo/` | Private demo copies with invented history, expiring after 24 hours |
 | `audit/` | The append-only security log |
 | `db/` | Engine, the per-request transaction that sets the user for row-level security, database roles |

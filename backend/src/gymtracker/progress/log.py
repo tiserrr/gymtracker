@@ -14,8 +14,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.exercises.models import Exercise
+from gymtracker.plans import service as plans
+from gymtracker.plans.document import PlanDocument
+from gymtracker.plans.models import Plan
 from gymtracker.progress.bests import LoggedFact
 from gymtracker.progress.facts import load_facts, logged_by_lift, records_of
+from gymtracker.progress.held import Held, held_lifts
 from gymtracker.progress.periods import Period
 from gymtracker.progress.plates import Units
 from gymtracker.progress.queries import exercise_names, infer_measure
@@ -60,6 +64,7 @@ class TrainingLog:
     records: set[str]  # ids of the personal-best sets, over the whole history
     units: Units
     today: date
+    held: dict[str, Held]  # the lifts held today (`held.py`)
 
     def within(self, p: Period) -> list[LoggedSession]:
         """The sessions of the period, both ends included. "All" (no first day) is every
@@ -153,6 +158,14 @@ async def _lifts(db: AsyncSession, facts: list[LoggedFact]) -> dict[str, Lift]:
     return lifts
 
 
+async def _followed_plan(db: AsyncSession) -> PlanDocument | None:
+    """The active plan as it is now, None without one (as `today` finds it)."""
+    plan = await db.scalar(select(Plan).where(Plan.is_active))
+    if plan is None:
+        return None
+    return plans.document_of(await plans.current_revision(db, plan))
+
+
 async def load_log(db: AsyncSession, now: datetime) -> TrainingLog:
     """Everything Progress needs about the caller (row-level security: only theirs)."""
     settings = await db.scalar(select(UserSettings))
@@ -160,10 +173,12 @@ async def load_log(db: AsyncSession, now: datetime) -> TrainingLog:
         raise RuntimeError("user has no settings row")  # create_user always inserts one
     zone = ZoneInfo(settings.timezone)
     facts = await load_facts(db, zone)
+    today = now.astimezone(zone).date()
     return TrainingLog(
         sessions=await _sessions(db, zone, facts),
         lifts=await _lifts(db, facts),
         records=records_of(facts),
         units="lb" if settings.units == "lb" else "kg",
-        today=now.astimezone(zone).date(),
+        today=today,
+        held=held_lifts(await _followed_plan(db), facts, today),
     )

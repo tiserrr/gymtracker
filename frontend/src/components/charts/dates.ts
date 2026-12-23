@@ -16,13 +16,6 @@ export function formatChartDate(date: Date, locale: string): string {
   }).format(date);
 }
 
-/** A short date for the axis: "Oct 7". */
-export function formatAxisDate(date: Date, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" }).format(
-    date,
-  );
-}
-
 /** A day in a sentence: "9 December". English is written the British way, day first. */
 export function formatDayMonth(date: Date, locale: string, withYear = false): string {
   return new Intl.DateTimeFormat(locale.startsWith("en") ? "en-GB" : locale, {
