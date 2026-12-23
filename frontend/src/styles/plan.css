@@ -1145,10 +1145,16 @@
     overflow-wrap: anywhere;
   }
 
-  /* A 44 px target around a line of 26: the title stands where the picture has it. */
+  /* A 44 px target around a line of 26: the title stands where the picture has it. With large
+     text the filter goes under the title, which would break in the middle of the word beside it. */
   .library__head {
-    height: 26px;
+    flex-wrap: wrap;
+    min-height: 26px;
     margin-bottom: 10px;
+  }
+
+  .library__head .menu {
+    margin-block: -9px;
   }
 
   .week-column__settings {
