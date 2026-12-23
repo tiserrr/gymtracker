@@ -204,12 +204,12 @@ test("copy an exercise to another workout, by menu and by Option-drag", async ({
   await expect(secondDay.locator(".week-item__name").last()).toHaveText(name);
   // The original stays.
   await expect(firstDay.locator(".week-item__name").first()).toHaveText(name);
-  await expectNoAxeViolations(page);
 
   // Undo takes the copy away again.
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Put back." })).toBeVisible();
   await expect(secondDay.locator(ROW)).toHaveCount(secondCount);
+  await expectNoAxeViolations(page); // after Undo: the note may not last as long as this takes
 
   // Option-drag copies to where it is dropped; the original stays.
   const target = secondDay.locator(".week-item").first();
