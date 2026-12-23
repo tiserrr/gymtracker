@@ -19,6 +19,7 @@ import {
   followPlan,
   overlappingText,
   planOf,
+  readSession,
   serverSession,
   sessionIdOf,
   settle,
@@ -92,12 +93,10 @@ test("log a workout from the reference plan and see the summary", async ({ page 
   await page.getByRole("button", { name: "Save to plan" }).click();
   await expect(page.getByText("Saved to your plan.")).toBeVisible();
 
-  // The server has the finished session with the three sets, the weight change included.
-  const session = (await (await page.request.get(`/api/v1/sessions/${sessionId}`)).json()) as {
-    status: string;
-    sets: { kind: string; weight_kg: string; rest_taken_s: number | null }[];
-  };
-  expect(session.status).toBe("finished");
+  // The server has the finished session with the three sets, the weight change included. The
+  // sets can be there before the finish is, so the status is waited for first.
+  await expect.poll(async () => (await readSession(page, sessionId))?.status).toBe("finished");
+  const session = await serverSession(page, sessionId, 3);
   expect(session.sets.map((s) => s.kind)).toEqual(["warmup", "warmup", "working"]);
   expect(Number(session.sets[0]!.weight_kg)).toBe(heavier);
   expect(session.sets[0]!.rest_taken_s).not.toBeNull();

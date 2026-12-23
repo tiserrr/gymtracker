@@ -2,7 +2,7 @@
 // What the server says is answered in the browser, so each state is the same on every run.
 import { expect, type Page, test } from "@playwright/test";
 
-import { followPlan, planOf, signUp } from "./helpers";
+import { followPlan, overlappingText, planOf, signUp } from "./helpers";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
@@ -66,7 +66,7 @@ const covered = (page: Page) =>
 
 const WIDTHS = [360, 375, 390, 430];
 /** Every height where something was measured as covered, and either side of the threshold. */
-const HEIGHTS = [640, 657, 667, 700, 701, 733, 789, 800, 801, 812, 844];
+const HEIGHTS = [568, 600, 640, 657, 667, 700, 701, 733, 789, 800, 801, 812, 844];
 
 for (const state of ["choose", "resume", "failed", "resume with insets", "failed with insets"]) {
   test(`choose a plan (${state}): the buttons leave the plate's words clear`, async ({ page }) => {
@@ -88,7 +88,7 @@ for (const state of ["choose", "resume", "failed", "resume with insets", "failed
     }
     const overlaps: string[] = [];
     for (const width of WIDTHS) {
-      // Under 640 the page scrolls; a status bar comes only with a taller phone.
+      // A status bar comes only with a taller phone.
       for (const height of HEIGHTS.filter((h) => !withInsets || h >= 701)) {
         await page.setViewportSize({ width, height });
         // The smaller plate comes with the next frames' media query.
@@ -342,3 +342,57 @@ test("sign out anyway is one line; could not save stands clear on Finish", async
   });
   expect(gap).toBeGreaterThanOrEqual(12);
 });
+
+/**
+ * The browser's own text size, not the page's: it is what an `em` in a media query follows, so
+ * only this shows what someone with large text sees.
+ */
+async function textSize(page: Page, percent: number) {
+  const client = await page.context().newCDPSession(page);
+  await client.send("Page.enable");
+  await client.send("Page.setFontSizes", { fontSizes: { standard: (16 * percent) / 100 } });
+}
+
+// Too low for the content, or the text too large: the buttons scroll with the page.
+for (const { width, height, text } of [
+  { width: 390, height: 844, text: 200 },
+  { width: 360, height: 640, text: 100 },
+  { width: 375, height: 600, text: 100 },
+]) {
+  for (const state of ["first day", "a plan"]) {
+    test(`${state} at ${width}×${height}, text ${text}%: the buttons cover nothing`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await signUp(page, "e2e-layout-low");
+      await textSize(page, text);
+      if (state === "a plan") await followPlan(page, onePress());
+      const plate = page.locator(".today__plate .plate");
+      await expect(plate).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
+
+      // The plate and its words end before the buttons begin.
+      const whole = await box(page, ".today__plate");
+      const dock = await box(page, ".today__dock");
+      expect(dock.y).toBeGreaterThanOrEqual(whole.bottom);
+      // And nothing floats over the buttons once they are reached.
+      const button = page.locator(".today__dock").getByRole("button").first();
+      await button.scrollIntoViewIfNeeded();
+      await button.click({ trial: true });
+      expect(await overlappingText(page, ".frame")).toEqual([]);
+    });
+  }
+}
+
+for (const [width, height] of [
+  [390, 844],
+  [375, 667],
+] as const) {
+  test(`normal text at ${width}×${height}: Start floats in the first screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await signUp(page, "e2e-layout-start-first");
+    await followPlan(page, onePress());
+    await expect(page.locator(".today__dock")).toHaveCSS("position", "fixed");
+    expect((await box(page, ".today__dock .button")).bottom).toBeLessThanOrEqual(height);
+  });
+}

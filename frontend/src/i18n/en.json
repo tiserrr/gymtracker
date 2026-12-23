@@ -410,6 +410,7 @@
     "keep": "Keep",
     "done": "Deleted {{name}}.",
     "failed": "Could not delete it. Check your connection and try again.",
+    "refused": "It could not be deleted. It is still here. You can try again.",
     "workout_refused": "A workout could not be deleted. It is still here."
   },
   "sign_out": {

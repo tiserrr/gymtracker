@@ -233,6 +233,7 @@ export interface SessionSet {
   weight_kg: string | null;
   reps: number | null;
   duration_s: number | null;
+  rest_taken_s: number | null;
 }
 
 export interface ServerSession {

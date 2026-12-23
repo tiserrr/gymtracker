@@ -327,11 +327,9 @@ export function foldIntoBoard(
     }
   }
 
-  // Held is known for the workout shown; with none shown, a lift held in any of them is quiet.
-  const holding = shown ? [shown] : known;
-  const held = new Set(
-    holding.some((p) => p.deload_week) ? lifts.keys() : holding.flatMap(heldIn),
-  );
+  // A lift held in any kept workout is quiet: the list holds lifts of all of them (spec §5.3).
+  // Whether the week is lighter only `base` says: another copy may be from a week that is over.
+  const held = new Set(base.deload_week ? lifts.keys() : known.flatMap(heldIn));
   const today = shown ? [...plannedSlugs(shown).values()] : [];
   const folds = [...uncounted].sort((a, b) => a.fold.startedAt - b.fold.startedAt);
   const stacks = folds.reduce(

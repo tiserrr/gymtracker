@@ -286,6 +286,14 @@ function PlannedToday({
     </div>
   );
 
+  // Under the plate, where it stays in a screen too low to float it over the page.
+  const dock = !wide && (action || start.isError) && (
+    <div key="dock" className="today__dock">
+      {start.isError && <StartFailed />}
+      {action}
+    </div>
+  );
+
   return (
     <Page
       title={title}
@@ -305,13 +313,7 @@ function PlannedToday({
         {/* In the order the eye reads: two columns row by row, or the phone's one. */}
         {large
           ? [exercises, plate, weeks, nearly, won]
-          : [plate, exercises, nearly, weeks, won]}
-        {!wide && (action || start.isError) && (
-          <div className="today__dock">
-            {start.isError && <StartFailed />}
-            {action}
-          </div>
-        )}
+          : [plate, dock, exercises, nearly, weeks, won]}
       </div>
     </Page>
   );

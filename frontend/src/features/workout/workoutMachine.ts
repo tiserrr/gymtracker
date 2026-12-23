@@ -54,6 +54,7 @@
 // of the set before it, which it was copied from.
 import type { components } from "../../api/schema";
 import { MAX_GROUP_ROUNDS } from "../plan/ops";
+import { readableSlug } from "../today/workoutList";
 
 type Schemas = components["schemas"];
 export type Totals = Schemas["Totals"];
@@ -273,7 +274,7 @@ function member(
     itemId,
     plannedSlug: slug,
     slug,
-    name: item?.exercise?.name ?? slug,
+    name: item?.exercise?.name ?? readableSlug(slug),
     measure: item?.exercise?.measure ?? "weight_reps",
     preparedIndex,
     sets: sets(item),
@@ -755,7 +756,7 @@ function swap(state: WorkoutState, itemId: string, slug: string, now: number): W
       return {
         ...m,
         slug,
-        name: planned ? (item?.exercise?.name ?? slug) : (substitute?.name ?? slug),
+        name: (planned ? item?.exercise?.name : substitute?.name) ?? readableSlug(slug),
         measure: planned
           ? (item?.exercise?.measure ?? m.measure)
           : (substitute?.measure ?? m.measure),

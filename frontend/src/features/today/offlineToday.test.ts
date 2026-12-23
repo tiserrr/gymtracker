@@ -566,6 +566,31 @@ describe("folding into the board", () => {
     expect(folded.nearly.map((lift) => lift.slug)).toEqual(["bench"]);
   });
 
+  test("a lift held in another kept workout is neither, also with one shown", () => {
+    const held = { suggestion: { reason: "hold_pain" as const, sets: [] } };
+    const a = workoutOf("w-a", [[RDL, "62.500", "75.000"]]);
+    const b = workoutOf("w-b", [["bench", "60.000", "66.000", held]]);
+    // The server says nothing is nearly; the board must not bring the held lift back.
+    expect(foldIntoBoard(board(), [], [b, a], VIEW).nearly).toEqual([]);
+  });
+
+  test("a lighter week of another kept workout does not silence this one", () => {
+    const over = { ...workoutOf("w-b", [["bench", "60.000", "66.000"]]), deload_week: true };
+    const now = workoutOf("w-a", [[RDL, "62.500", "75.000"]]);
+    const folded = foldIntoBoard(board(), [], [over, now], VIEW);
+    expect([folded.goal.slug, folded.nearly.map((lift) => lift.slug)]).toEqual([RDL, ["bench"]]);
+  });
+
+  test("with no workout shown, the newest answer says whether the week is lighter", () => {
+    const older = { ...workoutOf("w-a", [["bench", "60.000", "66.000"]]), deload_week: true };
+    const newer = workoutOf("w-b", [["row", "60.000", "66.000"]]);
+    const none = { ...VIEW, workoutId: null };
+    const slugs = (kept: PreparedWorkout[]) =>
+      foldIntoBoard(board(), [], kept, none).nearly.map((lift) => lift.slug);
+    expect(slugs([older, newer])).toEqual(["bench", "row", RDL]);
+    expect(slugs([newer, older])).toEqual([]);
+  });
+
   test("a lift gone from the library has no name; an item gone from the workout is left out", () => {
     const missing = workoutOf("w-a", [[RDL, "62.500", "75.000", { exercise: null }]]);
     const held = { reason: "hold_pain" as const, sets: [] };

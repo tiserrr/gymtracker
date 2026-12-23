@@ -96,7 +96,7 @@ test("a delete the server refuses says so and keeps the workout", async () => {
   await user.click(await screen.findByRole("button", { name: "Delete Day A, Dec 14" }));
   await user.click(screen.getByRole("button", { name: "Delete workout" }));
 
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not delete");
+  expect(await screen.findByRole("alert")).toHaveTextContent("It could not be deleted. It is still here.");
   await user.click(screen.getByRole("button", { name: "Keep" }));
   expect(await screen.findByRole("button", { name: "Delete Day A, Dec 14" })).toBeVisible();
 });

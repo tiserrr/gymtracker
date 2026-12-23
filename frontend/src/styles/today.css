@@ -614,3 +614,23 @@
     grid-area: won;
   }
 }
+
+/* A screen too low for the content, or text so large that it is: the buttons stay in their place
+   under the plate and scroll with the page instead of covering it. In em, so that the browser's
+   text size counts; 40em is 640 px at the usual size. Last in the file, to win over the rules for
+   floating buttons. */
+@media (max-width: 899.98px) and (max-height: 40em) {
+  .today__dock {
+    position: static;
+    width: auto;
+    margin-bottom: var(--space-4);
+  }
+
+  .shell:has(.today__dock) .shell__main {
+    padding-bottom: calc(120px + env(safe-area-inset-bottom));
+  }
+
+  .shell:has(.today__dock) .tab-bar__edge {
+    height: calc(110px + env(safe-area-inset-bottom));
+  }
+}
