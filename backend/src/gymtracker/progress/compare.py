@@ -82,12 +82,10 @@ def _totals(log: TrainingLog, facts: list[LoggedFact]) -> Totals4:
 
 
 def _figure(lift: list[LoggedFact]) -> _Figure | None:
-    """The heaviest weight on the weaker side; a lift never weighted in the range has its most
-    reps, else longest time, else farthest. None when only one side was logged."""
-    facts = [logged.fact for logged in lift]
-    if {fact.side for fact in facts} in ({"left"}, {"right"}):
-        return None
-    found = marks(facts)
+    """The heaviest weight on the weaker side, None if a side has none. A lift never weighted in
+    the range has its most reps, else longest time, else farthest, of either side, as records
+    count them."""
+    found = marks([logged.fact for logged in lift])
     if found.left_kg is not None or found.right_kg is not None:
         return None if found.best_kg is None else ("kg", found.best_kg)
     for kind, value in (("reps", found.reps), ("seconds", found.seconds), ("meters", found.meters)):

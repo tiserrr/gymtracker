@@ -165,9 +165,8 @@ def test_a_lift_without_weight_has_reps_time_or_distance(
         ([done("x", None, 10)], [done("x", "10", 1)]),  # reps against kilograms
         ([done("x", None, 10)], [timed("x", 10)]),
         ([done("x", None, None)], [done("x", None, None)]),  # nothing to measure
-        # One side only: no figure, with weight or without.
+        # A weighted lift with one side only has no figure.
         ([done("x", "10")], [done("x", "12", side="left")]),
-        ([done("x", None, 8, side="right")], [done("x", None, 9, side="right")]),
     ],
 )
 def test_figures_that_cannot_be_compared_are_left_out(
@@ -176,6 +175,15 @@ def test_figures_that_cannot_be_compared_are_left_out(
     view = compare_view(month_log(before, now), "month")
 
     assert (view.lifts, view.went_up, view.ready) == ([], 0, True)
+
+
+@pytest.mark.parametrize(("first", "then"), [("right", "right"), ("left", "right")])
+def test_a_lift_without_weight_takes_the_best_of_either_side(first: str, then: str) -> None:
+    log = month_log([done("x", None, 8, side=first)], [done("x", None, 9, side=then)])
+
+    [lift] = compare_view(log, "month").lifts
+
+    assert (lift.before, lift.now, lift.result) == (figures(reps=8), figures(reps=9), "better")
 
 
 def test_a_one_sided_lift_takes_the_weaker_side() -> None:
@@ -205,6 +213,12 @@ def test_not_ready_after_a_pause_keeps_the_first_day() -> None:
     view = compare_view(log, "month")
 
     assert (view.ready, view.since) == (False, date(2026, 9, 1))
+
+
+def test_the_first_day_is_that_of_a_workout_with_a_working_set() -> None:
+    log = replace(log_of((date(2026, 9, 1), []), (NOW, [done()])), today=TODAY)
+
+    assert compare_view(log, "month").since == NOW
 
 
 # --- The route ----------------------------------------------------------------------------
@@ -243,7 +257,8 @@ async def test_the_route_compares_each_span(
 async def test_the_route_refuses_other_spans_and_strangers(
     signed_in_client: SignedInClient, api: httpx2.AsyncClient
 ) -> None:
-    assert (await api.get(URL)).status_code == 401
+    signed_out = await api.get(URL)
+    assert (signed_out.status_code, signed_out.json()["error"]["code"]) == (401, "not_signed_in")
     http = await signed_in_client("ada@example.org")
 
     response = await http.get(URL, params={"span": "all"})
