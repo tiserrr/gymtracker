@@ -19,7 +19,7 @@ export function weekdayName(weekday: number, locale: string): string {
 }
 
 /** "Day A", "Day A and Day B", "Day A, Day B and Day C". */
-function listNames(t: TFunction, names: string[]): string {
+export function listNames(t: TFunction, names: string[]): string {
   const last = names.at(-1)!;
   if (names.length === 1) return last;
   const rest = names.slice(0, -1).reduce((a, b) => t("today.week.comma", { a, b }));

@@ -34,7 +34,7 @@ function ConfirmSheet({
     // "Keep" comes first, so it has the focus; Escape means Keep unless signing out already runs.
     <Dialog role="alertdialog" labelledBy="sign-out-confirm" onClose={() => !busy && onKeep()}>
       <p id="sign-out-confirm">{message}</p>
-      <div className="workout__actions">
+      <div className="workout__actions workout__actions--wrap">
         <Button variant="primary" onClick={onKeep}>
           {t("sign_out.keep")}
         </Button>

@@ -152,7 +152,7 @@ test("without notes the short line is the first three exercises, not the warm-up
   renderToday({ prepared: () => json(dayB("")) });
 
   expect(
-    await screen.findByText("Romanian deadlift + Face pull + Lateral raise, 58 min"),
+    await screen.findByText("Romanian deadlift, Face pull and Lateral raise, 58 min"),
   ).toBeVisible();
 });
 
@@ -162,7 +162,22 @@ test("mobility work is not one of the three while there are others", async () =>
   rdl.exercise = { ...rdl.exercise!, pattern: "mobility" };
   renderToday({ prepared: () => json(workout) });
 
-  expect(await screen.findByText("Face pull + Lateral raise + Side plank, 58 min")).toBeVisible();
+  expect(await screen.findByText("Face pull, Lateral raise and Side plank, 58 min")).toBeVisible();
+});
+
+// Long names are cut at a word, and the cut must not stop on what joins them.
+test("a short line cut after the joining word ends before it", async () => {
+  const names = ["Barbell Incline Bench Press", "Seated Cable Rows", "Hyperextensions"];
+  const ids = ["i-1", "i-2", "i-3"];
+  const workout = prepared(
+    ids.map((id, i) => exerciseItem(id, `slug_${i}`, [repsSet(`p${i}`, 90)])),
+    ids.map((id, i) => preparedItem(id, `slug_${i}`, names[i]!)),
+  );
+  renderToday({ prepared: () => json(workout) });
+
+  expect(
+    await screen.findByText(/^Barbell Incline Bench Press, Seated Cable Rows…, /),
+  ).toBeVisible();
 });
 
 test("a deleted exercise has its slug made readable, with initials for its photo", async () => {
@@ -556,6 +571,14 @@ test.each([
 
   expect(await screen.findByRole("button", { name: "Resume" })).toBeVisible();
   expect(screen.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+  // The lookup reads the device before it asks the server. A test that ends before the request
+  // is made leaves it to fail against the real fetch during teardown, and the figures, asked for
+  // then, land on the next test's stub.
+  await waitFor(() =>
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(
+      `/api/v1/sessions/${SESSION_ID}`,
+    ),
+  );
   if (boards.length > 0) expect(await goalPlate()).toBeVisible();
   expect(asked(fetchMock)).toEqual(boards);
   expect(screen.queryByText("Day B")).not.toBeInTheDocument();
@@ -673,7 +696,7 @@ test("mobility work makes the short line when there is nothing else", async () =
   for (const item of workout.items) item.exercise = { ...item.exercise!, pattern: "mobility" };
   renderToday({ prepared: () => json(workout) });
 
-  expect(await screen.findByText("Move 1 + Move 2 + Move 3, 58 min")).toBeVisible();
+  expect(await screen.findByText("Move 1, Move 2 and Move 3, 58 min")).toBeVisible();
 });
 
 test("the phone shows the five newest plates, and names a deleted lift on the big one", async () => {

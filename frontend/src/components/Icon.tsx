@@ -94,8 +94,9 @@ const FILLED: Partial<Record<IconName, ReactNode>> = {
       <path
         {...solid}
         fillRule="evenodd"
-        d="M12 2.75a9.25 9.25 0 1 0 0 18.5 9.25 9.25 0 0 0 0-18.5Zm0 5a4.25 4.25 0 1 1 0 8.5 4.25 4.25 0 0 1 0-8.5Z"
+        d="M12 2.6a9.4 9.4 0 1 0 0 18.8 9.4 9.4 0 0 0 0-18.8Zm0 4.9a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z"
       />
+      <circle cx="12" cy="12" r="1.9" strokeWidth="1.7" />
     </>
   ),
   plan: (

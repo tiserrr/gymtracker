@@ -23,8 +23,8 @@ import { useUnits } from "./useUnits";
 
 /** From this width the words and buttons stand left of the large plate. */
 const COLUMNS = "(min-width: 1100px)";
-/** A phone this low needs a smaller plate to stay clear of the buttons. */
-const SHORT = "(max-height: 700px)";
+/** A phone this low needs a smaller plate to stay clear of the buttons (styles/today.css too). */
+const SHORT = "(max-height: 800px)";
 
 /** Whether any workout was finished. The stacks are of late weeks only: the count says more. */
 function hasHistory({ goal, stacks, plates }: Board): boolean {
