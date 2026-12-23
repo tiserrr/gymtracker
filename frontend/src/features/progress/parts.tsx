@@ -15,6 +15,12 @@ import { ErrorState } from "../../components/ErrorState";
 import { Loading } from "../placeholders/Page";
 import { useProgressSearch } from "./search";
 
+/** The lift in the address is not one the server knows: an old link, or another person's. */
+export function LiftNotFound({ period }: { period: PeriodKey }) {
+  const { t } = useTranslation();
+  return <Nothing title={t("progress.not_found")} action={<AllLifts period={period} />} />;
+}
+
 export function Headline({ title, children, aside }: { title: ReactNode; children?: ReactNode; aside?: ReactNode }) {
   return (
     <div className="progress-lead">

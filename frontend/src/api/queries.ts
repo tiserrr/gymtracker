@@ -523,9 +523,15 @@ async function putSettings(settings: SettingsIn): Promise<void> {
   const saved = await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
   const me = cached();
   if (me && me.id === asked.user) {
+    // Progress answers carry figures in the unit they were asked in and do not say which: after a
+    // change of unit they are dropped, never shown under the new one.
+    const unitsChanged = me.settings.units !== saved.units;
+    if (unitsChanged) client.removeQueries({ queryKey: PROGRESS_KEY });
     const updated = { ...me, settings: saved };
     await rememberUser(updated, asked);
     client.setQueryData(ME_KEY, updated);
+    // Asked at once, so that the figures the phone keeps for Today are in the new unit too.
+    if (unitsChanged) void client.prefetchQuery(boardQuery(null));
   }
   for (const key of [["today"], ["prepare"], ["plans"], ["progress"]]) {
     await client.invalidateQueries({ queryKey: key });

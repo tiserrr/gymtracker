@@ -8,7 +8,7 @@ import { type PeriodKey, platesQuery, type Strength, strengthQuery } from "../..
 import type { components } from "../../api/schema";
 import { meQuery } from "../../api/queries";
 import { Columns } from "../../components/charts/Columns";
-import { calendarDay } from "../../components/charts/dates";
+import { calendarDay, notThisYear } from "../../components/charts/dates";
 import { LineChart } from "../../components/charts/LineChart";
 import { WIDE } from "../../components/Dialog";
 import { Plate } from "../../components/Plate";
@@ -19,7 +19,7 @@ import { liftName } from "../today/GoalPlate";
 import { formatPlateWeight } from "../workout/format";
 import { plateWords, wonLabel } from "../workout/RewardStage";
 import { heldSentence, liftedWords, plateNumber, shortDay } from "./format";
-import { AllLifts, Answer, Headline, Nothing, NoWorkoutYet, Section, ShowAll, useInPeriod } from "./parts";
+import { Answer, Headline, LiftNotFound, Nothing, NoWorkoutYet, Section, ShowAll, useInPeriod } from "./parts";
 import { useLiftName } from "./ProgressFrame";
 import type { ViewProps } from "./search";
 
@@ -37,7 +37,7 @@ export function PlatesView({ period, lift }: ViewProps) {
   const { t } = useTranslation();
   const plates = useQuery(platesQuery(period, lift));
   const strength = useQuery(strengthQuery(period));
-  const gone = lift && <Nothing title={t("progress.not_found")} action={<AllLifts period={period} />} />;
+  const gone = lift && <LiftNotFound period={period} />;
   return (
     <Answer query={strength}>
       {(overall) =>
@@ -279,11 +279,10 @@ function Collection({ plates, units }: { plates: WonPlate[]; units: Units }) {
 
 function Months({ months, locale }: { months: PlatesData["months"]; locale: string }) {
   const { t } = useTranslation();
-  const thisYear = new Date().getFullYear();
   const title = t("progress.by_month");
   const items = months.map(({ month, count }) => {
     const day = calendarDay(`${month}-01`);
-    const year = day.getUTCFullYear() === thisYear ? undefined : "numeric";
+    const year = notThisYear(day) ? "numeric" : undefined;
     const said = (width: "short" | "long") =>
       new Intl.DateTimeFormat(locale, { month: width, year, timeZone: "UTC" }).format(day);
     return {

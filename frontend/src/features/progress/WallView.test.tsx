@@ -11,7 +11,7 @@ import {
   wallStack,
   wallView,
 } from "../../test/progressServer";
-import { fakeMe, renderScreen } from "../../test/render";
+import { fakeMe, json, renderScreen } from "../../test/render";
 import { ProgressScreen } from "./ProgressScreen";
 
 const lb = { ...fakeMe, settings: { ...fakeMe.settings, units: "lb" } };
@@ -166,9 +166,10 @@ test("a computer shows every workout, and of more than 400 the newest 100 first"
   expect(newest()).toBe(last);
 });
 
+const thisYear = new Date().getFullYear();
 const weeks = [
-  { week: "2026-12-07", volume_kg: "16800.000" },
-  { week: "2026-12-14", volume_kg: "7700.000" },
+  { week: `${thisYear}-12-07`, volume_kg: "16800.000" },
+  { week: `${thisYear}-12-14`, volume_kg: "7700.000" },
 ];
 
 test("weight lifted each week comes with the fourth workout, with its table", async () => {
@@ -189,6 +190,47 @@ test("weight lifted each week comes with the fourth workout, with its table", as
     "7 Dec16.8",
     "14 Dec7.7",
   ]);
+});
+
+test("weeks and stacks of another year say which one", async () => {
+  const user = userEvent.setup();
+  const past = [{ week: "2024-12-09", volume_kg: "16800.000" }, ...weeks];
+  server({ stacks: [wallStack("2024-12-10", ["squat"]), ...days(3)], weeks: past }, 4);
+  open();
+  expect(await screen.findByRole("img", { name: /, 10 December 2024, 1 set$/ })).toBeInTheDocument();
+  expect(screen.getByRole("img", { name: /Week of 9 December 2024: 16\.8 tonnes/ })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Show as table" }));
+  const table = screen.getByRole("table", { name: "Tonnes each week" });
+  expect(within(table).getAllByRole("row")[1]).toHaveTextContent("9 Dec 202416.8");
+});
+
+test("a trained week without any weight is left blank, not at zero", async () => {
+  const user = userEvent.setup();
+  server({ stacks: days(4), weeks: [weeks[0]!, { week: `${thisYear}-12-14`, volume_kg: "0" }] }, 4);
+  open();
+  await user.click(await screen.findByRole("button", { name: "Show as table" }));
+  const table = screen.getByRole("table", { name: "Tonnes each week" });
+  expect(within(table).getAllByRole("row")).toHaveLength(2);
+  expect(screen.queryByRole("img", { name: /: 0 tonnes/ })).not.toBeInTheDocument();
+});
+
+test("weeks all without weight have no chart", async () => {
+  server({ stacks: days(4), weeks: [{ week: `${thisYear}-12-14`, volume_kg: "0" }] }, 4);
+  open();
+  await screen.findByRole("list");
+  expect(screen.queryByRole("heading", { name: "Tonnes each week" })).not.toBeInTheDocument();
+});
+
+test.each(["wall", "plates"])("an unknown lift on %s is not found, and offers all of them", async (view) => {
+  const missing = () => json({ error: { code: "exercise_not_found" } }, 404);
+  stubProgress({
+    strength: () => strength({ workouts: 24, lifts: trained }),
+    wall: missing,
+    plates: missing,
+  });
+  open(`/progress?view=${view}&lift=gone`);
+  expect(await screen.findByText("This lift was not found")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "All lifts" })).toBeInTheDocument();
 });
 
 test("pound users lift tons each week", async () => {

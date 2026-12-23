@@ -6,10 +6,10 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ApiErrorClass } from "../../api/client";
 import {
   type ExerciseProgress,
   exerciseProgressQuery,
+  unlessMissing,
   type PeriodKey,
   type Strength,
 } from "../../api/progress";
@@ -27,13 +27,10 @@ import { formatPlateWeight } from "../workout/format";
 import { bestSet } from "../workout/rewards";
 import { shortDay, shortSet } from "./format";
 import { formatterFor, type Measure, plainMeasures, valueOf, WEIGHTED } from "./measures";
-import { AllLifts, Answer, DataTable, Headline, Nothing, Section, ShowAll, useInPeriod } from "./parts";
+import { AllLifts, Answer, DataTable, LiftNotFound, Headline, Nothing, Section, ShowAll, useInPeriod } from "./parts";
 import { useLiftName, WORKSPACE } from "./ProgressFrame";
 
 const RECENT_SESSIONS = 6;
-/** A lift that is not there is not asked again; a dropped request is, as other queries do. */
-export const unlessMissing = (failed: number, error: Error) =>
-  !(error instanceof ApiErrorClass && error.status === 404) && failed < 3;
 /** The order of the switch; other lifts keep the order of `plainMeasures`. */
 const SWITCH: Measure[] = ["e1rm", "heaviest", "volume"];
 
@@ -44,12 +41,10 @@ function useMe() {
 }
 
 export function LiftStrength({ slug, period }: { slug: string; period: PeriodKey }) {
-  const { t } = useTranslation();
   const name = useLiftName(slug);
   const query = useQuery({ ...exerciseProgressQuery(slug, period), retry: unlessMissing });
-  const allLifts = <AllLifts period={period} />;
   return (
-    <Answer query={query} gone={<Nothing title={t("progress.not_found")} action={allLifts} />}>
+    <Answer query={query} gone={<LiftNotFound period={period} />}>
       {(data) =>
         data.sessions.length === 0 ? (
           <NotTrained slug={slug} name={name} period={data.period ?? period} />

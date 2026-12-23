@@ -9,7 +9,7 @@ import { type PeriodKey, strengthQuery, wallQuery } from "../../api/progress";
 import type { components } from "../../api/schema";
 import { meQuery } from "../../api/queries";
 import { Columns } from "../../components/charts/Columns";
-import { calendarDay, formatDayMonth, formatShortDay } from "../../components/charts/dates";
+import { calendarDay, formatDayMonth, formatShortDay, notThisYear } from "../../components/charts/dates";
 import { HorizontalBars } from "../../components/charts/HorizontalBars";
 import { Split } from "../../components/charts/Split";
 import { WIDE } from "../../components/Dialog";
@@ -21,7 +21,7 @@ import type { Units } from "../../lib/units";
 import { muscleName } from "../plan/format";
 import { liftedWords, roundLifted } from "./format";
 import { NotTrained } from "./LiftStrength";
-import { Answer, Headline, Nothing, NoWorkoutYet, Section, ShowAll, useInPeriod } from "./parts";
+import { Answer, Headline, LiftNotFound, Nothing, NoWorkoutYet, Section, ShowAll, useInPeriod } from "./parts";
 import { useLiftName } from "./ProgressFrame";
 import type { ViewProps } from "./search";
 
@@ -47,7 +47,7 @@ export function WallView({ period, lift }: ViewProps) {
         workouts === 0 ? (
           <NoWorkoutYet title={t("progress.wall_nothing_yet")} />
         ) : (
-          <Answer query={wall}>
+          <Answer query={wall} gone={lift && <LiftNotFound period={period} />}>
             {(data) =>
               lift ? (
                 <OneLift data={data} workouts={workouts} lift={lift} />
@@ -184,18 +184,21 @@ function Weeks({ weeks, units }: { weeks: WallData["weeks"]; units: Units }) {
   const locale = i18n.language;
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   const title = t(`progress.each_week_${units}`);
-  const items = weeks.map((week) => {
+  // A week trained without weight is left blank, as one without training is: never "0 tonnes".
+  const items = weeks.flatMap((week) => {
     const day = calendarDay(week.week);
     const value = roundWeek(lifted(Number(week.volume_kg).toFixed(3), units));
+    if (value === 0) return [];
     return {
-      label: formatShortDay(day, locale),
+      label: formatShortDay(day, locale, notThisYear(day)),
       value,
       detail: t("progress.week_lifted", {
-        day: formatDayMonth(day, locale),
+        day: formatDayMonth(day, locale, notThisYear(day)),
         lifted: liftedWords(t, value, units, locale),
       }),
     };
   });
+  if (items.length === 0) return null;
   return (
     <Section title={title}>
       <Columns

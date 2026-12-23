@@ -3,7 +3,7 @@
 import type { TFunction } from "i18next";
 
 import type { components } from "../../api/schema";
-import { calendarDay, formatShortDay } from "../../components/charts/dates";
+import { calendarDay, formatShortDay, notThisYear } from "../../components/charts/dates";
 import { toDisplay, type Units } from "../../lib/units";
 import { formatSet, lastFigures } from "../workout/format";
 import type { SetValues } from "../workout/workoutMachine";
@@ -28,7 +28,7 @@ export function shortSet(t: TFunction, values: SetValues, units: Units, locale: 
 /** A day in a list or a table: "14 Dec", with its year when that is not this one. */
 export function shortDay(iso: string, locale: string): string {
   const day = calendarDay(iso);
-  return formatShortDay(day, locale, day.getUTCFullYear() !== new Date().getFullYear());
+  return formatShortDay(day, locale, notThisYear(day));
 }
 
 /** A change with its sign; less is stated as plainly as more. */

@@ -3,7 +3,7 @@
 // health consent already go by that prefix.
 import { keepPreviousData, type QueryClient, queryOptions } from "@tanstack/react-query";
 
-import { api } from "./client";
+import { api, ApiErrorClass } from "./client";
 import type { components } from "./schema";
 
 type Schemas = components["schemas"];
@@ -22,6 +22,10 @@ export function outdateProgress(client: QueryClient): Promise<void> {
 }
 
 const STALE_MS = 60_000;
+
+/** A lift that is not there is not asked again; a dropped request is, as other queries do. */
+export const unlessMissing = (failed: number, error: Error) =>
+  !(error instanceof ApiErrorClass && error.status === 404) && failed < 3;
 
 export const strengthQuery = (period: PeriodKey) =>
   queryOptions({
@@ -44,6 +48,7 @@ function liftViewQuery<T>(view: "wall" | "plates", period: PeriodKey, lift?: str
       period,
     }),
     staleTime: STALE_MS,
+    retry: unlessMissing,
     placeholderData: (previous, query) => (query?.queryKey[3] === (lift ?? null) ? previous : undefined),
   });
 }

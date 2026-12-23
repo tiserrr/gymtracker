@@ -779,7 +779,7 @@
     "month_plates_other": "{{month}}: {{count}} plates",
     "also_coming": "Also coming",
     "to_next": "{{left}} to {{next}}",
-    "no_weight_plates": "Weight plates come with lifts done with weight.",
+    "no_weight_plates": "Weight plates come with lifts done with weight and reps.",
     "one_side": "Its first plate needs a weight logged on both sides.",
     "col_lift": "Lift",
     "col_first": "First",

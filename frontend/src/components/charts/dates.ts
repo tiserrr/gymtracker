@@ -31,6 +31,11 @@ export function formatShortDay(date: Date, locale: string, withYear = false): st
   return [part("day"), part("month"), part("year")].filter(Boolean).join(" ");
 }
 
+/** Whether a day has to say its year. */
+export function notThisYear(day: Date): boolean {
+  return day.getUTCFullYear() !== new Date().getFullYear();
+}
+
 /** Whether the days lie in more than one year, so that each has to say its own. */
 export function severalYears(days: Date[]): boolean {
   return new Set(days.map((day) => day.getUTCFullYear())).size > 1;

@@ -10,7 +10,7 @@ import brassBlock from "../assets/b-bra.png?url";
 import lightBlock from "../assets/b-lit.png?url";
 import graphiteBlock from "../assets/b-rub.png?url";
 import type { Stack } from "../features/workout/rewards";
-import { calendarDay, formatDayMonth } from "./charts/dates";
+import { calendarDay, formatDayMonth, notThisYear } from "./charts/dates";
 
 interface WallProps {
   /** Oldest first. */
@@ -64,14 +64,13 @@ function firstBlocks(stacks: Stack[]): number[] {
 
 /** Each stack's month name, "" except above the first stack of a month. */
 function monthNames(stacks: Stack[], locale: string): string[] {
-  const thisYear = new Date().getFullYear();
   let before = "";
   return stacks.map((stack) => {
     const month = stack.date.slice(0, 7);
     if (month === before) return "";
     before = month;
     const day = calendarDay(stack.date);
-    const year = day.getUTCFullYear() === thisYear ? undefined : "numeric";
+    const year = notThisYear(day) ? "numeric" : undefined;
     return new Intl.DateTimeFormat(locale, { month: "long", year, timeZone: "UTC" }).format(day);
   });
 }
@@ -149,10 +148,11 @@ export function Wall({
     // eslint-disable-next-line jsx-a11y/no-redundant-roles
     <ul className="wall" role="list" ref={list} style={{ "--wall-block": `${side}px` } as CSSProperties}>
       {stacks.map((stack, index) => {
+        const day = calendarDay(stack.date);
         const bests = stack.blocks.filter(Boolean).length;
         const said = {
           name: stack.workout_name,
-          date: formatDayMonth(calendarDay(stack.date), i18n.language),
+          date: formatDayMonth(day, i18n.language, months && notThisYear(day)),
           sets: t("wall.sets", { count: stack.blocks.length }),
         };
         // A workout without a personal best leaves that clause out.
