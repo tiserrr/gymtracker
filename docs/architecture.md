@@ -164,7 +164,7 @@ sign-in links or tokens (`.semgrep.yml` rule `gymtracker-no-secrets-or-health-in
 |---|---|---|---|
 | Security log (`audit_log` table) | PostgreSQL, so also in the encrypted backups | sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored: when, which account id, a target id | Kept; on account deletion the entries lose the link to the person. The API's role can add entries but never change or delete them |
 | Plan history (`plan_revisions`) | PostgreSQL | every plan change: operations, snapshot, who and when | As long as the plan |
-| API process log | the `api` container's standard output, kept by Docker on the server | uvicorn's request lines (client IP, method, path, status), startup, unexpected errors by type | Until the container is recreated (every deploy); no size cap yet: follow-up F-P1 |
+| API process log | the `api` container's standard output, kept by Docker on the server | uvicorn's request lines (client IP, method, path with its query, status), startup, unexpected errors by type | Until the container is recreated (every deploy); no size cap yet: follow-up F-P1 |
 | Web server log | the `web` container's standard output | Caddy start-up and errors (no request log) | As above |
 | Backup job | `journalctl -u gymtracker-backup.service` on the server | start, finish, failures | systemd journal rotation |
 
