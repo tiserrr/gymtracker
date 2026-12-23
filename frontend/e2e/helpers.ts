@@ -415,6 +415,17 @@ export function overlappingText(
   }, [within, options.allowUnderStickyBar ?? false] as const);
 }
 
+// The app uses the device's own font. Linux in CI has none of a phone's and takes one much wider, so
+// lines wrap that would not on a usual phone. Arial, or Liberation Sans in its place there, has the same
+// widths everywhere, so what is measured here is the same on every machine.
+export async function usualFont(page: Page) {
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () =>
+      document.documentElement.style.setProperty("--font", "Arial, sans-serif"),
+    );
+  });
+}
+
 /**
  * The browser's own text size, not the page's: it is what an `em` in a media query follows, so
  * only this shows what someone with large text sees.

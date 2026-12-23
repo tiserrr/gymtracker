@@ -14,6 +14,7 @@ import {
   signUp,
   textSize,
   typeWeight,
+  usualFont,
 } from "./helpers";
 
 const PHONE = { width: 390, height: 844 };
@@ -96,6 +97,7 @@ test("a demo: every view, period, lift, table and keyboard, and a past workout f
 }) => {
   // One demo and many axe scans.
   test.setTimeout(150_000);
+  await usualFont(page); // the sheet with large text is measured below
   await page.goto("/sign-in");
   await page.getByRole("button", { name: "Try the demo" }).click();
   await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
