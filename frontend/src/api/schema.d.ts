@@ -589,6 +589,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/progress/time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Time Spent
+         * @description How long workouts take against their prediction, the usual length of each, the gaps
+         *     between sets and where the minutes go. `workout` (a workout's name) narrows all but `usual`
+         *     and `total`; a name the period does not have is 200 with nothing else in it.
+         */
+        get: operations["time_spent_api_v1_progress_time_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/progress/wall": {
         parameters: {
             query?: never;
@@ -1858,6 +1880,13 @@ export interface components {
             /** Name */
             name?: string | null;
         };
+        /** SectionTime */
+        SectionTime: {
+            /** Name */
+            name: string | null;
+            /** Seconds */
+            seconds: number;
+        };
         /** SessionDetail */
         SessionDetail: {
             /**
@@ -2056,6 +2085,15 @@ export interface components {
             reps: number | null;
             /** Seconds */
             seconds: number | null;
+        };
+        /** SetGap */
+        SetGap: {
+            /** Name */
+            name: string | null;
+            /** Seconds */
+            seconds: number;
+            /** Slug */
+            slug: string;
         };
         /** SetOut */
         SetOut: {
@@ -2433,6 +2471,42 @@ export interface components {
             /** Min S */
             min_s: number;
         };
+        /** TimeView */
+        TimeView: {
+            /** Gaps */
+            gaps: components["schemas"]["SetGap"][];
+            /** Predicted */
+            predicted: number;
+            /** Sections */
+            sections: components["schemas"]["SectionTime"][];
+            /** Total */
+            total: number;
+            /** Usual */
+            usual: components["schemas"]["UsualLength"][];
+            /** Within */
+            within: number;
+            /** Workouts */
+            workouts: components["schemas"]["TimedWorkout"][];
+        };
+        /** TimedWorkout */
+        TimedWorkout: {
+            /** Actual S */
+            actual_s: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Predicted S */
+            predicted_s: number | null;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Workout Name */
+            workout_name: string;
+        };
         /** Today */
         Today: {
             /** Active Session Id */
@@ -2508,6 +2582,17 @@ export interface components {
              * @enum {string}
              */
             op: "update";
+        };
+        /** UsualLength */
+        UsualLength: {
+            /** Actual S */
+            actual_s: number;
+            /** Count */
+            count: number;
+            /** Predicted S */
+            predicted_s: number | null;
+            /** Workout Name */
+            workout_name: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -3734,6 +3819,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Strength"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    time_spent_api_v1_progress_time_get: {
+        parameters: {
+            query?: {
+                period?: "4w" | "12w" | "1y" | "all";
+                workout?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeView"];
                 };
             };
             /** @description Validation Error */

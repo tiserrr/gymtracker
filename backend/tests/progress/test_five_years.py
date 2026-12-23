@@ -63,7 +63,7 @@ async def history(owner_engine: AsyncEngine, user_id: UUID, weeks: int, slugs: l
                 "user_id": user_id,
                 "workout_id": f"day-{'abc'[weekday]}",
                 "workout_name": f"Day {'ABC'[weekday]}",
-                "snapshot": {},
+                "snapshot": {"sections": [{"id": "main", "name": "Main"}]},
                 "status": "finished",
                 "started_at": at,
                 "ended_at": at + timedelta(hours=1),
@@ -81,6 +81,7 @@ async def history(owner_engine: AsyncEngine, user_id: UUID, weeks: int, slugs: l
                     "user_id": user_id,
                     "session_id": session_id,
                     "item_id": f"item-{item}",
+                    "section_id": "main",
                     "exercise_slug": slugs[item],
                     "set_index": n % 3,
                     "kind": "working",
@@ -105,6 +106,7 @@ async def measure(http: httpx2.AsyncClient, plan_id: str) -> dict[str, tuple[int
         "wall": ("GET", "/api/v1/progress/wall", {"period": "all"}),
         "plates": ("GET", "/api/v1/progress/plates", {"period": "all"}),
         "compare": ("GET", "/api/v1/progress/compare", {"span": "1y"}),
+        "time": ("GET", "/api/v1/progress/time", {"period": "all"}),
         "board": ("GET", "/api/v1/progress/board", chosen),
         "prepare": ("POST", PREPARE, chosen),
     }
@@ -150,6 +152,12 @@ async def test_five_years_cost_no_more_queries_than_a_month(
         # The account holds what it is meant to hold, or the comparison says nothing.
         strength = (await http.get("/api/v1/progress/strength", params={"period": "all"})).json()
         assert (strength["workouts"], len(strength["lifts"])) == (weeks * 3, len(lifts))
+        timed = (await http.get("/api/v1/progress/time", params={"period": "all"})).json()
+        assert (timed["total"], len(timed["gaps"]), len(timed["sections"])) == (
+            weeks * 3,
+            min(len(lifts), 6),
+            1,
+        )
         measured[name] = await measure(http, plan["id"])
 
     for name, views in measured.items():

@@ -11,13 +11,14 @@ from gymtracker.auth.deps import DbDep, NowDep
 from gymtracker.errors import ApiError
 from gymtracker.exercises.models import Exercise
 from gymtracker.plans.document import Id
-from gymtracker.progress import compare, plates_view, queries, today_board, trend, wall
+from gymtracker.progress import compare, plates_view, queries, time_view, today_board, trend, wall
 from gymtracker.progress.compare import Comparison, Span
 from gymtracker.progress.facts import logged_by_lift
-from gymtracker.progress.log import load_log
+from gymtracker.progress.log import load_log, load_section_times
 from gymtracker.progress.periods import Period, PeriodKey
 from gymtracker.progress.periods import period as period_of
 from gymtracker.progress.plates_view import PlatesView
+from gymtracker.progress.time_view import TimeView
 from gymtracker.progress.today_board import Board
 from gymtracker.progress.trend import ExerciseProgress, Strength
 from gymtracker.progress.wall import WallView
@@ -74,6 +75,18 @@ async def compare_periods(db: DbDep, at: NowDep, span: Span = "month") -> Compar
     """This month so far against the same days of last month, or `4w`, `12w` or `1y` against the
     same length before: the totals of both, and the heaviest set of every lift done in both."""
     return compare.compare_view(await load_log(db, at), span)
+
+
+@router.get("/time")
+async def time_spent(
+    db: DbDep, at: NowDep, period: PeriodKey = "12w", workout: str | None = None
+) -> TimeView:
+    """How long workouts take against their prediction, the usual length of each, the gaps
+    between sets and where the minutes go. `workout` (a workout's name) narrows all but `usual`
+    and `total`; a name the period does not have is 200 with nothing else in it."""
+    log = await load_log(db, at)
+    sections = await load_section_times(db)
+    return time_view.time_view(log, sections, period_of(period, log.today), workout)
 
 
 @router.get("/exercises/{slug}")
