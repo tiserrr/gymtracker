@@ -3,7 +3,7 @@
 import { useTranslation } from "react-i18next";
 
 import { Photo } from "../../components/Photo";
-import type { WorkoutRow } from "./workoutList";
+import { capitalised, type WorkoutRow } from "./workoutList";
 
 interface WorkoutRowsProps {
   rows: WorkoutRow[];
@@ -14,9 +14,12 @@ interface WorkoutRowsProps {
 
 export function WorkoutRows({ rows, wide, ahead }: WorkoutRowsProps) {
   const { t } = useTranslation();
+  const column = t(ahead ? "today.to_beat" : "today.today");
   if (!wide) {
     return (
-      <ul className="today-rows" aria-label={t("today.contents")}>
+      // Safari drops the list role from a list without bullets, so it is restated.
+      // eslint-disable-next-line jsx-a11y/no-redundant-roles
+      <ul className="today-rows" role="list" aria-label={t("today.contents")}>
         {rows.map((row) => (
           <li key={row.key} className="today-row">
             <Photo slug={row.slug} name={row.name} src={row.src} size={48} />
@@ -27,9 +30,16 @@ export function WorkoutRows({ rows, wide, ahead }: WorkoutRowsProps) {
                   {row.warmup ? row.last : t("workout.last_time", { figures: row.last })}
                 </p>
               )}
-              {row.together && <p className="today-row__detail">{row.together}</p>}
+              {row.together && (
+                <p className="today-row__detail">{capitalised(row.together)}</p>
+              )}
             </div>
-            <p className="today-row__figure">{row.today}</p>
+            {row.today && (
+              <p className="today-row__figure">
+                <span className="visually-hidden">{column} </span>
+                {row.today}
+              </p>
+            )}
           </li>
         ))}
       </ul>
@@ -46,7 +56,7 @@ export function WorkoutRows({ rows, wide, ahead }: WorkoutRowsProps) {
             {t("today.last_time")}
           </th>
           <th scope="col" className="today-table__today">
-            {t(ahead ? "today.to_beat" : "today.today")}
+            {column}
           </th>
         </tr>
       </thead>
@@ -56,10 +66,10 @@ export function WorkoutRows({ rows, wide, ahead }: WorkoutRowsProps) {
             <td className="today-table__photo">
               <Photo slug={row.slug} name={row.name} src={row.src} size={44} />
             </td>
-            <td>
+            <th scope="row">
               <span className="today-row__name">{row.name}</span>
               {row.together && <span className="today-row__detail">{row.together}</span>}
-            </td>
+            </th>
             <td className="today-table__last">{row.last}</td>
             <td className="today-table__today">{row.today}</td>
           </tr>

@@ -22,13 +22,17 @@ export function GoalPlate({ goal, units, large }: { goal: Goal; units: Units; la
     new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 }).format(Number(value));
   const weight = (value: string) => formatPlateWeight(Number(value), units, i18n.language);
 
-  const name = lift ? liftName(goal) : t("today.workouts_plate");
+  // The first plate of all has its own name (picture new-account-phone).
+  const first = !lift && Number(goal.next) === 1;
+  const name = lift
+    ? liftName(goal)
+    : t(first ? "today.first_workout" : "today.workouts_plate");
   const left = lift ? weight(goal.to_go) : t("reward.workouts", { count: Number(goal.to_go) });
   const value = lift ? weight(goal.next) : number(goal.next);
   const label = lift
     ? t("plate.to_go_label", { name, weight: value, left })
     : t("today.milestone_label", {
-        name: t("reward.workouts", { count: Number(goal.next) }),
+        name: first ? name : t("reward.workouts", { count: Number(goal.next) }),
         left,
       });
   // Nothing done yet is not said (spec §1: no zero).

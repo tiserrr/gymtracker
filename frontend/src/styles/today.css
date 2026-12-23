@@ -26,6 +26,11 @@
   height: auto;
 }
 
+/* The room of the phone's plate and the two lines under it, while the figures load. */
+.today__plate--pending {
+  min-height: calc(252px + 2.875rem);
+}
+
 .today__to-go {
   font-size: 1.25rem;
   line-height: 1.625rem;
@@ -98,7 +103,7 @@
   line-height: 1.25rem;
 }
 
-.today-table th {
+.today-table thead th {
   padding: 0 0 6px 14px;
   color: var(--ink-2);
   font-size: 0.8125rem;
@@ -106,12 +111,16 @@
   text-align: start;
 }
 
+.today-table tbody th,
 .today-table td {
   height: 54px;
   padding: var(--space-1) 0 var(--space-1) 14px;
   border-top: 0.5px solid var(--separator);
+  font-weight: 400;
+  text-align: start;
 }
 
+.today-table tbody tr:first-child th,
 .today-table tr:first-child td,
 .today-table td.today-table__photo {
   border-top: 0;
@@ -233,6 +242,30 @@
 .today__won-list .today-plate {
   flex: none;
   width: 5.75rem;
+}
+
+/* A failed Start: beside the button, readable over the page. Above it on the phone, hung under
+   the toolbar on the desktop, so that the buttons keep their places. */
+.today__start-failed {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+}
+
+.today__dock .today__start-failed {
+  margin-bottom: var(--space-2);
+  text-align: center;
+}
+
+.frame__tools .today__start-failed {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  width: 18rem;
+  text-align: end;
 }
 
 /* ---- Start: on the phone a floating button 10 above the tab bar, as wide as the tab bar. */
@@ -359,10 +392,6 @@
   .frame:has(.today--planned) .frame__subtitle {
     order: 1;
     width: 100%;
-  }
-
-  .today--planned > .state {
-    grid-column: 1 / -1;
   }
 
   .today--planned .today__exercises {

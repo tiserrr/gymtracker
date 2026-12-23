@@ -14,7 +14,7 @@
 // made by changing the server's Today answer in the browser only. The workout's pictures come
 // from an invented plan done as a person does it; "Not synced yet" is made by turning the sync
 // request down in the browser only.
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
@@ -30,6 +30,8 @@ import {
 const DIR = process.env.SHOTS_DIR;
 // Playwright runs from frontend/.
 const PICTURES = resolve("../docs/design/redesign/screens");
+// The library photos the pictures were drawn with, named "<exercise>_<n>.jpg".
+const PHOTOS = resolve("../docs/design/redesign/source/ph");
 
 test.skip(!DIR, "Set SHOTS_DIR to take the pictures.");
 test.describe.configure({ mode: "serial" });
@@ -55,6 +57,15 @@ function pictureSize(name: string) {
   return { width: Math.round(width / scale), height: Math.round(height / scale) };
 }
 
+/** The test server has no exercise photos: those the design has are served, the rest stay 404. */
+async function servePhotos(context: BrowserContext) {
+  await context.route("**/media/**", (route) => {
+    const [exercise, photo] = new URL(route.request().url()).pathname.split("/").slice(-2);
+    const file = join(PHOTOS, `${exercise}_${photo}`);
+    return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
+  });
+}
+
 /** A page at the picture's size; with `from`, signed in as that page's account. */
 async function open(browser: Browser, name: string, from?: BrowserContext) {
   const phone = name.endsWith("-phone");
@@ -64,6 +75,7 @@ async function open(browser: Browser, name: string, from?: BrowserContext) {
     baseURL: test.info().project.use.baseURL,
     storageState: from ? await from.storageState() : undefined,
   });
+  await servePhotos(context);
   return context.newPage();
 }
 

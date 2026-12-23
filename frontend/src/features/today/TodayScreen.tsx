@@ -103,6 +103,16 @@ function useUnits(): Units {
   return useQuery(meQuery).data?.settings.units === "lb" ? "lb" : "kg";
 }
 
+/** A Start that failed, said beside what was pressed. */
+function StartFailed() {
+  const { t } = useTranslation();
+  return (
+    <p className="today__start-failed" role="alert">
+      {t("today.start_failed")}
+    </p>
+  );
+}
+
 /** The plate, nearly yours, the last workouts and the plates won, each left out when empty. */
 function useFigures(chosen: Parameters<typeof boardQuery>[0], enabled = true) {
   const { t } = useTranslation();
@@ -110,8 +120,9 @@ function useFigures(chosen: Parameters<typeof boardQuery>[0], enabled = true) {
   const large = useMediaQuery(COLUMNS);
   const board = useQuery({ ...boardQuery(chosen), enabled });
   const figures = board.data;
-  return {
-    plate: (figures || board.isError) && (
+  let plate = null;
+  if (figures || board.isError) {
+    plate = (
       <div key="plate" className="today__plate">
         {figures ? (
           <GoalPlate goal={figures.goal} units={units} large={large} />
@@ -119,7 +130,15 @@ function useFigures(chosen: Parameters<typeof boardQuery>[0], enabled = true) {
           <ErrorState body={t("today.figures_failed")} onRetry={() => void board.refetch()} />
         )}
       </div>
-    ),
+    );
+  } else if (!large) {
+    // Its room in one column, so that the list does not jump when it comes.
+    plate = <div key="plate" className="today__plate today__plate--pending" aria-hidden="true" />;
+  }
+  return {
+    /** The key of the figures on screen, if any are. */
+    onScreen: figures && boardQuery(chosen).queryKey,
+    plate,
     nearly: figures && figures.nearly.length > 0 && (
       <NearlyYours key="nearly" lifts={figures.nearly} units={units} />
     ),
@@ -205,29 +224,32 @@ function PlannedToday({
   const wide = useMediaQuery(WIDE);
   const large = useMediaQuery(COLUMNS);
   const units = useUnits();
-  const savedHere = useSavedHere();
   const start = useStart(planId);
   const session = useSessionWorkout(active);
   const offered = today.workouts[0];
   const next = offered ? undefined : nextWorkout(today);
 
   // What the screen is about: the workout going on, else today's (or the waiting) one, else the
-  // next one. TodayScreen sends a day with none of these to RestDay.
+  // next one. TodayScreen sends a day with none of these to RestDay. While it is not known which
+  // workout is going on, no other stands in for it beside Resume.
   const shownId = active
-    ? (session.workout?.id ?? offered?.workout_id ?? null)
+    ? (session.workout?.id ?? null)
     : (offered?.workout_id ?? next!.workout_id);
   // A session's workout may have left the plan: then there is nothing to prepare or to ask for.
   const listId = today.week.some((w) => w.workout_id === shownId) ? shownId : null;
   const list = useShownWorkout(planId, listId);
   const rows = list.data && workoutRows(t, list.data, units, i18n.language);
   const empty = rows?.length === 0;
-  const { plate, nearly, weeks, won } = useFigures(
+  const { plate, nearly, weeks, won, onScreen } = useFigures(
     listId ? { planId, workoutId: listId } : null,
     !session.asking,
   );
 
+  const savedHere = useSavedHere(todayQuery.queryKey, onScreen);
+
   const predicted =
-    today.week.find((w) => w.workout_id === shownId)?.predicted_s ?? offered?.predicted_s;
+    today.week.find((w) => w.workout_id === shownId)?.predicted_s ??
+    (active ? undefined : offered?.predicted_s);
   const detail = list.data ? shortLine(t, list.data) : "";
   let about: string | undefined;
   if (predicted !== undefined && !empty) {
@@ -239,7 +261,7 @@ function PlannedToday({
   let title: string;
   let subtitle = about;
   if (active) {
-    title = session.workout?.name ?? offered?.name ?? t("nav.today");
+    title = session.workout?.name ?? t("nav.today");
   } else if (offered) {
     title = offered.name;
     // A workout from earlier in the week (spec §3): the pictures open its subtitle with this.
@@ -314,18 +336,23 @@ function PlannedToday({
             busy={start.isPending}
             onStart={(id) => start.mutate(id)}
           />
+          {wide && start.isError && <StartFailed />}
           {wide && action}
           <SettingsLink />
         </>
       }
     >
       <div className="today today--planned">
-        {start.isError && <ErrorState body={t("today.start_failed")} />}
         {/* In the order the eye reads: two columns row by row, or the phone's one. */}
         {large
           ? [exercises, plate, weeks, nearly, won]
           : [plate, exercises, nearly, weeks, won]}
-        {!wide && action && <div className="today__dock">{action}</div>}
+        {!wide && (action || start.isError) && (
+          <div className="today__dock">
+            {start.isError && <StartFailed />}
+            {action}
+          </div>
+        )}
       </div>
     </Page>
   );
@@ -334,7 +361,7 @@ function PlannedToday({
 /** A plan without a workout to offer (it has none yet): say so; Other day lists any there are. */
 function RestDay({ today, planId }: { today: Today; planId: string }) {
   const { t } = useTranslation();
-  const savedHere = useSavedHere();
+  const savedHere = useSavedHere(todayQuery.queryKey);
   const start = useStart(planId);
   return (
     <Page
@@ -353,7 +380,7 @@ function RestDay({ today, planId }: { today: Today; planId: string }) {
       }
     >
       <EmptyState title={t("today.rest_day")} body={t("today.rest_day_body")} />
-      {start.isError && <ErrorState body={t("today.start_failed")} />}
+      {start.isError && <StartFailed />}
     </Page>
   );
 }
@@ -365,9 +392,9 @@ function RestDay({ today, planId }: { today: Today; planId: string }) {
 function ChooseWorkout({ today, planId }: { today: Today; planId: string }) {
   const { t, i18n } = useTranslation();
   const start = useStart(planId);
-  const savedHere = useSavedHere();
   // No workout is known to be today's, so the figures are asked for without one.
-  const { plate, nearly, weeks, won } = useFigures(null);
+  const { plate, nearly, weeks, won, onScreen } = useFigures(null);
+  const savedHere = useSavedHere(todayQuery.queryKey, onScreen);
   return (
     <Page
       title={t("nav.today")}
@@ -376,6 +403,7 @@ function ChooseWorkout({ today, planId }: { today: Today; planId: string }) {
     >
       <div className="today">
         <h2 className="t-3">{t("today.choose")}</h2>
+        {start.isError && <StartFailed />}
         <WorkoutChoices
           week={today.week}
           current={null}
@@ -383,7 +411,6 @@ function ChooseWorkout({ today, planId }: { today: Today; planId: string }) {
           busy={start.isPending}
           onStart={(id) => start.mutate(id)}
         />
-        {start.isError && <ErrorState body={t("today.start_failed")} />}
         {[plate, nearly, weeks, won]}
       </div>
     </Page>

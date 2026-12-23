@@ -17,7 +17,9 @@ export function NearlyYours({ lifts, units }: { lifts: Board["nearly"]; units: U
       <h2 id={heading} className="t-3">
         {t("today.nearly")}
       </h2>
-      <ul className="today__nearly-list">
+      {/* Safari drops the list role from a list without bullets, so it is restated. */}
+      {/* eslint-disable-next-line jsx-a11y/no-redundant-roles */}
+      <ul className="today__nearly-list" role="list">
         {lifts.map((lift) => {
           const name = liftName(lift);
           const left = weight(lift.to_go);

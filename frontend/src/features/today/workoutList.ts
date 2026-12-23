@@ -3,6 +3,7 @@
 import type { TFunction } from "i18next";
 
 import { photoSrc } from "../../components/photoCrops";
+import { plainText } from "../../lib/markdown";
 import { roundedMinutes } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { joinNames, lastFigures } from "../workout/format";
@@ -22,16 +23,22 @@ export interface WorkoutRow {
   today?: string;
 }
 
+/** About two lines of the short line on a phone. */
+const LONGEST_LINE = 60;
+
+export function capitalised(text: string): string {
+  return text.charAt(0).toLocaleUpperCase() + text.slice(1);
+}
+
 /** "cable_row" -> "Cable row": for an exercise deleted from the library. */
 export function readableSlug(slug: string): string {
-  const words = slug.replace(/[_-]+/g, " ").trim();
-  return words.charAt(0).toLocaleUpperCase() + words.slice(1);
+  return capitalised(slug.replace(/[_-]+/g, " ").trim());
 }
 
 type Section = NonNullable<PreparedWorkout["session_template"]["workout"]["sections"]>[number];
 
 /** A plan has no kind of section, so a warm-up is known by its name. */
-const isWarmup = (section: Section) => /^\s*warm[\s-]?up/i.test(section.name ?? "");
+const isWarmup = (section: Section) => /warm[\s-]?up/i.test(section.name ?? "");
 
 const exercisesIn = (item: NonNullable<Section["items"]>[number]) =>
   item.type === "exercise"
@@ -114,14 +121,24 @@ export function workoutRows(
   });
 }
 
+const withoutEndMarks = (text: string) => text.replace(/[\s.,;:]+$/, "");
+
+/** Cut at a word, so that the line stays short. */
+function cut(line: string): string {
+  if (line.length <= LONGEST_LINE) return line;
+  const head = line.slice(0, LONGEST_LINE + 1);
+  const space = head.lastIndexOf(" ");
+  return `${withoutEndMarks(head.slice(0, space > 0 ? space : LONGEST_LINE))}…`;
+}
+
 /** The first line of the workout's notes, else its first three exercises; "" for none. */
 export function shortLine(t: TFunction, prepared: PreparedWorkout): string {
   const workout = prepared.session_template.workout;
   const note = (workout.notes ?? "")
     .split("\n")
-    .map((line) => line.replace(/^[\s#>*-]+/, "").replace(/[\s.,;:]+$/, ""))
+    .map((line) => withoutEndMarks(plainText(line.replace(/^[\s>]+/, ""))))
     .find(Boolean);
-  if (note) return note;
+  if (note) return cut(note);
 
   const find = lookup(prepared);
   const sections = workout.sections ?? [];
@@ -130,8 +147,6 @@ export function shortLine(t: TFunction, prepared: PreparedWorkout): string {
     .filter((section) => !isWarmup(section))
     .flatMap(exercisesOf)
     .filter((exercise) => !find(exercise).mobility);
-  return joinNames(
-    t,
-    (main.length > 0 ? main : all).slice(0, 3).map((exercise) => find(exercise).name),
-  );
+  const names = (main.length > 0 ? main : all).slice(0, 3).map((exercise) => find(exercise).name);
+  return cut(joinNames(t, names));
 }

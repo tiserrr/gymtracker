@@ -190,12 +190,12 @@ export const todayQuery = queryOptions({
     try {
       const asked = await ask();
       const today = await keepToday(asked, date, await api<Today>("/api/v1/today"));
-      noteSource("today", false);
+      noteSource(["today"], false);
       return today;
     } catch (error) {
       const kept = isNetworkError(error) ? await keptToday(date) : null;
       if (kept) {
-        noteSource("today", true);
+        noteSource(["today"], true);
         return kept;
       }
       throw error;
@@ -212,7 +212,7 @@ export const todayQuery = queryOptions({
 export const boardQuery = (chosen: Chosen | null) =>
   queryOptions({
     queryKey: [...BOARD_KEY, chosen],
-    queryFn: async (): Promise<Board> => {
+    queryFn: async ({ queryKey }): Promise<Board> => {
       const params = new URLSearchParams(
         chosen ? { plan_id: chosen.planId, workout_id: chosen.workoutId } : {},
       );
@@ -220,12 +220,12 @@ export const boardQuery = (chosen: Chosen | null) =>
         const asked = await ask();
         const board = await api<Board>(`/api/v1/progress/board${chosen ? `?${params}` : ""}`);
         const shown = await keepBoard(asked, chosen, board);
-        noteSource("board", false);
+        noteSource(queryKey, false);
         return shown;
       } catch (error) {
         const kept = isNetworkError(error) ? await keptBoard(chosen) : null;
         if (kept) {
-          noteSource("board", true);
+          noteSource(queryKey, true);
           return kept;
         }
         throw error;

@@ -50,6 +50,16 @@ function inline(text: string): ReactNode[] {
   });
 }
 
+/** One line without its marks, for a place that has room for words only. */
+export function plainText(line: string): string {
+  const match = HEADING.exec(line) ?? BULLET.exec(line) ?? NUMBERED.exec(line);
+  const words = match ? match.at(-1)! : line;
+  return words
+    .replace(/\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*/g, "$1$2")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .trim();
+}
+
 interface MarkdownProps {
   source: string;
   /** The level "#" and "##" headings get, to fit the page's outline ("###" is one deeper). */

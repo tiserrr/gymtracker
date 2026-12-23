@@ -35,8 +35,15 @@ export function PlatesWon({ plates, total, units, large }: PlatesWonProps) {
           <Icon name="chevron-right" />
         </Link>
       </div>
-      {/* A row that scrolls must take the focus, for the keyboard. */}
-      <ul className="today__won-list" tabIndex={large ? undefined : 0} aria-labelledby={heading}>
+      {/* A row that scrolls must take the focus, for the keyboard. Safari drops the list role
+          from a list without bullets, so it is restated. */}
+      {/* eslint-disable-next-line jsx-a11y/no-redundant-roles */}
+      <ul
+        className="today__won-list"
+        role="list"
+        tabIndex={large ? undefined : 0}
+        aria-labelledby={heading}
+      >
         {(large ? plates : plates.slice(0, PHONE_PLATES)).map((plate) => {
           const value = Number(plate.value);
           const words = plateWords(t, plate.family, value, units, i18n.language);
