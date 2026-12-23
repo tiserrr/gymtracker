@@ -782,6 +782,7 @@
 
 .figure--row .figure__label {
   flex: 1;
+  min-width: auto; /* its longest word fits; the figure wraps first */
 }
 
 .figure__value {
