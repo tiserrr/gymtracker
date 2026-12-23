@@ -291,16 +291,18 @@ def test_the_later_side_ends_a_one_sided_set() -> None:
     assert [g.seconds for g in view.gaps] == [90]
 
 
-def test_gaps_of_nothing_or_over_twenty_minutes_are_left_out() -> None:
-    # 100 five times; then a set logged again (0 and below) and a long break.
-    good = every("squat", 100)
-    odd = lift("squat", 0, 0, -10, -10 + 1200.5, item="again")
+def four_gaps_and(odd: float) -> Workout:
+    """Four gaps of 100 seconds and one of `odd`: a lift has its five only if that one counts."""
+    return Workout(sets=[*every("squat", 100, count=5), *lift("squat", 0, odd, item="again")])
 
-    assert [g.seconds for g in view_of(Workout(sets=[*good, *odd])).gaps] == [100]
+
+@pytest.mark.parametrize("seconds", [0, -10, 1200.5])
+def test_gaps_of_nothing_or_over_twenty_minutes_are_left_out(seconds: float) -> None:
+    assert view_of(four_gaps_and(seconds)).gaps == []
 
 
 def test_exactly_twenty_minutes_counts() -> None:
-    assert [g.seconds for g in view_of(Workout(sets=every("squat", 1200))).gaps] == [1200]
+    assert [g.seconds for g in view_of(four_gaps_and(1200)).gaps] == [100]
 
 
 def test_the_six_lifts_with_the_most_sets_of_those_with_enough_gaps() -> None:
