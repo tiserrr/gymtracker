@@ -40,6 +40,10 @@ function startServer() {
     loseAnswer: false,
     /** The next syncs refuse every session with this code. */
     refuse: null as "unknown_plan" | null,
+    /** Runs once, when the server has stored a sync and its answer is on the way. */
+    meanwhile: null as (() => Promise<unknown>) | null,
+    /** Today's next answers are worked out, but arrive only after this. */
+    todayWaits: null as Promise<void> | null,
     /** An app version from before `reopens`. */
     oldPhone: false,
     today(): Today {
@@ -77,10 +81,17 @@ function startServer() {
     const path = new URL(String(input), "http://localhost").pathname;
     if (server.offline) throw new TypeError("Failed to fetch");
     if (path.endsWith("/auth/me")) return json(fakeMe);
-    if (path.endsWith("/today")) return json(server.today());
+    if (path.endsWith("/today")) {
+      const found = server.today();
+      await server.todayWaits;
+      return json(found);
+    }
     if (path.endsWith("/prepare")) return json(answer);
     if (path.endsWith("/sync")) {
       const result = receive(JSON.parse(String(init!.body)) as SyncIn);
+      const { meanwhile } = server;
+      server.meanwhile = null;
+      await meanwhile?.();
       if (!server.loseAnswer) return json(result);
       server.loseAnswer = false;
       throw new TypeError("Failed to fetch");
@@ -226,6 +237,75 @@ test.each([
     expect(await today()).toEqual(DONE);
   },
 );
+
+test.each([
+  ["a set added", ADD()],
+  ["a set removed", { type: "REMOVE_SET" }],
+  ["a swap", { type: "SWAP", itemId: "i-rdl", slug: "good_morning" }],
+] as [string, WorkoutEvent][])(
+  "W2 the other way round: resumed from the server here, then %s: it stays finished",
+  async (_, event) => {
+    await started();
+    await clearOfflineData(); // this is the tablet now: its own, empty storage
+    await rememberUser(fakeMe);
+    openApp();
+    const open = await loadWorkout(S);
+    await saveChange(null, open); // as the screen does when it opens
+    tablet(5, "finished"); // the phone, that is
+    await tap(open, 6, event);
+    await syncNow();
+    expect(server.sessions.get(S)!.status).toBe("finished");
+    expect(await today()).toEqual(DONE);
+  },
+);
+
+test("W2, the first change after the update to this version: it stays finished", async () => {
+  const state = await started();
+  const store = await db();
+  const { id, state: kept, synced, failed, renamed } = (await store.get("sessions", S))!;
+  await store.put("sessions", { id, state: kept, synced, failed, renamed });
+  tablet(5, "finished");
+  await tap(state, 6, ADD());
+  await syncNow();
+  expect(server.sessions.get(S)!.status).toBe("finished");
+  expect(await today()).toEqual(DONE);
+});
+
+test("Resume hears of the finish, Today's answer is from before it: done, also without signal", async () => {
+  const state = await started();
+  await today();
+  await tap(state, 2, ADD());
+  tablet(5, "finished");
+  expect(await findResumable()).toBeNull();
+  server.offline = true;
+  openApp();
+  expect(await today()).toEqual(DONE);
+});
+
+test("only Today said it is done, without a time: opening it sends no guessed end", async () => {
+  const state = await started();
+  await today();
+  tablet(5, "finished");
+  await tap(state, 6, ADD());
+  await getQueryClient().fetchQuery(todayQuery);
+  const open = await loadWorkout(S);
+  expect(open).toMatchObject({ status: "finished", endedAt: NOW + 60_000 }); // its last set here
+  await saveChange(null, open);
+  await syncNow();
+  const ended = NOW + 5 * 60_000;
+  expect(server.sessions.get(S)!.ended_at).toBe(new Date(ended).toISOString());
+  expect((await loadSession(S))!.endedAt).toBe(ended);
+});
+
+test("finished here and reopened on the tablet: the first Today offers to resume it", async () => {
+  await finished();
+  const row = server.sessions.get(S)!;
+  const client_updated_at = new Date(NOW + 9 * 60_000).toISOString();
+  const again = { ...row, status: "active" as const, ended_at: null, client_updated_at };
+  server.sync({ sessions: [{ ...again, reopens: true }], sets: [] });
+  const shown = await getQueryClient().fetchQuery(todayQuery);
+  expect(shown).toMatchObject({ done_this_week: 0, active_session_id: S });
+});
 
 test("W2: adding a set to the finished workout is how a person reopens it", async () => {
   const state = await started();
@@ -379,6 +459,25 @@ describe("one device", () => {
     });
   });
 
+  test("the answer to a reopening was lost, then finished again: Today never drops it", async () => {
+    const done = await finished();
+    await today();
+    server.loseAnswer = true;
+    const reopened = await tap(done, 5, ADD());
+    await syncNow();
+    await tap(reopened, 7, SET());
+    // Today is asked before the second finish is sent; its answer comes after it.
+    let arrive!: () => void;
+    server.todayWaits = new Promise((resolve) => (arrive = resolve));
+    const worked = vi.spyOn(server, "today");
+    const asked = getQueryClient().fetchQuery(todayQuery);
+    await vi.waitFor(() => expect(worked).toHaveBeenCalled());
+    await syncer.retryNow();
+    expect(server.sessions.get(S)!.status).toBe("finished");
+    arrive();
+    expect(await asked).toMatchObject({ done_this_week: 1, active_session_id: null });
+  });
+
   test("reopened without signal and changed again: still to resume, not done", async () => {
     const done = await finished();
     await today();
@@ -417,6 +516,19 @@ describe("one device", () => {
     expect(server.sessions.get(S)!.status).toBe("active");
     expect(await today()).toEqual(GOING);
   });
+});
+
+test("a reopening is told once: finished on the tablet since, a change here leaves it finished", async () => {
+  const done = await finished();
+  const reopened = await tap(done, 5, ADD());
+  server.meanwhile = async () => {
+    tablet(6, "finished");
+    await tap(reopened, 7, ADD("more"));
+  };
+  await syncNow();
+  await syncNow();
+  expect(server.sessions.get(S)!.status).toBe("finished");
+  expect(await today()).toEqual(DONE);
 });
 
 test("a set logged while the answer is on its way is newer than it, and stays", async () => {

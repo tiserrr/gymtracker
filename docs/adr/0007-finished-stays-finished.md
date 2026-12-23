@@ -34,4 +34,5 @@ On the phone one pure function, `stateOf` (`frontend/src/offline/workoutState.ts
 
 - An open workout that was finished on another device changes to Finish when the phone hears of it. Adding a set there reopens it.
 - A finish sent late, from before a reopening the device did not know of, finishes the workout again (follow-up R3-25). Adding a set reopens it.
+- The server must not be rolled back alone: one from before this rule refuses `reopens` as an unknown field, and the phone then marks the workout as not synced.
 - Deleting is not part of this rule: a workout deleted on another device while it is open here comes back with the next set (follow-up R3-5).

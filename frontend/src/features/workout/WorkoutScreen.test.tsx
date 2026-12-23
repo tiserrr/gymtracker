@@ -13,7 +13,7 @@ import { userDeleted } from "../../test/deletes";
 import { fakeMe, json, stubFetch } from "../../test/render";
 import { benchWorkout, prepared, preparedItem, substitute } from "../../test/workoutFixtures";
 import { clearOfflineData, db } from "../../offline/db";
-import { hear, inTurn, listWorkouts, loadSession } from "../../offline/queue";
+import { hear, inTurn, listWorkouts, loadSession, queueChanged } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
 import { findResumable, loadWorkout, startWorkout } from "./workoutStore";
 
@@ -135,6 +135,43 @@ describe("finished on another device while it is open here", () => {
     expect(await screen.findByRole("button", { name: "Set done" })).toBeVisible();
     await inTurn(async () => undefined);
     expect((await listWorkouts()).map(({ is }) => is)).toEqual(["reopened"]);
+  });
+
+  test("with All sets open: a set added on Finish comes back to Lift, not to All sets", async () => {
+    const user = userEvent.setup();
+    await openWorkout();
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+    await user.click(await screen.findByRole("button", { name: "Skip rest" }));
+    await user.click(await screen.findByRole("button", { name: "All sets" }));
+    await act(() => syncer.syncNow());
+    finishedThere();
+    await user.click(screen.getByRole("button", { name: "Add a set" }));
+    await act(() => syncer.syncNow()); // only the workout is sent, no set
+
+    await screen.findByRole("heading", { level: 1, name: "Day A done" });
+    stubFetch({});
+    await user.click(screen.getByRole("button", { name: "Fix a set" }));
+    await user.click(await screen.findByRole("button", { name: "Add a set" }));
+    expect(await screen.findByRole("button", { name: "Set done" })).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("a set logged while the phone looks it up stays on screen", async () => {
+    const user = userEvent.setup();
+    await openWorkout();
+    await act(() => syncer.syncNow());
+    stubFetch({});
+    await act(() =>
+      inTurn(async () => void (await hear(SESSION, { status: "finished", endedAt: Date.now() }))),
+    );
+    let go!: () => void;
+    void inTurn(() => new Promise<void>((resolve) => (go = resolve)));
+    act(() => queueChanged()); // it looks, once its turn comes
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+    go();
+
+    await screen.findByRole("heading", { level: 1, name: "Day A done" });
+    expect(screen.getByText(/\b1 set\b(?! so far)/)).toBeVisible();
   });
 
   test("a set this phone could not store stays on screen until it is stored", async () => {

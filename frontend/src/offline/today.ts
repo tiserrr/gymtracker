@@ -41,7 +41,7 @@ import {
   staying,
 } from "./db";
 import { deletedByUser, onServerAgain } from "./marks";
-import { currentSessionId, hear, inTurn, listWorkouts, statesHere } from "./queue";
+import { currentSessionId, drop, hear, inTurn, listWorkouts, statesHere } from "./queue";
 import { readKeptToday } from "./upgrade";
 import type { State } from "./workoutState";
 
@@ -155,6 +155,9 @@ export function keepToday(asked: Ask, date: string, today: Today): Promise<Today
     // reopened here, which the server had not heard when it was asked.
     for (const { state, is } of await listWorkouts()) {
       const id = state.sessionId;
+      // Finished on the server when it was asked, and going on in the answer: another device
+      // reopened it. Its newest state is there.
+      if (is === "finished" && id === active && asked.sent.has(id)) await drop(id);
       if (is === "finished" || is === "reopened" || asked.done.has(id)) continue;
       if (counts(today, id)) await hearOf(id, { status: "finished", endedAt: null });
     }

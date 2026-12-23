@@ -138,6 +138,13 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
     dispatch(event);
   };
 
+  const step = currentStep(state);
+  const lifting = state.phase === "lift" && step !== null;
+  // All sets belongs to the Lift it was opened from: when the workout moves on without it
+  // (nothing left to log, finished on another device), it does not come back by itself.
+  if (cover !== null && !lifting) setCover(null);
+  const sheetOpen = lifting && cover !== null;
+
   if (state.status === "finished") {
     return (
       // Taps here unlock sound too (see below); Finish's "win" plays as it opens.
@@ -151,13 +158,6 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
       </main>
     );
   }
-
-  const step = currentStep(state);
-  const lifting = state.phase === "lift" && step !== null;
-  // All sets belongs to the Lift it was opened from: when the workout moves on without it
-  // (nothing left to log), it does not come back by itself.
-  if (cover !== null && !lifting) setCover(null);
-  const sheetOpen = lifting && cover !== null;
 
   /**
    * Set done for the set on screen. A second tap that lands before React draws the next screen

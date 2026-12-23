@@ -53,9 +53,9 @@ export interface SessionRecord extends SyncFields {
   /** What the server last said it has, whatever changed here since (absent: see `serverCopy` in
    * queue.ts). */
   server?: ServerCopy;
-  /** It was finished on this phone and reopened, which the server has not heard yet. Absent in
-   * records of older versions, which did not note it. */
-  reopened?: boolean;
+  /** It was finished on this phone and reopened, which the server has not heard yet, or ("sent")
+   * has not answered. Absent in records of older versions, which did not note it. */
+  reopened?: boolean | "sent";
 }
 
 /** The server's copy of a workout; "none": it has none (any more). */

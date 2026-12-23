@@ -153,16 +153,21 @@ async function putSession(
   };
   const old = await tx.objectStore("sessions").get(id);
   const same = old?.state.sessionUpdatedAt === state.sessionUpdatedAt;
+  // Finished only because another device did that (`joined`): what is kept stays, or an end time
+  // guessed here would be sent over the server's.
+  const heard = same && old?.state.status === "active" && state.status === "finished";
+  // Only a record of an older version that the server does not have yet cannot say.
+  const reopened = old?.synced === 0 ? old.reopened : (old?.reopened ?? false);
+  let server = old && serverCopy(old);
+  if (!old && mark && ended) server = { status: "finished", endedAt: ended.endedAt };
+  // Finished again before the server answered to a reopening: whether it had that is not known.
+  if (old?.reopened === "sent" && state.status === "finished") server = undefined;
   await tx.objectStore("sessions").put({
     id,
-    state: stored,
+    state: heard ? old.state : stored,
     ...keepStatus(old, same),
-    server: old
-      ? serverCopy(old)
-      : mark && ended
-        ? { status: "finished", endedAt: ended.endedAt }
-        : undefined,
-    reopened: state.status === "active" && (reopens || (old ? old.reopened : false)),
+    server,
+    reopened: state.status === "active" && (reopens || reopened),
   });
   return mark;
 }
@@ -246,7 +251,6 @@ export async function saveUpgraded(sessionId: string): Promise<void> {
     id: sessionId,
     state: withoutSets(state),
     ...keepStatus(record, false),
-    server: serverCopy(record),
     reopened: false,
   });
   await tx.done;
@@ -303,7 +307,7 @@ export async function counts(): Promise<{ pending: number; failed: number }> {
 const knownOf = (record: SessionRecord, sets: SetRecord[]): Known => ({
   here: record.state.status,
   unsent: isUnsent(record, sets),
-  reopened: record.reopened === true,
+  reopened: Boolean(record.reopened),
   server: serverCopy(record)?.status ?? null,
   deleting: false, // that is not in the stores (marks.ts)
 });
@@ -401,9 +405,10 @@ const isUnsent = (session: SessionRecord | null | undefined, sets: SetRecord[]) 
 /**
  * Drop a sent workout and its sets from this device, and mark it (marks.ts). Not if any of it is
  * unsent. That is read in the transaction that deletes, so nothing can be saved in between; it
- * waits for nothing but its own requests, or it would close early.
+ * waits for nothing but its own requests, or it would close early. Call it in turn, or use
+ * `forgetIfSent`.
  */
-async function drop(sessionId: string): Promise<void> {
+export async function drop(sessionId: string): Promise<void> {
   const tx = saving(await db());
   const meta = tx.objectStore("meta");
   const id = await currentId(meta, sessionId);
@@ -593,9 +598,7 @@ async function note(
   await tx.done;
   if (!noted || joined(record, sets).status === "finished") return null;
   const now = joined(noted, sets);
-  if (now.status !== "finished") return null;
-  changed(); // the workout may be on screen
-  return now;
+  return now.status === "finished" ? now : null;
 }
 
 /** The server's copy as its answers describe it. One given up ("abandoned") is over as well. */
@@ -614,7 +617,7 @@ export interface SentSession {
 /**
  * The server said what it has of a workout. `sent`: in its answer to this version of it, which it
  * has then (a newer save meanwhile stays pending). Without it only a workout going on here has
- * something to learn, and not one just reopened: the server had not heard of that.
+ * something to learn; one just reopened stays so (`stateOf`).
  * Returns the workout if this is how it finished: `countEnded` (today.ts) counts it.
  */
 export function hear(
@@ -623,10 +626,7 @@ export function hear(
   sent?: SentSession,
 ): Promise<WorkoutState | null> {
   return note(id, (record) => {
-    if (!sent) {
-      const learns = record.state.status === "active" && !record.reopened;
-      return learns ? { ...record, server } : null;
-    }
+    if (!sent) return record.state.status === "active" ? { ...record, server } : null;
     const same = sent.stamp === record.state.sessionUpdatedAt;
     // Otherwise it was reopened since that was sent: the server has yet to hear of it.
     const reopened = same || sent.reopens ? false : record.reopened;
@@ -635,6 +635,10 @@ export function hear(
   });
 }
 
+/** The session is being sent. A reopening may have reached the server, also if no answer comes. */
+export const sending = (id: string) =>
+  note(id, (record) => (record.reopened ? { ...record, reopened: "sent" } : null));
+
 /** The server refused this version of the session for good, so also the reopening it carried. */
 export const refuse = (id: string, stamp: number, failed: string) =>
   note(id, (record) =>
@@ -642,8 +646,6 @@ export const refuse = (id: string, stamp: number, failed: string) =>
       ? { ...record, synced: 0, failed, reopened: false }
       : null,
   );
-
-const LOST: ServerCopy = { status: "none", endedAt: null };
 
 /**
  * A set was refused because the server has no such session (deleted there, or never arrived):
@@ -654,7 +656,7 @@ export async function resendSession(sessionId: string): Promise<boolean> {
   const record = await tx.store.get(sessionId);
   const again = !!record && !record.resent && record.failed === null;
   if (record && again) {
-    await tx.store.put({ ...record, synced: 0, resent: true, server: LOST });
+    await tx.store.put({ ...record, synced: 0, resent: true });
   }
   await tx.done;
   return again;
@@ -743,7 +745,7 @@ export async function renameSession(oldId: string, newId: string): Promise<boole
     synced: 0,
     failed: null,
     renamed: true,
-    server: LOST,
+    server: undefined,
   });
   const sets = tx.objectStore("sets");
   for (const set of await sets.index("sessionId").getAll(oldId)) {

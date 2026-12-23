@@ -52,6 +52,7 @@ import {
   renameSession,
   renameSet,
   resendSession,
+  sending,
   settleSet,
   type SentSession,
   undoDelete,
@@ -428,11 +429,14 @@ export function createSyncer(deps: SyncDeps) {
       sets: read.sets.filter((r) => !gone.has(r.sessionId)),
     };
     if (batch.sessions.length + batch.sets.length === 0) return;
+    for (const { id, reopened } of batch.sessions) {
+      if (reopened) await sending(id).catch(() => undefined); // storage full: it still goes
+    }
     await stillTheirs();
     let answer: SyncAnswer;
     try {
       answer = await deps.send({
-        sessions: batch.sessions.map((r) => toSessionUpsert(r.state, r.reopened)),
+        sessions: batch.sessions.map((r) => toSessionUpsert(r.state, r.reopened && true)),
         sets: batch.sets.map((r) => toSetUpsert(r.set, r.sessionId)),
       });
     } catch (error) {
