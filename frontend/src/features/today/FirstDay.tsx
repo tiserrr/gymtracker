@@ -62,9 +62,19 @@ export function FirstDay({ active, tools }: FirstDayProps) {
   let line;
   if (!pending) line = t(failed || trained ? "today.choose_plan_body" : "today.first_plate_body");
 
+  // On a low phone a message above the floating buttons would lie on the plate's words, so there
+  // it takes the line under the title.
+  const low = short && !wide;
+  const failure = tryIt.isError && (
+    <span className="today__start-failed" role="alert">
+      {t("today.sample_failed")}
+    </span>
+  );
+  if (low && failure) line = failure;
+
   let phoneSize = trained ? 236 : 264;
   // Smaller still where Resume makes a third button under the words of the plate.
-  if (short && !wide) phoneSize = active && trained ? 160 : 200;
+  if (low) phoneSize = active && trained ? 160 : 200;
   const plate = (
     <div
       key="plate"
@@ -88,11 +98,7 @@ export function FirstDay({ active, tools }: FirstDayProps) {
 
   const buttons = (
     <>
-      {tryIt.isError && (
-        <p className="today__start-failed" role="alert">
-          {t("today.sample_failed")}
-        </p>
-      )}
+      {!low && failure}
       {active && (
         <Button
           variant="primary"

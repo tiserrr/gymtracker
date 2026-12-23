@@ -1,5 +1,6 @@
 // The first day (spec redesign §3 "New account", pictures new-account-*): Today without a plan.
-import { screen, waitFor } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
+import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ME_KEY } from "../../api/client";
@@ -54,7 +55,14 @@ const bench = prepared(
   [preparedItem("i-1", "bench_press", "Bench press")],
 );
 
+const SECOND_ID = "00000000-0000-4000-8000-0000000000b2";
 const sample = { id: PLAN_ID, is_active: false } as PlanOut;
+
+type Answers = Record<string, () => Response | Promise<Response>>;
+
+const noAnswer = (): Response => {
+  throw new TypeError("Failed to fetch");
+};
 
 /** A server without a plan until the sample one is imported and activated. */
 function server({
@@ -63,12 +71,12 @@ function server({
   today = noPlan(),
 } = {}) {
   let active = false;
-  const answers = {
+  const answers: Answers = {
     "GET /api/v1/today": () => json(active ? todayAnswer() : today),
-    "GET /api/v1/progress/board": (): Response | Promise<Response> => json(board),
+    "GET /api/v1/progress/board": () => json(board),
     "GET /api/v1/plans": () => json(plans),
-    "POST /api/v1/plans/import": (): Response | Promise<Response> => json(sample),
-    [`POST /api/v1/plans/${PLAN_ID}/activate`]: (): Response | Promise<Response> => {
+    "POST /api/v1/plans/import": () => json(sample),
+    [`POST /api/v1/plans/${PLAN_ID}/activate`]: () => {
       active = true;
       return json({ ...sample, is_active: true });
     },
@@ -80,6 +88,37 @@ function server({
   return answers;
 }
 
+/** A server that keeps a deleted plan archived, and refuses to activate it (plans/service.py). */
+function deletablePlans() {
+  const ids = [PLAN_ID, SECOND_ID];
+  const archived = new Set<string>();
+  let active: string | null = null;
+  let made = 0;
+  const activate = (id: string) => () => {
+    if (archived.has(id)) return json({ error: { code: "plan_archived" } }, 409);
+    active = id;
+    return json({ ...sample, id, is_active: true });
+  };
+  const remove = (id: string) => {
+    archived.add(id);
+    if (active === id) active = null;
+  };
+  const answers: Answers = {
+    ...server(),
+    "GET /api/v1/today": () => json(active ? todayAnswer({ plan_id: active }) : noPlan()),
+    "POST /api/v1/plans/import": () => json({ ...sample, id: ids[made++] }),
+    [`POST /api/v1/plans/${PLAN_ID}/activate`]: activate(PLAN_ID),
+    [`POST /api/v1/plans/${SECOND_ID}/activate`]: activate(SECOND_ID),
+    [`GET /api/v1/plans/${SECOND_ID}`]: () => json({ ...sample, document: { workouts: [] } }),
+  };
+  return {
+    answers,
+    active: () => active,
+    remove,
+    deleteActive: () => remove(active!),
+  };
+}
+
 function show(answers = server()) {
   const fetchMock = stubFetch(answers);
   const result = renderScreen(<TodayScreen />);
@@ -87,6 +126,8 @@ function show(answers = server()) {
   const asked = (url: string) => fetchMock.mock.calls.filter(([u]) => u === url).length;
   return { ...result, fetchMock, imports: () => asked("/api/v1/plans/import") };
 }
+
+afterEach(() => onlineManager.setOnline(true));
 
 const useSample = () => screen.findByRole("button", { name: "Use the sample plan" });
 const h1 = () => screen.getByRole("heading", { level: 1 });
@@ -240,21 +281,87 @@ test("tapped twice, or again while it runs: one plan", async () => {
 test("the plan being made does not rename the second button meanwhile", async () => {
   const user = userEvent.setup();
   const plans: PlanOut[] = [];
-  const slow = onItsWay({ ...sample, is_active: true });
+  const later = onItsWay(todayAnswer());
+  let activated = false;
   const { queryClient } = show({
     ...server({ plans }),
-    "POST /api/v1/plans/import": () => {
+    "GET /api/v1/today": () => (activated ? later.answer() : json(noPlan())),
+    [`POST /api/v1/plans/${PLAN_ID}/activate`]: () => {
+      activated = true;
       plans.push(sample);
-      return json(sample);
+      return json({ ...sample, is_active: true });
     },
-    [`POST /api/v1/plans/${PLAN_ID}/activate`]: slow.answer,
   });
 
   await user.click(await useSample());
-  await slow.asked;
-  await waitFor(() => expect(queryClient.getQueryData(["plans"])).toHaveLength(1));
+  await later.asked;
+  // As the Plan tab, or anything else, may refresh the list while Today is still on its way.
+  await act(() => queryClient.invalidateQueries({ queryKey: ["plans"] }));
 
   expect(screen.getByRole("link", { name: "Build my own" })).toBeVisible();
+});
+
+test("a plan list that never answers does not keep the button busy", async () => {
+  const user = userEvent.setup();
+  let lists = 0;
+  show({
+    ...server(),
+    "GET /api/v1/plans": () => (lists++ ? new Promise<Response>(() => {}) : json([])),
+  });
+
+  await user.click(await useSample());
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+});
+
+test("activation refused and a plan list that never answers: said, not spinning", async () => {
+  const user = userEvent.setup();
+  let lists = 0;
+  show({
+    ...server(),
+    "GET /api/v1/plans": () => (lists++ ? new Promise<Response>(() => {}) : json([])),
+    [`POST /api/v1/plans/${PLAN_ID}/activate`]: noAnswer,
+  });
+
+  await user.click(await useSample());
+
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(await useSample()).not.toHaveAttribute("aria-busy");
+});
+
+test("left and opened again while the plan is made: still one plan", async () => {
+  const user = userEvent.setup();
+  const slow = onItsWay(sample);
+  const { imports, router } = show({ ...server(), "POST /api/v1/plans/import": slow.answer });
+
+  await user.click(await useSample());
+  await slow.asked;
+  await act(() => router.navigate({ to: "/" }));
+  expect(await screen.findByText("Home marker")).toBeVisible();
+  act(() => router.history.push("/screen"));
+  await user.click(await useSample());
+  slow.arrive();
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+  expect(imports()).toBe(1);
+});
+
+test("on a low phone the failure takes the line under the title, so it covers nothing", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("max-height"),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  const user = userEvent.setup();
+  const { container } = show({ ...server(), "POST /api/v1/plans/import": () => json({}, 500) });
+  expect(await screen.findByText(LINE)).toBeVisible();
+
+  await user.click(await useSample());
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("The sample plan could not be set up.");
+  expect(container.querySelector(".frame__head")).toContainElement(alert);
+  expect(screen.queryByText(LINE)).not.toBeInTheDocument();
 });
 
 test("a failure is said beside the buttons, and the button works again", async () => {
@@ -295,25 +402,100 @@ test("made but not activated: trying again makes no second plan", async () => {
   expect(imports()).toBe(1);
 });
 
-test("made, not activated, then deleted elsewhere: trying again makes it anew", async () => {
+test("set up, deleted, pressed again: a new active plan", async () => {
   const user = userEvent.setup();
-  const answers = server();
-  const activate = answers[`POST /api/v1/plans/${PLAN_ID}/activate`]!;
-  const statuses = [500, 404];
-  const { imports } = show({
-    ...answers,
-    [`POST /api/v1/plans/${PLAN_ID}/activate`]: () => {
-      const status = statuses.shift();
-      return status ? json({}, status) : activate();
-    },
-  });
+  const plans = deletablePlans();
+  const { imports, queryClient } = show(plans.answers);
 
   await user.click(await useSample());
-  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+  plans.deleteActive();
+  await act(() => queryClient.invalidateQueries({ queryKey: ["today"] }));
   await user.click(await useSample());
 
   expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
   expect(imports()).toBe(2);
+  expect(plans.active()).toBe(SECOND_ID);
+});
+
+test("made, not activated, then deleted elsewhere: the same press makes it anew", async () => {
+  const user = userEvent.setup();
+  const plans = deletablePlans();
+  let fail = true;
+  const activate = plans.answers[`POST /api/v1/plans/${PLAN_ID}/activate`]!;
+  const { imports } = show({
+    ...plans.answers,
+    [`POST /api/v1/plans/${PLAN_ID}/activate`]: () => (fail ? json({}, 500) : activate()),
+  });
+
+  await user.click(await useSample());
+  expect(await screen.findByRole("alert")).toBeVisible();
+  fail = false;
+  plans.remove(PLAN_ID);
+  await user.click(await useSample());
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+  expect(imports()).toBe(2);
+});
+
+test("activation without an answer, then pressed again: one plan", async () => {
+  const user = userEvent.setup();
+  const answers = server();
+  const activate = answers[`POST /api/v1/plans/${PLAN_ID}/activate`]!;
+  let lost = true;
+  const { imports } = show({
+    ...answers,
+    [`POST /api/v1/plans/${PLAN_ID}/activate`]: () => (lost ? noAnswer() : activate()),
+  });
+
+  await user.click(await useSample());
+  expect(await screen.findByRole("alert")).toBeVisible();
+  // Still no answer: the plan is kept in mind.
+  await user.click(await useSample());
+  expect(await screen.findByRole("alert")).toBeVisible();
+  lost = false;
+  await user.click(await useSample());
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+  expect(imports()).toBe(1);
+});
+
+test("another person signs in: the plan made for the one before is not touched", async () => {
+  const user = userEvent.setup();
+  const answers = server();
+  const activate = answers[`POST /api/v1/plans/${PLAN_ID}/activate`]!;
+  let lost = true;
+  const { imports, queryClient, fetchMock } = show({
+    ...answers,
+    "POST /api/v1/plans/import": () => json(lost ? sample : { ...sample, id: SECOND_ID }),
+    [`POST /api/v1/plans/${PLAN_ID}/activate`]: () => (lost ? noAnswer() : activate()),
+    [`POST /api/v1/plans/${SECOND_ID}/activate`]: () => activate(),
+  });
+
+  await user.click(await useSample());
+  expect(await screen.findByRole("alert")).toBeVisible();
+  lost = false;
+  act(() => {
+    queryClient.setQueryData(ME_KEY, { ...fakeMe, id: "00000000-0000-4000-8000-000000000002" });
+  });
+  fetchMock.mockClear();
+  await user.click(await useSample());
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+  expect(imports()).toBe(1); // counted since the change of person
+  expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain(
+    `/api/v1/plans/${PLAN_ID}/activate`,
+  );
+});
+
+test("figures paused without signal count as failed", async () => {
+  onlineManager.setOnline(false);
+  const { queryClient } = show({ ...server(), "GET /api/v1/progress/board": noAnswer });
+  // As in the app, but without the wait between retries.
+  queryClient.setDefaultOptions({ queries: { networkMode: "offlineFirst", retryDelay: 0 } });
+
+  expect(await screen.findByText("Your plates and blocks did not load.")).toBeVisible();
+  expect(h1()).toHaveTextContent(CHOOSE);
 });
 
 test("a plan and no history is the normal Today", async () => {
