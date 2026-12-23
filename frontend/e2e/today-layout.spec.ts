@@ -135,6 +135,9 @@ test("the top of a phone page: 2 px under the status bar, unchanged without one"
 }) => {
   await page.setViewportSize(PHONE);
   await signUp(page, "e2e-layout-top");
+  // Today's answer replaces the page that says it is loading, its tools with it (R3-45): measured
+  // before that, the link can be gone between being found and being measured.
+  await expect(page.getByRole("heading", { name: "Your first plate is waiting" })).toBeVisible();
   const settings = 'a[aria-label="Settings"]';
   await expect.poll(async () => (await box(page, settings)).y).toBeCloseTo(20, 0);
   await insets(page, 47, 34);
