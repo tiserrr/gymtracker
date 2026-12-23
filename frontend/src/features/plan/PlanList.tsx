@@ -20,7 +20,7 @@ import { WIDE } from "../../components/Dialog";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { Icon } from "../../components/Icon";
-import { Menu } from "../../components/Menu";
+import { Menu, type MenuItem } from "../../components/Menu";
 import { Photo } from "../../components/Photo";
 import { photoSrc } from "../../components/photoCrops";
 import { useMediaQuery } from "../../lib/useMediaQuery";
@@ -36,20 +36,19 @@ import { Unreachable } from "./Unreachable";
 /** How many photos stand for another plan on a computer. */
 const PLAN_PHOTOS = 4;
 
-interface PlanListProps {
-  /** Told when the person follows or creates a plan from here. */
-  onActing?: () => void;
-}
-
-export function PlanList({ onActing }: PlanListProps) {
+export function PlanList() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const wide = useMediaQuery(WIDE);
   const plans = useQuery(plansQuery);
+  const creating = useRef(false);
   const create = useMutation({
     mutationFn: () =>
       createPlan({ name: t("plan.new_name"), notes: "", schedule: "weekdays", workouts: [] }),
     onSuccess: (plan) => navigate({ to: "/plan/$planId", params: { planId: plan.id } }),
+    onSettled: () => {
+      creating.current = false;
+    },
   });
   const following = useRef(false);
   const activate = useMutation({
@@ -75,14 +74,14 @@ export function PlanList({ onActing }: PlanListProps) {
   }, [followed]);
 
   const newPlan = () => {
-    onActing?.();
+    if (creating.current) return; // two quick presses make one plan
+    creating.current = true;
     create.mutate();
   };
   const follow = (planId: string) => {
     if (following.current) return; // two quick presses do one thing
     following.current = true;
     wanted.current = planId;
-    onActing?.();
     activate.mutate(planId);
   };
   const askDelete = (plan: PlanOut) => {
@@ -149,6 +148,8 @@ export function PlanList({ onActing }: PlanListProps) {
                 plan={plan}
                 wide={wide}
                 failed={activate.isError && activate.variables === plan.id}
+                busy={activate.isPending && activate.variables === plan.id}
+                held={activate.isPending}
                 onFollow={() => follow(plan.id)}
                 onDelete={() => askDelete(plan)}
               />
@@ -178,16 +179,21 @@ const exercisesIn = (workout: Workout) => sectionsOf(workout).flatMap(exercisesO
 
 function PlanMenu({
   plan,
+  held,
   onFollow,
   onDelete,
 }: {
   plan: PlanOut;
+  /** Another follow is on its way: this one cannot be chosen. */
+  held?: boolean;
   onFollow?: () => void;
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
-  const items = [{ label: t("delete.button"), onSelect: onDelete }];
-  if (onFollow) items.unshift({ label: t("plan.follow_this"), onSelect: onFollow });
+  const items: MenuItem[] = [{ label: t("delete.button"), onSelect: onDelete }];
+  if (onFollow) {
+    items.unshift({ label: t("plan.follow_this"), onSelect: onFollow, disabled: held });
+  }
   return (
     <div className="plans-menu">
       <Menu
@@ -282,10 +288,10 @@ function Days({ planId, doc, wide }: { planId: string; doc: PlanDocument; wide: 
           search: { day: workout.id },
         } as const;
         const title = (
-          <span className="plans-day__text">
+          <div className="plans-day__text">
             <h3 className="plans-day__name">{workout.name}</h3>
             <span className="plans-day__line">{lineOf(workout)}</span>
-          </span>
+          </div>
         );
         const exercises = exercisesIn(workout);
         return (
@@ -326,12 +332,16 @@ function OtherPlan({
   plan,
   wide,
   failed,
+  busy,
+  held,
   onFollow,
   onDelete,
 }: {
   plan: PlanOut;
   wide: boolean;
   failed: boolean;
+  busy: boolean;
+  held: boolean;
   onFollow: () => void;
   onDelete: () => void;
 }) {
@@ -340,14 +350,16 @@ function OtherPlan({
   const workouts = workoutsOf(plan.document);
   const slugs = [...new Set(workouts.flatMap(exercisesIn).map((e) => e.slug))];
   return (
-    <li className="plans-other">
+    <li className="plans-other" aria-busy={busy || undefined}>
       <Link to="/plan/$planId" params={{ planId: plan.id }} className="plans-other__link">
         <span className="plans-other__text">
           <span className="plans-other__name">{plan.document.name}</span>
           <span className="plans-other__detail">
-            {t(plan.document.schedule === "weekdays" ? "plan.a_week" : "plan.in_rotation", {
-              count: workouts.length,
-            })}
+            {busy
+              ? t("plan.follow_busy")
+              : t(plan.document.schedule === "weekdays" ? "plan.a_week" : "plan.in_rotation", {
+                  count: workouts.length,
+                })}
           </span>
         </span>
         {wide && (
@@ -364,7 +376,7 @@ function OtherPlan({
           </span>
         )}
       </Link>
-      <PlanMenu plan={plan} onFollow={onFollow} onDelete={onDelete} />
+      <PlanMenu plan={plan} held={held} onFollow={onFollow} onDelete={onDelete} />
       <Icon name="chevron-right" />
       {failed && (
         <p className="plans-other__failed" role="alert">

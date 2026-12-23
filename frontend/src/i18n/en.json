@@ -597,6 +597,7 @@
     "other": "Other plans",
     "yours": "Your plans",
     "follow_this": "Follow this plan",
+    "follow_busy": "Following…",
     "follow_failed": "Could not follow this plan. Check your connection and try again.",
     "more_for": "More for {{name}}",
     "following": "You follow this plan.",
@@ -635,6 +636,7 @@
     "section": "A section",
     "removed_later": "Something removed later",
     "the_plan": "the plan",
+    "the_settings": "the plan's settings",
     "cancel_body": "Nothing changes."
   },
   "chart": {

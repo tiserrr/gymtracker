@@ -4,7 +4,7 @@
 // One thing at a time: each editor opens over the plan and "Done" comes back.
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { planQuery } from "../../api/queries";
@@ -65,6 +65,7 @@ export function PlanEditor({ error, onDismissError }: { error: string | null; on
   const total = workout ? plan.prediction.workouts[workout.id]?.total_s : undefined;
   const close = () => setLayer(null);
   const layerHeading = `${ids}-layer`;
+  const settingsTitle = useRef<HTMLHeadingElement>(null);
 
   const addWorkout = useAddWorkout();
   const addWorkoutNamed = () => {
@@ -246,8 +247,9 @@ export function PlanEditor({ error, onDismissError }: { error: string | null; on
         </Dialog>
       )}
       {layer?.kind === "plan" && (
-        <Dialog full labelledBy={layerHeading} onClose={close}>
-          <PlanSettings headingId={layerHeading} />
+        // The focus starts on the heading: on the name field a phone's keyboard would come up.
+        <Dialog full labelledBy={layerHeading} initial={settingsTitle} onClose={close}>
+          <PlanSettings headingId={layerHeading} headingRef={settingsTitle} />
           <Button variant="primary" block onClick={close}>
             {t("plan.done")}
           </Button>

@@ -4,6 +4,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import httpx2
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from conftest import FakeClock, SignedInClient
 from workouts_support import (
@@ -68,16 +70,26 @@ async def test_workouts_done_counts_finished_sessions_of_each_plan(
     assert (await http.get(f"{PLANS}/{first['id']}")).json()["workouts_done"] == 2
 
 
-async def test_another_users_workouts_are_not_counted(signed_in_client: SignedInClient) -> None:
+async def test_another_users_workouts_are_not_counted(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine
+) -> None:
+    """Sync refuses a session that names a foreign plan, so one is made to by hand: the count
+    must still be the caller's own."""
     ada = await signed_in_client("ada@example.org")
     bob = await signed_in_client("bob@example.org")
     mine = await create_plan(ada, plan_document())
     theirs = await create_plan(bob, plan_document())
+    await done(ada, mine, 0)
     await done(bob, theirs, 0)
     await done(bob, theirs, 2)
+    async with owner_engine.begin() as conn:
+        moved = await conn.execute(
+            text("UPDATE workout_sessions SET plan_id = :mine WHERE plan_id = :theirs"),
+            {"mine": mine["id"], "theirs": theirs["id"]},
+        )
+    assert moved.rowcount == 2
 
-    assert await figures(ada) == {mine["id"]: (None, 0)}
-    assert (await ada.get(f"{PLANS}/{theirs['id']}")).status_code == 404
+    assert await figures(ada) == {mine["id"]: (None, 1)}
 
 
 async def test_the_list_counts_with_one_query(signed_in_client: SignedInClient) -> None:
