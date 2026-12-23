@@ -1,14 +1,18 @@
 // Planning: create a plan on a computer, add two workouts, add Bench Press from the library and
 // raise its sets from 3 to 4 (the workout's minutes go up), then undo that from History (they
-// come back). On a phone, edit the rest in the item editor. Both layouts pass an axe scan.
+// come back). On a phone, change the rest in the exercise's sheet, move with the arrows, make and
+// split a superset. Both layouts pass an axe scan.
 import { expect, type Page, test } from "@playwright/test";
 
-import { expectNoAxeViolations, signUp } from "./helpers";
+import { expectNoAxeViolations, followPlan, planOf, signUp } from "./helpers";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const minutesOf = (page: Page, workout: string) =>
-  page.getByRole("region", { name: workout }).locator(".day__head .num");
+  page.getByRole("region", { name: workout }).locator(".week-column__line");
+/** A workout of the desktop's week, and its rows. */
+const dayOf = (page: Page, index: number) => page.locator(".week-column").nth(index);
+const ROW = ".week-item__open";
 
 test("plan on a computer, undo from history, edit on a phone", async ({ page }) => {
   await signUp(page, "e2e-plan");
@@ -25,7 +29,10 @@ test("plan on a computer, undo from history, edit on a phone", async ({ page }) 
   await expect(page.getByRole("region", { name: "Workout 1" })).toBeVisible();
   await page.getByRole("button", { name: "Add workout" }).click();
   await expect(page.getByRole("region", { name: "Workout 2" })).toBeVisible();
-  await page.getByRole("region", { name: "Workout 1" }).getByRole("button").first().click();
+  await page
+    .getByRole("region", { name: "Workout 1" })
+    .getByRole("button", { name: "Add exercise" })
+    .click();
 
   // Search the library and add Bench Press to Workout 1.
   await page.getByRole("searchbox", { name: "Search exercises" }).fill("press");
@@ -34,20 +41,24 @@ test("plan on a computer, undo from history, edit on a phone", async ({ page }) 
     .first()
     .click();
   const day = page.getByRole("region", { name: "Workout 1" });
-  await expect(day.getByRole("button", { name: /Bench Press/ })).toBeVisible();
-  // The server's prediction for the new exercise (an empty workout reads "0 min").
-  await expect(minutesOf(page, "Workout 1")).toHaveText(/^[1-9]\d* min$/);
+  // The selected row has arrows too, which name the exercise as well.
+  const bench = day.locator(ROW).filter({ hasText: "Bench Press" });
+  await expect(bench).toBeVisible();
+  // The server's prediction for the new exercise (an empty workout has only its weekday).
+  await expect(minutesOf(page, "Workout 1")).toHaveText(/^Monday\. [1-9]\d* min$/);
   const before = await minutesOf(page, "Workout 1").textContent();
 
   // Three sets to four: the minutes go up.
-  await day.getByRole("button", { name: /Bench Press/ }).click();
+  await bench.click();
   const details = page.getByRole("complementary", { name: "Details" });
-  await expect(details.locator(".adjuster").first()).toContainText("3");
+  await details.getByRole("button", { name: "Sets 3" }).click();
+  await expect(details.getByRole("textbox", { name: "Sets" })).toBeFocused();
   await details.getByRole("button", { name: "More sets" }).click();
-  await expect(details.locator(".adjuster").first()).toContainText("4");
+  await expect(details.getByRole("button", { name: "Sets 4" })).toBeVisible();
   await expect(minutesOf(page, "Workout 1")).not.toHaveText(before!);
   const after = await minutesOf(page, "Workout 1").textContent();
-  expect(parseInt(after!)).toBeGreaterThan(parseInt(before!));
+  const number = (line: string | null) => Number(/\d+/.exec(line!)![0]);
+  expect(number(after)).toBeGreaterThan(number(before));
   await expectNoAxeViolations(page);
 
   // History: undo the set change, and the minutes come back.
@@ -62,21 +73,73 @@ test("plan on a computer, undo from history, edit on a phone", async ({ page }) 
   await page.getByRole("link", { name: "Back to plan" }).click();
   await expect(minutesOf(page, "Workout 1")).toHaveText(before!);
 
-  // A phone: the editor, and rest changed in the item editor.
+  // A phone: the same week as a page, and rest changed in the exercise's sheet.
   await page.setViewportSize({ width: 412, height: 915 });
   await page.goto(planUrl);
-  await expect(page.getByRole("tab", { name: "Workout 1" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText(/^About \d+ min$/)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Workout 1" })).toBeVisible();
+  await expect(page.getByText(/^Monday\. About \d+ minutes$/)).toBeVisible();
   await expectNoAxeViolations(page);
-  await page.getByRole("button", { name: /Bench Press/ }).click();
-  const editor = page.getByRole("dialog");
-  await expect(editor.getByRole("heading", { name: /Bench Press/ })).toBeVisible();
-  await expect(editor.locator(".adjuster").filter({ hasText: "Rest" })).toContainText("1:30");
-  await editor.getByRole("button", { name: "More rest" }).first().click();
-  await expect(editor.locator(".adjuster").filter({ hasText: "Rest" })).toContainText("1:45");
+  const row = page.locator(".week-row button").filter({ hasText: "Bench Press" });
+  await row.click();
+  const sheet = page.getByRole("dialog", { name: "Workout 1" });
+  await expect(sheet.getByRole("heading", { name: /Bench Press/ })).toBeVisible();
+  await expect(sheet.getByRole("textbox", { name: "Rest" })).toHaveValue("1:30");
+  await sheet.getByRole("button", { name: "More rest" }).click();
+  await expect(sheet.getByRole("textbox", { name: "Rest" })).toHaveValue("1:45");
+  await sheet.getByRole("button", { name: "Warm-up, increase, single sets" }).click();
   await expectNoAxeViolations(page);
-  await editor.getByRole("button", { name: "Done" }).click();
+  await sheet.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(row).toBeFocused();
+});
+
+// The phone's Edit: the arrows move a row and keep the focus, two exercises become a superset
+// that moves as one, Split makes them two again. What the phone made is there after a reload.
+test("the phone's week: arrows and supersets", async ({ page }) => {
+  await signUp(page, "e2e-arrows");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await followPlan(
+    page,
+    planOf("Day A", [
+      { exercise: "barbell_squat", sets: 2, reps: [6, 8], kg: "60", rest: 90 },
+      { exercise: "face_pull", sets: 2, reps: [12, 15], kg: "20", rest: 60 },
+      { exercise: "plank", sets: 2, seconds: [40, 40], rest: 60 },
+    ]),
+  );
+  await page.goto("/plan");
+  const titles = page.locator(".week-row .row__title");
+  await expect(titles).toHaveText(["Barbell Squat", "Face Pull", "Plank"]);
+  await page.getByRole("button", { name: "Edit" }).click();
+  await expect(page.getByRole("button", { name: "Move Barbell Squat up" })).toBeDisabled();
+  await expectNoAxeViolations(page);
+
+  // Two taps, one after the other, are two moves; at the end the focus goes to the other arrow.
+  const down = page.getByRole("button", { name: "Move Barbell Squat down" });
+  await down.click();
+  await down.click();
+  await expect(titles).toHaveText(["Face Pull", "Plank", "Barbell Squat"]);
+  await expect(page.getByRole("button", { name: "Move Barbell Squat up" })).toBeFocused();
+
+  await page.getByRole("button", { name: /^Face Pull/ }).click();
+  await page.getByRole("button", { name: "Make a superset with Plank" }).click();
+  await expect(page.getByRole("button", { name: "Split superset" })).toBeVisible();
+  await expectNoAxeViolations(page);
+  await page.getByRole("button", { name: "More rounds" }).click();
+  await expect(page.getByRole("textbox", { name: "Rounds" })).toHaveValue("3");
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Move Face Pull + Plank down" }).click();
+  await expect(titles).toHaveText(["Barbell Squat", "Face Pull", "Plank"]);
+  await expect(page.getByText("Superset with Plank")).toBeVisible();
+  await expect(page.getByText("3 × 40 s")).toBeVisible();
+
+  await page.reload();
+  await page.getByRole("button", { name: /^Plank/ }).click();
+  await page.getByRole("button", { name: "Split superset" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Face Pull/ })).toBeFocused();
+  await expect(page.getByText("Superset with Plank")).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Superset with Plank")).toBeVisible();
 });
 
 // Arrow keys move the selection, Alt+↑ moves an item, Delete removes it with an Undo note.
@@ -85,22 +148,22 @@ test("the week by keyboard: move, remove and undo", async ({ page }) => {
   await page.getByRole("button", { name: "Use the sample plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
   await page.goto("/plan");
-  const first = page.locator(".day").first().locator(".it");
+  const first = dayOf(page, 0).locator(ROW);
   await expect(first.first()).toContainText("Cat-Cow");
   await first.first().focus();
   await page.keyboard.press("ArrowDown");
-  await expect(page.locator(".it:focus")).toContainText("Bird Dog");
+  await expect(page.locator(`${ROW}:focus`)).toContainText("Bird Dog");
   await page.keyboard.press("Alt+ArrowUp");
   await expect(first.first()).toContainText("Bird Dog");
-  await expect(page.locator(".it:focus")).toContainText("Bird Dog");
+  await expect(page.locator(`${ROW}:focus`)).toContainText("Bird Dog");
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator(".it:focus")).toContainText("Cat-Cow");
+  await expect(page.locator(`${ROW}:focus`)).toContainText("Cat-Cow");
   await page.keyboard.press("Delete");
   await expect(page.getByRole("status").filter({ hasText: "Removed Cat-Cow" })).toBeVisible();
-  await expect(page.locator(".day").nth(1).locator(".it").first()).toContainText("Bird Dog");
+  await expect(dayOf(page, 1).locator(ROW).first()).toContainText("Bird Dog");
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText("Put back.")).toBeVisible();
-  await expect(page.locator(".day").nth(1).locator(".it").first()).toContainText("Cat-Cow");
+  await expect(dayOf(page, 1).locator(ROW).first()).toContainText("Cat-Cow");
 });
 
 // Copying an exercise with everything on it: "Copy to…" on a computer and on a phone, Option
@@ -114,15 +177,14 @@ test("copy an exercise to another workout, by menu and by Option-drag", async ({
   await expect(page).toHaveURL(/\/plan\/[0-9a-f-]{36}/);
   const planUrl = new URL(page.url()).pathname;
 
-  const days = page.locator(".day");
-  const firstDay = days.first();
-  const secondDay = days.nth(1);
+  const firstDay = dayOf(page, 0);
+  const secondDay = dayOf(page, 1);
   const secondName = (await secondDay.getAttribute("aria-label"))!;
-  const source = firstDay.locator(".it").first();
+  const source = firstDay.locator(ROW).first();
   // The reference plan starts with Cat-Cow (waiting for it waits for the library's names).
   const name = "Cat-Cow";
-  await expect(source.locator("b")).toHaveText(name);
-  const secondCount = await secondDay.locator(".it").count();
+  await expect(source.locator(".week-item__name")).toHaveText(name);
+  const secondCount = await secondDay.locator(ROW).count();
 
   // The menu in the details panel: the copy lands at the end of the other workout.
   await source.click();
@@ -130,41 +192,41 @@ test("copy an exercise to another workout, by menu and by Option-drag", async ({
   await details.getByRole("button", { name: "Copy to…" }).click();
   await page.getByRole("menuitem", { name: secondName }).click();
   await expect(page.getByRole("status").filter({ hasText: `Copied to ${secondName}` })).toBeVisible();
-  await expect(secondDay.locator(".it")).toHaveCount(secondCount + 1);
-  await expect(secondDay.locator(".it b").last()).toHaveText(name);
+  await expect(secondDay.locator(ROW)).toHaveCount(secondCount + 1);
+  await expect(secondDay.locator(".week-item__name").last()).toHaveText(name);
   // The original stays.
-  await expect(firstDay.locator(".it b").first()).toHaveText(name);
+  await expect(firstDay.locator(".week-item__name").first()).toHaveText(name);
   await expectNoAxeViolations(page);
 
   // Undo takes the copy away again.
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText("Put back.")).toBeVisible();
-  await expect(secondDay.locator(".it")).toHaveCount(secondCount);
+  await expect(secondDay.locator(ROW)).toHaveCount(secondCount);
 
   // Option-drag copies to where it is dropped; the original stays.
-  const target = secondDay.locator(".day__items li").first();
+  const target = secondDay.locator(".week-item").first();
   const option = async (alt: boolean) => {
     const data = await page.evaluateHandle(() => new DataTransfer());
     await source.locator("xpath=ancestor::li[1]").dispatchEvent("dragstart", { dataTransfer: data });
     await target.dispatchEvent("dragover", { dataTransfer: data, altKey: alt });
     await target.dispatchEvent("drop", { dataTransfer: data, altKey: alt });
   };
-  const firstCount = await firstDay.locator(".it").count();
+  const firstCount = await firstDay.locator(ROW).count();
   await option(true);
   await expect(page.getByRole("status").filter({ hasText: `Copied to ${secondName}` })).toBeVisible();
-  await expect(secondDay.locator(".it")).toHaveCount(secondCount + 1);
-  await expect(secondDay.locator(".it b").first()).toHaveText(name);
-  await expect(firstDay.locator(".it")).toHaveCount(firstCount);
+  await expect(secondDay.locator(ROW)).toHaveCount(secondCount + 1);
+  await expect(secondDay.locator(".week-item__name").first()).toHaveText(name);
+  await expect(firstDay.locator(ROW)).toHaveCount(firstCount);
 
   // A plain drag still moves: the first workout loses it.
   await option(false);
-  await expect(firstDay.locator(".it")).toHaveCount(firstCount - 1);
-  await expect(secondDay.locator(".it")).toHaveCount(secondCount + 2);
+  await expect(firstDay.locator(ROW)).toHaveCount(firstCount - 1);
+  await expect(secondDay.locator(ROW)).toHaveCount(secondCount + 2);
 
-  // A phone: "Copy to…" in the item editor.
+  // A phone: "Copy to…" in the exercise's sheet.
   await page.setViewportSize({ width: 412, height: 915 });
   await page.goto(planUrl);
-  await page.locator(".plan-editor__items button.ex").first().click();
+  await page.locator(".week-row button").first().click();
   const editor = page.getByRole("dialog");
   await editor.getByRole("button", { name: "Copy to…" }).click();
   await editor.getByRole("menuitem", { name: secondName }).click();

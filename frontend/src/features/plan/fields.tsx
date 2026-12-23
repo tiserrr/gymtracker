@@ -1,7 +1,7 @@
 // Small form parts shared by the plan screens. Text and number fields keep what the user types
 // locally and save once, when they leave the field (or press Enter), so typing never sends a
 // change per keystroke.
-import { type ReactNode, useId, useState } from "react";
+import { useId, useState } from "react";
 
 import { MAX_NAME_LENGTH } from "./ops";
 
@@ -99,82 +99,6 @@ export function TextField({
         onKeyDown={(event) => event.key === "Enter" && commit()}
       />
     </div>
-  );
-}
-
-/** A row with a value and − / + buttons (mockup `.op` on the phone, `.fld` on desktop). */
-export function Adjuster({
-  label,
-  value,
-  lessLabel,
-  moreLabel,
-  onLess,
-  onMore,
-  lessDisabled = false,
-  moreDisabled = false,
-  reason,
-}: {
-  label: string;
-  value: ReactNode;
-  lessLabel: string;
-  moreLabel: string;
-  onLess: () => void;
-  onMore: () => void;
-  lessDisabled?: boolean;
-  moreDisabled?: boolean;
-  /** Why "more" is not possible (a limit), shown under the row. */
-  reason?: string;
-}) {
-  const reasonId = useId();
-  return (
-    <div className="adjuster">
-      <span className="adjuster__label">{label}</span>
-      <button
-        type="button"
-        className="adjuster__button"
-        aria-label={lessLabel}
-        disabled={lessDisabled}
-        onClick={onLess}
-      >
-        <span aria-hidden="true">{"−"}</span>
-      </button>
-      <b className="adjuster__value num" aria-live="polite">
-        {value}
-      </b>
-      <button
-        type="button"
-        className="adjuster__button"
-        aria-label={moreLabel}
-        aria-describedby={moreDisabled && reason ? reasonId : undefined}
-        disabled={moreDisabled}
-        onClick={onMore}
-      >
-        <span aria-hidden="true">{"+"}</span>
-      </button>
-      {moreDisabled && reason && (
-        <p id={reasonId} className="adjuster__reason">
-          {reason}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** An on/off switch (mockup `.tog`): a button with role="switch". */
-export function Switch({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: () => void;
-}) {
-  return (
-    <button type="button" role="switch" aria-checked={checked} className="switch" onClick={onChange}>
-      <span>{label}</span>
-      <i aria-hidden="true" />
-    </button>
   );
 }
 

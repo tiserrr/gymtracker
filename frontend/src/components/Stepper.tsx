@@ -26,6 +26,11 @@ interface StepperProps {
   moreLabel?: string;
   /** The figure first, then − and + (the workout, pictures lift-*); else − figure +. */
   figureFirst?: boolean;
+  /** How the figure is written ("2:00" for 120 seconds) and what a typed one means. */
+  format?: (value: number) => string;
+  read?: (typed: string) => number | null | undefined;
+  /** The word for no value ("None"), which is then below every figure. */
+  empty?: string;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -51,6 +56,9 @@ export function Stepper({
   lessLabel,
   moreLabel,
   figureFirst = false,
+  format = String,
+  read = parse,
+  empty,
 }: StepperProps) {
   const { t } = useTranslation();
   const id = useId();
@@ -105,7 +113,7 @@ export function Stepper({
 
   const commit = () => {
     if (draft === null) return;
-    const typed = parse(draft);
+    const typed = read(draft);
     setDraft(null);
     if (typed !== undefined) onChange(typed === null ? null : clamp(typed, min, max));
   };
@@ -115,7 +123,13 @@ export function Stepper({
       type="button"
       className="stepper__button"
       aria-label={name}
-      disabled={value !== null && (direction === 1 ? value >= max : value <= min)}
+      disabled={
+        value === null
+          ? empty !== undefined && direction === -1
+          : direction === 1
+            ? value >= max
+            : value <= min
+      }
       onPointerDown={press(direction)}
       onPointerUp={stop}
       onPointerLeave={abandon}
@@ -143,12 +157,13 @@ export function Stepper({
         id={id}
         className="stepper__input"
         inputMode="decimal"
-        value={draft ?? (value === null ? "" : String(value))}
+        placeholder={empty}
+        value={draft ?? (value === null ? "" : format(value))}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => event.key === "Enter" && commit()}
       />
-      {unit && (
+      {unit && !(empty && value === null) && (
         <span className="stepper__unit" aria-hidden="true">
           {unit}
         </span>

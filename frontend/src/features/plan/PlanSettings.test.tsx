@@ -33,7 +33,7 @@ function show(ui: React.ReactNode) {
   };
   renderScreen(
     <PlanProvider
-      value={{ plan, change, undo: vi.fn(), units: "kg", nameOf: (s) => s, exerciseOf: () => undefined }}
+      value={{ plan, change, undo: vi.fn(), units: "kg", nameOf: (s) => s, exerciseOf: () => undefined, figures: new Map() }}
     >
       {ui}
     </PlanProvider>,

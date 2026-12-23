@@ -257,7 +257,7 @@ export function PlanSettings({
 
   return (
     <div className="plan-settings">
-      <h2 id={headingId} ref={headingRef} tabIndex={-1} className="inspector__title">
+      <h2 id={headingId} ref={headingRef} tabIndex={-1} className="plan-settings__title">
         {t("plan.settings")}
       </h2>
       <div className="grouped">

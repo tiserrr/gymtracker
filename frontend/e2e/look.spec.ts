@@ -196,8 +196,7 @@ async function signedIn(page: Page, check: Check) {
   await page.locator(".plans-day__link").first().click();
   await expect(page).toHaveURL(/\/plan\/[0-9a-f-]{36}\?day=/);
   await expect(page.getByText("Cat-Cow").first()).toBeVisible();
-  // The old plan editor (redesign plan 3 replaces it) cuts long names with an ellipsis.
-  await check("plan week", { old: true });
+  await check("plan week");
 
   await page.goto("/progress");
   await expect(page.getByRole("heading", { level: 1, name: "Progress" })).toBeVisible();

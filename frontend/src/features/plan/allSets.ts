@@ -1,9 +1,10 @@
-// One figure for every set of an exercise, as the exercise sheet's steppers change it: the ops
-// for all its sets go in one change. Each works on the plan as it is when it is sent, and gives
+// One figure for every set of an exercise (or of a superset's member), as the exercise sheet's
+// steppers change it: the ops for all its sets go in one change. Each works on the plan as it is when it is sent, and gives
 // no ops when the exercise has gone or nothing would change.
 import {
   type ExerciseItem,
   findItem,
+  findTargetHolder,
   newId,
   type PlanDocument,
   type PlanOp,
@@ -25,6 +26,15 @@ function setsOf(doc: PlanDocument, itemId: string): ExerciseItem["sets"] {
   return item?.type === "exercise" ? item.sets : [];
 }
 
+/** Where the targets and weights are: an exercise's sets, or a superset member, one for all rounds. */
+type Holder = Pick<SetPrescription, "id" | "target" | "weight_kg">;
+
+function holdersOf(doc: PlanDocument, id: string): Holder[] {
+  const sets = setsOf(doc, id);
+  const member = sets.length > 0 ? undefined : findTargetHolder(doc, id);
+  return member ? [member] : sets;
+}
+
 /** Sets like the last one added at the end, or taken from the end; one always stays. */
 export function setSetCount(doc: PlanDocument, itemId: string, count: number): PlanOp[] {
   const sets = setsOf(doc, itemId);
@@ -42,13 +52,9 @@ export function setSetCount(doc: PlanDocument, itemId: string, count: number): P
 
 type SetFields = Partial<Omit<SetPrescription, "id">>;
 
-/** `edit` on each set; a set it returns null for stays as it is. */
-function eachSet(
-  doc: PlanDocument,
-  itemId: string,
-  edit: (set: SetPrescription) => SetFields | null,
-): PlanOp[] {
-  return setsOf(doc, itemId).flatMap((set) => {
+/** `edit` on each of `sets`; one it returns null for stays as it is. */
+function each<T extends { id: string }>(sets: T[], edit: (set: T) => SetFields | null): PlanOp[] {
+  return sets.flatMap((set) => {
     const fields = edit(set);
     return fields ? [updateSet(set.id, fields)] : [];
   });
@@ -56,7 +62,7 @@ function eachSet(
 
 /** Lowest above the highest raises the highest with it. */
 export function setLowestReps(doc: PlanDocument, itemId: string, min: number): PlanOp[] {
-  return eachSet(doc, itemId, ({ target }) =>
+  return each(holdersOf(doc, itemId), ({ target }) =>
     target.kind === "reps" && target.min !== min
       ? { target: { ...target, min, max: Math.max(min, target.max) } }
       : null,
@@ -65,7 +71,7 @@ export function setLowestReps(doc: PlanDocument, itemId: string, min: number): P
 
 /** Highest below the lowest lowers the lowest with it. */
 export function setHighestReps(doc: PlanDocument, itemId: string, max: number): PlanOp[] {
-  return eachSet(doc, itemId, ({ target }) =>
+  return each(holdersOf(doc, itemId), ({ target }) =>
     target.kind === "reps" && target.max !== max
       ? { target: { ...target, max, min: Math.min(max, target.min) } }
       : null,
@@ -74,7 +80,7 @@ export function setHighestReps(doc: PlanDocument, itemId: string, max: number): 
 
 /** The longest of a timed target; the shortest keeps its distance from it. */
 export function setSeconds(doc: PlanDocument, itemId: string, longest: number): PlanOp[] {
-  return eachSet(doc, itemId, ({ target }) =>
+  return each(holdersOf(doc, itemId), ({ target }) =>
     target.kind === "time" && target.max_s !== longest
       ? {
           target: {
@@ -88,17 +94,17 @@ export function setSeconds(doc: PlanDocument, itemId: string, longest: number): 
 }
 
 export function setMetres(doc: PlanDocument, itemId: string, meters: number): PlanOp[] {
-  return eachSet(doc, itemId, ({ target }) =>
+  return each(holdersOf(doc, itemId), ({ target }) =>
     target.kind === "distance" && target.meters !== meters ? { target: { ...target, meters } } : null,
   );
 }
 
 export function setStartingWeight(doc: PlanDocument, itemId: string, kg: string | null): PlanOp[] {
-  return eachSet(doc, itemId, (set) =>
+  return each(holdersOf(doc, itemId), (set) =>
     (set.weight_kg ?? null) === kg ? null : { weight_kg: kg },
   );
 }
 
 export function setRest(doc: PlanDocument, itemId: string, seconds: number): PlanOp[] {
-  return eachSet(doc, itemId, (set) => (set.rest_s === seconds ? null : { rest_s: seconds }));
+  return each(setsOf(doc, itemId), (set) => (set.rest_s === seconds ? null : { rest_s: seconds }));
 }

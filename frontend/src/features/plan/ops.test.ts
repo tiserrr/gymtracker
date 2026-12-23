@@ -10,6 +10,7 @@ import {
   pairAsSuperset,
   splitGroup,
   supersetPartner,
+  swapExercise,
   removeSubstitution,
   addSet,
   addWorkout,
@@ -452,4 +453,17 @@ test("moveItem takes a superset as one row and steps over it", () => {
   expect(up.map((i) => i.id)).toEqual(["i-1", "i-2", "i-3", "g-1"]);
   const group = firstItems(applyOps(pairs(), moveItem(pairs(), "g-1", -1)));
   expect(group.map((i) => i.id)).toEqual(["i-1", "g-1", "i-2", "i-3"]);
+});
+
+test("a swap changes the exercise and leaves the weight of the old one behind", () => {
+  const after = firstItems(applyOps(pairs(), swapExercise(pairs(), "i-1", "push_up")));
+  expect(after[0]).toMatchObject({ exercise: "push_up", cues: "Shoulders back" });
+  expect(after[0]!.type === "exercise" && after[0]!.sets.map((s) => s.weight_kg)).toEqual([null, null]);
+  const member = firstItems(applyOps(pairs(), swapExercise(pairs(), "m-1", "cable_row")))[2]!;
+  expect(member.type === "group" && member.members[0]).toMatchObject({
+    exercise: "cable_row",
+    weight_kg: null,
+    target: { kind: "reps", min: 12, max: 15 },
+  });
+  expect(swapExercise(pairs(), "gone", "push_up")).toEqual([]);
 });

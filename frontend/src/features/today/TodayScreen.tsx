@@ -11,7 +11,7 @@
 // Offline (spec §9.3): Today prepares the plan's workouts ahead and keeps them on the device,
 // so a workout can start at the gym without signal. On a later day without signal nothing is
 // known to be today's, so it lists the kept workouts under "Choose a workout".
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -34,13 +34,7 @@ import { useMediaQuery } from "../../lib/useMediaQuery";
 import { keepOnlyPrepared } from "../../offline/db";
 import { startNewDay, userDate } from "../../offline/today";
 import { Loading, Page } from "../placeholders/Page";
-import {
-  findResumable,
-  prefetchPrepared,
-  preparedWorkout,
-  sessionWorkout,
-  startWorkout,
-} from "../workout/workoutStore";
+import { prefetchPrepared, preparedWorkout, sessionWorkout } from "../workout/workoutStore";
 import { FirstDay } from "./FirstDay";
 import { GoalPlate } from "./GoalPlate";
 import { LastWorkouts } from "./LastWorkouts";
@@ -48,6 +42,7 @@ import { NearlyYours } from "./NearlyYours";
 import { offlineToday } from "./offlineToday";
 import { OtherDaySheet, WorkoutChoices } from "./OtherDaySheet";
 import { PlatesWon } from "./PlatesWon";
+import { StartFailed, type StartWorkout, useLocalWorkout, useStartWorkout } from "./startWorkout";
 import { useUnits } from "./useUnits";
 import { useUserDate } from "./useUserDate";
 import { dayName, weekLine } from "./weekLine";
@@ -70,22 +65,6 @@ function SettingsLink() {
 }
 
 /**
- * Starting means: prepare the workout (or take the copy kept offline), create the session on
- * this device, open it. The server hears of it through the offline queue.
- */
-function useStart(planId: string) {
-  const navigate = useNavigate();
-  return useMutation({
-    mutationFn: async (workoutId: string) => {
-      const prepared = await preparedWorkout(planId, workoutId);
-      const state = await startWorkout(crypto.randomUUID(), planId, prepared);
-      return state.sessionId;
-    },
-    onSuccess: (sessionId) => navigate({ to: "/workout/$sessionId", params: { sessionId } }),
-  });
-}
-
-/**
  * The workout as the phone would start it: from the server, else the kept copy. Keyed under
  * "prepare", so it is asked again whenever prepared workouts are.
  */
@@ -96,16 +75,6 @@ function useShownWorkout(planId: string, workoutId: string | null) {
     enabled: workoutId !== null,
     structuralSharing: false,
   });
-}
-
-/** A Start that failed, said beside what was pressed. */
-function StartFailed() {
-  const { t } = useTranslation();
-  return (
-    <p className="today__start-failed" role="alert">
-      {t("today.start_failed")}
-    </p>
-  );
 }
 
 /** The plate, nearly yours, the last workouts and the plates won, each left out when empty. */
@@ -180,7 +149,7 @@ function OtherDay({
 }: {
   today: Today;
   current: string | null;
-  start: ReturnType<typeof useStart>;
+  start: StartWorkout;
 }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -219,7 +188,7 @@ function PlannedToday({
   const wide = useMediaQuery(WIDE);
   const large = useMediaQuery(COLUMNS);
   const units = useUnits();
-  const start = useStart(planId);
+  const start = useStartWorkout(planId);
   const session = useSessionWorkout(active);
   const offered = today.workouts[0];
   const next = offered ? undefined : nextWorkout(today);
@@ -352,7 +321,7 @@ function PlannedToday({
 function RestDay({ today, planId }: { today: Today; planId: string }) {
   const { t } = useTranslation();
   const savedHere = useSavedHere(todayQuery.queryKey);
-  const start = useStart(planId);
+  const start = useStartWorkout(planId);
   return (
     <Page
       title={t("nav.today")}
@@ -376,7 +345,7 @@ function RestDay({ today, planId }: { today: Today; planId: string }) {
  */
 function ChooseWorkout({ today, planId }: { today: Today; planId: string }) {
   const { t, i18n } = useTranslation();
-  const start = useStart(planId);
+  const start = useStartWorkout(planId);
   // No workout is known to be today's, so the figures are asked for without one.
   const { plate, nearly, weeks, won, onScreen } = useFigures(null);
   const savedHere = useSavedHere(todayQuery.queryKey, onScreen);
@@ -400,15 +369,6 @@ function ChooseWorkout({ today, planId }: { today: Today; planId: string }) {
       </div>
     </Page>
   );
-}
-
-/**
- * An unfinished workout this device holds that the server may not know yet (started offline),
- * checked against the server so a workout finished or deleted elsewhere is not offered.
- */
-function useLocalWorkout(): string | null {
-  const local = useQuery({ queryKey: ["local-workout"], queryFn: findResumable, staleTime: 0 });
-  return local.data ?? null;
 }
 
 /**

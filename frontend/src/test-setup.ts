@@ -10,6 +10,8 @@ import { fakeMe } from "./test/render";
 
 // jsdom has no layout, so no scrolling; the router's scroll restoration calls it.
 window.scrollTo = () => {};
+window.scrollBy = () => {};
+Element.prototype.scrollIntoView = () => {};
 
 // Every test starts on a phone that remembers who is signed in, as after any sign-in.
 beforeEach(() => setMeta("me", { ...fakeMe, csrf_token: "" }));
