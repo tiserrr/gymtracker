@@ -10,6 +10,8 @@ _WEEKS: dict[PeriodKey, int] = {"4w": 4, "12w": 12, "1y": 52}
 
 @dataclass(frozen=True)
 class Period:
+    """Without a first day it is "all": `TrainingLog.within` then does not apply `last` either."""
+
     first: date | None  # None: from the start
     last: date
 

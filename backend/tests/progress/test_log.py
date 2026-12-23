@@ -114,13 +114,13 @@ async def test_a_session_without_an_end_has_no_duration(
 async def test_the_day_is_the_one_it_started_on_in_the_users_zone(
     signed_in_client: SignedInClient,
 ) -> None:
-    """Kyiv is UTC+2 in December: Sunday 21:40 UTC is 23:40 there, and past midnight it ends."""
+    """New York is UTC-5 in December: Monday 04:40 UTC is still Sunday 23:40 there."""
     http = await signed_in_client("ada@example.org")
-    await change_settings(http, timezone="Europe/Kyiv", units="lb")
+    await change_settings(http, timezone="America/New_York", units="lb")
     plan = await create_plan(http, plan_document())
-    await train(http, plan, datetime(2026, 12, 6, 21, 40, tzinfo=UTC), [{}])
+    await train(http, plan, datetime(2026, 12, 7, 4, 40, tzinfo=UTC), [{}])
 
-    log = await read(http, now=datetime(2026, 12, 15, 23, 0, tzinfo=UTC))
+    log = await read(http, now=datetime(2026, 12, 17, 3, 0, tzinfo=UTC))
 
     [session] = log.sessions
     assert (session.day, session.weekday) == (date(2026, 12, 6), 6)  # Sunday
@@ -220,6 +220,26 @@ async def test_a_lift_without_a_library_row_is_read_from_its_sets(
         )
     }
     assert len(log.sessions[0].sets) == 1
+
+
+async def test_another_users_custom_exercise_gives_no_name_or_muscles(
+    signed_in_client: SignedInClient,
+) -> None:
+    ada = await signed_in_client("ada@example.org")
+    bob = await signed_in_client("bob@example.org")
+    custom = {
+        "name": "Sled Drag",
+        "equipment": "machine",
+        "body_region": "lower",
+        "measure": "reps",
+        "primary_muscles": ["quadriceps"],
+    }
+    slug = (await bob.post("/api/v1/exercises", json=custom)).json()["slug"]
+    await train(ada, await create_plan(ada, plan_document()), MONDAY, [{"slug": slug}])
+
+    lift = (await read(ada)).lifts[slug]
+
+    assert (lift.name, lift.equipment, lift.primary, lift.secondary) == (None, "", [], [])
 
 
 async def test_within_keeps_the_days_of_the_period(signed_in_client: SignedInClient) -> None:
