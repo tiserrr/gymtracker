@@ -12,4 +12,5 @@ def epley(kg: Decimal, reps: int) -> Decimal | None:
         return None
     if reps == 1:
         return kg
-    return (kg * (1 + Decimal(reps) / 30)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    # Divide last: reps / 30 does not end, so an exact half would come out just under it.
+    return (kg * (30 + reps) / 30).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
