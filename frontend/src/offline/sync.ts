@@ -30,6 +30,7 @@
 // exponentially from 2 s to 5 min, with jitter so phones that regain signal together do not
 // all retry in the same second. Timers, randomness and ids are injected, so tests drive them.
 import { api, ApiErrorClass, fetchMe, getQueryClient, ME_KEY } from "../api/client";
+import { outdateProgress } from "../api/progress";
 import type { components } from "../api/schema";
 import i18n from "../i18n";
 import { performedSnapshot } from "../features/workout/planOps";
@@ -547,14 +548,17 @@ export function createSyncer(deps: SyncDeps) {
   };
 }
 
-/** The queries the server works out from finished workouts: what a new, fixed or deleted one makes
- * stale. */
-export const TRAINING_KEYS: readonly (readonly string[])[] = [["today"], ["prepare"], ["progress"]];
+/** What the server works out from finished workouts, beside Progress: a new, fixed or deleted one
+ * makes it stale. A late answer to these is known by `asks.ts`; one of Progress is dropped. */
+export const TRAINING_KEYS: readonly (readonly string[])[] = [["today"], ["prepare"]];
 
 /** The server has a new, fixed or deleted workout: what it worked out from them is asked again. */
 export async function onSynced(): Promise<void> {
   const client = getQueryClient();
-  await Promise.all(TRAINING_KEYS.map((queryKey) => client.invalidateQueries({ queryKey })));
+  await Promise.all([
+    ...TRAINING_KEYS.map((queryKey) => client.invalidateQueries({ queryKey })),
+    outdateProgress(client).then(({ asked }) => asked),
+  ]);
 }
 
 /**
@@ -562,12 +566,13 @@ export async function onSynced(): Promise<void> {
  * it: that is asked now, not when Today opens. "Last time", suggestions and progress are all
  * computed from it as well, and it may be the one Today offers to resume.
  */
-function onDeleted(): void {
+export function onDeleted(): void {
   const client = getQueryClient();
   for (const queryKey of [...TRAINING_KEYS, ["local-workout"]]) {
     const refetchType = queryKey[0] === "today" ? "all" : "active";
     void client.invalidateQueries({ queryKey, refetchType });
   }
+  void outdateProgress(client);
 }
 
 export type DeleteAnswer = "deleted" | "refused" | "waiting";

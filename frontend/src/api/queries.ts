@@ -323,7 +323,7 @@ async function activateSample(sample: Sample, planId: string): Promise<PlanOut> 
   const plan = await api<PlanOut>(`/api/v1/plans/${planId}/activate`, { method: "POST" });
   delete sample.planId; // done: asked for later, it is a new one
   await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
-  await outdateProgress(getQueryClient()); // the followed plan says which lifts are held
+  await (await outdateProgress(getQueryClient())).asked; // the followed plan says which are held
   return plan;
 }
 
@@ -380,7 +380,7 @@ export async function createPlan(document: PlanDocumentIn): Promise<PlanOut> {
   if (!plans.some((p) => p.is_active)) {
     plan = await api<PlanOut>(`/api/v1/plans/${plan.id}/activate`, { method: "POST" });
     await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
-    await outdateProgress(getQueryClient());
+    await (await outdateProgress(getQueryClient())).asked;
   }
   getQueryClient().setQueryData(planQuery(plan.id).queryKey, plan);
   await getQueryClient().invalidateQueries({ queryKey: plansQuery.queryKey, exact: true });
@@ -395,22 +395,22 @@ export async function activatePlan(planId: string): Promise<PlanOut> {
 }
 
 /**
- * A plan was changed, or is the followed one now: what was worked out from it is asked for again
- * where it is on the screen, and when it is next shown elsewhere. An answer still on its way is
- * from before the change, so it is dropped: arriving late, it would count as new. Resolves once
- * nothing old counts as new any more; `asked` once the new answers are there.
+ * A plan was changed, or is the followed one now: what was worked out from it is asked for again,
+ * and what is still on its way dropped, as `outdateProgress` does and says.
  */
 export async function planChanged(planId: string): Promise<{ asked: Promise<unknown> }> {
   const client = getQueryClient();
   const workedOut: { queryKey: QueryKey; exact?: boolean }[] = [
     { queryKey: ["prepare", planId] },
-    // All of Progress, with Today's figures under it: the plan says which lifts are held.
-    { queryKey: PROGRESS_KEY },
     { queryKey: todayQuery.queryKey },
     { queryKey: plansQuery.queryKey, exact: true },
   ];
-  await Promise.all(workedOut.map((filter) => client.cancelQueries(filter)));
-  return { asked: Promise.all(workedOut.map((filter) => client.invalidateQueries(filter))) };
+  const [progress] = await Promise.all([
+    outdateProgress(client), // the plan says which lifts are held
+    ...workedOut.map((filter) => client.cancelQueries(filter)),
+  ]);
+  const others = workedOut.map((filter) => client.invalidateQueries(filter));
+  return { asked: Promise.all([progress.asked, ...others]) };
 }
 
 /**
@@ -425,7 +425,7 @@ export async function deletePlan(planId: string): Promise<void> {
   await Promise.all([
     client.invalidateQueries({ queryKey: plansQuery.queryKey, exact: true }),
     client.invalidateQueries({ queryKey: todayQuery.queryKey }),
-    outdateProgress(client),
+    outdateProgress(client).then(({ asked }) => asked),
   ]);
 }
 
@@ -522,20 +522,23 @@ async function putSettings(settings: SettingsIn): Promise<void> {
   const asked = { user: cached()?.id };
   const saved = await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
   const me = cached();
+  let unitsChanged = false;
   if (me && me.id === asked.user) {
     // Progress answers carry figures in the unit they were asked in and do not say which: after a
     // change of unit they are dropped, never shown under the new one.
-    const unitsChanged = me.settings.units !== saved.units;
+    unitsChanged = me.settings.units !== saved.units;
     if (unitsChanged) client.removeQueries({ queryKey: PROGRESS_KEY });
     const updated = { ...me, settings: saved };
     await rememberUser(updated, asked);
     client.setQueryData(ME_KEY, updated);
-    // Asked at once, so that the figures the phone keeps for Today are in the new unit too.
-    if (unitsChanged) void client.prefetchQuery(boardQuery(null));
   }
-  for (const key of [["today"], ["prepare"], ["plans"], ["progress"]]) {
+  const progress = await outdateProgress(client);
+  // Asked at once, so that the figures the phone keeps for Today are in the new unit too.
+  if (unitsChanged) void client.prefetchQuery(boardQuery(null));
+  for (const key of [["today"], ["prepare"], ["plans"]]) {
     await client.invalidateQueries({ queryKey: key });
   }
+  await progress.asked;
 }
 
 /** Give consent to pain scores (health data, spec §11). */

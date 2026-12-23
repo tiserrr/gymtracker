@@ -19,7 +19,7 @@ import {
 
 const PHONE = { width: 390, height: 844 };
 const COMPUTER = { width: 1440, height: 900 };
-const PERIODS = ["4 weeks", "12 weeks", "A year", "All"];
+const PERIODS = { "4w": "4 weeks", "12w": "12 weeks", "1y": "A year", all: "All" };
 
 const views = (page: Page) => page.getByRole("navigation", { name: "Views" });
 const headline = (page: Page) => page.getByRole("main").getByRole("heading", { level: 2 }).first();
@@ -40,20 +40,54 @@ async function chooseLift(page: Page, name: RegExp) {
   await page.getByRole("navigation", { name: "Lifts" }).getByRole("link", { name }).click();
 }
 
-/** The keyboard walks the chart's points, and the table holds the same ones. */
-async function keyboardAndTable(page: Page, title: string) {
+/** What Strength and the Wall say over this period, by the server's figures for it. */
+async function headlinesOver(page: Page, period: string) {
+  const get = async (view: string) => {
+    const response = await page.request.get(`/api/v1/progress/${view}?period=${period}`);
+    expect(response.ok()).toBe(true);
+    return response.json() as Promise<unknown>;
+  };
+  const { line } = (await get("strength")) as { line: { percent: number | null } };
+  const { sets } = (await get("wall")) as { sets: number };
+  const percent = line.percent === null ? null : Math.round(line.percent);
+  return {
+    Strength:
+      percent === null // too few sessions in the period
+        ? /^Since /
+        : percent === 0
+          ? "Level"
+          : `${Math.abs(percent)}% ${percent > 0 ? "stronger" : "down"}`,
+    Wall: new RegExp(`^${sets} sets and `),
+    Plates: / to the /, // the closest plate is the same over every period
+  };
+}
+
+/** The table's value as the tooltip has it: not a part of a longer number. Its unit may touch the date. */
+const withNumber = (value: string) =>
+  new RegExp(`(?<![\\d.,])${value.replaceAll(".", "\\.")}(?!(?<=\\d)[.,]?\\d)`);
+
+/**
+ * The keyboard walks the chart's points, and the table has the newest two with the same values. A
+ * line's table starts with the newest, the columns' table ends with it.
+ */
+async function keyboardAndTable(page: Page, title: string, newestFirst = true) {
   const chart = page.getByRole("img", { name: new RegExp(`^${title.replace(".", "\\.")}`) });
   await chart.focus();
   const tooltip = page.getByTestId("chart-tooltip");
   await expect(tooltip).toBeVisible();
-  const newest = await tooltip.textContent();
+  const newest = (await tooltip.textContent())!;
   await page.keyboard.press("ArrowLeft");
-  await expect(tooltip).not.toHaveText(newest!);
+  await expect(tooltip).not.toHaveText(newest);
+  const before = (await tooltip.textContent())!;
 
   const figure = page.getByRole("figure", { name: title, exact: true });
   await figure.getByRole("button", { name: "Show as table" }).click();
   const rows = figure.getByRole("table", { name: title }).getByRole("row");
   await expect(rows.nth(2)).toBeVisible(); // the headings and two points at least
+  const value = (row: Locator) => row.getByRole("cell").first().innerText();
+  const [last, second] = newestFirst ? [1, 2] : [-1, -2]; // row 0 has the headings
+  expect(newest).toMatch(withNumber(await value(rows.nth(last))));
+  expect(before).toMatch(withNumber(await value(rows.nth(second))));
   await expectStillAndAccessible(page);
   await figure.getByRole("button", { name: "Show as chart" }).click();
 }
@@ -107,13 +141,16 @@ test("a demo: every view, period, lift, table and keyboard, and a past workout f
     await page.goto("/progress");
 
     // Every view over every period says something about it.
-    for (const period of PERIODS) {
+    for (const [period, words] of Object.entries(PERIODS)) {
+      const says = await headlinesOver(page, period);
       await page.getByRole("button", { name: /^Period: / }).click();
-      await page.getByRole("menuitemradio", { name: period }).click();
-      await expect(page.getByRole("button", { name: `Period: ${period}` })).toBeVisible();
+      await page.getByRole("menuitemradio", { name: words }).click();
       for (const view of ["Strength", "Wall", "Plates"] as const) {
         await openView(page, view);
-        await expect(headline(page)).toBeVisible();
+        await expect(page).toHaveURL(new RegExp(`[?&]period=${period}(&|$)`));
+        await expect(page.getByRole("button", { name: `Period: ${words}` })).toBeVisible();
+        await expect(headline(page)).toHaveText(says[view]);
+        await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
       }
       await openView(page, "Strength");
     }
@@ -121,7 +158,7 @@ test("a demo: every view, period, lift, table and keyboard, and a past workout f
     // All lifts, then one, in each view.
     await openView(page, "Wall");
     await expectStillAndAccessible(page);
-    await keyboardAndTable(page, "Tonnes each week");
+    await keyboardAndTable(page, "Tonnes each week", false);
     await openView(page, "Plates");
     await expectStillAndAccessible(page);
     await openView(page, "Strength");
@@ -275,7 +312,7 @@ test("a new account after one and after three workouts", async ({ page }) => {
         await openView(page, view);
         await expect(headline(page)).toBeVisible();
         // Too few workouts for a percent or weeks: nothing stands in their place.
-        await expect(page.getByRole("main")).not.toContainText(/NaN|Infinity|(^| )0 kg|—|%/);
+        await expect(page.getByRole("main")).not.toContainText(/NaN|Infinity|(?<![\d.,])0 kg|—|%/);
         await expectStillAndAccessible(page);
       }
       await openView(page, "Wall");
@@ -330,6 +367,7 @@ async function longestFrame(page: Page): Promise<number> {
 async function scrollDown(page: Page): Promise<number> {
   return page.evaluate(async () => {
     const root = document.scrollingElement!;
+    const start = root.scrollTop;
     const end = () => root.scrollHeight - innerHeight;
     while (root.scrollTop < end() - 1) {
       const from = root.scrollTop;
@@ -337,7 +375,7 @@ async function scrollDown(page: Page): Promise<number> {
       await new Promise((done) => requestAnimationFrame(done));
       if (root.scrollTop === from) break;
     }
-    return Math.round(root.scrollTop);
+    return Math.round(root.scrollTop - start);
   });
 }
 
@@ -373,6 +411,9 @@ test("five years on the Wall open and scroll without a frame over 100 ms", async
   }
   console.log(`five-year wall, longest frame in ms: opening ${open}, scrolling ${scroll}`);
   expect(Math.min(...scroll)).toBeLessThanOrEqual(100);
+  const scan = Date.now();
+  await expectStillAndAccessible(page);
+  console.log(`axe on the five-year wall: ${Date.now() - scan} ms`);
 
   // A phone draws the newest twelve, however long the history.
   await page.setViewportSize(PHONE);

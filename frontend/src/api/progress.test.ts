@@ -2,11 +2,12 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 
 import { db, rememberUser } from "../offline/db";
 import { deletedByUser } from "../offline/marks";
+import { onDeleted, onSynced } from "../offline/sync";
 import { wallStack, wallView } from "../test/progressServer";
 import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { setQueryClient } from "./client";
 import { exerciseProgressQuery, platesQuery, strengthQuery, wallQuery } from "./progress";
-import { activatePlan, createPlan, deletePlan, planChanged } from "./queries";
+import { activatePlan, createPlan, deletePlan, planChanged, saveSettings, tryReferencePlan } from "./queries";
 
 const views = [
   strengthQuery("12w").queryKey,
@@ -61,16 +62,33 @@ test("a plan change refreshes an open Progress screen", async () => {
   screen.close();
 });
 
-test("an old answer that comes after a plan change does not replace the new one", async () => {
+// Progress was opened just before, and its first answer is still on its way: it is from before.
+test.each<[string, () => unknown]>([
+  ["a synced workout", () => onSynced()],
+  ["a deleted workout", () => onDeleted()],
+  ["a plan change", () => planChanged("p1")],
+  ["a deleted plan", () => deletePlan("p1")],
+  ["a first plan, followed at once", () => createPlan({} as never)],
+  ["the sample plan", () => tryReferencePlan()],
+  ["changed settings", () => saveSettings({} as never)],
+])("an old answer that comes after %s does not count as the new one", async (_, change) => {
   const late = onItsWay({ workouts: 1 });
   let asked = 0;
   stubFetch({
     "GET /api/v1/progress/strength": () => (++asked === 1 ? late.answer() : json({ workouts: 2 })),
+    "GET /api/v1/plans": () => json([]),
+    "POST /api/v1/plans": () => json({ id: "p1", is_active: false }),
+    "POST /api/v1/plans/import": () => json({ id: "p1", is_active: false }),
+    "POST /api/v1/plans/p1/activate": () => json({ id: "p1", is_active: true }),
+    "DELETE /api/v1/plans/p1": () => new Response(null, { status: 204 }),
+    "PUT /api/v1/me/settings": () => json({}),
   });
   const screen = openStrength();
   await late.asked;
 
-  await (await planChanged("p1")).asked;
+  // Not waited for: the change may itself wait for the answers it asks for.
+  void change();
+  await vi.waitFor(() => expect(screen.workouts()).toBe(2));
   late.arrive();
   await new Promise((resolve) => setTimeout(resolve));
 

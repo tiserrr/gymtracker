@@ -33,8 +33,6 @@ from gymtracker.plans.document import (
     GroupItem,
     Id,
     PlanDocument,
-    ProgressionRule,
-    SetPrescription,
     Workout,
 )
 from gymtracker.progress.bests import LoggedFact, marks
@@ -51,6 +49,7 @@ from gymtracker.progress.facts import (
     recent_stacks,
     totals_of,
 )
+from gymtracker.progress.held import Held, held_lifts
 from gymtracker.training.prediction import WorkoutPrediction, predict_workout
 from gymtracker.training.progression import (
     DEFAULT_SET_FACTOR,
@@ -66,6 +65,7 @@ from gymtracker.training.warmup import WarmupSet, compute_warmups
 from gymtracker.users.models import UserSettings
 from gymtracker.users.settings_routes import Increments
 from gymtracker.workouts.finish import load_corrections, prediction_settings
+from gymtracker.workouts.planned import is_deload_week, planned_items
 
 FALLBACK_LANG = "en"
 STACKS = 5  # the stacks of the Wall that Today and Lift show
@@ -91,9 +91,13 @@ class SessionTemplate(BaseModel):
 
 
 class SubstituteOut(ExerciseSummary):
-    """A substitute and why it suits: the library's sentence, or the plan's own (None: none)."""
+    """A substitute and why it suits: the library's sentence, or the plan's own (None: none).
+
+    `held` as everywhere else (`progress/held.py`): such a lift has no goal plate after a swap.
+    """
 
     reason: str | None
+    held: Held | None
 
 
 class PreparedItem(BaseModel):
@@ -126,14 +130,6 @@ def local_today(now: datetime, timezone: str) -> date:
     return now.astimezone(ZoneInfo(timezone)).date()
 
 
-def is_deload_week(doc: PlanDocument, today: date) -> bool:
-    """Week 1 starts on `started_on`; every `every_weeks`-th week is a deload week."""
-    if doc.deload is None or doc.started_on is None or today < doc.started_on:
-        return False
-    week = (today - doc.started_on).days // 7 + 1
-    return week % doc.deload.every_weeks == 0
-
-
 def deloaded(workout: Workout, set_factor: float) -> Workout:
     """The workout as done in a deload week: fewer working sets (and group rounds)."""
     sections = []
@@ -148,52 +144,6 @@ def deloaded(workout: Workout, set_factor: float) -> Workout:
                 items.append(item.model_copy(update={"rounds": rounds}))
         sections.append(section.model_copy(update={"items": items}))
     return workout.model_copy(update={"sections": sections})
-
-
-# --- What each item asks for --------------------------------------------------------------
-
-
-class Planned:
-    """One exercise to prepare: an exercise item, or a group member as `rounds` sets."""
-
-    def __init__(
-        self,
-        item_id: str,
-        group_id: str | None,
-        slug: str,
-        sets: list[SetPrescription],
-        item: ExerciseItem | None,
-    ) -> None:
-        self.item_id = item_id
-        self.group_id = group_id
-        self.slug = slug
-        self.sets = sets
-        self.rule = item.progression if item else ProgressionRule()
-        self.warmup = item.warmup if item else None
-
-
-def planned_items(workout: Workout) -> list[Planned]:
-    planned: list[Planned] = []
-    for section in workout.sections:
-        for item in section.items:
-            if isinstance(item, ExerciseItem):
-                planned.append(Planned(item.id, None, item.exercise, item.sets, item))
-                continue
-            assert isinstance(item, GroupItem)
-            for member in item.members:
-                # Each round is one set of the member; rest belongs to the round, not the set.
-                rounds = [
-                    SetPrescription(
-                        id=f"{member.id}-{n}",
-                        target=member.target,
-                        weight_kg=member.weight_kg,
-                        rest_s=0,
-                        side=member.side,
-                    )
-                    for n in range(item.rounds)
-                ]
-                planned.append(Planned(member.id, item.id, member.exercise, rounds, None))
-    return planned
 
 
 # --- Loading ------------------------------------------------------------------------------
@@ -221,6 +171,7 @@ async def _substitutes(
     doc: PlanDocument,
     exercises: dict[str, tuple[Exercise, ExerciseSummary]],
     lang: str,
+    held: dict[str, Held],
 ) -> dict[str, list[SubstituteOut]]:
     """Per slug: the library's swaps, then the plan's own substitution table (no repeats).
 
@@ -248,7 +199,7 @@ async def _substitutes(
             if to_slug in targets and to_slug != slug and to_slug not in unique:
                 unique[to_slug] = reason
         result[slug] = [
-            SubstituteOut(**targets[s][1].model_dump(), reason=reason)
+            SubstituteOut(**targets[s][1].model_dump(), reason=reason, held=held.get(s))
             for s, reason in unique.items()
         ]
     return result
@@ -336,16 +287,18 @@ async def prepare_workout(
         raise RuntimeError("user has no settings row")  # create_user always inserts one
     increments = Increments.model_validate(settings.increments)
     units: Units = "lb" if settings.units == "lb" else "kg"
-    deload_week = is_deload_week(doc, local_today(now, settings.timezone))
+    today = local_today(now, settings.timezone)
+    deload_week = is_deload_week(doc, today)
     set_factor = doc.deload.set_factor if doc.deload else DEFAULT_SET_FACTOR
 
     planned = planned_items(workout)
     slugs = [p.slug for p in planned]
     exercises = await _summaries(db, slugs, settings.locale)
-    substitutes = await _substitutes(db, doc, exercises, settings.locale)
     zone = ZoneInfo(settings.timezone)
     facts = await load_facts(db, zone) if facts is None else facts
     history = logged_by_lift(facts)
+    held = held_lifts(doc, facts, today)
+    substitutes = await _substitutes(db, doc, exercises, settings.locale, held)
 
     items = []
     for p in planned:

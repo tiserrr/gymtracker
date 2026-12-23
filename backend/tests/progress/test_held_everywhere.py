@@ -1,5 +1,5 @@
 """Held lifts, side by side (spec redesign §5.3): for one account, Today, prepare, the exercise
-page, Strength and Plates give the same answer for each lift.
+page and Plates give the same answer for each lift.
 
 The cases are fixtures/held-cases.json, which the phone runs too
 (frontend/src/features/today/heldCases.test.ts)."""
@@ -50,9 +50,10 @@ async def account(http: httpx2.AsyncClient, case: dict[str, Any]) -> dict[str, A
     every = case["lighter_every"]
     # From 30 November, so 7 to 13 December is the second week and the next one the third.
     overrides = {"started_on": "2026-11-30", "deload": {"every_weeks": every}} if every else {}
-    plan = await create_plan(http, plan_document(**overrides))
+    swap = {"avoid": ROW, "use": SQUAT, "reason": "Invented reason"}
+    plan = await create_plan(http, plan_document(substitutions=[swap], **overrides))
     await activate(http, plan["id"])
-    for week, (squat, row) in enumerate([("70", "20"), ("72", "22"), ("74", "24"), ("76", "26")]):
+    for week, (squat, row) in enumerate([("70", "20"), ("72", "21"), ("74", "22"), ("76", "23")]):
         monday = MONDAY + timedelta(weeks=week - 3)
         pain = {"pain": case["pain"]} if week == 3 and case["pain"] is not None else {}
         await trained(http, plan, monday, SQUAT, squat, **pain)
@@ -69,7 +70,10 @@ async def get(http: httpx2.AsyncClient, path: str, **params: str) -> dict[str, A
 
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
 async def test_every_surface_says_the_same(
-    case: dict[str, Any], signed_in_client: SignedInClient, clock: FakeClock
+    case: dict[str, Any],
+    signed_in_client: SignedInClient,
+    clock: FakeClock,
+    seeded_library: None,
 ) -> None:
     clock.current = datetime.fromisoformat(f"{case['now']}T12:00:00").replace(tzinfo=UTC)
     http = await signed_in_client("ada@example.org")
@@ -88,6 +92,11 @@ async def test_every_surface_says_the_same(
         }
         reasons = {slugs[i["item_id"]]: i["suggestion"]["reason"] for i in prepared["items"]}
         assert (prepared["deload_week"], reasons) == (expected["deload_week"], expected["reasons"])
+        # A substitute is held as the lift itself is; one never done is not held.
+        for i in prepared["items"]:
+            swaps = {sub["slug"]: sub["held"] for sub in i["substitutes"]}
+            assert swaps == {slug: held.get(slug) for slug in swaps}
+            assert expected["substitutes"].get(slugs[i["item_id"]], {}).items() <= swaps.items()
 
     # Today: its own answer names the plan; the figures for the workout are the board.
     today = await get(http, "today")
@@ -97,8 +106,6 @@ async def test_every_surface_says_the_same(
     assert shown == open_lifts
 
     # The exercise page and Plates
-    strength = await get(http, "progress/strength", period="all")
-    assert {lift["slug"] for lift in strength["lifts"]} == set(held)
     for slug, why in held.items():
         page = await get(http, f"progress/exercises/{slug}")
         road = (await get(http, "progress/plates", slug=slug))["road"]
@@ -107,7 +114,3 @@ async def test_every_surface_says_the_same(
             assert (answer["goal"] is None) == (why is not None)
             # Both lifts rise, so each has a pace to show unless it is held.
             assert (answer["pace_weeks"] is None) == (why is not None)
-
-    # Strength has no goal, pace or "to go" to hold back.
-    words = json.dumps(strength)
-    assert not [key for key in ('"goal"', '"pace', '"to_go"') if key in words]

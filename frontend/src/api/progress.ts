@@ -17,9 +17,15 @@ export type ExerciseProgress = Schemas["ExerciseProgress"] & { period?: PeriodKe
 
 export const PROGRESS_KEY = ["progress"] as const;
 
-/** Every view and lift is asked again where shown, and when next shown elsewhere. */
-export function outdateProgress(client: QueryClient): Promise<void> {
-  return client.invalidateQueries({ queryKey: PROGRESS_KEY });
+/**
+ * Every view and lift, and Today's figures, are asked again where shown, and when next shown
+ * elsewhere. An answer still on its way is from before the change, so it is dropped: arriving late,
+ * it would count as new. Resolves once nothing old counts as new any more; `asked` once the new
+ * answers are there.
+ */
+export async function outdateProgress(client: QueryClient): Promise<{ asked: Promise<void> }> {
+  await client.cancelQueries({ queryKey: PROGRESS_KEY });
+  return { asked: client.invalidateQueries({ queryKey: PROGRESS_KEY }) };
 }
 
 const STALE_MS = 60_000;

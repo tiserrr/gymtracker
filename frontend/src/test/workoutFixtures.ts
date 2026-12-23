@@ -35,7 +35,7 @@ export function substitute(
   reason: string | null = null,
   measure = "weight_reps",
 ) {
-  return { ...exerciseSummary(slug, name, measure), reason };
+  return { ...exerciseSummary(slug, name, measure), reason, held: null };
 }
 
 export function repsSet(id: string, rest_s: number, extra: Partial<SetPrescription> = {}) {

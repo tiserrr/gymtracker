@@ -138,12 +138,12 @@ async function nothingArrived(page: Page, next: Page, his: Traces, workoutsBefor
   await page.waitForLoadState("networkidle");
 
   expect((await next.request.get(`/api/v1/sessions/${sessionId}`)).status()).toBe(404);
-  const overview = (await (await next.request.get("/api/v1/progress/overview")).json()) as {
-    recent_sessions: { id: string; workout_name: string }[];
+  const wall = await next.request.get("/api/v1/progress/wall?period=all");
+  expect(wall.status()).toBe(200);
+  const { stacks } = (await wall.json()) as {
+    stacks: { session_id: string; workout_name: string }[];
   };
-  expect(overview.recent_sessions.filter((s) => s.id === sessionId || s.workout_name === HIS_DAY)).toEqual(
-    [],
-  );
+  expect(stacks.filter((s) => s.session_id === sessionId || s.workout_name === HIS_DAY)).toEqual([]);
   const today = (await (await next.request.get("/api/v1/today")).json()) as {
     active_session_id: string | null;
     done_this_week: number;

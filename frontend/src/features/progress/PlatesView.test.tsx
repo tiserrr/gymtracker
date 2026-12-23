@@ -231,7 +231,7 @@ test("one workout to go is one workout", async () => {
 });
 
 test.each([
-  ["unweighted", "Weight plates come with lifts done with weight and reps."],
+  ["unweighted", "This lift has no weight plates."],
   ["one_side", "Its first plate needs a weight logged on both sides."],
   [null, "No sessions of Bench press yet"],
 ] as const)("a chosen lift without a road (%s) says why, then the collection", async (no_road, words) => {

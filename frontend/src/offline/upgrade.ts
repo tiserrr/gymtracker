@@ -19,7 +19,7 @@ import type { KeptToday } from "./today";
 type Kept<T, Added extends keyof T> = Omit<T, Added> & Partial<Pick<T, Added>>;
 type Substitute = PreparedItem["substitutes"][number];
 type KeptItem = Omit<Kept<PreparedItem, "marks" | "substitute_marks">, "substitutes"> & {
-  substitutes: Kept<Substitute, "reason">[];
+  substitutes: Kept<Substitute, "reason" | "held">[];
 };
 type KeptPrepared = Omit<Kept<PreparedWorkout, "totals" | "stacks">, "items"> & {
   items: KeptItem[];
@@ -55,9 +55,9 @@ export function readKeptToday(
 }
 
 /**
- * A kept prepared workout; older versions kept no marks, totals or stacks, and no reason for a
- * substitute. Totals stay null ("not known", never zero): a zero would make the next
- * workout win the first plates.
+ * A kept prepared workout; older versions kept no marks, totals or stacks, and for a substitute
+ * neither its reason nor whether it is held (then it counts as not held). Totals stay null ("not
+ * known", never zero): a zero would make the next workout win the first plates.
  */
 export function readPrepared(kept: unknown): PreparedWorkout {
   const prepared = kept as KeptPrepared;
@@ -69,7 +69,7 @@ export function readPrepared(kept: unknown): PreparedWorkout {
       marks: null,
       substitute_marks: {},
       ...item,
-      substitutes: item.substitutes.map((sub) => ({ reason: null, ...sub })),
+      substitutes: item.substitutes.map((sub) => ({ reason: null, held: null, ...sub })),
     })),
   };
 }

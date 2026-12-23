@@ -361,11 +361,22 @@ describe("Undo that cannot be stored", () => {
   async function removeOne() {
     const server = serve();
     const opened = await openSheet();
+    const answers = () => server.asked.filter((path) => path === `/api/v1/sessions/${ID}`).length;
+    const before = answers();
     await opened.user.click(within(opened.dialog).getByRole("button", { name: /40 s/ }));
     await opened.user.click(within(opened.dialog).getByRole("button", { name: "Remove set" }));
     await within(opened.dialog).findByText("Set removed");
     await waitFor(() => expect(server.sets.get("plank-0")!.deleted).toBe(true));
+    // The sheet asks again after the sync. That is over before a test goes on: an answer with the
+    // workout that was asked for after a delete would undo the delete (marks.ts).
+    await waitFor(() => expect(answers()).toBeGreaterThan(before));
+    await waitFor(() => expect(opened.queryClient.isFetching()).toBe(0));
     return { server, ...opened };
+  }
+  /** Deleted in another tab: gone from the server, and marked on this phone. */
+  async function deletedInAnotherTab(server: ReturnType<typeof serve>) {
+    server.remove(ID);
+    await userDeleted(ID);
   }
 
   test("is offered again in the sheet", async () => {
@@ -389,10 +400,36 @@ describe("Undo that cannot be stored", () => {
     await waitFor(() => expect(server.sets.get("plank-0")!.deleted).toBe(false));
   });
 
-  test("says so when the workout was deleted meanwhile", async () => {
-    const { user, dialog } = await removeOne();
+  test.each(["Undo", "another change"])(
+    "is not offered again once %s learns that the workout was deleted",
+    async (by) => {
+      const { user, dialog, server } = await removeOne();
+      if (by === "another change") {
+        await user.click(within(dialog).getByRole("button", { name: /70 × 8/ }));
+      }
+      await deletedInAnotherTab(server);
+      await user.click(within(dialog).getByRole("button", { name: by === "Undo" ? "Undo" : "Save" }));
+      expect(await within(dialog).findByText("This workout was deleted.")).toBeInTheDocument();
+      await user.click(within(dialog).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    },
+  );
+
+  test("is not offered again once the server says that the workout was deleted", async () => {
+    const { user, dialog, server, queryClient } = await removeOne();
+    server.remove(ID);
+    await act(() => queryClient.refetchQueries({ queryKey: ["progress"] }));
+    expect(await within(dialog).findByText("This workout was deleted.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Close" }));
-    await userDeleted(ID);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  });
+
+  test("says so when the workout was deleted meanwhile", async () => {
+    const { user, dialog, server } = await removeOne();
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await deletedInAnotherTab(server);
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     expect(await screen.findByText("This workout was deleted.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();

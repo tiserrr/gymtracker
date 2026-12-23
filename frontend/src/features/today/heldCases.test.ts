@@ -4,14 +4,16 @@
 // must say. Invented figures and ids.
 import cases from "../../../../fixtures/held-cases.json";
 import type { Marks } from "../../lib/bests";
-import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
-import { liftPlate } from "../workout/rewards";
+import { exerciseItem, prepared, preparedItem, repsSet, substitute } from "../../test/workoutFixtures";
+import { liftPlate, sinceLastRest } from "../workout/rewards";
 import {
   createWorkout,
   currentStep,
   type PreparedWorkout,
   reduce,
+  type StepView,
   type SuggestionReason,
+  type WorkoutState,
 } from "../workout/workoutMachine";
 import { type Board, foldIntoBoard } from "./offlineToday";
 
@@ -46,17 +48,23 @@ type Case = (typeof cases.cases)[number];
 interface Sent {
   deload_week: boolean;
   reasons: Record<string, string>;
+  /** By planned lift: its substitutes, and why each is held. */
+  substitutes: Record<string, Record<string, "pain" | "deload" | null>>;
 }
+
+const swapsOf = (sent: Sent, slug: string) => Object.entries(sent.substitutes[slug] ?? {});
 
 /** The prepared workout as the server sends it in this case. */
 function kept(id: string, sent: Sent): PreparedWorkout {
   const lifts = Object.entries(sent.reasons);
   const made = prepared(
-    lifts.map(([slug]) => exerciseItem(`i-${slug}`, slug, [repsSet("p1", 90)])),
+    lifts.map(([slug]) => exerciseItem(`i-${slug}`, slug, [repsSet("p1", 90), repsSet("p2", 90)])),
     lifts.map(([slug, reason]) =>
       preparedItem(`i-${slug}`, slug, slug, {
         marks: MARKS,
         suggestion: { reason: reason as SuggestionReason, sets: [] },
+        substitutes: swapsOf(sent, slug).map(([to, held]) => ({ ...substitute(to, to), held })),
+        substitute_marks: Object.fromEntries(swapsOf(sent, slug).map(([to]) => [to, MARKS])),
       }),
     ),
     { totals: { workouts: 8, sets: 8, volume_kg: "5000.000" } },
@@ -81,33 +89,61 @@ test.each(cases.cases)("Today: $name", (c) => {
   expect(shown.sort()).toEqual(openLifts(c));
 });
 
-test.each(cases.cases)("Lift: $name", (c) => {
+/** The workout started with this one exercise: the plate on Lift is that of the set on screen. */
+function startedWith(workout: PreparedWorkout, at: number): WorkoutState {
+  const section = workout.session_template.workout.sections![0]!;
+  const created = createWorkout({
+    owner: "u-1",
+    sessionId: "s-1",
+    planId: "plan-1",
+    prepared: {
+      ...workout,
+      session_template: {
+        ...workout.session_template,
+        workout: {
+          ...workout.session_template.workout,
+          sections: [{ ...section, items: [section.items![at]!] }],
+        },
+      },
+    },
+  });
+  return reduce(created, { type: "START" }, 0);
+}
+
+/** The lift on screen, its plate on Lift, and whether Rest has a goal after a set of it. */
+function shown(state: WorkoutState): [string, string, boolean] {
+  const step: StepView = currentStep(state)!;
+  const plate = liftPlate(state, step, "kg").kind;
+  const heavier = { type: "ADJUST", field: "kg", value: "77.000" } as const;
+  const rest = reduce(reduce(state, heavier, 1), { type: "SET_DONE", setId: "a" }, 2);
+  expect(rest.phase).toBe("rest");
+  return [step.slug, plate, sinceLastRest(rest, "kg").goal !== null];
+}
+
+const wanted = (slug: string, why: string | null) => [slug, why ? "plain" : "next", why === null];
+
+test.each(cases.cases)("Lift and Rest: $name", (c) => {
   const held = c.held as Record<string, string | null>;
   for (const workout of preparedOf(c)) {
-    const section = workout.session_template.workout.sections![0]!;
-    for (const item of section.items!) {
-      const created = createWorkout({
-        owner: "u-1",
-        sessionId: "s-1",
-        planId: "plan-1",
-        // One exercise at a time: the plate on Lift is that of the set on screen.
-        prepared: {
-          ...workout,
-          session_template: {
-            ...workout.session_template,
-            workout: {
-              ...workout.session_template.workout,
-              sections: [{ ...section, items: [item] }],
-            },
-          },
-        },
-      });
-      const state = reduce(created, { type: "START" }, 0);
-      const step = currentStep(state)!;
-      expect([step.slug, liftPlate(state, step, "kg").kind]).toEqual([
-        step.slug,
-        held[step.slug] === null ? "next" : "plain",
-      ]);
-    }
+    workout.items.forEach((item, at) => {
+      const slug = item.exercise!.slug;
+      expect(shown(startedWith(workout, at))).toEqual(wanted(slug, held[slug]!));
+    });
   }
+});
+
+test.each(cases.cases)("Lift and Rest after a swap: $name", (c) => {
+  const held = c.held as Record<string, string | null>;
+  let swaps = 0;
+  for (const workout of preparedOf(c)) {
+    workout.items.forEach((item, at) => {
+      for (const { slug } of item.substitutes) {
+        const swap = { type: "SWAP", itemId: item.item_id, slug } as const;
+        const swapped = reduce(startedWith(workout, at), swap, 0);
+        expect(shown(swapped)).toEqual(wanted(slug, held[slug]!));
+        swaps++;
+      }
+    });
+  }
+  expect(swaps).toBe(2);
 });

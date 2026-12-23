@@ -1,13 +1,13 @@
 {
- "about": "Held lifts side by side (spec redesign §5.3). Invented account on the three-day test plan: squat on days A and B, one-arm row on days A and C, both half way to a plate. The server test (backend/tests/progress/test_held_everywhere.py) builds each case through the API and requires every route to answer `held` and `prepared`; the phone test (frontend/src/features/today/heldCases.test.ts) takes `prepared` as the server's answer and requires `held` from Today and Lift.",
+ "about": "Held lifts side by side (spec redesign §5.3). Invented account on the three-day test plan: squat on days A and B, one-arm row on days A and C, both half way to a plate; the plan swaps the row for the squat, so `substitutes` says what prepare must answer for the squat there. The server test (backend/tests/progress/test_held_everywhere.py) builds each case through the API and requires every route to answer `held` and `prepared`; the phone test (frontend/src/features/today/heldCases.test.ts) takes `prepared` as the server's answer and requires `held` from Today and Lift, and from Lift and Rest after a swap.",
  "cases": [
   {
    "name": "a lift of today's workout is at its pain limit",
    "now": "2026-12-10", "lighter_every": null, "consent": true, "pain": 6, "today": "day-a",
    "held": { "barbell_squat": "pain", "one-arm_dumbbell_row": null },
    "prepared": {
-    "day-a": { "deload_week": false, "reasons": { "barbell_squat": "hold_pain", "one-arm_dumbbell_row": "same_more_reps" } },
-    "day-c": { "deload_week": false, "reasons": { "one-arm_dumbbell_row": "same_more_reps" } }
+    "day-a": { "deload_week": false, "reasons": { "barbell_squat": "hold_pain", "one-arm_dumbbell_row": "same_more_reps" }, "substitutes": { "one-arm_dumbbell_row": { "barbell_squat": "pain" } } },
+    "day-c": { "deload_week": false, "reasons": { "one-arm_dumbbell_row": "same_more_reps" }, "substitutes": { "one-arm_dumbbell_row": { "barbell_squat": "pain" } } }
    }
   },
   {
@@ -15,8 +15,8 @@
    "now": "2026-12-10", "lighter_every": null, "consent": true, "pain": 6, "today": "day-c",
    "held": { "barbell_squat": "pain", "one-arm_dumbbell_row": null },
    "prepared": {
-    "day-a": { "deload_week": false, "reasons": { "barbell_squat": "hold_pain", "one-arm_dumbbell_row": "same_more_reps" } },
-    "day-c": { "deload_week": false, "reasons": { "one-arm_dumbbell_row": "same_more_reps" } }
+    "day-a": { "deload_week": false, "reasons": { "barbell_squat": "hold_pain", "one-arm_dumbbell_row": "same_more_reps" }, "substitutes": { "one-arm_dumbbell_row": { "barbell_squat": "pain" } } },
+    "day-c": { "deload_week": false, "reasons": { "one-arm_dumbbell_row": "same_more_reps" }, "substitutes": { "one-arm_dumbbell_row": { "barbell_squat": "pain" } } }
    }
   },
   {
@@ -24,8 +24,8 @@
    "now": "2026-12-10", "lighter_every": 2, "consent": true, "pain": null, "today": "day-a",
    "held": { "barbell_squat": "deload", "one-arm_dumbbell_row": "deload" },
    "prepared": {
-    "day-a": { "deload_week": true, "reasons": { "barbell_squat": "deload", "one-arm_dumbbell_row": "deload" } },
-    "day-c": { "deload_week": true, "reasons": { "one-arm_dumbbell_row": "deload" } }
+    "day-a": { "deload_week": true, "reasons": { "barbell_squat": "deload", "one-arm_dumbbell_row": "deload" }, "substitutes": { "one-arm_dumbbell_row": { "barbell_squat": "deload" } } },
+    "day-c": { "deload_week": true, "reasons": { "one-arm_dumbbell_row": "deload" }, "substitutes": { "one-arm_dumbbell_row": { "barbell_squat": "deload" } } }
    }
   },
   {
@@ -33,8 +33,8 @@
    "now": "2026-12-17", "lighter_every": 2, "consent": true, "pain": null, "today": "day-a",
    "held": { "barbell_squat": null, "one-arm_dumbbell_row": null },
    "prepared": {
-    "day-a": { "deload_week": false, "reasons": { "barbell_squat": "same_more_reps", "one-arm_dumbbell_row": "same_more_reps" } },
-    "day-c": { "deload_week": false, "reasons": { "one-arm_dumbbell_row": "same_more_reps" } }
+    "day-a": { "deload_week": false, "reasons": { "barbell_squat": "same_more_reps", "one-arm_dumbbell_row": "same_more_reps" }, "substitutes": { "one-arm_dumbbell_row": { "barbell_squat": null } } },
+    "day-c": { "deload_week": false, "reasons": { "one-arm_dumbbell_row": "same_more_reps" }, "substitutes": { "one-arm_dumbbell_row": { "barbell_squat": null } } }
    }
   },
   {
@@ -42,8 +42,8 @@
    "now": "2026-12-10", "lighter_every": null, "consent": false, "pain": 6, "today": "day-a",
    "held": { "barbell_squat": null, "one-arm_dumbbell_row": null },
    "prepared": {
-    "day-a": { "deload_week": false, "reasons": { "barbell_squat": "same_more_reps", "one-arm_dumbbell_row": "same_more_reps" } },
-    "day-c": { "deload_week": false, "reasons": { "one-arm_dumbbell_row": "same_more_reps" } }
+    "day-a": { "deload_week": false, "reasons": { "barbell_squat": "same_more_reps", "one-arm_dumbbell_row": "same_more_reps" }, "substitutes": { "one-arm_dumbbell_row": { "barbell_squat": null } } },
+    "day-c": { "deload_week": false, "reasons": { "one-arm_dumbbell_row": "same_more_reps" }, "substitutes": { "one-arm_dumbbell_row": { "barbell_squat": null } } }
    }
   }
  ]

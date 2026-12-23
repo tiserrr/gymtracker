@@ -2,7 +2,7 @@
 // What the server says is answered in the browser, so each state is the same on every run.
 import { expect, type Page, test } from "@playwright/test";
 
-import { followPlan, overlappingText, planOf, signUp, textSize } from "./helpers";
+import { followPlan, overlappingText, planOf, signUp, textSize, usualFont } from "./helpers";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
@@ -12,16 +12,7 @@ const onePress = () =>
     { exercise: "romanian_deadlift", sets: 2, reps: [8, 8], kg: "70", rest: 90 },
   ]);
 
-// The app uses the device's own font. Linux in CI has none of a phone's and takes one much wider, so
-// lines wrap that would not on a usual phone. Arial, or Liberation Sans in its place there, has the same
-// widths everywhere, so what is measured here is the same on every machine.
-test.beforeEach(({ page }) =>
-  page.addInitScript(() => {
-    document.addEventListener("DOMContentLoaded", () =>
-      document.documentElement.style.setProperty("--font", "Arial, sans-serif"),
-    );
-  }),
-);
+test.beforeEach(({ page }) => usualFont(page)); // this file measures layout
 
 /** The box of the one element `selector` names, once it is there. */
 async function box(page: Page, selector: string) {

@@ -53,10 +53,12 @@ until a person reopens it, by adding a set for example:
 
 **Fixed later, from Progress.** If the workout is still on the phone, it is changed there like any
 other. A finished copy that is all sent may be out of date, so opening it asks the server; with the
-answer, or word that it is deleted, the phone lets go of the copy. If the workout is not here, only the set that was fixed is stored, with its owner (`saveAlone`), and sent without
-its workout. Until then the sheet shows it over the server's copy; of two versions the newer one
-counts. Nothing that lists workouts can see such a set, and it leaves the phone as soon as the server
-has it, or says that the workout is deleted.
+answer, or word that it is deleted, the phone lets go of the copy. If the workout is not here, only
+the set that was fixed is stored, with its owner (`saveAlone`), and sent without its workout. Until
+then the sheet shows it over the server's copy; of two versions the newer one counts. Nothing that
+lists workouts can see such a set, and it leaves the phone as soon as the server has it, or says
+that the workout is deleted. Today, and the weights the next workout starts from, change only once
+such a set is sent and an answer asked for after that is in.
 
 **Deleted.** The workout moves out of the stores into a mark in `meta`, so nothing lists or sends it;
 kept totals follow with the next answer. Then the DELETE is sent until the server answers:
@@ -104,7 +106,8 @@ workouts, with the finished ones counted into them, are in `db.ts`; the same for
 ## Accepted limits
 
 The rare cases that can still go wrong are in
-[the follow-ups](superpowers/followups/2026-12-redesign-3.md), most with their steps. The main ones:
+the follow-ups of redesign [3](superpowers/followups/2026-12-redesign-3.md) and
+[4](superpowers/followups/2026-12-redesign-4.md), most with their steps. The main ones:
 
 - A change that could not be stored is lost if the tab is closed before it is (R3-8).
 - A workout deleted on one device while it is open on another comes back with the next set (R3-5).

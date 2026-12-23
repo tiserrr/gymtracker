@@ -130,7 +130,7 @@ function liftOf(state: WorkoutState, slug: string): Lift {
           name: substitute.name,
           equipment: substitute.equipment,
           marks: item.substitute_marks[slug] ?? null,
-          held: false,
+          held: substitute.held !== null,
         };
       }
     }
@@ -312,9 +312,9 @@ export function setsDone(state: WorkoutState): { kind: "work"; done: number; tot
  */
 export function liftPlate(state: WorkoutState, step: StepView, units: Units): PlateView {
   if (step.kind === "warmup") return setsDone(state);
-  if (step.reason !== undefined && HELD.has(step.reason)) return { kind: "plain" };
-  if (state.prepared.totals === null) return setsDone(state);
   const lift = liftOf(state, step.slug);
+  if (lift.held) return { kind: "plain" };
+  if (state.prepared.totals === null) return setsDone(state);
   const today = workingSets(state).filter((set) => set.slug === step.slug);
   const goal = weightGoal(withLive(lift.marks, today.map(factOf)), lift.equipment, units);
   return goal ? { kind: "next", goal } : setsDone(state);

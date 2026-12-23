@@ -44,7 +44,7 @@ Only finished workouts count (the phone also counts the workout in progress), an
 | 19 | The day a plate was won is the day the best first reached it | 80 on 2 and 9 December: won 2 December |
 | 20 | Everything logged so far counts. Nothing expires; there are no streaks | A lift last done in March keeps its plates |
 
-Rule 16 as typed means a dumbbell pair logged as 20 counts 20, as the app has always done. Progress says so under the number.
+Rule 16 as typed means a dumbbell pair logged as 20 counts 20, as the app has always done.
 
 ## Consequences
 

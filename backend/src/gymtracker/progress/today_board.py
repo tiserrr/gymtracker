@@ -31,7 +31,8 @@ from gymtracker.progress.plates import (
 )
 from gymtracker.progress.queries import exercise_names
 from gymtracker.users.models import UserSettings
-from gymtracker.workouts.prepare import planned_items, prepare_workout
+from gymtracker.workouts.planned import planned_items
+from gymtracker.workouts.prepare import prepare_workout
 
 STACKS = 6  # "last two weeks"
 PLATES = 24  # the newest plates won; the rest are in Progress

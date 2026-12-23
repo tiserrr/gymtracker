@@ -2277,6 +2277,8 @@ export interface components {
         /**
          * SubstituteOut
          * @description A substitute and why it suits: the library's sentence, or the plan's own (None: none).
+         *
+         *     `held` as everywhere else (`progress/held.py`): such a lift has no goal plate after a swap.
          */
         SubstituteOut: {
             /** Body Areas */
@@ -2287,6 +2289,8 @@ export interface components {
             category: string;
             /** Equipment */
             equipment: string;
+            /** Held */
+            held: ("pain" | "deload") | null;
             /** Images */
             images: string[];
             /** Is Custom */

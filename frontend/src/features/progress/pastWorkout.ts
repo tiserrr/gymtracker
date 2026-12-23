@@ -12,7 +12,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { api, ApiErrorClass, fetchMe, getQueryClient, ME_KEY } from "../../api/client";
-import { PROGRESS_KEY, unlessMissing } from "../../api/progress";
+import { outdateProgress, PROGRESS_KEY, unlessMissing } from "../../api/progress";
 import type { components } from "../../api/schema";
 import { ClearedMeanwhile } from "../../offline/clearings";
 import { rememberedUser } from "../../offline/db";
@@ -174,7 +174,7 @@ async function askInstead(id: string, asked: WorkoutState): Promise<boolean> {
       client.setQueryData(pastServerQuery(id).queryKey, { ...answer, sets });
     }
     const left = await inTurn(() => leaveFixes(id));
-    if (left && !answer) void client.invalidateQueries({ queryKey: PROGRESS_KEY });
+    if (left && !answer) void outdateProgress(client);
     return left;
   });
 }

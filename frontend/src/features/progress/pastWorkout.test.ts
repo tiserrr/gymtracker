@@ -631,7 +631,7 @@ test("on the phone each lift has its name and last time, also a swapped-in one",
   const [item] = prepared.items;
   prepared.items.push({ ...item!, item_id: "i-gone", exercise: null, substitutes: [], last: null });
   const swap = exerciseSummary("dumbbell-press", "Dumbbell press");
-  item!.substitutes = [{ ...swap, reason: null }];
+  item!.substitutes = [{ ...swap, reason: null, held: null }];
   const swapped = { ...state.sets["set-3"]!, slug: swap.slug };
   const shown = pastWorkout(
     {

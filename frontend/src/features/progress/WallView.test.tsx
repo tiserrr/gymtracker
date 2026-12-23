@@ -159,8 +159,11 @@ test("a computer shows every workout, and of more than 400 the newest 100 first"
   const newest = () => within(stacks().at(-1)!).getByRole("button").getAttribute("aria-label");
   const last = newest();
   expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
-  frames.forEach((frame) => frame(0));
-  await waitFor(() => expect(stacks()).toHaveLength(401));
+  // The rest is asked for just after the first are drawn, so each look draws the frames so far.
+  await waitFor(() => {
+    frames.splice(0).forEach((frame) => frame(0));
+    expect(stacks()).toHaveLength(401);
+  });
   expect(newest()).toBe(last);
 });
 

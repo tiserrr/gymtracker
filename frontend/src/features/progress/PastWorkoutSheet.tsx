@@ -112,11 +112,12 @@ export function PastWorkouts({ children }: { children: ReactNode }) {
         );
       },
     });
-  const close = () => {
+  const close = (gone: boolean) => {
     setOpened(null);
     setRemoved(null);
-    // The sheet's own note goes with it: Undo stays for its time at the foot of the screen.
-    if (removed) offerUndo(removed, t("workout.set_removed"));
+    // The sheet's own note goes with it: Undo stays for its time at the foot of the screen, unless
+    // the workout is gone and there is nothing left to put a set back into.
+    if (removed && !gone) offerUndo(removed, t("workout.set_removed"));
   };
 
   return (
@@ -160,7 +161,8 @@ interface PastWorkoutSheetProps {
   /** The set taken out last, while Undo is offered. */
   removed: LoggedSet | null;
   onRemoved: (removed: Removed | null) => void;
-  onClose: () => void;
+  /** `gone`: the sheet said that the workout was deleted. */
+  onClose: (gone: boolean) => void;
   onDelete: (title: string) => void;
 }
 
@@ -183,6 +185,7 @@ function PastWorkoutSheet({ opened, removed, onRemoved, onClose, onDelete }: Pas
   // An older answer stays when asking again fails, but not when the workout is gone.
   const missing =
     elsewhere && server.error instanceof ApiErrorClass && server.error.status === 404;
+  const gone = deletedNow || missing;
   const workout = pastWorkout(here.data, server.data);
   const day = calendarDay(opened.date);
   const date = formatDayMonth(day, i18n.language, notThisYear(day));
@@ -190,8 +193,8 @@ function PastWorkoutSheet({ opened, removed, onRemoved, onClose, onDelete }: Pas
   const title = name ? t("progress.workout_title", { name, date }) : date;
 
   return (
-    <Sheet title={title} onClose={onClose} side>
-      {deletedNow || missing ? (
+    <Sheet title={title} onClose={() => onClose(gone)} side>
+      {gone ? (
         <p role="status">{t("progress.workout_deleted")}</p>
       ) : workout ? (
         <Sets
@@ -247,8 +250,11 @@ function Sets({ workout, removed, onRemoved, onGone, onDelete }: SetsProps) {
     focusNext.current = null;
   });
 
-  /** Store a change, then send it. Null if this phone could not store it, which is said. */
-  const store = async (act: () => Promise<LoggedSet>): Promise<LoggedSet | null> => {
+  /**
+   * Store a change, then send it. Null if that failed, which is said: `onNotStored` is called if this
+   * phone could not store it, not if the workout is gone.
+   */
+  const store = async (act: () => Promise<LoggedSet>, onNotStored?: () => void) => {
     try {
       const stored = await act();
       setFailed(false);
@@ -257,7 +263,10 @@ function Sets({ workout, removed, onRemoved, onGone, onDelete }: SetsProps) {
       return stored;
     } catch (error) {
       if (error instanceof WorkoutDeleted) onGone();
-      else setFailed(true);
+      else {
+        setFailed(true);
+        onNotStored?.();
+      }
       return null;
     }
   };
@@ -288,9 +297,11 @@ function Sets({ workout, removed, onRemoved, onGone, onDelete }: SetsProps) {
   };
 
   const undo = async (set: LoggedSet) => {
-    const stored = await store(() => restorePastSet(workout, set));
+    const stored = await store(
+      () => restorePastSet(workout, set),
+      () => onRemoved({ workout, set }), // the note went with the tap: it can be tried again
+    );
     if (stored) focusNext.current = rowId(stored.id);
-    else onRemoved({ workout, set }); // the note went with the tap: it can be tried again
   };
 
   return (

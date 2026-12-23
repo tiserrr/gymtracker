@@ -582,9 +582,9 @@ export async function undoDelete(id: string): Promise<string[]> {
 const PAIN_KEYS = new Set(["pain", "max_pain", "last_max_pain"]);
 
 /**
- * A copy with every pain score (at any depth) set to null, and every suggestion "held because
- * of pain" (`hold_pain`, which reveals pain at or above a threshold) turned into the neutral
- * "held" reason the server also uses, `manual`.
+ * A copy with every pain score (at any depth) set to null, and without a word that a lift is held
+ * because of pain, which reveals pain at or above a threshold: the suggestion's `hold_pain` turns
+ * into the neutral reason the server also uses, `manual`, and a substitute is held no longer.
  */
 function withoutPain<T>(value: T): T {
   if (Array.isArray(value)) return value.map(withoutPain) as T;
@@ -593,6 +593,7 @@ function withoutPain<T>(value: T): T {
     Object.entries(value).map(([key, v]) => {
       if (PAIN_KEYS.has(key)) return [key, null];
       if (key === "reason" && v === "hold_pain") return [key, "manual"];
+      if (key === "held" && v === "pain") return [key, null];
       return [key, withoutPain(v)];
     }),
   ) as T;

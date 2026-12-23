@@ -12,7 +12,7 @@ from gymtracker.plans.document import PlanDocument
 from gymtracker.progress.bests import LoggedFact
 from gymtracker.progress.facts import highest_pain, last_sets_of, logged_by_lift
 from gymtracker.training.progression import pain_holds
-from gymtracker.workouts.prepare import is_deload_week, planned_items
+from gymtracker.workouts.planned import is_deload_week, planned_items
 
 Held = Literal["pain", "deload"]
 

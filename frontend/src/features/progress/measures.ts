@@ -10,16 +10,14 @@ export type Measure = "heaviest" | "e1rm" | "volume" | "reps" | "time" | "distan
 
 export const WEIGHTED: Measure[] = ["heaviest", "e1rm", "volume"];
 
+/** Measured by the point. Heaviest and estimated max are not: the server says them per session. */
+type PointMeasure = Exclude<Measure, "heaviest" | "e1rm">;
+
 /** A point's value for a measure, in the unit shown; null when it does not apply. */
-export function valueOf(point: Point, measure: Measure, units: Units): number | null {
-  const kg = (value: string | null) => (value !== null && Number(value) > 0 ? toDisplay(value, units) : null);
+export function valueOf(point: Point, measure: PointMeasure, units: Units): number | null {
   switch (measure) {
-    case "heaviest":
-      return kg(point.heaviest_kg);
-    case "e1rm":
-      return kg(point.e1rm_kg);
     case "volume":
-      return kg(point.volume_kg);
+      return Number(point.volume_kg) > 0 ? toDisplay(point.volume_kg!, units) : null;
     case "reps":
       return point.best_reps;
     case "time":
@@ -29,12 +27,12 @@ export function valueOf(point: Point, measure: Measure, units: Units): number | 
   }
 }
 
-const logged = (points: Point[], measure: Measure) =>
+const logged = (points: Point[], measure: PointMeasure) =>
   points.some((point) => valueOf(point, measure, "kg") !== null);
 
 /** The measures without a weight: reps, time or distance. */
 export function plainMeasures(points: Point[], exerciseMeasure: string): Measure[] {
-  const preferred: Measure[] =
+  const preferred: PointMeasure[] =
     exerciseMeasure === "time" || exerciseMeasure === "intervals"
       ? ["time", "reps", "distance"]
       : exerciseMeasure === "distance"
