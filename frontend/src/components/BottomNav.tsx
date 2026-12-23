@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Icon } from "./Icon";
 import { NAV_ITEMS } from "./navItems";
+import { usePlanStays } from "./usePlanStays";
 
 /**
  * The phone menu (under 900 px): a capsule floating 20 px from each side above the home
@@ -12,6 +13,7 @@ import { NAV_ITEMS } from "./navItems";
 export function BottomNav() {
   const { t } = useTranslation();
   const path = useLocation({ select: (location) => location.pathname });
+  const planStays = usePlanStays();
   return (
     <div className="tab-bar">
       <div className="tab-bar__edge" aria-hidden="true" />
@@ -20,6 +22,7 @@ export function BottomNav() {
           <Link
             key={item.to}
             to={item.to}
+            replace={item.to === "/plan" && planStays}
             className="tab-bar__link"
             activeOptions={{ exact: item.to === "/" }}
             aria-current={path === item.also ? "page" : undefined}

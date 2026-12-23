@@ -921,15 +921,16 @@ const otherPlans = [
 
 /** As the pictures: followed for twelve weeks, 32 workouts done. Changed in the browser only. */
 async function followedForWeeks(page: Page) {
-  await page.context().route("**/api/v1/plans", async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
+  type Plan = { is_active: boolean };
+  const since = new Date(Date.now() - 77 * 86_400_000).toISOString();
+  const longer = (plan: Plan) =>
+    plan.is_active ? { ...plan, followed_since: since, workouts_done: 32 } : plan;
+  await page.context().route(/\/api\/v1\/plans(\/[0-9a-f-]{36})?$/, async (route) => {
+    if (!["GET", "PATCH"].includes(route.request().method())) return route.fallback();
     const response = await route.fetch();
-    const plans = (await response.json()) as { is_active: boolean }[];
-    const since = new Date(Date.now() - 77 * 86_400_000).toISOString();
-    await route.fulfill({
-      response,
-      json: plans.map((p) => (p.is_active ? { ...p, followed_since: since, workouts_done: 32 } : p)),
-    });
+    if (!response.ok()) return route.fulfill({ response });
+    const body = (await response.json()) as Plan | Plan[];
+    await route.fulfill({ response, json: Array.isArray(body) ? body.map(longer) : longer(body) });
   });
 }
 
@@ -1000,6 +1001,7 @@ test("plans and plan history", async ({ browser }) => {
   await shot(page, "extra-undo-conflict-phone");
   await page.keyboard.press("Escape");
   await page.goto(`/plan/${planId}`);
+  await page.getByRole("button", { name: "Edit" }).click();
   await page.getByRole("button", { name: "Plan settings" }).click();
   await settle(page);
   await shot(page, "extra-plan-settings-phone");
@@ -1015,6 +1017,166 @@ test("plans and plan history", async ({ browser }) => {
   await page.keyboard.press("Escape");
   await page.addStyleTag({ content: "html { font-size: 200% }" });
   await page.screenshot({ path: join(DIR!, "extra-plans-large-text-phone.png"), fullPage: true });
+  await page.context().close();
+});
+
+// ---- Redesign plan 3: the plan's week --------------------------------------------------------
+
+type Figures = [exercise: string, sets: number, reps: [number, number], kg: string | undefined];
+
+/** The pictures' week, with its figures. */
+function pictureWeek() {
+  const lifts = (rows: Figures[]) =>
+    rows.map(([exercise, sets, reps, kg]) => ({ exercise, sets, reps, kg, rest: 120 }));
+  const workout = (name: string, weekday: number, items: Parameters<typeof planOf>[1]) => ({
+    ...planOf(name, items).workouts[0]!,
+    weekday,
+    notes: "",
+  });
+  return weekPlan("Three-day strength", [
+    workout(
+      "Day A",
+      0,
+      lifts([
+        ["barbell_squat", 3, [6, 8], "90"],
+        [BENCH, 3, [6, 8], "55"],
+        ["bent_over_barbell_row", 3, [6, 8], "47.5"],
+        ["seated_cable_rows", 3, [12, 15], "42.5"],
+        ["triceps_pushdown", 3, [12, 15], "25"],
+        ["one-arm_dumbbell_row", 3, [10, 12], "24"],
+      ]),
+    ),
+    workout("Day B", 2, [
+      ...lifts([
+        ["romanian_deadlift", 3, [6, 8], "65"],
+        ["dumbbell_shoulder_press", 3, [12, 15], "16"],
+        ["face_pull", 3, [12, 15], "20"],
+        ["side_lateral_raise", 3, [12, 15], "8"],
+      ]),
+      { exercise: "plank", sets: 2, seconds: [40, 40], rest: 60 },
+      { exercise: "rowing_stationary", sets: 4, seconds: [60, 60], rest: 60 },
+    ]),
+    workout("Day C", 4, [
+      ...lifts([
+        ["leg_press", 3, [12, 15], "130"],
+        ["wide-grip_lat_pulldown", 3, [6, 8], "50"],
+      ]),
+      { exercise: "plank", sets: 2, seconds: [50, 50], rest: 60 },
+    ]),
+  ]);
+}
+
+/** The deadlift has gone up from its first 65 kg, as in the pictures; in the browser only. */
+async function deadliftAt75(page: Page) {
+  await page.context().route("**/api/v1/workouts/prepare", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      items: { exercise?: { slug: string }; suggestion?: object; marks?: object }[];
+    };
+    for (const item of body.items) {
+      if (item.exercise?.slug !== "romanian_deadlift") continue;
+      const sets = Array.from({ length: 3 }, () => ({ kg: "75.000", reps: 8 }));
+      item.suggestion = { ...item.suggestion, reason: "increase", sets };
+      item.marks = { ...item.marks, start_kg: "65.000", left_kg: "75.000", right_kg: "75.000", sessions: 8 };
+    }
+    await route.fulfill({ response, json: body });
+  });
+}
+
+/** Closes a page whose answers are changed on their way: one may still be coming. */
+async function closeView(page: Page) {
+  await page.context().unrouteAll({ behavior: "ignoreErrors" });
+  await page.context().close();
+}
+
+test("the plan's week", async ({ browser }) => {
+  const page = await open(browser, "week-phone");
+  await setUp(page);
+  const planId = await activate(page, pictureWeek() as ReturnType<typeof planOf>);
+
+  /** The week at the picture's size; its shot is taken once every photo and figure is there. */
+  const week = async (name: string, size?: Size) => {
+    const view = await open(browser, name, page.context(), size);
+    await followedForWeeks(view);
+    await deadliftAt75(view);
+    await todayAs(view, "today");
+    await view.goto(`/plan/${planId}`);
+    await expect(view.getByText("3 × 6–8, 75 kg")).toBeVisible();
+    await photosDrawn(view);
+    return view;
+  };
+  const phone = await week("week-phone");
+  await shot(phone, "week-phone");
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await phone.getByRole("button", { name: /^Romanian Deadlift/ }).click();
+  await settle(phone);
+  await shot(phone, "edit-exercise-phone");
+  await phone.getByRole("button", { name: "Warm-up, increase, single sets" }).click();
+  await phone.getByRole("dialog").screenshot({ path: join(DIR!, "extra-exercise-details-phone.png") });
+  await phone.getByRole("button", { name: "Close" }).click();
+  await phone.getByRole("button", { name: "Edit" }).click();
+  await shot(phone, "extra-week-edit-phone");
+  await phone.setViewportSize({ width: 390, height: 2600 });
+  await shot(phone, "extra-week-edit-whole-phone");
+  await phone.setViewportSize({ width: 390, height: 844 });
+
+  // A superset of the face pull and the lateral raise, made as a person does it.
+  await phone.getByRole("button", { name: /^Face Pull/ }).click();
+  await phone.getByRole("button", { name: /^Make a superset with/ }).click();
+  await expect(phone.getByRole("button", { name: "Split superset" })).toBeVisible();
+  await settle(phone);
+  await shot(phone, "extra-superset-phone");
+  await phone.getByRole("button", { name: "Close" }).click();
+  await phone.getByRole("button", { name: "Done" }).click();
+  await settle(phone);
+  await shot(phone, "extra-week-superset-phone");
+
+  // One squat set set apart from the others.
+  await phone.getByRole("button", { name: /^Barbell Squat/ }).click();
+  await phone.getByRole("button", { name: "Warm-up, increase, single sets" }).click();
+  await phone.getByRole("group", { name: /Set 1/ }).getByLabel("Most reps").fill("12");
+  await phone.keyboard.press("Tab");
+  await expect(phone.getByRole("button", { name: /Different in each set/ })).toBeVisible();
+  await phone.getByRole("button", { name: "Warm-up, increase, single sets" }).click();
+  await settle(phone);
+  await shot(phone, "extra-different-sets-phone");
+  await closeView(phone);
+
+  const desktop = await week("week-desktop");
+  await shot(desktop, "week-desktop");
+  await desktop.getByRole("button", { name: /^Sets/ }).click();
+  await desktop.getByRole("button", { name: /^Move .* down$/ }).click();
+  await shot(desktop, "extra-week-arrows-desktop");
+  await closeView(desktop);
+
+  // Long names, in Ukrainian and with text at 200%, on the smallest phone and at 1100.
+  const long = weekPlan("Тренування для всього тіла з дуже довгою назвою плану на тиж", [
+    day("День перший, присідання та жим лежачи з довгою назвою", 0, "", ["barbell_squat", BENCH]),
+    day("День другий", 2, "", ["romanian_deadlift"]),
+    day("День третій", 3, "", ["plank"]),
+    day("День четвертий", 5, "", ["leg_press"]),
+  ]);
+  const longId = await activate(page, long as ReturnType<typeof planOf>);
+  for (const [name, size] of [
+    ["extra-week-long-phone", { width: 375, height: 812 }],
+    ["extra-week-long-desktop", { width: 1100, height: 900 }],
+  ] as const) {
+    const view = await open(browser, name, page.context(), size);
+    await view.goto(`/plan/${longId}`);
+    await expect(view.getByText("Romanian Deadlift")).toBeVisible();
+    await photosDrawn(view);
+    if (name.endsWith("phone")) {
+      await view.getByRole("button", { name: "Edit" }).click();
+      await view.addStyleTag({ content: "html { font-size: 200% }" });
+    }
+    await view.screenshot({ path: join(DIR!, `${name}.png`), fullPage: true });
+    if (name.endsWith("phone")) {
+      await view.getByRole("button", { name: /^Romanian Deadlift/ }).click();
+      await settle(view);
+      await shot(view, "extra-exercise-large-text-phone");
+    }
+    await view.context().close();
+  }
   await page.context().close();
 });
 

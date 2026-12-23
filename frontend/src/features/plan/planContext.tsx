@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { type ExerciseDetail, exerciseQuery, meQuery, type PlanOut } from "../../api/queries";
 import type { Units } from "../../lib/units";
+import type { Figures } from "./figures";
 import { type NameOf, slugWords } from "./format";
 import { addWorkout, allItems, newId, type PlanDocument } from "./ops";
 import type { UndoMode } from "./UndoConflict";
@@ -19,6 +20,8 @@ export interface PlanContextValue {
   units: Units;
   nameOf: NameOf;
   exerciseOf: (slug: string) => ExerciseDetail | undefined;
+  /** What the next workouts suggest, by item or superset member; empty until it is known. */
+  figures: Figures;
 }
 
 const PlanContext = createContext<PlanContextValue | null>(null);

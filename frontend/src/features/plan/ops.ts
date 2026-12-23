@@ -383,12 +383,6 @@ export function toggleWarmup(doc: PlanDocument, itemId: string, extraHeavy: bool
   });
 }
 
-/** The top of the rep ranges of an item's sets (null when none is measured in reps). */
-export function mostReps(sets: SetPrescription[]): number | null {
-  const reps = sets.flatMap((s) => (s.target.kind === "reps" ? [s.target.max] : []));
-  return reps.length ? Math.max(...reps) : null;
-}
-
 // ---- Plan-level lists, always rebuilt from the plan as it is now --------------------------
 
 export function addSubstitution(doc: PlanDocument, row: Substitution): PlanOp[] {
@@ -419,6 +413,23 @@ export function findTargetHolder(
     if (found) return found;
   }
   return undefined;
+}
+
+/**
+ * Another exercise in the place of an exercise item's or a superset member's. Sets, reps, rest and
+ * cues stay; the weight was for the old lift, so it goes (the next workout suggests one).
+ */
+export function swapExercise(doc: PlanDocument, id: string, slug: string): PlanOp[] {
+  for (const { item } of allItems(doc)) {
+    if (item.type === "exercise" && item.id === id)
+      return [
+        update(id, { exercise: slug }),
+        ...item.sets.map((set) => updateSet(set.id, { weight_kg: null })),
+      ];
+    if (item.type === "group" && item.members.some((member) => member.id === id))
+      return [update(id, { exercise: slug, weight_kg: null })];
+  }
+  return [];
 }
 
 /** One edit to a target: the fields changed, for a target of `kind` (all of them for a new kind). */

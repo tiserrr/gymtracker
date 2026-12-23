@@ -90,6 +90,39 @@ test("/plan without a followed plan goes to the list, and Back does not return t
   await waitFor(() => expect(router.state.location.pathname).toBe(privacy));
 });
 
+test("the Plan tab pressed on the list does not leave the list in the history twice", async () => {
+  const user = userEvent.setup();
+  const { router, show } = app([privacy, "/plans"], {
+    "GET /api/v1/plans": () => json([plan(false)]),
+  });
+  show();
+  expect(await screen.findByRole("heading", { level: 2, name: "Your plans" })).toBeVisible();
+  await user.click(screen.getAllByRole("link", { name: "Plan" })[0]!);
+  await waitFor(() => expect(router.state.status).toBe("idle"));
+  expect(await screen.findByRole("heading", { level: 2, name: "Your plans" })).toBeVisible();
+  await act(async () => router.history.back());
+  await waitFor(() => expect(router.state.location.pathname).toBe(privacy));
+});
+
+test("a week unfollowed on another device stays on the screen", async () => {
+  let followed = true;
+  const list = onItsWay([plan(false)]);
+  const { queryClient } = deepLink({
+    "GET /api/v1/plans/plan-1": () => json(plan(followed)),
+    "GET /api/v1/plans": list.answer,
+    "GET /api/v1/auth/me": () => json(fakeMe),
+    "GET /api/v1/today": () => json({}, 500),
+  });
+  const title = { level: 1, name: "Invented plan" } as const;
+  expect(await screen.findByRole("heading", title)).toBeVisible();
+  followed = false;
+  await act(async () => queryClient.invalidateQueries({ queryKey: ["plans", "plan-1"] }));
+  await list.asked;
+  expect(screen.getByRole("heading", title)).toBeVisible();
+  await act(async () => list.arrive());
+  expect(screen.getByRole("heading", title)).toBeVisible();
+});
+
 test("after following from the list, Open this week shows the week", async () => {
   const user = userEvent.setup();
   let followed = false;

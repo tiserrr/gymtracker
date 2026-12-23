@@ -11,6 +11,7 @@ export const ICON_NAMES = [
   "back",
   "chevron-right",
   "chevron-down",
+  "chevron-up",
   "search",
   "sound",
   "sound-off",
@@ -35,6 +36,7 @@ const OUTLINE: Record<IconName, ReactNode> = {
   back: <path d="M15 5.5 8.5 12l6.5 6.5" />,
   "chevron-right": <path d="m9 5.5 6.5 6.5L9 18.5" />,
   "chevron-down": <path d="m5 9 7 7 7-7" />,
+  "chevron-up": <path d="m5 15 7-7 7 7" />,
   search: (
     <>
       <circle cx="11" cy="11" r="6.5" />

@@ -92,3 +92,25 @@ test("a figure the sets do not share is said to be different", () => {
   expect(shared([8, 10])).toBe(DIFFERENT);
   expect(shared([])).toBeNull();
 });
+
+test("an exercise of a superset has one target and weight for all its rounds", () => {
+  const plan = three();
+  plan.workouts![0]!.sections![0]!.items!.push({
+    type: "group",
+    id: "g-1",
+    kind: "superset",
+    rounds: 3,
+    rest_after_round_s: 60,
+    members: ["m-1", "m-2"].map((id) => ({
+      id, exercise: id, target: { kind: "reps", min: 8, max: 10 }, weight_kg: null, side: null, cues: "",
+    })),
+  });
+  const member = (ops: PlanOp[]) => {
+    const group = findItem(applyOps(plan, ops), "g-1")!.item;
+    return group.type === "group" ? group.members[1]! : null;
+  };
+  expect(member(setLowestReps(plan, "m-2", 11))!.target).toEqual({ kind: "reps", min: 11, max: 11 });
+  expect(member(setStartingWeight(plan, "m-2", "8.000"))!.weight_kg).toBe("8.000");
+  // Its number of sets is the superset's rounds.
+  expect(setSetCount(plan, "m-2", 4)).toEqual([]);
+});

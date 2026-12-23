@@ -6,14 +6,14 @@ import type { RevisionSummary } from "../../api/queries";
 import { roundedMinutes } from "../../lib/time";
 import { toDisplay, type Units } from "../../lib/units";
 import { dayIn } from "../today/offlineToday";
-import { formatTarget, formatWeight, joinNames } from "../workout/format";
+import { joinNames } from "../workout/format";
 import {
   allItems,
+  type GroupItem,
   type PlanDocument,
   type PlanItem,
   type Section,
   sectionsOf,
-  type SetPrescription,
   type Workout,
 } from "./ops";
 
@@ -45,22 +45,6 @@ export function slugWords(slug: string): string {
 
 export type NameOf = (slug: string) => string;
 
-/** "3 × 8–12, 50 kg" (weight from the first set that has one). */
-export function setsSummary(
-  t: TFunction,
-  sets: SetPrescription[],
-  units: Units,
-  locale: string,
-): string {
-  const first = sets[0];
-  if (!first) return t("plan.no_sets");
-  const shape = t("figures.sets_of", { count: sets.length, target: formatTarget(t, first.target) });
-  const weighted = sets.find((s) => s.weight_kg && Number(s.weight_kg) > 0);
-  return weighted
-    ? t("plan.with_weight", { shape, weight: formatWeight(weighted.weight_kg!, units, locale) })
-    : shape;
-}
-
 /** An item's name: the exercise, or "Superset: A + B". */
 export function itemName(t: TFunction, item: PlanItem, nameOf: NameOf): string {
   if (item.type === "exercise") return nameOf(item.exercise);
@@ -73,17 +57,21 @@ export function itemName(t: TFunction, item: PlanItem, nameOf: NameOf): string {
   });
 }
 
-/** The line under an item's name. */
-export function itemSummary(
-  t: TFunction,
-  item: PlanItem,
-  units: Units,
-  locale: string,
-): string {
-  if (item.type === "exercise") return setsSummary(t, item.sets, units, locale);
-  return t("plan.group_summary", {
-    rounds: t("figures.rounds", { count: item.rounds }),
-    rest: formatRest(item.rest_after_round_s),
+/** What a row of the week is called: the exercise, or "Face pull + Lateral raise". */
+export function rowName(t: TFunction, item: PlanItem, nameOf: NameOf): string {
+  if (item.type === "exercise") return nameOf(item.exercise);
+  return joinNames(
+    t,
+    item.members.map((member) => nameOf(member.exercise)),
+  );
+}
+
+/** The line under a superset's names: "Superset, 3 rounds, rest 1:15". */
+export function groupSummary(t: TFunction, group: GroupItem): string {
+  return t("plan.group_line", {
+    kind: t(group.kind === "superset" ? "today.superset" : "today.circuit"),
+    rounds: t("figures.rounds", { count: group.rounds }),
+    rest: formatRest(group.rest_after_round_s),
   });
 }
 
