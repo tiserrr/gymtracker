@@ -2,7 +2,7 @@
 // What the server says is answered in the browser, so each state is the same on every run.
 import { expect, type Page, test } from "@playwright/test";
 
-import { followPlan, overlappingText, planOf, signUp } from "./helpers";
+import { followPlan, overlappingText, planOf, signUp, textSize } from "./helpers";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
@@ -342,16 +342,6 @@ test("sign out anyway is one line; could not save stands clear on Finish", async
   });
   expect(gap).toBeGreaterThanOrEqual(12);
 });
-
-/**
- * The browser's own text size, not the page's: it is what an `em` in a media query follows, so
- * only this shows what someone with large text sees.
- */
-async function textSize(page: Page, percent: number) {
-  const client = await page.context().newCDPSession(page);
-  await client.send("Page.enable");
-  await client.send("Page.setFontSizes", { fontSizes: { standard: (16 * percent) / 100 } });
-}
 
 // Too low for the content, or the text too large: the buttons scroll with the page.
 for (const { width, height, text } of [

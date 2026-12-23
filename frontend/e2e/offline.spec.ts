@@ -208,6 +208,23 @@ test("two workouts without signal: the second knows what the first won", async (
   await expect(won).toHaveAccessibleName("Barbell Squat, 70 kg plate, won");
 });
 
+test("on a later day without signal: choose a workout and start it", async ({ page, context }) => {
+  await signUp(page, "e2e-next-day");
+  await page.getByRole("button", { name: "Use the sample plan" }).click();
+  await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
+  await serviceWorkerActive(page);
+  await expect.poll(() => preparedCount(page)).toBe(3);
+  await expect.poll(() => keptTodayExists(page)).toBe(true);
+
+  await context.setOffline(true);
+  await page.clock.setFixedTime(Date.now() + 24 * 60 * 60 * 1000);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Choose a workout" })).toBeVisible();
+  await page.getByRole("button", { name: new RegExp(`^${DAY_A}`) }).click();
+  await sessionIdOf(page);
+  await expectLift(page);
+});
+
 // An installed app from before the redesign (Review Focus 5): its service worker and its cache
 // are the old ones, and it still holds sets that never reached the server. Loading the new
 // build replaces the old cache and sends the sets.
