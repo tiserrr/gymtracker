@@ -2198,7 +2198,7 @@ export interface components {
         /** WarmupSet */
         WarmupSet: {
             /** Kg */
-            kg: string;
+            kg: string | null;
             /** Reps */
             reps: number;
         };

@@ -1,0 +1,219 @@
+{
+  "id": "00000000-0000-4000-8000-0000000000c1",
+  "state": {
+    "sessionId": "00000000-0000-4000-8000-0000000000c1",
+    "planId": "00000000-0000-4000-8000-0000000000b1",
+    "prepared": {
+      "session_template": {
+        "plan_revision_id": "00000000-0000-4000-8000-0000000000aa",
+        "workout": {
+          "id": "w-a",
+          "name": "Day A",
+          "notes": "",
+          "weekday": 0,
+          "sections": [
+            {
+              "id": "s-main",
+              "name": "Main",
+              "items": [
+                {
+                  "type": "exercise",
+                  "id": "i-bench",
+                  "exercise": "bench_press",
+                  "sets": [
+                    {
+                      "id": "p1",
+                      "rest_s": 90,
+                      "side": null,
+                      "target": {
+                        "kind": "reps",
+                        "min": 8,
+                        "max": 10
+                      },
+                      "weight_kg": "50.000"
+                    },
+                    {
+                      "id": "p2",
+                      "rest_s": 90,
+                      "side": null,
+                      "target": {
+                        "kind": "reps",
+                        "min": 8,
+                        "max": 10
+                      },
+                      "weight_kg": "50.000"
+                    },
+                    {
+                      "id": "p3",
+                      "rest_s": 90,
+                      "side": null,
+                      "target": {
+                        "kind": "reps",
+                        "min": 8,
+                        "max": 10
+                      },
+                      "weight_kg": "50.000"
+                    }
+                  ],
+                  "cues": "",
+                  "notes": ""
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "items": [
+        {
+          "item_id": "i-bench",
+          "group_id": null,
+          "exercise": {
+            "slug": "bench_press",
+            "name": "Bench press",
+            "measure": "weight_reps",
+            "body_areas": [],
+            "body_region": "upper",
+            "category": "strength",
+            "equipment": "barbell",
+            "images": [],
+            "is_custom": false,
+            "is_unilateral": false,
+            "pattern": "push",
+            "primary_muscles": [],
+            "secondary_muscles": [],
+            "source": "seed"
+          },
+          "substitutes": [],
+          "last": null,
+          "suggestion": {
+            "reason": "no_history",
+            "sets": []
+          },
+          "warmups": [],
+          "step_kg": "2.500",
+          "marks": null,
+          "substitute_marks": {}
+        }
+      ],
+      "prediction": {
+        "total_s": 1800,
+        "by_item": {},
+        "by_section": {}
+      },
+      "deload_week": false,
+      "totals": {
+        "workouts": 4,
+        "sets": 36,
+        "volume_kg": "5400.000"
+      },
+      "stacks": []
+    },
+    "blocks": [
+      {
+        "id": "i-bench",
+        "sectionId": "s-main",
+        "group": null,
+        "members": [
+          {
+            "itemId": "i-bench",
+            "plannedSlug": "bench_press",
+            "slug": "bench_press",
+            "name": "Bench press",
+            "measure": "weight_reps",
+            "preparedIndex": 0,
+            "sets": [
+              {
+                "key": "i-bench:p1",
+                "prescriptionId": "p1",
+                "added": false,
+                "kind": "working",
+                "index": 0,
+                "sides": [],
+                "planSide": null,
+                "restS": 90,
+                "target": {
+                  "kind": "reps",
+                  "min": 8,
+                  "max": 10
+                },
+                "planWeightKg": "50.000",
+                "values": {
+                  "kg": "52.500",
+                  "reps": 8,
+                  "duration_s": null,
+                  "distance_m": null
+                }
+              },
+              {
+                "key": "i-bench:p2",
+                "prescriptionId": "p2",
+                "added": false,
+                "kind": "working",
+                "index": 1,
+                "sides": [],
+                "planSide": null,
+                "restS": 90,
+                "target": {
+                  "kind": "reps",
+                  "min": 8,
+                  "max": 10
+                },
+                "planWeightKg": "50.000",
+                "values": {
+                  "kg": "52.500",
+                  "reps": 8,
+                  "duration_s": null,
+                  "distance_m": null
+                }
+              },
+              {
+                "key": "i-bench:p3",
+                "prescriptionId": "p3",
+                "added": false,
+                "kind": "working",
+                "index": 2,
+                "sides": [],
+                "planSide": null,
+                "restS": 90,
+                "target": {
+                  "kind": "reps",
+                  "min": 8,
+                  "max": 10
+                },
+                "planWeightKg": "50.000",
+                "values": {
+                  "kg": "57.500",
+                  "reps": 6,
+                  "duration_s": null,
+                  "distance_m": null
+                }
+              }
+            ]
+          }
+        ],
+        "skipped": null
+      }
+    ],
+    "cursor": {
+      "itemIndex": 0,
+      "memberIndex": 0,
+      "setIndex": 2,
+      "side": null
+    },
+    "phase": "rest",
+    "status": "active",
+    "startedAt": 1796666400000,
+    "endedAt": null,
+    "liftStartedAt": 1796666530000,
+    "restEndsAt": 1796666660000,
+    "restStartedAt": 1796666570000,
+    "lastSetId": "00000000-0000-4000-8000-0000000000d2",
+    "restSetId": "00000000-0000-4000-8000-0000000000d2",
+    "rewardedSetId": "00000000-0000-4000-8000-0000000000d2",
+    "plannedChanges": [],
+    "sessionUpdatedAt": 1796666400000
+  },
+  "synced": 0,
+  "failed": null,
+  "renamed": false
+}

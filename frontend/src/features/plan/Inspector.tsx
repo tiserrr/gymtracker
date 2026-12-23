@@ -18,7 +18,7 @@ import {
   pairAsSuperset,
   removeEntity,
 } from "./ops";
-import { GroupFields, ItemFields, QuickControls } from "./ItemEditor";
+import { type CopyHandler, CopyToMenu, GroupFields, ItemFields, QuickControls } from "./ItemEditor";
 import { PlanSettings, WorkoutSettings } from "./PlanSettings";
 import { usePlan } from "./planContext";
 import type { PlanIntent } from "./usePlanMutation";
@@ -32,6 +32,7 @@ export type Selection =
 interface InspectorProps {
   selection: Selection;
   onRemove: (intent: PlanIntent, name: string) => void;
+  onCopy: CopyHandler;
 }
 
 /** Last session's working sets, in order (none when the exercise was never trained). */
@@ -149,7 +150,15 @@ function ProgressionNote({ item }: { item: ExerciseItem }) {
   );
 }
 
-function ItemInspector({ itemId, onRemove }: { itemId: string; onRemove: InspectorProps["onRemove"] }) {
+function ItemInspector({
+  itemId,
+  onRemove,
+  onCopy,
+}: {
+  itemId: string;
+  onRemove: InspectorProps["onRemove"];
+  onCopy: CopyHandler;
+}) {
   const { t, i18n } = useTranslation();
   const { plan, change, nameOf, exerciseOf } = usePlan();
   const place = findItem(plan.document, itemId);
@@ -194,6 +203,7 @@ function ItemInspector({ itemId, onRemove }: { itemId: string; onRemove: Inspect
       <div className="inspector__actions">
         <Button onClick={() => void change((doc) => moveItem(doc, item.id, -1))}>{t("plan.move_up")}</Button>
         <Button onClick={() => void change((doc) => moveItem(doc, item.id, 1))}>{t("plan.move_down")}</Button>
+        <CopyToMenu itemId={item.id} name={name} onCopy={onCopy} />
         <Button onClick={() => onRemove(() => [removeEntity(item.id)], name)}>{t("plan.remove")}</Button>
       </div>
     </>
@@ -209,14 +219,14 @@ function workoutOf(doc: PlanDocument, id: string) {
   return (doc.workouts ?? []).find((w) => w.id === id);
 }
 
-export function Inspector({ selection, onRemove }: InspectorProps) {
+export function Inspector({ selection, onRemove, onCopy }: InspectorProps) {
   const { t } = useTranslation();
   const { plan } = usePlan();
   const workout = selection?.kind === "workout" ? workoutOf(plan.document, selection.id) : undefined;
   return (
     <aside className="inspector" aria-label={t("plan.details")}>
       {selection?.kind === "plan" && <PlanSettings />}
-      {selection?.kind === "item" && <ItemInspector itemId={selection.id} onRemove={onRemove} />}
+      {selection?.kind === "item" && <ItemInspector itemId={selection.id} onRemove={onRemove} onCopy={onCopy} />}
       {workout && (
         <>
           <h2 className="inspector__title">{workout.name}</h2>

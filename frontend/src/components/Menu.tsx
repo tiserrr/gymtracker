@@ -1,7 +1,8 @@
 // A small menu under a button (spec §2.4): raised, rows of 44. Enter, Space or ArrowDown on the
 // button opens it with the focus on the chosen item (or the first); the arrows, Home and End move;
 // Escape closes it and the focus goes back to the button. Choosing an item, Tab or a click
-// elsewhere closes it too. Items with `checked` are a choice of one, ticked.
+// elsewhere closes it too. Items with `checked` are a choice of one, ticked. `above` opens it
+// upwards, for a menu at the bottom of a panel.
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { Icon } from "./Icon";
@@ -18,9 +19,11 @@ interface MenuProps {
   items: MenuItem[];
   /** What the button shows: text, or an icon. */
   trigger: ReactNode;
+  /** Open above the button (a menu at the bottom of a panel); below by default. */
+  above?: boolean;
 }
 
-export function Menu({ label, items, trigger }: MenuProps) {
+export function Menu({ label, items, trigger, above = false }: MenuProps) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -94,7 +97,7 @@ export function Menu({ label, items, trigger }: MenuProps) {
           id={`${id}-menu`}
           role="menu"
           aria-label={label}
-          className="menu__list"
+          className={above ? "menu__list menu__list--above" : "menu__list"}
         >
           {items.map((item) => (
             <button

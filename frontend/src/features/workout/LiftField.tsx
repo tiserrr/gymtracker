@@ -291,10 +291,11 @@ export function LiftField({
         <span>
           {step.last
             ? t("workout.last_time", { figures: lastFigures(t, step.last, units, i18n.language) })
-            : t("workout.first_lift")}
+            : step.firstTime && t("workout.first_lift")}
         </span>
         {beatsLast(step) && <span className="lift__beats">{t("workout.beats_it")}</span>}
       </p>
+      {step.typeWeight && <p className="lift__why">{t("workout.type_warmup_weight")}</p>}
       {held && <p className="lift__why">{t(`workout.${held}`)}</p>}
 
       <div className="lift__actions">
