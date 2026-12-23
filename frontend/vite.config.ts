@@ -2,10 +2,11 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
 
-// The API runs on :8000 in development (`make dev`) and on :8100 for the e2e tests.
+// The API runs on :8000 in development (`make dev`) and on :8100 for the e2e tests
+// (GT_E2E_API_PORT moves that one, as in playwright.config.ts).
 const API_BY_MODE: Record<string, string> = {
   development: "http://localhost:8000",
-  e2e: "http://localhost:8100",
+  e2e: `http://localhost:${process.env.GT_E2E_API_PORT ?? 8100}`,
 };
 
 // Installable, and opens without signal (spec §9.3): a service worker precaches the app shell

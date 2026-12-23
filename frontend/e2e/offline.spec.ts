@@ -228,7 +228,7 @@ test("an old install gets the new build and keeps its unsent sets", async ({ pag
 
   // Make it the previous version's install: no current service worker, and the files of an
   // older precache under a name the new build does not use.
-  const OLD_CACHE = "workbox-precache-http://localhost:5181/";
+  const OLD_CACHE = `workbox-precache-http://localhost:${process.env.GT_E2E_PREVIEW_PORT ?? 5181}/`;
   await page.evaluate(async (old) => {
     for (const registration of await navigator.serviceWorker.getRegistrations()) {
       await registration.unregister();
