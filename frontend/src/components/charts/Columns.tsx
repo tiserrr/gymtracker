@@ -6,7 +6,7 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ChartFrame } from "./ChartFrame";
-import { columnLabels, lineHeight, liftOver, overlap, printedValues, textWidth } from "./layout";
+import { columnLabels, columnWidths, lineHeight, liftOver, overlap, printedValues, textWidth } from "./layout";
 import { Reading } from "./Reading";
 import { niceTicks } from "./useChartScale";
 import { useChartSize } from "./useChartSize";
@@ -37,6 +37,8 @@ export interface ColumnsProps {
 const RADIUS = 3;
 /** So many px of a printed value may touch the column beside it: its outline keeps it readable. */
 const TOUCH = 4;
+/** A place narrower than this is too thin for a band behind it; a line marks it instead. */
+const THIN = 8;
 
 export function Columns({ title, items, format, heads }: ColumnsProps) {
   const { t } = useTranslation();
@@ -69,7 +71,12 @@ function Plot({ title, items, format, planned }: Omit<ColumnsProps, "heads"> & {
   const left = planned ? Math.max(34, ...ticks.map((tick) => textWidth(format(tick), em) + 10)) : 0;
   const slot = (width - left) / items.length;
   const centre = (i: number) => left + (i + 0.5) * slot;
-  const columnWidth = Math.min(planned ? 16 : 24, slot * 0.62);
+  const widths = columnWidths(slot, planned ? 16 : 24);
+  // Around the middle of its place, but inside the chart when it is wider than its place.
+  const across = (i: number, w: number) => ({
+    x: Math.max(left, Math.min(width - w, centre(i) - w / 2)),
+    width: w,
+  });
 
   const last = items.length - 1;
   // A printed value stands over its column's middle, but inside the chart.
@@ -80,7 +87,7 @@ function Plot({ title, items, format, planned }: Omit<ColumnsProps, "heads"> & {
   const covered = (i: number) =>
     i > 0 &&
     values[i - 1]! > values[i]! &&
-    overlap({ x: valueX(i), width: valueWidth(i), before: centre(i - 1) + columnWidth / 2 }) > TOUCH;
+    overlap({ x: valueX(i), width: valueWidth(i), before: centre(i - 1) + widths.column / 2 }) > TOUCH;
   // The highest and the last value are printed; side by side, the highest moves up a line.
   const printed = planned ? [] : printedValues(values).filter((i) => !covered(i));
   const baseHeight = 112; // of the highest column, as drawn
@@ -104,26 +111,27 @@ function Plot({ title, items, format, planned }: Omit<ColumnsProps, "heads"> & {
     Math.min(last, Math.max(0, Math.floor((x - left) / slot))),
   );
   const read = active === null ? null : items[active]!;
-  const highestItem = items[values.indexOf(highest)]!;
+  const thin = slot < THIN;
+  const highestAt = values.indexOf(highest);
+  const latest = { title, last: items[last]!.detail };
+  const name =
+    highestAt === last && last > 0
+      ? t("chart.columns_highest", latest)
+      : t("chart.columns", { ...latest, count: items.length, highest: items[highestAt]!.detail });
   return (
     <div className="chart__plot" ref={holder}>
       <span className="chart__ruler" ref={ruler} aria-hidden="true" />
       <svg
         className="chart__svg"
         role="img"
-        aria-label={t("chart.columns", {
-          count: highestItem === items[last] ? 1 : items.length,
-          title,
-          highest: highestItem.detail,
-          last: items[last]!.detail,
-        })}
+        aria-label={name}
         tabIndex={0}
         width={width}
         height={height}
         viewBox={`0 0 ${width} ${height}`}
         {...handlers}
       >
-        {active !== null && (
+        {active !== null && !thin && (
           <rect
             className="chart__band"
             x={centre(active) - slot / 2}
@@ -147,26 +155,39 @@ function Plot({ title, items, format, planned }: Omit<ColumnsProps, "heads"> & {
             <rect
               key={i}
               className="chart__column"
-              x={centre(i) - columnWidth / 2}
+              {...across(i, widths.column)}
               y={y(value)}
-              width={columnWidth}
               height={floor - y(value)}
-              rx={RADIUS}
+              rx={widths.column < RADIUS ? 0 : RADIUS}
             />
           ) : null,
         )}
-        {items.map(({ target }, i) => {
-          if (target === undefined) return null;
-          // Wider than its column, but never into the next one's place.
-          const across = Math.min(columnWidth + 8, slot - 2);
-          const x = centre(i) - across / 2;
-          return (
-            <g key={i}>
-              <rect className="chart__clear" x={x - 1} y={y(target) - 2.5} width={across + 2} height={5} />
-              <rect className="chart__target" x={x} y={y(target) - 1} width={across} height={2} />
-            </g>
-          );
-        })}
+        {/* All cuts first: columns that touch would otherwise cut their neighbours' lines. */}
+        {items.map(({ target }, i) =>
+          target === undefined ? null : (
+            <rect
+              key={i}
+              className={i === active && !thin ? "chart__clear is-read" : "chart__clear"}
+              {...across(i, widths.clear)}
+              y={y(target) - 2.5}
+              height={5}
+            />
+          ),
+        )}
+        {items.map(({ target }, i) =>
+          target === undefined ? null : (
+            <rect
+              key={i}
+              className={i === active && !thin ? "chart__target is-read" : "chart__target"}
+              {...across(i, widths.target)}
+              y={y(target) - 1}
+              height={2}
+            />
+          ),
+        )}
+        {active !== null && thin && (
+          <line className="chart__crosshair" x1={centre(active)} x2={centre(active)} y1={0} y2={floor} />
+        )}
         {printed.map((i) => (
           <text
             key={i}

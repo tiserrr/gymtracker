@@ -115,6 +115,15 @@
   fill: var(--mark-2);
 }
 
+/* On the band of the column being read, where --mark-2 would be under 3:1. */
+.chart__clear.is-read {
+  fill: var(--fill);
+}
+
+.chart__target.is-read {
+  fill: var(--ink-2);
+}
+
 /* The outline keeps a value readable where it is wider than its column. */
 .chart__value {
   fill: var(--ink);

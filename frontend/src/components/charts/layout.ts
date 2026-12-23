@@ -50,6 +50,20 @@ export function columnLabels(labels: string[], room: Room): PlacedText[] {
   return labels.map((text, i) => ({ text, x: room.left + (i + 0.5) * slot, anchor: "middle" }));
 }
 
+/**
+ * How wide columns `slot` px apart are drawn, at most `widest`, and the target lines across them.
+ * Years of workouts leave no room for gaps: then the columns touch, as one shape, and nothing gets
+ * thinner than a pixel.
+ */
+export function columnWidths(slot: number, widest: number) {
+  const column = Math.max(1, slot < 3 ? slot : Math.min(widest, slot * 0.62));
+  // Wider than its column where there is room, but never into the next one's place.
+  const target = Math.max(column, Math.min(column + 8, slot - 2));
+  // The cut around the line, a pixel more on both sides, with the same limit.
+  const clear = Math.max(target, Math.min(target + 2, slot));
+  return { column, target, clear };
+}
+
 /** The columns whose value is printed: the (first) highest one and the last one. */
 export function printedValues(values: number[]): number[] {
   const highest = Math.max(...values);

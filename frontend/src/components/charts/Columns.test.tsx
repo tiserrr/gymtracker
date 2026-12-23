@@ -99,6 +99,67 @@ test("is an image named by its title, its highest and its last column", () => {
   );
 });
 
+test("the name says so when the last column is the highest", () => {
+  renderColumns(plates.slice(0, 2));
+  expect(chart()).toHaveAccessibleName("Plates won by month. Latest and highest, October: 10 plates.");
+});
+
+test("one column is named once", () => {
+  renderColumns(plates.slice(0, 1));
+  expect(chart()).toHaveAccessibleName("Plates won by month. September: 1 plate.");
+});
+
+test("side by side, the highest value is printed a line above the last one", () => {
+  stubChartSize(246);
+  const values = [...Array.from({ length: 10 }, () => 12), 18.6, 18.3];
+  const { container } = renderColumns(values.map((value) => ({ label: "1 Nov", value, detail: "" })));
+  const [highest, last] = [...container.querySelectorAll(".chart__value")].map((v) => Number(v.getAttribute("y")));
+  expect(last! - highest!).toBeGreaterThanOrEqual(13);
+});
+
+test.each([160, 300, 800])("%d planned workouts on a phone stay a chart that can be read", async (count) => {
+  const user = userEvent.setup();
+  stubChartSize(350);
+  const many = Array.from({ length: count }, (_, i) => ({
+    label: "ABC"[i % 3]!,
+    value: 40 + (i % 25),
+    target: [62, 58, 44][i % 3]!,
+    detail: `Workout ${i + 1}`,
+  }));
+  const { container } = renderColumns(many);
+  const box = (rect: Element) => ["x", "width", "height"].map((name) => Number(rect.getAttribute(name)));
+  for (const rect of container.querySelectorAll("rect")) {
+    const [x, width, height] = box(rect);
+    expect(width).toBeGreaterThanOrEqual(1);
+    expect(height).toBeGreaterThan(0);
+    expect(x).toBeGreaterThanOrEqual(34);
+    expect(x! + width!).toBeLessThanOrEqual(350.001);
+  }
+  const [, column] = box(container.querySelector(".chart__column")!);
+  const [, target] = box(container.querySelector(".chart__target")!);
+  expect(target).toBeGreaterThanOrEqual(column!);
+  // A tap finds the workout at its place, and the keys step to each one beside it.
+  const tooltip = () => screen.getByTestId("chart-tooltip");
+  fireEvent.pointerDown(chart(), { clientX: 34, pointerType: "touch" });
+  expect(tooltip()).toHaveTextContent(/^Workout 1$/);
+  fireEvent.pointerDown(chart(), { clientX: 349.9, pointerType: "touch" });
+  expect(tooltip()).toHaveTextContent(`Workout ${count}`);
+  await user.tab();
+  await user.keyboard("{ArrowLeft}");
+  expect(tooltip()).toHaveTextContent(`Workout ${count - 1}`);
+  // A place under a pixel wide is marked by a line, as in a line chart.
+  expect(container.querySelector(".chart__crosshair")).toBeInTheDocument();
+});
+
+test("the target of the column being read changes with its band", () => {
+  const { container } = renderColumns(workouts);
+  expect(container.querySelector(".is-read")).not.toBeInTheDocument();
+  fireEvent.pointerMove(chart(), { clientX: 100, pointerType: "mouse" });
+  expect(container.querySelector(".chart__band")).toBeInTheDocument();
+  expect(container.querySelector(".chart__clear")).toHaveClass("is-read");
+  expect(container.querySelector(".chart__target")).toHaveClass("is-read");
+});
+
 test("hover, tap, focus and arrow keys show the detail; Escape hides it", async () => {
   const user = userEvent.setup();
   const { container } = renderColumns();

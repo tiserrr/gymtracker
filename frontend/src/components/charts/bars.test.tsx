@@ -51,11 +51,11 @@ test.each([
   expect(widths(container, "split__bar")).toEqual(expected);
 });
 
-test("result bars: the last six, tall for better and first, hidden from screen readers", () => {
+test("result bars: the last six, tall only for better than the time before, hidden from screen readers", () => {
   const results: Result[] = ["better", "first", "better", "same", "less", "better", "better"];
   const { container } = render(<ResultBars results={results} />);
   const bars = [...container.querySelectorAll(".result-bars i")];
-  expect(bars.map((b) => b.classList.contains("is-up"))).toEqual([true, true, false, false, true, true]);
+  expect(bars.map((b) => b.classList.contains("is-up"))).toEqual([false, true, false, false, true, true]);
   expect(container.firstElementChild).toHaveAttribute("aria-hidden", "true");
 });
 

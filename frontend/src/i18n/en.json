@@ -656,6 +656,7 @@
     "levels_won": "Plates won: {{plates}}.",
     "levels_open": "Not yet: {{plates}}.",
     "columns_one": "{{title}}. {{last}}.",
+    "columns_highest": "{{title}}. Latest and highest, {{last}}.",
     "columns_other": "{{title}}. Highest, {{highest}}. Latest, {{last}}."
   },
   "progress": {

@@ -1,5 +1,6 @@
 import {
   columnLabels,
+  columnWidths,
   endLabels,
   liftOver,
   overlap,
@@ -55,6 +56,18 @@ test("one column keeps its label whatever the room", () => {
   expect(columnLabels(["A long label"], { left: 0, width: 40, em: 13 })).toEqual([
     { text: "A long label", x: 20, anchor: "middle" },
   ]);
+});
+
+test("columns and their target lines keep a width however many there are", () => {
+  expect(columnWidths(75, 24)).toEqual({ column: 24, target: 32, clear: 34 });
+  // Side by side the target line stays out of the next column's place.
+  const { column, target, clear } = columnWidths(10, 16);
+  expect(column).toBeCloseTo(6.2);
+  expect(target).toBe(8);
+  expect(clear).toBe(10);
+  // No room for gaps: the columns touch, and the target is as wide as its column.
+  expect(columnWidths(2, 16)).toEqual({ column: 2, target: 2, clear: 2 });
+  expect(columnWidths(0.4, 16)).toEqual({ column: 1, target: 1, clear: 1 });
 });
 
 test("the first highest value and the last one are printed", () => {

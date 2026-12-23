@@ -24,6 +24,14 @@ test("a brass dot has the ink outline", () => {
   expect(brass[0]!.body).toMatch(/stroke-width:\s*2/);
 });
 
+test("on the band of the column being read the target takes the colour that is readable on it", () => {
+  // --mark-2 is under 3:1 on --fill; --ink-2 is over 4.5:1 there (tokens.test.ts).
+  const body = (selector: string) => rules.find((r) => r.selector === selector)?.body;
+  expect(body(".chart__band")).toMatch(/fill:\s*var\(--fill\)/);
+  expect(body(".chart__clear.is-read")).toMatch(/fill:\s*var\(--fill\)/);
+  expect(body(".chart__target.is-read")).toMatch(/fill:\s*var\(--ink-2\)/);
+});
+
 test("the line is 2.5 px, the switch 44 px high, and a finger can still scroll the page", () => {
   const body = (selector: string) => rules.find((r) => r.selector === selector)!.body;
   expect(body(".chart__line")).toMatch(/stroke-width:\s*2\.5/);

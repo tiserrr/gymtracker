@@ -9,8 +9,10 @@ export function useReader(
   nearest: (x: number, y: number) => number,
 ) {
   const [chosen, setChosen] = useState<number | null>(null);
-  // The chart can get fewer values (another period) while one is being read.
-  const active = chosen !== null && chosen < count ? chosen : null;
+  // The chart can get fewer values (another period) while one is being read: let go of it for good.
+  const gone = chosen !== null && chosen >= count;
+  if (gone) setChosen(null);
+  const active = gone ? null : chosen;
   const reading = active !== null;
 
   useEffect(() => {
@@ -44,10 +46,10 @@ export function useReader(
     onKeyDown: (event: KeyboardEvent) => {
       // With a modifier the key belongs to the browser (Cmd and left is "back").
       if (event.altKey || event.ctrlKey || event.metaKey) return;
-      const at = active ?? last;
+      // With nothing read (after Escape) the arrows start again at the newest value.
       const next = new Map([
-        ["ArrowLeft", Math.max(0, at - 1)],
-        ["ArrowRight", Math.min(last, at + 1)],
+        ["ArrowLeft", active === null ? last : Math.max(0, active - 1)],
+        ["ArrowRight", active === null ? last : Math.min(last, active + 1)],
         ["Home", 0],
         ["End", last],
       ]).get(event.key);

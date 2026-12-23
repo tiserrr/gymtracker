@@ -14,6 +14,11 @@ test("ticks have no float tails and no minus zero", () => {
   for (const tick of niceTicks(-0.3, 0.3)) expect(Object.is(tick, -0)).toBe(false);
 });
 
+test("ticks of a very small range stay apart", () => {
+  expect(niceTicks(0, 0.0001)).toEqual([0, 0.00005, 0.0001]);
+  expect(niceTicks(0.001, 0.002)).toEqual([0.001, 0.0015, 0.002]);
+});
+
 test("equal values get a band around them", () => {
   const ticks = niceTicks(60, 60);
   expect(ticks[0]).toBeLessThan(60);

@@ -12,8 +12,8 @@ export function ResultBars({ results }: { results: Result[] }) {
   return (
     <span className="result-bars" aria-hidden="true">
       {results.slice(-SHOWN).map((result, i) => (
-        // A first time is a step forward too.
-        <i key={i} className={result === "better" || result === "first" ? "is-up" : undefined} />
+        // A first time has no time before it to be better than.
+        <i key={i} className={result === "better" ? "is-up" : undefined} />
       ))}
     </span>
   );

@@ -209,6 +209,28 @@ test("a tap shows a value that stays after the finger lifts; a tap elsewhere hid
   hidden();
 });
 
+test("the focus that follows a tap does not move the value to the newest", () => {
+  renderChart();
+  fireEvent.pointerDown(chart(), { clientX: 50, pointerType: "touch" });
+  fireEvent.focus(chart());
+  expect(tooltip()).toHaveTextContent("18 November");
+});
+
+test("the label at the point is hidden from screen readers, which hear the announcement", () => {
+  renderChart();
+  fireEvent.focus(chart());
+  expect(tooltip()).toHaveAttribute("aria-hidden", "true");
+});
+
+test.each(["ArrowLeft", "ArrowRight"])("after Escape %s starts again at the newest value", async (key) => {
+  const user = userEvent.setup();
+  renderChart();
+  await user.tab();
+  await user.keyboard("{Home}{Escape}");
+  await user.keyboard(`{${key}}`);
+  expect(tooltip()).toHaveTextContent("9 December");
+});
+
 test("a finger that starts to scroll the page leaves no value behind", () => {
   renderChart();
   fireEvent.pointerDown(chart(), { clientX: 50, pointerType: "touch" });
@@ -240,6 +262,9 @@ test("fewer points than before, with a value shown, does not break", async () =>
   rerender(<LineChart title="Barbell squat, heaviest set" points={points.slice(0, 2)} format={kg} />);
   hidden();
   expect(chart()).toBeInTheDocument();
+  // And with all of them back, the value let go of does not return.
+  rerender(<LineChart title="Barbell squat, heaviest set" points={points} format={kg} />);
+  hidden();
 });
 
 test("a label takes the place of the date", async () => {

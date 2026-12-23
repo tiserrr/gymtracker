@@ -51,7 +51,7 @@ export function niceTicks(low: number, high: number): number[] {
   // Rounded so float tails never reach a label; adding 0 turns a minus zero into zero.
   return Array.from(
     { length: last - first + 1 },
-    (_, i) => Math.round((first + i) * step * 1000) / 1000 + 0,
+    (_, i) => Number(((first + i) * step).toPrecision(12)) + 0,
   );
 }
 
