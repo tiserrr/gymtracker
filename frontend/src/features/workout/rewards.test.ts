@@ -10,6 +10,7 @@ import { milestoneGoal, weightGoal } from "../../lib/plates";
 import { ask } from "../../offline/asks";
 import { cachedPrepared, cachePrepared, db, type PreparedRecord } from "../../offline/db";
 import keptPrepared from "../../offline/kept/prepared.json";
+import { saveSession } from "../../offline/queue";
 import { finishedWorkouts } from "../../offline/today";
 import { readPrepared } from "../../offline/upgrade";
 import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
@@ -874,6 +875,46 @@ describe("kept prepared workouts", () => {
     await cachePrepared(PLAN, "w-a", answer, await ask());
     await foldSaved(reopened, reopened, again, false);
     expect((await cachedPrepared(PLAN, "w-a"))!.totals!.workouts).toBe(41);
+  });
+
+  // The kept answer does not list the workout. So one that was only fixed is not added to it, and
+  // one that finished is. `from`: as last stored; `before`: as before this change, stored or not.
+  const second = lift(begin(answer), "a", "80.000", 6, T0 + MIN);
+  const going = lift(skipRest(second, T0 + MIN + 30_000), "b", "80.000", 6, T0 + 2 * MIN);
+  const done = lift(skipRest(going, T0 + 2 * MIN + 30_000), "c", "80.000", 6, T0 + 3 * MIN);
+  const fixed = reduce(done, { type: "SET_EDIT", setId: "a", values: { reps: 5 } }, T0 + DAY);
+  const reopened = reduce(done, { type: "ADD_SET", setKey: "extra" }, T0 + DAY);
+  test.each([
+    { name: "finished now", from: going, before: going, after: done, sent: false, counted: true },
+    { name: "finished now, sent already", from: going, before: going, after: done, sent: true, counted: true },
+    { name: "fixed", from: done, before: done, after: fixed, sent: false, counted: false },
+    { name: "fixed after its finish could not be stored", from: going, before: done, after: fixed, sent: false, counted: true },
+    { name: "opened, not on the server", from: null, before: null, after: done, sent: false, counted: true },
+    { name: "opened, on the server", from: null, before: null, after: done, sent: true, counted: false },
+    { name: "fixed, never stored, not on the server", from: null, before: done, after: fixed, sent: false, counted: true },
+    { name: "fixed, never stored, on the server", from: null, before: done, after: fixed, sent: true, counted: false },
+    { name: "finished, never stored, on the server", from: null, before: going, after: done, sent: true, counted: true },
+  ])("counted or not once saved: $name", async ({ from, before, after, sent, counted }) => {
+    await keepAnswer();
+    await saveSession(after);
+    if (sent) await serverHas(after);
+
+    await foldSaved(from, before, after, false);
+
+    const { totals } = (await cachedPrepared(PLAN, "w-a"))!;
+    expect(totals!.workouts).toBe(counted ? 41 : 40);
+  });
+
+  test.each([
+    { name: "reopened: taken out", reopens: true, workouts: 40 },
+    { name: "a change while it goes on: what is counted stays", reopens: false, workouts: 41 },
+  ])("not finished once saved, $name", async ({ reopens, workouts }) => {
+    await keepAnswer();
+    await foldSaved(null, null, done, false);
+
+    await foldSaved(done, done, reopened, reopens);
+
+    expect((await cachedPrepared(PLAN, "w-a"))!.totals!.workouts).toBe(workouts);
   });
 
   test("a prepare asked while a finished workout is still being saved counts it", async () => {

@@ -172,11 +172,11 @@ export async function foldSaved(
     if (reopened) await unfold(after.sessionId);
     return;
   }
-  const sent = await sessionSent(after.sessionId);
+  const unsent = from === null && !(await sessionSent(after.sessionId));
   // `from` null after failed saves: if the server has it, the kept answers have it as `before`.
-  const counted = from ?? (sent ? before : null);
+  const counted = from ?? (unsent ? null : before);
   if (counted?.status === "finished") await foldFinished(after, "fixed");
-  else if (counted || !sent) await foldFinished(after, "finished");
+  else if (counted || unsent) await foldFinished(after, "finished");
 }
 
 /** A new workout, started now and saved on this device. It is of who this tab shows, as `prepared`

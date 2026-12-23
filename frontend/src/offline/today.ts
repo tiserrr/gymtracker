@@ -120,7 +120,7 @@ function byId<T>(workouts: FinishedWorkout[], entry: (w: FinishedWorkout) => T):
 // ---- Keeping and reading the answers
 
 /**
- * The `today` record. One of the previous version does not say what it countsIn, so it is taken to
+ * The `today` record. One of an older version does not say what it counts, so it is taken to
  * count none of the workouts finished here: the week may say one too many until the next answer,
  * never one too few.
  */

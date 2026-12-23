@@ -51,8 +51,8 @@ right without signal. An answer that has the workout replaces that. A finished w
 until a person reopens it, by adding a set for example:
 [ADR 0007](adr/0007-finished-stays-finished.md) says why, and `stateOf` decides it on the phone.
 
-**Deleted.** The workout moves out of the stores into a mark in `meta`, so nothing can show, count or
-send it. Then the DELETE is sent until the server answers:
+**Deleted.** The workout moves out of the stores into a mark in `meta`, so nothing lists or sends it;
+kept totals follow with the next answer. Then the DELETE is sent until the server answers:
 
 - Deleted, or not there: only the mark stays, so that a late save cannot bring it back. If part of it
   was unsent at the tap, an earlier sync may still be on its way, so the DELETE goes once more a
@@ -68,8 +68,8 @@ send it. Then the DELETE is sent until the server answers:
   decides the status. Its answer to a sync says which status each workout has, so an open workout
   that was finished elsewhere changes to Finish.
 - **Two tabs.** They share the stores, but not memory, the order of saves or the syncer. So whatever
-  matters is read again in the transaction that writes: who is signed in, whether the workout was
-  deleted, and which version is there.
+  matters for a workout is read again in the transaction that writes: who is signed in, whether it
+  was deleted, and which version is there.
 
 ## Which module does what
 
@@ -96,7 +96,7 @@ workouts, with the finished ones counted into them, are in `db.ts`; the same for
 ## Accepted limits
 
 The rare cases that can still go wrong are in
-[the follow-ups](superpowers/followups/2026-12-redesign-3.md), each with its steps. The main ones:
+[the follow-ups](superpowers/followups/2026-12-redesign-3.md), most with their steps. The main ones:
 
 - A change that could not be stored is lost if the tab is closed before it is (R3-8).
 - A workout deleted on one device while it is open on another comes back with the next set (R3-5).
