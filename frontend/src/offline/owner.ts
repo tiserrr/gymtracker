@@ -1,10 +1,11 @@
-// Whose a workout is. Everything of a workout has one owner, noted when it is made: in its state (also
-// in memory, on its screen and while it waits to be saved), which its sets go by, and in a delete
-// (marks.ts). An answer kept for later is of who asked for it (`Ask.user`). Who is signed in is who this phone remembers (`rememberedUser`), which the tabs share
-// and which is known without signal.
+// Whose a workout is. Everything of a workout has one owner, noted when it is made: in its state
+// (also in memory, on its screen and while it waits to be saved), which its sets go by, and in a
+// delete (marks.ts). An answer kept for later is of who asked for it (`Ask.user`). Who is signed in
+// is who this phone remembers (`rememberedUser`), which the tabs share and which is known without
+// signal.
 //
-// What does not belong to them, or to nobody known, is not shown, counted, saved or sent. The
-// owner is unknown only for what a version before this one left (`giveOwners` in upgrade.ts).
+// What belongs to someone else, or to nobody known, is not shown, counted, saved or sent. The owner
+// is unknown only for what an older version left (`giveOwners` in upgrade.ts).
 import type { Me } from "../api/client";
 import { ClearedMeanwhile } from "./clearings";
 

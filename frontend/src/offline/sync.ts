@@ -221,7 +221,7 @@ const versionOf = ({ state, reopened }: SessionRecord): SentSession => ({
 });
 
 /** Refused for good. If that was a reopening, the workout is finished again, and counted. */
-const refused = (id: string, stamp: number, code: string) =>
+const refuseForGood = (id: string, stamp: number, code: string) =>
   inTurn(async () => countEnded(await refuse(id, stamp, code)));
 
 export function createSyncer(deps: SyncDeps) {
@@ -286,7 +286,7 @@ export function createSyncer(deps: SyncDeps) {
           // The workout has its new id; a cache that could not be updated is not a failed sync.
           await renameFinished(id, newId).catch(() => undefined);
         }
-      } else if (code) await refused(id, state.sessionUpdatedAt, code);
+      } else if (code) await refuseForGood(id, state.sessionUpdatedAt, code);
     }
     for (const { id, set, sessionId } of batch.sets) {
       const got = codes.get(id) ?? [];
@@ -447,7 +447,7 @@ export function createSyncer(deps: SyncDeps) {
       }
       const invalid = "invalid";
       for (const { id, state } of batch.sessions) {
-        await refused(id, state.sessionUpdatedAt, invalid);
+        await refuseForGood(id, state.sessionUpdatedAt, invalid);
       }
       for (const { id, set, sessionId } of batch.sets) {
         const sent = { stamp: set.updatedAt, sessionId };
@@ -543,10 +543,8 @@ export function createSyncer(deps: SyncDeps) {
   };
 }
 
-/**
- * The queries worked out from finished workouts on the server. Plans 3 and 4 add theirs here, so
- * one list says what a new, fixed or deleted workout makes stale.
- */
+/** The queries the server works out from finished workouts: what a new, fixed or deleted one makes
+ * stale. */
 export const TRAINING_KEYS: readonly (readonly string[])[] = [["today"], ["prepare"], ["progress"]];
 
 /** The server has a new, fixed or deleted workout: what it worked out from them is asked again. */

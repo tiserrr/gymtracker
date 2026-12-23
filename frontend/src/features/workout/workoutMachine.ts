@@ -2,8 +2,8 @@
 //
 // Nothing here touches the network, the clock or random ids: `now` is passed in, and events that
 // create something (SET_DONE, ADD_SET) carry the new id. That keeps every rule testable as plain
-// data in, data out. The screen turns state changes into writes (`changedSets`) and hands them
-// to an injected `persist` (Task 15: POST /sync; Task 16: the offline queue).
+// data in, data out. The screen hands each change to `saveChange` (workoutStore.ts), which stores
+// the sets that changed (`changedSets`) on this device; from there they are sent.
 //
 // How a prepared workout becomes something to walk through
 // --------------------------------------------------------
@@ -521,8 +521,8 @@ function reopen(state: WorkoutState, now: number): WorkoutState {
 }
 
 /**
- * A workout read back from this device. The version before plan 2 stopped at "done" with the
- * workout still active, waiting for Finish; such a workout is finished now, at its last set.
+ * A workout read back from this device. An older version stopped at "done" with the workout still
+ * active, waiting for Finish; such a workout is finished now, at its last set.
  * Its sets still to do follow the sets logged before them, as after any event.
  */
 export function settleLoaded(state: WorkoutState): WorkoutState {

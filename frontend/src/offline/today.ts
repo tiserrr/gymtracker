@@ -13,7 +13,7 @@ import { getQueryClient, ME_KEY, type Me } from "../api/client";
 import {
   type Board,
   type BoardFold,
-  counts,
+  countsIn,
   dayIn,
   type FinishedToday,
   foldIntoBoard,
@@ -120,11 +120,11 @@ function byId<T>(workouts: FinishedWorkout[], entry: (w: FinishedWorkout) => T):
 // ---- Keeping and reading the answers
 
 /**
- * The `today` record. One of the previous version does not say what it counts, so it is taken to
+ * The `today` record. One of the previous version does not say what it countsIn, so it is taken to
  * count none of the workouts finished here: the week may say one too many until the next answer,
  * never one too few.
  */
-async function readToday(): Promise<KeptToday | null> {
+async function keptRecord(): Promise<KeptToday | null> {
   const kept = await getMeta<unknown>(TODAY);
   if (!kept) return null;
   const record = readKeptToday(kept);
@@ -132,12 +132,12 @@ async function readToday(): Promise<KeptToday | null> {
   return { ...record, finished };
 }
 
-/** Before finished workouts are let go of: have a record of the previous version know them. */
+/** Before finished workouts are let go of: have a record of an older version know them. */
 export function upgradeToday(): Promise<void> {
   const clearing = clearings();
   return inTurn(async () => {
     const user = (await rememberedUser())?.id;
-    const record = await readToday();
+    const record = await keptRecord();
     if (record) await setMetaSince({ clearing, user }, TODAY, record);
   });
 }
@@ -146,7 +146,7 @@ export function upgradeToday(): Promise<void> {
 export function keepToday(asked: Ask, date: string, today: Today): Promise<Today> {
   return inTurn(async () => {
     if (asked.clearing !== clearings()) throw new ClearedMeanwhile();
-    const older = await readToday();
+    const older = await keptRecord();
     if (older && isOlder(TODAY, asked)) return shownToday(older, userDate());
     const { active_session_id: active, done_sessions, rotated_from } = today;
     const named = [active, ...done_sessions, rotated_from?.session_id].filter((id) => id != null);
@@ -159,16 +159,16 @@ export function keepToday(asked: Ask, date: string, today: Today): Promise<Today
       // reopened it. Its newest state is there.
       if (is === "finished" && id === active && asked.sent.has(id)) await drop(id);
       if (is === "finished" || is === "reopened" || asked.done.has(id)) continue;
-      if (counts(today, id)) await hearOf(id, { status: "finished", endedAt: null });
+      if (countsIn(today, id)) await hearOf(id, { status: "finished", endedAt: null });
     }
-    const before = await readToday();
+    const before = await keptRecord();
     const record: KeptToday = {
       date,
       today,
       finished: carried(
         before?.finished ?? {},
         byId(await finishedWorkouts(), finishedToday),
-        (id) => asked.sent.has(id) || counts(today, id),
+        (id) => asked.sent.has(id) || countsIn(today, id),
       ),
     };
     await setMetaSince(asked, TODAY, record);
@@ -202,7 +202,7 @@ async function shownToday(record: KeptToday, date: string): Promise<Today> {
  * the plan's workouts (a later day), those are the ones kept on this phone: only they can start.
  */
 export async function keptToday(date: string): Promise<Today | null> {
-  const record = await readToday();
+  const record = await keptRecord();
   if (!record) return null;
   const today = await shownToday(record, date);
   if (today.plan_id === null || today.workouts.length > 0 || today.next) return today;
@@ -278,7 +278,7 @@ async function change(changes: {
 }): Promise<void> {
   const since = { clearing: clearings(), user: changes.owner ?? (await rememberedUser())?.id };
   await changeFolds(since.user, changes.prepared);
-  const today = await readToday();
+  const today = await keptRecord();
   if (today) await setMetaSince(since, TODAY, changes.today(today));
   const board = await getMeta<KeptBoard>(BOARD);
   if (board) await setMetaSince(since, BOARD, changes.board(board));
@@ -304,7 +304,7 @@ export async function foldFinished(
     prepared: (folds, stacks) => put(folds, workout.fold, listed(stacks, workout.fold)),
     today: (record) => ({
       ...record,
-      finished: put(record.finished, finishedToday(workout), counts(record.today, id)),
+      finished: put(record.finished, finishedToday(workout), countsIn(record.today, id)),
     }),
     board: (record) => ({
       ...record,

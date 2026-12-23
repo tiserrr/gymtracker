@@ -4,11 +4,11 @@
 //             the finished workouts its answer cannot count yet (see "Folding" below)
 //   sessions  by id: a workout's state (reducer state without its sets) plus its sync status
 //   sets      by id: each logged set plus its sync status; indexes `synced` and `sessionId`
-//   meta      key-value: the signed-in user (no tokens), renamed ids, why a workout left
-//             this device (`left:<id>`, offline/marks.ts; one being deleted is kept in there
-//             until the server confirms), and the last answers of
-//             Today and its board with the finished workouts they cannot count (offline/today.ts);
-//             and that older records were given their owner (`OWNERS_GIVEN`, offline/upgrade.ts)
+//   meta      key-value: the signed-in user (no tokens); renamed ids; why a workout left this
+//             device (`left:<id>`, offline/marks.ts; one being deleted is kept in there until the
+//             server confirms); the last answers of Today and its board, with the finished workouts
+//             they cannot count (offline/today.ts); and that older records were given their owner
+//             (`OWNERS_GIVEN`, offline/upgrade.ts)
 //
 // `synced` is 0 or 1 rather than a boolean because IndexedDB cannot index booleans. An item the
 // server refused for good keeps `synced: 0` and gets a `failed` code; it is not sent again.
@@ -89,7 +89,7 @@ export type OfflineDB = IDBPDatabase<OfflineSchema>;
 
 const DB_NAME = "gymtracker";
 const DB_VERSION = 1;
-/** Where Task 15 kept workouts before IndexedDB; read once by `giveOwners`, then removed. */
+/** Workouts kept in localStorage, before IndexedDB; read once by `giveOwners`, then removed. */
 export const LEGACY_WORKOUT_PREFIX = "gt.workout.";
 
 let opening: Promise<OfflineDB> | null = null;
@@ -280,8 +280,8 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
   await (await db()).put("meta", value, key);
 }
 
-/** As `setMeta`, for something read or asked for before a wait: not if the device was cleared since,
- * or someone else is signed in. */
+/** Write a value that was read or asked for before a wait: not if the device was cleared since, or
+ * someone else is signed in. */
 export async function setMetaSince(
   { clearing, user }: Pick<Ask, "clearing" | "user">,
   key: string,

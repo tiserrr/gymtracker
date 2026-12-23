@@ -60,7 +60,7 @@ const listOnly = (today: Today): Today => ({
  * counted any of them it only lists the workouts, until the next answer.
  */
 export function withoutGone(today: Today, gone: string[]): Today {
-  const counted = gone.filter((id) => counts(today, id));
+  const counted = gone.filter((id) => countsIn(today, id));
   if (counted.length === 0) return today;
   const done_sessions = today.done_sessions.filter((id) => !counted.includes(id));
   const taken = today.done_sessions.length - done_sessions.length;
@@ -68,7 +68,7 @@ export function withoutGone(today: Today, gone: string[]): Today {
 }
 
 /** Whether the answer counts this session, by the ids it names. */
-export function counts(today: Today, sessionId: string): boolean {
+export function countsIn(today: Today, sessionId: string): boolean {
   return today.done_sessions.includes(sessionId) || today.rotated_from?.session_id === sessionId;
 }
 
@@ -297,7 +297,7 @@ function withPlates(board: Board, folds: BoardFold[], timeZone: string) {
 }
 
 /**
- * The board with the finished workouts it does not count (`unsent`): each adds its stack and its
+ * The board with the finished workouts it does not count (`uncounted`): each adds its stack and its
  * plates, and the goals are worked out again. `prepared` are the kept prepared workouts, with the
  * same workouts folded in, the oldest answer first: a lift in several takes the newest marks,
  * and the shown workout's own above all, because Lift starts from those. A lift the server sent
@@ -308,7 +308,7 @@ function withPlates(board: Board, folds: BoardFold[], timeZone: string) {
  */
 export function foldIntoBoard(
   board: Board,
-  unsent: BoardFold[],
+  uncounted: BoardFold[],
   prepared: PreparedWorkout[],
   { units, timeZone, workoutId }: BoardView,
 ): Board {
@@ -333,7 +333,7 @@ export function foldIntoBoard(
     holding.some((p) => p.deload_week) ? lifts.keys() : holding.flatMap(heldIn),
   );
   const today = shown ? [...plannedSlugs(shown).values()] : [];
-  const folds = [...unsent].sort((a, b) => a.fold.startedAt - b.fold.startedAt);
+  const folds = [...uncounted].sort((a, b) => a.fold.startedAt - b.fold.startedAt);
   const stacks = folds.reduce(
     (all, { fold }) =>
       fold.stack

@@ -524,10 +524,10 @@ function withoutPain<T>(value: T): T {
  */
 export function dropAllHealthData(): Promise<void> {
   deviceCleared(); // a prepared workout still on its way may carry pain: it is not kept
-  return inTurn(dropPain); // after the saves that wait, which may carry pain as well
+  return inTurn(dropStoredPain); // after the saves that wait, which may carry pain as well
 }
 
-async function dropPain(): Promise<void> {
+async function dropStoredPain(): Promise<void> {
   changeHeld(withoutPain);
   const database = await db();
   const tx = database.transaction(["sets", "sessions", "prepared", "meta"], "readwrite");

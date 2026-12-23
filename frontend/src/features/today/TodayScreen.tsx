@@ -2,8 +2,8 @@
 // week line and what is in it; Start floats above the tab bar on the phone and sits in the
 // toolbar on the desktop. Today's own workout comes first, else the oldest one still waiting
 // ("Ready when you are."), else "Next is Day C" with a secondary "Start it now". A workout in
-// progress is the title, with Resume. Other day lists the whole week. Plates, nearly yours,
-// last two weeks and plates won come in plan 3. Without a plan: start one, or try the sample.
+// progress is the title, with Resume. Other day lists the whole week. Without a plan: start one, or
+// try the sample.
 //
 // Offline (spec §9.3): Today prepares the plan's workouts ahead and keeps them on the device,
 // so a workout can start at the gym without signal. On a later day without signal nothing is

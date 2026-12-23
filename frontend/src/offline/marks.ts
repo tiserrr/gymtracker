@@ -94,7 +94,8 @@ export const deletedHere = () => marked((mark) => mark === "deleted");
 /** The workouts the user deleted that the server may still have: shown and counted nowhere. */
 export const beingDeleted = () => marked(isDeleting);
 
-/** Every workout the user deleted here, for a sync that read what it sends a moment ago. */
+/** Every workout the user deleted here, confirmed or not: not shown, counted or sent, whatever a
+ * list read a moment ago or an answer of the server still has. */
 export const deletedByUser = () => marked(byUser);
 
 /** Every delete the server has not confirmed for good. */

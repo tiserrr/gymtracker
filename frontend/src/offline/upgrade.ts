@@ -1,6 +1,6 @@
-// Reading what an older version of the app kept on this device (Review Focus 5): an installed
-// app keeps its IndexedDB across updates, so a kept record may lack fields added since. Each
-// reader fills them with "nothing known", and every read of these stores goes through one.
+// Reading what an older version of the app kept on this device: an installed app keeps its
+// IndexedDB across updates, so a kept record may lack fields added since. Each reader fills them
+// with "nothing known", and every read of these stores goes through one.
 // No record is ever dropped for being old.
 import type { Today } from "../api/queries";
 import type {
@@ -32,10 +32,7 @@ type KeptWorkout = Omit<Kept<StoredWorkout, "restSetId" | "rewardedSetId">, "blo
   blocks: KeptBlock[];
 };
 
-/**
- * A kept Today answer; versions before the waiting workout kept no week, and versions before
- * plan 3 not which sessions it counts.
- */
+/** A kept Today answer; older versions kept no week, or not which sessions it counts. */
 export function readToday(kept: unknown): Today {
   return {
     week: [],
@@ -48,8 +45,8 @@ export function readToday(kept: unknown): Today {
 }
 
 /**
- * The `today` record; versions before plan 3 kept only the answer and its date. `finished` is then
- * null: not known, and filled in from this phone by offline/today.ts.
+ * The `today` record; older versions kept only the answer and its date. `finished` is then null: not
+ * known, and filled in from this phone by offline/today.ts.
  */
 export function readKeptToday(
   kept: unknown,
@@ -59,8 +56,8 @@ export function readKeptToday(
 }
 
 /**
- * A kept prepared workout; versions before plan 2 kept no marks, totals or stacks, and no reason
- * for a substitute. Totals stay null ("not known", never zero): a zero would make the next
+ * A kept prepared workout; older versions kept no marks, totals or stacks, and no reason for a
+ * substitute. Totals stay null ("not known", never zero): a zero would make the next
  * workout win the first plates.
  */
 export function readPrepared(kept: unknown): PreparedWorkout {
@@ -79,10 +76,9 @@ export function readPrepared(kept: unknown): PreparedWorkout {
 }
 
 /**
- * A kept workout (without its sets); versions before plan 2 kept no `restSetId` and no
- * `rewardedSetId` (they played no reward, so none has been shown). Versions before the sets
- * that follow the set before did not mark a planned set the user changed: each one counts as
- * changed, so its figures stay exactly as kept.
+ * A kept workout (without its sets); older versions kept no `restSetId` and no `rewardedSetId`
+ * (they played no reward, so none has been shown), or did not mark a planned set the user changed:
+ * each one then counts as changed, so its figures stay exactly as kept.
  */
 export function readWorkout(kept: unknown): StoredWorkout {
   const state = kept as KeptWorkout;
@@ -102,7 +98,7 @@ export function readWorkout(kept: unknown): StoredWorkout {
   };
 }
 
-/** A kept logged set; versions before plan 2 could not remove one. */
+/** A kept logged set; older versions could not remove one. */
 export function readSet(kept: unknown): LoggedSet {
   return { removed: false, ...(kept as Kept<LoggedSet, "removed">) };
 }
@@ -111,7 +107,7 @@ export function readSet(kept: unknown): LoggedSet {
 export const OWNERS_GIVEN = "owners-given";
 
 /**
- * Versions before plan 3 did not note whose a workout is. Once, before anything is read, each one
+ * Older versions did not note whose a workout is. Once, before anything is read, each one
  * is given to the user this phone remembers; with nobody remembered it stays nobody's: kept, but
  * not shown or sent (offline/owner.ts). What turns up without an owner after that is given to no
  * one: it may be of someone who has signed out.
@@ -144,7 +140,7 @@ export async function giveOwners(database: OfflineDB): Promise<void> {
   for (const key of legacy) localStorage.removeItem(key); // only once IndexedDB has it
 }
 
-/** A workout as the first version kept it, in localStorage; null: unreadable, nothing to rescue. */
+/** A workout as kept in localStorage; null: unreadable, nothing to rescue. */
 function readLegacy(kept: string): WorkoutState | null {
   try {
     const saved = JSON.parse(kept) as { version: number; state: WorkoutState };
