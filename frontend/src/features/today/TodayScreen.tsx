@@ -55,6 +55,15 @@ const COLUMNS = "(min-width: 1100px)";
 
 type WeekWorkout = Today["week"][number];
 
+function OpenPlan({ planId }: { planId: string }) {
+  const { t } = useTranslation();
+  return (
+    <Link to="/plan/$planId" params={{ planId }} className={buttonClass("secondary")}>
+      {t("today.open_plan")}
+    </Link>
+  );
+}
+
 /** The phone's way to Settings, top right of Today's title area; the sidebar has it on desktop. */
 function SettingsLink() {
   const { t } = useTranslation();
@@ -195,7 +204,7 @@ function PlannedToday({
   const next = offered ? undefined : nextWorkout(today);
 
   // What the screen is about: the workout going on, else today's (or the waiting) one, else the
-  // next one. TodayScreen sends a day with none of these to RestDay. While it is not known which
+  // next one. TodayScreen sends a plan with none of these elsewhere. While it is not known which
   // workout is going on, no other stands in for it beside Resume.
   const shownId = active
     ? (session.workout?.id ?? null)
@@ -277,11 +286,7 @@ function PlannedToday({
       {empty && (
         <EmptyState
           title={t("today.empty")}
-          action={
-            <Link to="/plan/$planId" params={{ planId }} className={buttonClass("secondary")}>
-              {t("today.open_plan")}
-            </Link>
-          }
+          action={<OpenPlan planId={planId} />}
         />
       )}
     </div>
@@ -320,24 +325,21 @@ function PlannedToday({
   );
 }
 
-/** A plan without a workout to offer (it has none yet): say so; Other day lists any there are. */
-function RestDay({ today, planId }: { today: Today; planId: string }) {
+/** A plan with no workouts yet: there is nothing to offer, so it leads to the plan. */
+function NoWorkouts({ planId }: { planId: string }) {
   const { t } = useTranslation();
   const savedHere = useSavedHere(todayQuery.queryKey);
-  const start = useStartWorkout(planId);
   return (
     <Page
       title={t("nav.today")}
       note={savedHere ? t("today.offline") : undefined}
-      tools={
-        <>
-          <OtherDay today={today} current={null} start={start} />
-          <SettingsLink />
-        </>
-      }
+      tools={<SettingsLink />}
     >
-      <EmptyState title={t("today.rest_day")} body={t("today.rest_day_body")} />
-      {start.isError && <StartFailed />}
+      <EmptyState
+        title={t("plan.no_workouts_title")}
+        body={t("plan.no_workouts")}
+        action={<OpenPlan planId={planId} />}
+      />
     </Page>
   );
 }
@@ -457,7 +459,7 @@ export function TodayScreen() {
     return data.week.length > 0 && data.next === null ? (
       <ChooseWorkout today={data} planId={planId} />
     ) : (
-      <RestDay today={data} planId={planId} />
+      <NoWorkouts planId={planId} />
     );
   }
   return <PlannedToday today={data} planId={planId} active={active} />;

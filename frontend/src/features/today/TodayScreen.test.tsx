@@ -226,10 +226,14 @@ test("Other day lists the week, and choosing a workout starts it", async () => {
   await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
 });
 
-test("a plan with no workouts says it is a rest day", async () => {
+test("a plan with no workouts says so and leads to the plan", async () => {
   renderToday(answer({}));
 
-  expect(await screen.findByRole("heading", { name: "Rest day" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "No workouts yet" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open the plan" })).toHaveAttribute(
+    "href",
+    `/plan/${PLAN_ID}`,
+  );
 });
 
 test("prepares every workout of the plan ahead, for starting without signal", async () => {

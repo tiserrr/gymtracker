@@ -154,6 +154,32 @@ test("a sheet whose exercise is removed on another device closes and says so", a
   await waitFor(() => expect(screen.getByRole("heading", { name: "Day A" })).toHaveFocus());
 });
 
+test("a change to an exercise removed on another device is said once, by the note", async () => {
+  const user = userEvent.setup();
+  const { server } = await showWeek();
+  await user.click(screen.getByRole("button", { name: /Bench press/ }));
+  server.change([removeEntity("i-bench")]);
+  await user.click(screen.getByRole("button", { name: "More sets" }));
+  await waitFor(() =>
+    expect(document.querySelector(".toast__message")).toHaveTextContent(
+      "This exercise is no longer in the plan.",
+    ),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("a new workout takes a number no other has", async () => {
+  const user = userEvent.setup();
+  const plan = threeDays();
+  plan.workouts![1]!.name = "Workout 2";
+  plan.workouts![2]!.name = "Workout 4";
+  await showWeek({ document: plan });
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  await user.click(screen.getByRole("button", { name: "Add workout" }));
+  expect(await screen.findByRole("heading", { name: "Workout 5" })).toBeInTheDocument();
+});
+
 test("closing the sheet of a superset just made goes to its row", async () => {
   const user = userEvent.setup();
   await showWeek();

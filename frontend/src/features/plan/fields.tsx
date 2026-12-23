@@ -85,7 +85,7 @@ export function TextField({
     onCommit(text);
   };
   return (
-    <div className="num-field num-field--wide">
+    <div className="num-field">
       <label htmlFor={id} className="num-field__label">
         {label}
       </label>

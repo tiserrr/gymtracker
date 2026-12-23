@@ -489,7 +489,7 @@ test("after a failed change, those behind it are worked out from the plan withou
   expect(order(store.document)).toEqual(["a", "me", "b"]);
   expect(order(cached())).toEqual(["a", "me", "b"]);
   // The first reason is the true one.
-  expect(hook.result.current.error).toBe("That change was not saved. Try again.");
+  expect(hook.result.current.error).toBe("That change was not saved. Reload, then try again.");
 });
 
 test("changes made behind an undo are worked out from the plan it gave", async () => {

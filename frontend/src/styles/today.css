@@ -621,7 +621,8 @@
    floating buttons. */
 @media (max-width: 899.98px) and (max-height: 40em) {
   .today__dock {
-    position: static;
+    position: relative; /* over the fade behind the tab bar, which would dim its lower part */
+    bottom: auto;
     width: auto;
     margin-bottom: var(--space-4);
   }
@@ -632,5 +633,24 @@
 
   .shell:has(.today__dock) .tab-bar__edge {
     height: calc(110px + env(safe-area-inset-bottom));
+  }
+
+  /* Start is on the first screen (spec §3): the lower the screen, the smaller the plate, and it
+     and its words close up. The drawing scales, its lettering with it. */
+  .today--planned .today__plate {
+    margin-bottom: var(--space-2);
+  }
+
+  .today--planned .today__plate .plate {
+    margin-bottom: var(--space-2);
+  }
+
+  .today--planned .today__plate .plate__drawing {
+    width: clamp(130px, calc(100svh - 420px), 236px);
+  }
+
+  /* A long name keeps its one or two lines under a plate that is narrower than it. */
+  .today--planned .today__plate .plate__below {
+    max-width: 17rem;
   }
 }

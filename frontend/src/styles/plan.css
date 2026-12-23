@@ -772,6 +772,7 @@
 
 .figure .stepper__value {
   min-width: 68px;
+  padding-inline: var(--space-1); /* large text: "None" stays clear of the round buttons */
 }
 
 .figure__label {
@@ -796,9 +797,11 @@
   margin-top: var(--space-4);
 }
 
-/* "Swap" and "Remove from Day B" share a line, the second wider; the rest goes under them. */
+/* "Swap" and "Remove from Day B" share a line in nearly equal halves, long words wrapping inside
+   them; the rest goes under them. */
 .item-actions > .button {
-  flex: 1 1 auto;
+  flex: 1 1 40%;
+  padding-inline: var(--space-2);
 }
 
 .item-actions > .button--danger {
@@ -1302,6 +1305,10 @@
 
   .item-actions--column > * {
     width: 100%;
+  }
+
+  .item-actions--column > .button {
+    flex: none; /* 40% is a share of a line, not of the column's height */
   }
 
   .item-actions--column .menu__button {

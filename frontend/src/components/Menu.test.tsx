@@ -129,3 +129,23 @@ test("a menu at the bottom of a panel opens above its button", async () => {
   await user.click(screen.getByRole("button", { name: "Copy to…" }));
   expect(screen.getByRole("menu")).toHaveClass("menu__list--above");
 });
+
+test("two items may read the same", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const user = userEvent.setup();
+  const nothing = () => {};
+  render(
+    <Menu
+      label="Copy to"
+      trigger="Copy"
+      items={[
+        { label: "Day A", onSelect: nothing },
+        { label: "Day A", onSelect: nothing },
+      ]}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Copy" }));
+  expect(screen.getAllByRole("menuitem", { name: "Day A" })).toHaveLength(2);
+  expect(errors).not.toHaveBeenCalled();
+  errors.mockRestore();
+});

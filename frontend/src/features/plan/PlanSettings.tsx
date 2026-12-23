@@ -342,7 +342,7 @@ export function PlanSettings({
   );
 }
 
-/** One workout's own fields. `onRemoved` runs after "Remove workout". */
+/** One workout's own fields. `onRemove` removes it: what "Remove workout" does. */
 export function WorkoutSettings({
   workout,
   onRemove,

@@ -45,6 +45,17 @@ function ItemPhoto({ item, size }: { item: ItemPlace["item"]; size: number }) {
   );
 }
 
+/**
+ * The exercise Swap is open for: an item's or a member's id. None once that exercise is gone, or
+ * the next sheet opened would be Swap.
+ */
+function useSwapping(item: ItemPlace["item"]) {
+  const [swapping, setSwapping] = useState<string | null>(null);
+  const holders = item.type === "exercise" ? [item] : item.members;
+  if (swapping && !holders.some((holder) => holder.id === swapping)) setSwapping(null);
+  return [swapping, setSwapping] as const;
+}
+
 /** Choosing the substitute for an exercise item or a superset's member. */
 function Swap({
   place,
@@ -98,7 +109,7 @@ export function ItemSheet({
   const { dismissError } = usePlanNotes();
   const { item, workout } = place;
   const plate = usePlateLine(place);
-  const [swapping, setSwapping] = useState<string | null>(null);
+  const [swapping, setSwapping] = useSwapping(item);
   const heading = useRef<HTMLHeadingElement>(null);
 
   // The sheet goes on with a superset just made, or comes back from Swap: the focus starts anew.
@@ -132,7 +143,7 @@ export function ItemSheet({
       <div className="item-head">
         <ItemPhoto item={item} size={SHEET_PHOTO} />
         <div className="item-head__text">
-          <h3 ref={heading} tabIndex={-1} className="item-head__name t-1">
+          <h3 ref={heading} tabIndex={-1} className="t-1">
             {rowName(t, item, nameOf)}
           </h3>
           {plate && <p className="item-head__plate">{plate}</p>}
@@ -141,7 +152,12 @@ export function ItemSheet({
       {item.type === "exercise" ? (
         <ExerciseBody key={item.id} item={item} plate={plate} {...body} />
       ) : (
-        <SupersetBody key={item.id} item={item} {...body} />
+        <SupersetBody
+          key={item.id}
+          item={item}
+          onMemberRemoved={() => heading.current?.focus()}
+          {...body}
+        />
       )}
       {/* Where the sheet was scrolled to stays as it is: the row just changed is there. */}
       <SheetNotes keepRoom onUndone={() => heading.current?.focus({ preventScroll: true })} />
@@ -167,11 +183,14 @@ function ItemDetailsColumn({ place, actions }: { place: ItemPlace; actions: Item
   const { nameOf } = usePlan();
   const { item, workout } = place;
   const plate = usePlateLine(place);
-  const [swapping, setSwapping] = useState<string | null>(null);
+  const [swapping, setSwapping] = useSwapping(item);
+  const heading = useRef<HTMLHeadingElement>(null);
   const body = { workout, column: true, actions, onSwap: setSwapping };
   return (
     <>
-      <h2 className="week-column__title">{rowName(t, item, nameOf)}</h2>
+      <h2 ref={heading} tabIndex={-1} className="week-column__title">
+        {rowName(t, item, nameOf)}
+      </h2>
       <p className="week-column__line">{workout.name}</p>
       {item.type === "exercise" ? (
         <>
@@ -181,7 +200,7 @@ function ItemDetailsColumn({ place, actions }: { place: ItemPlace; actions: Item
           <ExerciseBody item={item} plate={plate} {...body} />
         </>
       ) : (
-        <SupersetBody item={item} {...body} />
+        <SupersetBody item={item} onMemberRemoved={() => heading.current?.focus()} {...body} />
       )}
       {swapping && (
         <Swap

@@ -215,7 +215,7 @@ export function WeekColumns({
             </h2>
             <p className="week-column__line">{line}</p>
             {sectionsOf(workout).map((section) => (
-              <div key={section.id} className="week-column__section">
+              <div key={section.id}>
                 {section.name && <h3 className="week-day__section-name">{section.name}</h3>}
                 <ul className="week-column__items">
                   {itemsOf(section).map((item, index) => {

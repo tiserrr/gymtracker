@@ -101,9 +101,9 @@ export function Menu({ label, items, trigger, above = false }: MenuProps) {
           aria-label={label}
           className={above ? "menu__list menu__list--above" : "menu__list"}
         >
-          {items.map((item) => (
+          {items.map((item, index) => (
             <button
-              key={item.label}
+              key={index} // two may read the same
               type="button"
               data-item
               tabIndex={-1}

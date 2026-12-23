@@ -66,9 +66,12 @@ export function PhoneWeek() {
       const day = heading(workoutId);
       return row || (day?.closest("section")?.querySelector<HTMLElement>("[data-add]") ?? day);
     });
-  const { withUndo, say } = usePlanNotes();
+  const { withUndo, say, error, dismissError } = usePlanNotes();
   const { place, openItem } = useOpenItem((next, workoutId) => {
     say(t("plan.item_gone"));
+    // A change to it then found nothing to do: the plan on screen is already the new one, so
+    // there is nothing to reload.
+    if (error === t("plan.changed_elsewhere")) dismissError();
     goOn(next, workoutId);
   });
 

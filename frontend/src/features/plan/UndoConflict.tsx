@@ -59,7 +59,7 @@ export function UndoConflict({ conflicts, onChoose, onCancel, busy = false }: Un
           </ul>
         </div>
         {choices.map(({ label, body, variant, onPress, waits }) => (
-          <div key={label} className="undo-conflict__choice">
+          <div key={label}>
             <Button
               variant={variant}
               block

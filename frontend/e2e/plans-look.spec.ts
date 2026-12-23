@@ -191,15 +191,15 @@ async function emptyStates(page: Page, size: string) {
   await expect(page.getByText("Nothing in this workout yet")).toBeVisible();
   await check(page, `${size}: an empty workout`);
 
-  const restDay = await apiPost<{ id: string }>(page, "/api/v1/plans/import", {
+  const bare = await apiPost<{ id: string }>(page, "/api/v1/plans/import", {
     document: { ...planOf("x", []), workouts: [] },
   });
-  await apiPost(page, `/api/v1/plans/${restDay.id}/activate`, {});
+  await apiPost(page, `/api/v1/plans/${bare.id}/activate`, {});
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Rest day" })).toBeVisible();
-  await check(page, `${size}: rest day`);
+  await expect(page.getByRole("heading", { name: "No workouts yet" })).toBeVisible();
+  await check(page, `${size}: a plan with no workouts`);
 
-  await apiDelete(page, `/api/v1/plans/${restDay.id}`);
+  await apiDelete(page, `/api/v1/plans/${bare.id}`);
   await page.reload();
   await expect(
     page.getByRole("heading", { level: 1, name: "Choose a plan to follow" }),
