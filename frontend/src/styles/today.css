@@ -646,7 +646,7 @@
   }
 
   .today--planned .today__plate .plate__drawing {
-    width: clamp(130px, calc(100svh - 420px), 236px);
+    width: clamp(130px, calc(100svh - 465px), 236px);
   }
 
   /* A long name keeps its one or two lines under a plate that is narrower than it. */

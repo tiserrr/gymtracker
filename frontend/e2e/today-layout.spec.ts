@@ -394,12 +394,12 @@ for (const [width, height] of [
 // plate, a long name stands under a plate as well (Day A's is the sample plan's longest), and a
 // workout still waiting from earlier in the week has the longest short line.
 const SAMPLE_DAYS = [
-  { day: 0, lift: "Barbell Bench Press - Medium Grip", now: "50" },
-  { day: 1, lift: "Romanian Deadlift", now: "60" },
-  { day: 2, lift: "Leg Press", now: "100" },
+  { day: 0, slug: "barbell_bench_press_-_medium_grip", lift: "Barbell Bench Press - Medium Grip", now: "50" },
+  { day: 1, slug: "romanian_deadlift", lift: "Romanian Deadlift", now: "60" },
+  { day: 2, slug: "leg_press", lift: "Leg Press", now: "100" },
 ];
 
-for (const { day, lift, now } of SAMPLE_DAYS) {
+for (const { day, slug, lift, now } of SAMPLE_DAYS) {
   test(`the sample plan's day ${day + 1} on low phones: all of Start is above the tab bar`, async ({
     page,
   }) => {
@@ -423,7 +423,7 @@ for (const { day, lift, now } of SAMPLE_DAYS) {
         json: {
           goal: {
             family: "weight",
-            slug: "lift",
+            slug, // the day's own, or the phone works out another goal in its place
             name: lift,
             next: String(Number(now) + 5),
             now,
@@ -439,6 +439,9 @@ for (const { day, lift, now } of SAMPLE_DAYS) {
     );
     await page.getByRole("button", { name: "Use the sample plan" }).click();
     await expect(page.getByRole("button", { name: "Start workout" })).toBeVisible();
+    await expect(page.getByText(`You're at ${now} kg now`)).toBeVisible();
+    // The short line comes with the list, and may take a line more.
+    await expect(page.getByRole("list", { name: "In this workout" })).toBeVisible();
 
     const hidden: string[] = [];
     for (const [width, height] of [
@@ -455,10 +458,6 @@ for (const { day, lift, now } of SAMPLE_DAYS) {
       await page.evaluate(() => window.scrollTo(0, 0));
       const start = await box(page, ".today__dock .button");
       const bar = await box(page, ".tab-bar__nav");
-      const plate = await box(page, ".today__plate .plate__drawing");
-      console.log(
-        `LOW ${day + 1} ${width}x${height}: plate ${Math.round(plate.width)}, Start ${Math.round(start.y)}-${Math.round(start.bottom)}, bar ${Math.round(bar.y)}`,
-      );
       if (start.bottom > bar.y) hidden.push(`${width}x${height}: ${Math.round(start.bottom - bar.y)} px`);
       expect(await overlappingText(page, ".frame")).toEqual([]);
     }
