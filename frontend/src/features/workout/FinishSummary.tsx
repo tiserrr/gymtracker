@@ -29,16 +29,14 @@ import { Notices } from "../../components/Notices";
 import { Plate } from "../../components/Plate";
 import { Sheet } from "../../components/Sheet";
 import { Wall } from "../../components/Wall";
-import { lifted } from "../../lib/plates";
 import { play } from "../../lib/sound/player";
-import { roundedMinutes } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { currentSessionId, forgetIfSent, hasUnsynced } from "../../offline/queue";
 import { useUnsaved } from "../../offline/useUnsaved";
 import { syncNow } from "../../offline/sync";
 import { AllSets, type UiEvent } from "./AllSets";
-import { joinNames, lastFigures } from "./format";
+import { joinNames, lastFigures, workoutLine } from "./format";
 import { inTime } from "./inTime";
 import { WorkoutTop } from "./LiftField";
 import { PainSheet } from "./PainSheet";
@@ -139,29 +137,6 @@ function namesBySlug(state: WorkoutState): Map<string, string> {
     for (const substitute of item.substitutes) names.set(substitute.slug, substitute.name);
   }
   return names;
-}
-
-/** "56 minutes", "2 hours 5 minutes", "24 hours"; nothing for no time at all. */
-function timeWords(t: TFunction, seconds: number): string | null {
-  const minutes = roundedMinutes(seconds);
-  if (minutes === 0) return null;
-  if (minutes < 60) return t("finish.minutes", { count: minutes });
-  const hours = t("finish.hours", { count: Math.floor(minutes / 60) });
-  const rest = minutes % 60;
-  return rest === 0
-    ? hours
-    : t("finish.hours_minutes", { hours, minutes: t("finish.minutes", { count: rest }) });
-}
-
-/** "3.2 tonnes" (spec §5.2: tons of 2000 lb for pound users); nothing under 0.05. */
-function liftedWords(t: TFunction, volumeKg: string, units: Units, locale: string): string | null {
-  const amount = lifted(Number(volumeKg).toFixed(3), units);
-  if (amount < 0.05) return null;
-  const count = new Intl.NumberFormat(locale, {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  }).format(amount);
-  return t(units === "kg" ? "reward.lifted_kg" : "reward.lifted_lb", { count });
 }
 
 function changeText(
@@ -376,13 +351,7 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
     }
   };
 
-  const line = [
-    timeWords(t, finishTimeS(state)),
-    t("wall.sets", { count: figures.sets }),
-    liftedWords(t, figures.volumeKg, units, i18n.language),
-  ]
-    .filter((part) => part !== null)
-    .join(t("reward.list_joiner"));
+  const line = workoutLine(t, finishTimeS(state), figures, units, i18n.language);
 
   const plates = won && (
     <WonPlates

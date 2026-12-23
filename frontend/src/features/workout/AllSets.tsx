@@ -215,7 +215,7 @@ export function AllSets({ state, units, onEvent, onSwap }: AllSetsProps) {
 }
 
 /** "65 × 8", "40 s, right", "20 × 10, warm-up". */
-function describe(
+export function describe(
   t: TFunction,
   values: Parameters<typeof lastFigures>[1],
   units: Units,
@@ -233,7 +233,7 @@ function describe(
 }
 
 /** One set's line: its number (both sides of a set share it), the figures, then what applies. */
-function SetLine({
+export function SetLine({
   id,
   number,
   figures,

@@ -3,6 +3,7 @@
 import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 
+import { PastWorkouts } from "./PastWorkoutSheet";
 import { PlatesView } from "./PlatesView";
 import { ProgressFrame } from "./ProgressFrame";
 import { useProgressSearch, type View, type ViewProps } from "./search";
@@ -22,7 +23,9 @@ export function ProgressScreen() {
   return (
     <ProgressFrame view={view}>
       {Body ? (
-        <Body period={period} lift={lift} />
+        <PastWorkouts key={view}>
+          <Body period={period} lift={lift} />
+        </PastWorkouts>
       ) : (
         <p className="progress-coming">{t("progress.coming")}</p>
       )}

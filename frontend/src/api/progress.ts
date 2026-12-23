@@ -3,7 +3,8 @@
 // health consent already go by that prefix.
 import { keepPreviousData, type QueryClient, queryOptions } from "@tanstack/react-query";
 
-import { api, ApiErrorClass } from "./client";
+import { deletedHere, onServerAgain } from "../offline/marks";
+import { api, ApiErrorClass, getQueryClient } from "./client";
 import type { components } from "./schema";
 
 type Schemas = components["schemas"];
@@ -38,13 +39,36 @@ export const strengthQuery = (period: PeriodKey) =>
     placeholderData: keepPreviousData,
   });
 
+/**
+ * Ask for a list of workouts. One deleted here is left out of it on screen (`useDeletedWorkouts`)
+ * until an answer asked for after the delete has it again: another device still had it open.
+ */
+async function askWorkouts<T>(path: string, idsIn: (answer: T) => string[]): Promise<T> {
+  const deletedThen = await deletedHere();
+  const answer = await api<T>(path);
+  const ids = idsIn(answer);
+  if (ids.some((id) => deletedThen.has(id))) {
+    await onServerAgain(ids, deletedThen);
+    void getQueryClient().invalidateQueries({ queryKey: DELETED_KEY });
+  }
+  return answer;
+}
+
+/** The workouts deleted on this phone; under "local-workout", which a delete makes stale. */
+export const DELETED_KEY = ["local-workout", "deleted"] as const;
+
 /** The Wall or Plates view. An old answer stays on screen only for the same lift. */
-function liftViewQuery<T>(view: "wall" | "plates", period: PeriodKey, lift?: string) {
+function liftViewQuery<T>(
+  view: "wall" | "plates",
+  period: PeriodKey,
+  lift: string | undefined,
+  ask: (path: string) => Promise<T> = api,
+) {
   const params = new URLSearchParams({ period, ...(lift ? { slug: lift } : {}) });
   return queryOptions({
     queryKey: [...PROGRESS_KEY, view, period, lift ?? null],
     queryFn: async (): Promise<T & { period: PeriodKey }> => ({
-      ...(await api<T>(`/api/v1/progress/${view}?${params}`)),
+      ...(await ask(`/api/v1/progress/${view}?${params}`)),
       period,
     }),
     staleTime: STALE_MS,
@@ -54,7 +78,9 @@ function liftViewQuery<T>(view: "wall" | "plates", period: PeriodKey, lift?: str
 }
 
 export const wallQuery = (period: PeriodKey, lift?: string) =>
-  liftViewQuery<Schemas["WallView"]>("wall", period, lift);
+  liftViewQuery<Schemas["WallView"]>("wall", period, lift, (path) =>
+    askWorkouts(path, ({ stacks }) => stacks.map((stack) => stack.session_id)),
+  );
 
 export const platesQuery = (period: PeriodKey, lift?: string) =>
   liftViewQuery<Schemas["PlatesView"]>("plates", period, lift);
@@ -65,7 +91,10 @@ export const exerciseProgressQuery = (slug: string, period?: PeriodKey) =>
     queryKey: [...PROGRESS_KEY, "exercise", slug, ...(period ? [period] : [])],
     queryFn: async (): Promise<ExerciseProgress> => {
       const path = `/api/v1/progress/exercises/${encodeURIComponent(slug)}`;
-      const answer = await api<Schemas["ExerciseProgress"]>(period ? `${path}?period=${period}` : path);
+      const answer = await askWorkouts<Schemas["ExerciseProgress"]>(
+        period ? `${path}?period=${period}` : path,
+        ({ sessions }) => sessions.map((session) => session.session_id),
+      );
       return period ? { ...answer, period } : answer;
     },
     staleTime: STALE_MS,

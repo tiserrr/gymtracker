@@ -463,14 +463,24 @@ export interface Fold {
   stack: Stack | null;
 }
 
+/** What sets add up to (spec §5.2): working sets, a set of two sides once, and their weight. */
+export interface Amount {
+  sets: number;
+  volumeKg: string;
+}
+
+export function amountOf(live: LoggedSet[]): Amount {
+  const sets = live.filter((set) => set.kind === "working");
+  return { sets: new Set(sets.map(setKey)).size, volumeKg: kgOfMilli(volumeMilli(sets)) };
+}
+
 export function foldOf(state: WorkoutState): Fold {
   const sets = workingSets(state);
   return {
     sessionId: state.sessionId,
     startedAt: state.startedAt ?? state.sessionUpdatedAt,
     lifts: Object.fromEntries([...bySlug(sets)].map(([slug, lift]) => [slug, lift.map(factOf)])),
-    sets: new Set(sets.map(setKey)).size,
-    volumeKg: kgOfMilli(volumeMilli(sets)),
+    ...amountOf(sets),
     stack: stackOf(state),
   };
 }

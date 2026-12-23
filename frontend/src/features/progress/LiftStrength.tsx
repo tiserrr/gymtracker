@@ -28,6 +28,7 @@ import { bestSet } from "../workout/rewards";
 import { shortDay, shortSet } from "./format";
 import { formatterFor, type Measure, plainMeasures, valueOf, WEIGHTED } from "./measures";
 import { AllLifts, Answer, DataTable, LiftNotFound, Headline, Nothing, Section, ShowAll, useInPeriod } from "./parts";
+import { useDeletedWorkouts, useOpenWorkout } from "./PastWorkoutSheet";
 import { useLiftName, WORKSPACE } from "./ProgressFrame";
 
 const RECENT_SESSIONS = 6;
@@ -262,10 +263,12 @@ function bestOf(sets: SessionSets["sets"]) {
   )!;
 }
 
-/** The last sessions of the period, newest first. */
+/** The last sessions of the period, newest first; each opens its workout. */
 function Recent({ data, note }: { data: ExerciseProgress; note?: string }) {
   const { t, i18n } = useTranslation();
   const { units, pain } = useMe();
+  const openWorkout = useOpenWorkout();
+  const deleted = useDeletedWorkouts();
   const locale = i18n.language;
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
   const estimates = data.sessions.some((session) => session.e1rm_kg !== null);
@@ -287,13 +290,23 @@ function Recent({ data, note }: { data: ExerciseProgress; note?: string }) {
 
   const rows = data.sessions
     .map((session, i) => ({ session, result: data.results[i]! }))
+    .filter(({ session }) => !deleted.has(session.session_id))
     .slice(-RECENT_SESSIONS)
     .reverse()
     .map(({ session, result }) => {
       const e1rm = session.e1rm_kg;
       const sore = session.sets.flatMap((set) => set.pain ?? []);
+      const day = shortDay(session.date, locale);
       return [
-        shortDay(session.date, locale),
+        <button
+          key="open"
+          type="button"
+          className="progress-table__open"
+          aria-label={t("progress.open_workout", { day })}
+          onClick={() => openWorkout({ id: session.session_id, date: session.date })}
+        >
+          {day}
+        </button>,
         bestSets(session),
         ...(estimates ? [e1rm === null ? "" : `${number.format(toDisplay(e1rm, units))} ${units}`] : []),
         ...(pain ? [sore.length > 0 ? t("progress.pain_of", { n: Math.max(...sore) }) : ""] : []),

@@ -71,7 +71,7 @@ test("a demo's strength: overall, a lift, table, keyboard, views and pounds", as
   await views.getByRole("link", { name: "Wall" }).click();
   await page.getByRole("navigation", { name: "Lifts" }).getByRole("link", { name: "All lifts" }).click();
   await expect(page.getByRole("heading", { level: 2, name: /^\d+ sets and [\d.]+ tonnes$/ })).toBeVisible();
-  await expect(page.getByRole("img", { name: /^Day [A-C].*, \d+ sets/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Day [A-C].*, \d+ sets/ }).first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Tonnes each week" })).toBeVisible();
   await expect(page.getByRole("table", { name: "Sets per muscle" })).toBeVisible();
   await expectNoAxeViolations(page);

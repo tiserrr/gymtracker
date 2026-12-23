@@ -51,6 +51,12 @@ right without signal. An answer that has the workout replaces that. A finished w
 until a person reopens it, by adding a set for example:
 [ADR 0007](adr/0007-finished-stays-finished.md) says why, and `stateOf` decides it on the phone.
 
+**Fixed later, from Progress.** If the workout is still on the phone, it is changed there like any
+other. If not, only the set that was fixed is stored, with its owner (`saveAlone`), and sent without
+its workout. Until then the sheet shows it over the server's copy; of two versions the newer one
+counts. Nothing that lists workouts can see such a set, and it leaves the phone as soon as the server
+has it, or says that the workout is deleted.
+
 **Deleted.** The workout moves out of the stores into a mark in `meta`, so nothing lists or sends it;
 kept totals follow with the next answer. Then the DELETE is sent until the server answers:
 
@@ -77,6 +83,7 @@ kept totals follow with the next answer. Then the DELETE is sent until the serve
 |---|---|
 | `features/workout/workoutMachine.ts` | The rules of a workout, as a pure reducer |
 | `features/workout/workoutStore.ts` | What screens call: start, save, open, find one to resume |
+| `features/progress/pastWorkout.ts` | A past workout from the phone or the server, and fixing its sets |
 | `offline/unsaved.ts` | Changes not stored yet, in memory |
 | `offline/queue.ts` | Workouts and sets in IndexedDB, and what the server has of each |
 | `offline/marks.ts` | Why a workout is no longer here, and deletes under way |

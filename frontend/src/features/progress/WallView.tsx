@@ -23,6 +23,7 @@ import { liftedWords, roundLifted } from "./format";
 import { NotTrained } from "./LiftStrength";
 import { Answer, Headline, LiftNotFound, Nothing, NoWorkoutYet, Section, ShowAll, useInPeriod } from "./parts";
 import { useLiftName } from "./ProgressFrame";
+import { useDeletedWorkouts, useOpenWorkout } from "./PastWorkoutSheet";
 import type { ViewProps } from "./search";
 
 type WallData = components["schemas"]["WallView"] & { period: PeriodKey };
@@ -137,8 +138,11 @@ function blockSide(workouts: number, wide: boolean): number {
   return 10;
 }
 
-function Stacks({ stacks, lift }: { stacks: WallStack[]; lift?: BodyProps["lift"] }) {
+function Stacks({ stacks: all, lift }: { stacks: WallStack[]; lift?: BodyProps["lift"] }) {
   const { t } = useTranslation();
+  const openWorkout = useOpenWorkout();
+  const deleted = useDeletedWorkouts();
+  const stacks = deleted.size > 0 ? all.filter((stack) => !deleted.has(stack.session_id)) : all;
   const wide = useMediaQuery(WIDE);
   const [shown, setShown] = useState(PAGE);
   const rest = useOlderLater(wide && stacks.length > AT_ONCE);
@@ -149,9 +153,7 @@ function Stacks({ stacks, lift }: { stacks: WallStack[]; lift?: BodyProps["lift"
   // "Show older" puts workouts above: the focus, and the page with it, goes to the first of them.
   useEffect(() => {
     if (shown === PAGE) return;
-    const first = holder.current!.querySelector<HTMLElement>(".wall__picture, .wall__open")!;
-    first.tabIndex = -1;
-    first.focus();
+    holder.current!.querySelector<HTMLElement>(".wall__open")!.focus();
   }, [shown]);
 
   const few = stacks.length < PAGE;
@@ -163,6 +165,10 @@ function Stacks({ stacks, lift }: { stacks: WallStack[]; lift?: BodyProps["lift"
         block={blockSide(stacks.length, wide)}
         perRow={4}
         months
+        onOpen={(id) => {
+          const { workout_name: name, date } = stacks.find((stack) => stack.session_id === id)!;
+          openWorkout({ id, name, date });
+        }}
         stepsBack={lift && ((stack, i) => (stack as WallStack).lifts[i] !== lift.slug)}
         also={
           lift &&

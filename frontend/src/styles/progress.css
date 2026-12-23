@@ -326,6 +326,28 @@
   display: block;
 }
 
+/* The date opens its workout; the hit area is 44 high without a taller row. */
+.progress-table__open {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--ink-2);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.progress-table__open::after {
+  content: "";
+  position: absolute;
+  inset: 50% -8px auto;
+  height: 44px;
+  transform: translateY(-50%);
+}
+
 .progress-best {
   color: var(--brass-text);
   font-weight: 500;
@@ -571,4 +593,18 @@
 
 .coming li + li {
   border-top: 1px solid var(--separator);
+}
+
+/* ---- A past workout in its sheet (picture past-workout-phone): rows as in All sets. */
+
+.past-workout__line {
+  color: var(--ink-2);
+}
+
+.past-workout__alert {
+  color: var(--danger);
+}
+
+.past-workout .allsets__action {
+  color: var(--danger);
 }

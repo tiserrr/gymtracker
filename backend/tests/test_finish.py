@@ -200,6 +200,31 @@ async def test_pace_learned_once_even_if_finished_again(
     assert len(await ratios(owner_engine)) == 1
 
 
+async def test_pace_not_learned_again_from_a_set_corrected_alone(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine
+) -> None:
+    """Fixed from Progress: the set comes without its session (spec §4.6)."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    session = session_payload(plan, started_at=MONDAY)
+    done = [
+        set_payload(session["id"], index=i, started_at=MONDAY + timedelta(minutes=3 * i))
+        for i in range(3)
+    ]
+    await sync(http, [session], done)
+    learned = await ratios(owner_engine)
+    assert len(learned) == 1
+
+    # Were it learned again, this much longer set would show.
+    corrected = done[2] | {
+        "completed_at": (MONDAY + timedelta(minutes=30)).isoformat(),
+        "client_updated_at": (MONDAY + timedelta(hours=2)).isoformat(),
+    }
+    assert (await sync(http, sets=[corrected]))["accepted_ids"] == [corrected["id"]]
+
+    assert await ratios(owner_engine) == learned
+
+
 async def test_pace_compares_only_the_sets_done(
     signed_in_client: SignedInClient, owner_engine: AsyncEngine
 ) -> None:

@@ -23,6 +23,7 @@ import {
   saveUpgraded,
   saveWorkout,
   sessionSent,
+  setsAlone,
 } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
 import {
@@ -51,6 +52,7 @@ import {
   blockSteps,
   carryForward,
   createWorkout,
+  liveSets,
   type LoggedSet,
   type Member,
   type PreparedWorkout,
@@ -74,7 +76,7 @@ onUnsavedChange(() => {
 });
 
 /** Who is signed in on this phone (owner.ts); if its storage cannot be read, in this tab. */
-const signedIn = async (): Promise<string | undefined> => {
+export const signedIn = async (): Promise<string | undefined> => {
   const inTab = () => getQueryClient().getQueryData<Me | null>(ME_KEY);
   return (await rememberedUser().catch(inTab))?.id;
 };
@@ -246,7 +248,7 @@ export async function prefetchPrepared(planId: string, workoutIds: string[]): Pr
  * What this phone has of a workout: the newest state, also while it could not be stored. It may be
  * held under the id from before an `id_conflict`.
  */
-async function onPhone(sessionId: string): Promise<WorkoutState | null> {
+export async function onPhone(sessionId: string): Promise<WorkoutState | null> {
   const user = await signedIn();
   const held = () => heldFor(user);
   const asked = held().find(({ after }) => after.sessionId === sessionId);
@@ -289,7 +291,7 @@ async function workoutsHere(): Promise<Here[]> {
 }
 
 /** The session as the server has it. That it has one also ends "deleted here" (marks.ts). */
-async function fetchSession(sessionId: string): Promise<SessionDetail> {
+export async function fetchSession(sessionId: string): Promise<SessionDetail> {
   const deletedThen = await deletedHere();
   const detail = await api<SessionDetail>(`/api/v1/sessions/${sessionId}`);
   await onServerAgain([sessionId], deletedThen);
@@ -340,11 +342,12 @@ export async function findResumable(): Promise<string | null> {
   return null;
 }
 
-function fromServer(set: SetOut, stepKeyFound: string | null): LoggedSet {
+/** A set as the server has it. Which step of the workout it was is not known here. */
+export function toLogged(set: SetOut): LoggedSet {
   const ms = (value: string) => new Date(value).getTime();
   return {
     id: set.id,
-    stepKey: stepKeyFound,
+    stepKey: null,
     itemId: set.item_id,
     sectionId: set.section_id ?? "",
     slug: set.exercise_slug,
@@ -364,6 +367,20 @@ function fromServer(set: SetOut, stepKeyFound: string | null): LoggedSet {
     removed: false, // the server sends only the sets that were not removed
   };
 }
+
+/** The newer version of each set. */
+export function newest(sets: LoggedSet[], others: LoggedSet[]): LoggedSet[] {
+  const byId = new Map(sets.map((set) => [set.id, set]));
+  for (const set of others) {
+    const there = byId.get(set.id);
+    if (!there || set.updatedAt > there.updatedAt) byId.set(set.id, set);
+  }
+  return [...byId.values()];
+}
+
+/** The sets the server has, with those that wait on this phone where they are newer. */
+export const mergePending = (detail: SessionDetail, pending: LoggedSet[]): LoggedSet[] =>
+  newest(detail.sets.map(toLogged), pending);
 
 /**
  * The workout as it was being done on the device that sent the session: its snapshot has the
@@ -394,11 +411,13 @@ function asPerformed(planned: WorkoutState, snapshot: Workout): WorkoutState {
     );
 }
 
-/** A freshly prepared workout as the session has it, its logged sets put back onto its steps. */
+/** A freshly prepared workout as the session has it, its logged sets put back onto its steps.
+ * `logged`: the sets, where this phone has newer ones than the server (`mergePending`). */
 export function restoreSession(
   detail: SessionDetail,
   prepared: PreparedWorkout,
   owner?: string,
+  logged: LoggedSet[] = detail.sets.map(toLogged),
 ): WorkoutState {
   const base = asPerformed(
     createWorkout({ sessionId: detail.id, planId: detail.plan_id, prepared, owner }),
@@ -415,12 +434,12 @@ export function restoreSession(
     }
   });
   const sets: Record<string, LoggedSet> = {};
-  for (const set of detail.sets) {
-    const place = `${set.item_id}/${set.kind}/${set.set_index}/${set.side ?? ""}`;
-    sets[set.id] = fromServer(set, steps.get(place) ?? null);
+  for (const set of logged) {
+    const place = `${set.itemId}/${set.kind}/${set.setIndex}/${set.side ?? ""}`;
+    sets[set.id] = { ...set, stepKey: steps.get(place) ?? null };
   }
 
-  const last = Object.values(sets).sort((a, b) => b.completedAt - a.completedAt)[0];
+  const last = liveSets({ sets }).at(-1);
   const startedAt = new Date(detail.started_at).getTime();
   const restored: WorkoutState = {
     ...base,
@@ -460,7 +479,8 @@ export async function loadWorkout(sessionId: string): Promise<WorkoutState> {
   const detail = await fetchSession(sessionId);
   if (!detail.plan_id) throw new Error("session without a plan cannot be resumed");
   const prepared = await preparedWorkout(detail.plan_id, detail.workout_id);
-  const state = restoreSession(detail, prepared, owner);
+  const sets = mergePending(detail, await setsAlone(id));
+  const state = restoreSession(detail, prepared, owner, sets);
   // The server has it as it is: nothing to send, and nothing to count again.
   if (state.status === detail.status) await saveFetched(since, state);
   return state;

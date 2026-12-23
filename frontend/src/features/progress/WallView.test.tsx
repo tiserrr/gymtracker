@@ -94,7 +94,6 @@ test("on a computer a few workouts have blocks of 14", async () => {
   wide();
   server({ stacks: days(8) });
   open();
-  await screen.findByRole("list", { name: "" });
   await waitFor(() => expect(blockSide()).toBe("14px"));
 });
 
@@ -108,7 +107,7 @@ test("a chosen lift keeps its blocks, the others step back, and each stack says 
   expect(back).toEqual([true, false, false]);
   // The brass block of the other lift steps back too.
   expect(
-    within(first!).getByRole("img", { name: "Day A, 1 October, 3 sets, 1 personal best, 2 sets of Bench press" }),
+    within(first!).getByRole("button", { name: "Day A, 1 October, 3 sets, 1 personal best, 2 sets of Bench press" }),
   ).toBeInTheDocument();
 });
 
@@ -137,14 +136,14 @@ test("a phone shows the newest 12 workouts and 12 more each time, oldest first",
   server({ stacks: days(30) });
   open();
   await screen.findByRole("list");
-  const said = () => stacks().map((stack) => within(stack).getByRole("img").getAttribute("aria-label")!);
+  const said = () => stacks().map((stack) => within(stack).getByRole("button").getAttribute("aria-label")!);
   expect(said()).toHaveLength(12);
   expect(said()[0]).toContain("19 October");
   await user.click(screen.getByRole("button", { name: "Show older" }));
   expect(said()).toHaveLength(24);
   expect(said()[0]).toContain("7 October");
   // The focus follows to what came.
-  expect(within(stacks()[0]!).getByRole("img")).toHaveFocus();
+  expect(within(stacks()[0]!).getByRole("button")).toHaveFocus();
   await user.click(screen.getByRole("button", { name: "Show older" }));
   expect(said()).toHaveLength(30);
   expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
@@ -156,9 +155,8 @@ test("a computer shows every workout, and of more than 400 the newest 100 first"
   vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame));
   server({ stacks: days(401, ["squat"]) });
   open();
-  await screen.findByRole("list", { name: "" });
   await waitFor(() => expect(stacks()).toHaveLength(100));
-  const newest = () => within(stacks().at(-1)!).getByRole("img").getAttribute("aria-label");
+  const newest = () => within(stacks().at(-1)!).getByRole("button").getAttribute("aria-label");
   const last = newest();
   expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
   frames.forEach((frame) => frame(0));
@@ -197,7 +195,7 @@ test("weeks and stacks of another year say which one", async () => {
   const past = [{ week: "2024-12-09", volume_kg: "16800.000" }, ...weeks];
   server({ stacks: [wallStack("2024-12-10", ["squat"]), ...days(3)], weeks: past }, 4);
   open();
-  expect(await screen.findByRole("img", { name: /, 10 December 2024, 1 set$/ })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: /, 10 December 2024, 1 set$/ })).toBeInTheDocument();
   expect(screen.getByRole("img", { name: /Week of 9 December 2024: 16\.8 tonnes/ })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Show as table" }));
   const table = screen.getByRole("table", { name: "Tonnes each week" });

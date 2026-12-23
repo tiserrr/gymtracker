@@ -1,6 +1,9 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 
-import { json, onItsWay, stubFetch } from "../test/render";
+import { db, rememberUser } from "../offline/db";
+import { deletedByUser } from "../offline/marks";
+import { wallStack, wallView } from "../test/progressServer";
+import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { setQueryClient } from "./client";
 import { exerciseProgressQuery, platesQuery, strengthQuery, wallQuery } from "./progress";
 import { activatePlan, createPlan, deletePlan, planChanged } from "./queries";
@@ -76,11 +79,12 @@ test("an old answer that comes after a plan change does not replace the new one"
 });
 
 test("each view asks for its period and lift", async () => {
-  const fetchMock = vi.fn<typeof fetch>(async () => json({}));
+  const empty = { stacks: [], sessions: [] };
+  const fetchMock = vi.fn<typeof fetch>(async () => json(empty));
   vi.stubGlobal("fetch", fetchMock);
   const client = new QueryClient();
   setQueryClient(client);
-  expect(await client.fetchQuery(strengthQuery("4w"))).toEqual({ period: "4w" });
+  expect(await client.fetchQuery(strengthQuery("4w"))).toEqual({ ...empty, period: "4w" });
   await client.fetchQuery(wallQuery("all", "a b"));
   await client.fetchQuery(platesQuery("1y"));
   await client.fetchQuery(exerciseProgressQuery("bench", "12w"));
@@ -92,4 +96,17 @@ test("each view asks for its period and lift", async () => {
     "/api/v1/progress/exercises/bench?period=12w",
     "/api/v1/progress/exercises/bench",
   ]);
+});
+
+test("a workout deleted here is no longer left out once an answer has it again", async () => {
+  await rememberUser(fakeMe);
+  stubFetch({
+    "GET /api/v1/progress/wall": () => json(wallView({ stacks: [wallStack("2026-12-09", ["squat"])] })),
+  });
+  const client = new QueryClient();
+  setQueryClient(client);
+  await (await db()).put("meta", "deleted", "left:w-2026-12-09");
+  expect(await deletedByUser()).toEqual(new Set(["w-2026-12-09"]));
+  await client.fetchQuery(wallQuery("12w"));
+  expect(await deletedByUser()).toEqual(new Set());
 });

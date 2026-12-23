@@ -15,6 +15,7 @@ import {
   endedElsewhere,
   type LoggedSet,
   settleLoaded,
+  stamp,
   type WorkoutState,
 } from "../features/workout/workoutMachine";
 import type { Me } from "../api/client";
@@ -111,16 +112,18 @@ async function theirs(records: SessionRecord[]): Promise<SessionRecord[]> {
   return records.filter((record) => belongsTo(record.state.owner, user));
 }
 
-/** What the server does not have of who is signed in, refused or not. A set goes by its workout. */
+/** What the server does not have of who is signed in, refused or not. A set goes by its workout, or
+ * by its own owner if it is here without one (`saveAlone`). */
 async function unsent(): Promise<{ sessions: SessionRecord[]; sets: SetRecord[] }> {
   const database = await db();
   // The sets first: the workout of each is then there to be found.
   const sets = await database.getAllFromIndex("sets", "synced", 0);
   const sessions = await theirs(await database.getAll("sessions"));
+  const user = (await rememberedUser())?.id;
   const ids = new Set(sessions.map(({ id }) => id));
   return {
     sessions: sessions.filter((r) => r.synced === 0),
-    sets: sets.filter((r) => ids.has(r.sessionId)),
+    sets: sets.filter((r) => ids.has(r.sessionId) || belongsTo(r.owner, user)),
   };
 }
 
@@ -166,6 +169,19 @@ async function putSession(
 }
 
 /**
+ * What stays of a set kept here when its workout is saved with `set`: this very version, or one
+ * fixed here while the workout was not (`saveAlone`) that is newer than what the workout comes back
+ * with. That one does not know its step, so it takes the workout's. Null: `set` is written.
+ */
+function keptSet(old: SetRecord | undefined, session: string, set: LoggedSet): SetRecord | null {
+  if (!old || old.sessionId !== session) return null;
+  if (old.owner && old.set.updatedAt >= set.updatedAt) {
+    return { ...old, set: { ...old.set, stepKey: set.stepKey } };
+  }
+  return old.set.updatedAt === set.updatedAt ? old : null;
+}
+
+/**
  * Write one logged set; pending until the server has this version. The same version is left as it
  * is: a sync may have taken its pain score out, which the screen still has.
  */
@@ -178,10 +194,8 @@ async function putSet(
   const id = await currentId(meta, set.id);
   const session = await currentId(meta, sessionId);
   const old = await tx.objectStore("sets").get(id);
-  if (old?.set.updatedAt === set.updatedAt && old.sessionId === session) return;
-  await tx
-    .objectStore("sets")
-    .put({ id, sessionId: session, set: { ...set, id }, ...keepStatus(old, false) });
+  const record = { id, sessionId: session, set: { ...set, id }, ...keepStatus(old, false) };
+  await tx.objectStore("sets").put(keptSet(old, session, set) ?? record);
 }
 
 /** Run `write` in one transaction: all of it is stored, or none and this throws. */
@@ -222,6 +236,40 @@ export function saveWorkout(
   });
 }
 
+/**
+ * Change one set of a past workout that is not on this phone: the set is kept alone, with its owner,
+ * until the server has it. It makes no workout appear here: everything that lists workouts reads
+ * `sessions`. `set` is the set as its sheet shows it; a newer version kept here is changed instead.
+ * Returns the set as stored, or null if the workout is on this phone after all, which is then the
+ * one place to change it. Refused as `saveWorkout` is.
+ */
+export async function saveAlone(
+  workout: { id: string; owner: string | undefined },
+  set: LoggedSet,
+  edit: Partial<LoggedSet>,
+): Promise<LoggedSet | null> {
+  let stored: LoggedSet | null = null;
+  await save(async (tx) => {
+    const meta = tx.objectStore("meta");
+    const { owner } = workout;
+    await onlyIfOf(owner, meta);
+    const sessionId = await currentId(meta, workout.id);
+    if (byUser(await readMark(meta, sessionId))) throw new WorkoutDeleted();
+    const session = await tx.objectStore("sessions").get(sessionId);
+    if (session && belongsTo(session.state.owner, owner)) return;
+    const id = await currentId(meta, set.id);
+    const old = await tx.objectStore("sets").get(id);
+    const from = old && old.set.updatedAt > set.updatedAt ? readSet(old.set) : set;
+    // The sheet may be from before health consent was withdrawn.
+    const consent = ((await meta.get("me")) as Me).health_consent;
+    const updatedAt = stamp(from.updatedAt, Date.now());
+    stored = { ...from, ...edit, id, stepKey: null, pain: consent ? from.pain : null, updatedAt };
+    const record = { id, sessionId, owner, set: stored, ...keepStatus(old, false) };
+    await tx.objectStore("sets").put(record);
+  });
+  return stored;
+}
+
 /** The workout's state alone, or one set alone, of who is signed in. The app saves both at once
  * (`saveWorkout`); the tests of the queue and the sync put single records in place with these. */
 export const saveSession = (state: WorkoutState): Promise<void> =>
@@ -257,7 +305,8 @@ export async function saveUpgraded(sessionId: string): Promise<void> {
 /**
  * Keep a workout just read from the server: it is synced. One already here is left alone. Not if
  * the device was cleared `since` it was asked for (it may carry pain withdrawn since) or it is not
- * of who is signed in, nor if the user deleted the workout meanwhile.
+ * of who is signed in, nor if the user deleted the workout meanwhile. A set fixed here without the
+ * workout still waits to be sent.
  */
 export async function saveFetched(since: number, state: WorkoutState): Promise<void> {
   const database = await db();
@@ -271,11 +320,19 @@ export async function saveFetched(since: number, state: WorkoutState): Promise<v
     if (mark) await clearMark(tx.objectStore("meta"), sessionId);
     await tx.objectStore("sessions").put({ id: sessionId, state: withoutSets(state), ...status });
     for (const set of Object.values(state.sets)) {
-      await tx.objectStore("sets").put({ id: set.id, sessionId, set, ...status });
+      const old = await tx.objectStore("sets").get(set.id);
+      const record = { id: set.id, sessionId, set, ...status };
+      await tx.objectStore("sets").put(keptSet(old, sessionId, set) ?? record);
     }
   }
   await tx.done;
   changed();
+}
+
+/** The sets of this workout that wait here, or were refused, of who is signed in. */
+export async function setsAlone(sessionId: string): Promise<LoggedSet[]> {
+  const { sets } = await unsent();
+  return sets.filter((r) => r.sessionId === sessionId).map((r) => readSet(r.set));
 }
 
 /** Everything the server does not have yet, oldest first; refused items are left out. */
@@ -656,38 +713,51 @@ export async function resendSession(sessionId: string): Promise<boolean> {
 
 /**
  * The server answered for this version of the set: stored (`failed` null), stored without its
- * pain score (`dropPain`), or refused for good (`failed` code).
+ * pain score (`dropPain`), or refused for good (`failed` code). A set here without its workout
+ * (`saveAlone`) leaves this phone once the server has it, or has no such workout any more: any
+ * version of it then. Returns whether it left for that reason.
  */
 export async function settleSet(
   id: string,
   sent: { stamp: number; sessionId: string },
   answer: { failed: string | null; dropPain: boolean },
-) {
-  const tx = (await db()).transaction("sets", "readwrite");
-  const record = await tx.store.get(id);
+): Promise<boolean> {
+  const tx = (await db()).transaction(["sets", "sessions"], "readwrite");
+  const sets = tx.objectStore("sets");
+  const record = await sets.get(id);
+  let gone = false;
   if (record) {
+    const alone = !(await tx.objectStore("sessions").get(record.sessionId));
     const set = answer.dropPain ? { ...record.set, pain: null } : record.set;
-    if (record.set.updatedAt === sent.stamp && record.sessionId === sent.sessionId) {
+    const same = record.set.updatedAt === sent.stamp && record.sessionId === sent.sessionId;
+    gone = alone && answer.failed === "unknown_session";
+    if (gone || (alone && same && !answer.failed)) {
+      await sets.delete(id);
+    } else if (same) {
       const synced = answer.failed ? 0 : 1;
-      await tx.store.put({ ...record, set, synced, failed: answer.failed });
+      await sets.put({ ...record, set, synced, failed: answer.failed });
     } else if (answer.dropPain) {
       // Changed meanwhile: still pending, but a dropped pain score must not come back.
-      await tx.store.put({ ...record, set });
+      await sets.put({ ...record, set });
     }
   }
   await tx.done;
+  return gone;
 }
 
 /**
  * `id_conflict`: the id belongs to someone else. Move the set to `newId` and send it again, once;
- * a second conflict marks it failed. Returns whether it was moved.
+ * a second conflict marks it failed. So does the first for a set here without its workout: its id
+ * came from the server, and under a new one it would be a second set there. Returns whether it was
+ * moved.
  */
 export async function renameSet(oldId: string, newId: string): Promise<boolean> {
   const tx = (await db()).transaction(["sets", "sessions", "meta"], "readwrite");
   const sets = tx.objectStore("sets");
   const record = await sets.get(oldId);
   if (!record) return false;
-  if (record.renamed) {
+  const session = await tx.objectStore("sessions").get(record.sessionId);
+  if (record.renamed || !session) {
     await sets.put({ ...record, failed: "id_conflict" });
     await tx.done;
     return false;
@@ -702,9 +772,8 @@ export async function renameSet(oldId: string, newId: string): Promise<boolean> 
     renamed: true,
   });
   await tx.objectStore("meta").put(newId, aliasKey(oldId));
-  const session = await tx.objectStore("sessions").get(record.sessionId);
-  const pointing = SET_POINTERS.filter((pointer) => session?.state[pointer] === oldId);
-  if (session && pointing.length > 0) {
+  const pointing = SET_POINTERS.filter((pointer) => session.state[pointer] === oldId);
+  if (pointing.length > 0) {
     for (const pointer of pointing) session.state[pointer] = newId;
     await tx.objectStore("sessions").put(session);
   }
