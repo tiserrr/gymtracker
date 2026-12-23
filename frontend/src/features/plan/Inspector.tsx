@@ -15,6 +15,7 @@ import {
   findItem,
   type PlanDocument,
   moveItem,
+  newId,
   pairAsSuperset,
   removeEntity,
 } from "./ops";
@@ -191,7 +192,7 @@ function ItemInspector({
             <summary>{t("plan.all_settings")}</summary>
             <ItemFields item={item} />
             {item.type === "exercise" && next?.type === "exercise" && (
-              <Button onClick={() => void change((doc) => pairAsSuperset(doc, item.id))}>
+              <Button onClick={() => void change((doc) => pairAsSuperset(doc, item.id, { group: newId(), members: [newId(), newId()] }))}>
                 {t("plan.pair_superset", { name: nameOf(next.exercise) })}
               </Button>
             )}

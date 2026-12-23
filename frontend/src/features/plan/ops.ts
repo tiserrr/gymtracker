@@ -217,28 +217,6 @@ export function copyItem(
   return atWorkoutEnd(doc, to.workoutId, copyId, insert);
 }
 
-/** A superset or circuit of the given exercises, each doing `target` once per round. */
-export function addGroup(
-  sectionId: string,
-  index: number,
-  members: Pick<GroupMember, "exercise" | "target" | "weight_kg" | "side">[],
-  { kind = "superset", rounds = NEW_SETS, restS = NEW_REST_S } = {},
-): InsertOp {
-  return {
-    op: "insert",
-    parent_id: sectionId,
-    index,
-    entity: {
-      type: "group",
-      id: newId(),
-      kind,
-      rounds: Math.min(MAX_GROUP_ROUNDS, Math.max(1, rounds)),
-      rest_after_round_s: restS,
-      members: members.map((m) => ({ id: newId(), cues: "", ...m })),
-    },
-  };
-}
-
 /** Another exercise at the end of a group, with the first member's target. */
 export function addMember(group: GroupItem, slug: string): InsertOp {
   return {
@@ -249,32 +227,94 @@ export function addMember(group: GroupItem, slug: string): InsertOp {
   };
 }
 
+/** A group member has one side for all its rounds, so an exercise with left and right sets cannot. */
+const oneSide = (item: ExerciseItem) =>
+  new Set(item.sets.map((set) => set.side ?? null)).size === 1;
+
 /**
- * Turn an exercise and the one after it into a superset: each becomes a member with its first
- * set's target and weight, for as many rounds as the first had sets.
+ * The exercise that "Make a superset" pairs an exercise with: the next one in its section, else
+ * the one before. Null when that is a superset, there is none, or a side would be lost.
  */
-export function pairAsSuperset(doc: PlanDocument, itemId: string): PlanOp[] {
+export function supersetPartner(doc: PlanDocument, itemId: string): ExerciseItem | null {
   const place = findItem(doc, itemId);
-  const next = place && itemsOf(place.section)[place.index + 1];
-  if (!place || place.item.type !== "exercise" || next?.type !== "exercise") return [];
-  const asMember = (item: ExerciseItem) => {
-    const first = item.sets[0];
-    return {
+  if (!place || place.item.type !== "exercise") return null;
+  const items = itemsOf(place.section);
+  const partner = items[place.index + 1] ?? items[place.index - 1];
+  if (partner?.type !== "exercise") return null;
+  return oneSide(place.item) && oneSide(partner) ? partner : null;
+}
+
+/** Ids for a new superset, chosen once by the caller, so a retry after a 409 gives the same ones. */
+export interface SupersetIds {
+  group: string;
+  members: [string, string];
+}
+
+/**
+ * Make an exercise and its partner (see `supersetPartner`) a superset, in the plan's order: each
+ * becomes a member with its first set's target, weight and side and its cues. The first of the
+ * two gives the rounds and the rest.
+ */
+export function pairAsSuperset(doc: PlanDocument, itemId: string, ids: SupersetIds): PlanOp[] {
+  const place = findItem(doc, itemId);
+  const partner = supersetPartner(doc, itemId);
+  if (!place || !partner) return [];
+  const items = itemsOf(place.section);
+  const at = Math.min(place.index, items.indexOf(partner));
+  const pair = [items[at], items[at + 1]] as ExerciseItem[];
+  const lead = pair[0]!;
+  const group: GroupItem = {
+    type: "group",
+    id: ids.group,
+    kind: "superset",
+    rounds: Math.min(MAX_GROUP_ROUNDS, lead.sets.length),
+    rest_after_round_s: lead.sets[0]!.rest_s ?? NEW_REST_S,
+    members: pair.map((item, i) => ({
+      id: ids.members[i]!,
       exercise: item.exercise,
-      target: first?.target ?? NEW_TARGET,
-      weight_kg: first?.weight_kg ?? null,
-      side: first?.side ?? null,
-    };
+      target: item.sets[0]!.target,
+      weight_kg: item.sets[0]!.weight_kg ?? null,
+      side: item.sets[0]!.side ?? null,
+      cues: item.cues ?? "",
+    })),
   };
-  const first = place.item.sets[0];
   return [
-    addGroup(place.section.id, place.index, [asMember(place.item), asMember(next)], {
-      rounds: place.item.sets.length || NEW_SETS,
-      restS: first?.rest_s ?? NEW_REST_S,
-    }),
-    removeEntity(place.item.id),
-    removeEntity(next.id),
+    { op: "insert", parent_id: place.section.id, index: at, entity: { ...group } },
+    ...pair.map((item) => removeEntity(item.id)),
   ];
+}
+
+/**
+ * A superset or circuit as exercises of their own again, in the same place and order: one set per
+ * round, with the member's target, weight, side and cues and the round's rest. `ids` are the new
+ * exercises' (chosen once, see SupersetIds); a member added meanwhile gets one made from the last.
+ */
+export function splitGroup(doc: PlanDocument, groupId: string, ids: string[]): PlanOp[] {
+  const place = findItem(doc, groupId);
+  if (place?.item.type !== "group") return [];
+  const group = place.item;
+  const inserts = group.members.map((member, i): InsertOp => {
+    const id = ids[i] ?? `${ids.at(-1)}-${i}`;
+    return {
+      op: "insert",
+      parent_id: place.section.id,
+      index: place.index + i,
+      entity: {
+        type: "exercise",
+        id,
+        exercise: member.exercise,
+        cues: member.cues ?? "",
+        sets: Array.from({ length: group.rounds }, (_, round) => ({
+          id: `${id}-${round + 1}`,
+          target: member.target,
+          weight_kg: member.weight_kg ?? null,
+          rest_s: group.rest_after_round_s,
+          side: member.side ?? null,
+        })),
+      },
+    };
+  });
+  return [...inserts, removeEntity(groupId)];
 }
 
 /** Any leaf fields of one entity (the plan itself is `PLAN_ID`). */
