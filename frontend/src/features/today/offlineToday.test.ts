@@ -575,7 +575,15 @@ describe("folding into the board", () => {
   });
 
   test("a lighter week of another kept workout does not silence this one", () => {
-    const over = { ...workoutOf("w-b", [["bench", "60.000", "66.000"]]), deload_week: true };
+    // As the server sends it: every lift with history has the lighter week as its reason.
+    const lighter = { suggestion: { reason: "deload" as const, sets: [] } };
+    const over = {
+      ...workoutOf("w-b", [
+        ["bench", "60.000", "66.000", lighter],
+        [RDL, "62.500", "75.000", lighter],
+      ]),
+      deload_week: true,
+    };
     const now = workoutOf("w-a", [[RDL, "62.500", "75.000"]]);
     const folded = foldIntoBoard(board(), [], [over, now], VIEW);
     expect([folded.goal.slug, folded.nearly.map((lift) => lift.slug)]).toEqual([RDL, ["bench"]]);

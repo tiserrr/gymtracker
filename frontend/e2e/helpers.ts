@@ -373,15 +373,17 @@ export function overlappingText(
     }
     const found: string[] = [];
     /**
-     * A bar or floating button stuck to an edge with a background of its own (or of what is in
-     * it, as Start's), which content scrolls under.
+     * A bar stuck to an edge with a background of its own, or a button or link with one that
+     * floats in a bar without (as Start does), which content scrolls under.
      */
     const stuckBar = (el: Element | null): Element | null => {
-      let opaque = false;
+      let floating = false;
       for (let at = el; at && at !== root; at = at.parentElement) {
         const style = getComputedStyle(at);
-        opaque ||= !/rgba\(.*,\s*0\)|transparent/.test(style.backgroundColor);
-        if ((style.position === "sticky" || style.position === "fixed") && opaque) return at;
+        const opaque = !/rgba\(.*,\s*0\)|transparent/.test(style.backgroundColor);
+        floating ||= opaque && at.matches("button, a");
+        const stuck = style.position === "sticky" || style.position === "fixed";
+        if (stuck && (opaque || floating)) return at;
       }
       return null;
     };

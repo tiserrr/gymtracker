@@ -47,13 +47,59 @@ test("a new account takes the sample plan, finishes one set, and Today shows the
 
 const HIS_DAY = "Invented day of the first person";
 
+/** What can tell A apart in what the browser keeps. */
+interface Traces {
+  sessionId: string;
+  email: string;
+}
+
+/** Everything the browser keeps for the app, by where: what the next person could read. */
+const keptIn = (page: Page) =>
+  page.evaluate(async () => {
+    const done = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    const kept: Record<string, string> = {
+      localStorage: JSON.stringify({ ...localStorage }),
+      sessionStorage: JSON.stringify({ ...sessionStorage }),
+    };
+    for (const { name } of await indexedDB.databases()) {
+      const database = await done(indexedDB.open(name!));
+      for (const store of database.objectStoreNames) {
+        const records = database.transaction(store).objectStore(store);
+        const [keys, values] = await Promise.all([done(records.getAllKeys()), done(records.getAll())]);
+        kept[`${name}/${store}`] = JSON.stringify([keys, values]);
+      }
+      database.close();
+    }
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) {
+        kept[`cache ${name} ${request.url}`] = await (await cache.match(request))!.text();
+      }
+    }
+    return kept;
+  });
+
+/** Nothing of A's is kept in the browser that the next person uses. */
+async function nothingKept(page: Page, { sessionId, email }: Traces) {
+  const kept = await keptIn(page);
+  expect(Object.keys(kept)).toContain("gymtracker/sessions"); // it did look at the app's own
+  const found = Object.entries(kept).flatMap(([where, text]) =>
+    [sessionId, HIS_DAY, email].filter((his) => text.includes(his)).map((his) => `${where}: ${his}`),
+  );
+  expect(found).toEqual([]);
+}
+
 /**
  * A's workout is open in one tab; A signs out in a second one and then logs a set in the first.
  * Returns the second tab, signed out, and what is A's.
  */
 async function leftOpen(context: BrowserContext, page: Page) {
   await page.clock.install(); // so that the first tab's retries can be brought on later
-  await signUp(page, "e2e-leaves");
+  const email = await signUp(page, "e2e-leaves");
   await followPlan(
     page,
     planOf(HIS_DAY, [{ exercise: "barbell_squat", sets: 3, reps: [5, 5], kg: "60", rest: 60 }]),
@@ -72,11 +118,17 @@ async function leftOpen(context: BrowserContext, page: Page) {
   await expect(
     page.getByText("Could not save on this phone").or(page.getByLabel("Email")),
   ).toBeVisible();
-  return { other, sessionId };
+  const his = { sessionId, email };
+  await nothingKept(other, his);
+  return { other, his };
 }
 
-/** Nothing of A's is in the account `next` is signed in to, on the server or on Today. */
-async function nothingArrived(page: Page, next: Page, sessionId: string, workoutsBefore: number) {
+/**
+ * Nothing of A's is in the account `next` is signed in to, on the server or on Today, nor in what
+ * the browser keeps.
+ */
+async function nothingArrived(page: Page, next: Page, his: Traces, workoutsBefore: number) {
+  const { sessionId } = his;
   // Whatever the first tab still holds, it has every chance to save and send it: the app comes
   // back to it, its retries (5 s) and its timer (30 s) come round, and it is opened again.
   await comeBack(page);
@@ -102,27 +154,28 @@ async function nothingArrived(page: Page, next: Page, sessionId: string, workout
   await expect(next.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(next.getByText(HIS_DAY)).toHaveCount(0);
   await expect(next.getByRole("button", { name: "Resume" })).toHaveCount(0);
+  await nothingKept(next, his);
 }
 
 test("a set logged after signing out in another tab never reaches the next person", async ({
   context,
   page,
 }) => {
-  const { other, sessionId } = await leftOpen(context, page);
+  const { other, his } = await leftOpen(context, page);
   await signUp(other, "e2e-comes");
   await expect(
     other.getByRole("heading", { level: 1, name: "Your first plate is waiting" }),
   ).toBeVisible();
-  await nothingArrived(page, other, sessionId, 0);
+  await nothingArrived(page, other, his, 0);
 });
 
 test("nor the demo, started in the next person's place", async ({ context, page }) => {
   test.slow(); // seeding a demo takes a while when the tests run side by side
-  const { other, sessionId } = await leftOpen(context, page);
+  const { other, his } = await leftOpen(context, page);
   await other.getByRole("button", { name: "Try the demo" }).click();
   await expect(other).toHaveURL(/\/$/, { timeout: 20_000 });
   const today = (await (await other.request.get("/api/v1/today")).json()) as {
     done_this_week: number;
   };
-  await nothingArrived(page, other, sessionId, today.done_this_week);
+  await nothingArrived(page, other, his, today.done_this_week);
 });
