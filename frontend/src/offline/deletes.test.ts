@@ -30,8 +30,17 @@ import { ask } from "./asks";
 import { clearings } from "./clearings";
 import { clearOfflineData, db, rememberUser } from "./db";
 import { deletes } from "./marks";
-import { counts, forgetIfSent, inTurn, loadSession, renameSession, saveFetched } from "./queue";
+import {
+  counts,
+  endDelete,
+  forgetIfSent,
+  inTurn,
+  loadSession,
+  renameSession,
+  saveFetched,
+} from "./queue";
 import { syncer, type SyncIn } from "./sync";
+import { isUnsaved } from "./unsaved";
 import { OWNERS_GIVEN } from "./upgrade";
 
 const T0 = Date.UTC(2026, 11, 16, 17, 0, 0); // a Wednesday
@@ -310,6 +319,27 @@ describe("nothing of it is sent from the tap on", () => {
     later(90_000);
     await syncer.syncNow();
     expect(server.log).toEqual([]); // once is enough
+  });
+
+  test("answered in another tab during this run: the second DELETE still waits its minute", async () => {
+    await unsent();
+    await unsent(OTHER);
+    server.offline = true;
+    await deleteSession(ID);
+    await deleteSession(OTHER);
+    server.offline = false;
+    server.log.length = 0;
+    server.onDelete.push(async (store) => {
+      server.remove(OTHER); // the other tab's DELETE, answered while this one is on its way
+      await inTurn(() => endDelete(OTHER, Date.now() + 60_000));
+      return store();
+    });
+    await syncer.retryNow();
+    expect(server.log).toEqual([`delete ${ID}`]);
+
+    later(90_000);
+    await syncer.syncNow();
+    expect(server.log).toEqual([`delete ${ID}`, `delete ${ID}`, `delete ${OTHER}`]);
   });
 
   test("a refusal of that second DELETE changes nothing: the first was confirmed", async () => {
@@ -727,6 +757,18 @@ describe("changes this phone could not store", () => {
     vi.useRealTimers();
     expect(server.log.filter((line) => line.startsWith("sync"))).toEqual([]);
     await nothingLeft();
+  });
+
+  test("are let go of once the server has deleted the workout", async () => {
+    await held();
+    server.offline = true;
+    await deleteSession(ID);
+    expect(isUnsaved(ID)).toBe(true); // held back: the server may still refuse
+
+    server.offline = false;
+    await syncer.retryNow();
+    vi.useRealTimers();
+    expect(isUnsaved(ID)).toBe(false);
   });
 
   test("are kept if the delete is refused", async () => {

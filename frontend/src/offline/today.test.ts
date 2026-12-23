@@ -24,10 +24,11 @@ import {
   saveChange,
 } from "../features/workout/workoutStore";
 import { userDeleted } from "../test/deletes";
+import { setMeta } from "../test/meta";
 import { fakeMe, json, onItsWay, stubFetch } from "../test/render";
 import { serverHas } from "../test/syncServer";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../test/workoutFixtures";
-import { cachedPrepared, db, getMeta, rememberUser, setMeta } from "./db";
+import { cachedPrepared, db, getMeta, rememberUser } from "./db";
 import keptToday from "./kept/today.json";
 import { currentSessionId, inTurn, settleSet } from "./queue";
 import { onSynced, syncNow } from "./sync";

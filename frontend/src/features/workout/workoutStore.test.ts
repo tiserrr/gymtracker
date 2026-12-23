@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 
 import { getQueryClient, ME_KEY, setQueryClient } from "../../api/client";
-import { allPrepared, cachedPrepared, clearOfflineData, db, rememberUser, setMeta } from "../../offline/db";
+import { allPrepared, cachedPrepared, clearOfflineData, db, rememberUser } from "../../offline/db";
 import {
   counts,
   dropAllHealthData,
@@ -19,6 +19,7 @@ import {
 import { syncer } from "../../offline/sync";
 import { clearUnsaved, hold, isHeld, isUnsaved, saveEnded } from "../../offline/unsaved";
 import { userDeleted } from "../../test/deletes";
+import { setMeta } from "../../test/meta";
 import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
 import { serverHas } from "../../test/syncServer";
 import { benchWorkout, substitute } from "../../test/workoutFixtures";
@@ -130,6 +131,40 @@ test("a workout on its way when the device is cleared is not kept", async () => 
   late.arrive();
   await loading;
   expect(await loadSession(SESSION)).toBeNull();
+});
+
+test("a workout on its way when health consent is withdrawn is not kept with its pain score", async () => {
+  const at = new Date(T0).toISOString();
+  const set = {
+    id: "set-1",
+    item_id: "i-bench",
+    section_id: "s-main",
+    exercise_slug: "bench_press",
+    set_index: 0,
+    kind: "working",
+    side: null,
+    weight_kg: "60.000",
+    reps: 10,
+    duration_s: null,
+    distance_m: null,
+    pain: 6,
+    note: null,
+    rest_taken_s: null,
+    started_at: at,
+    completed_at: at,
+    client_updated_at: at,
+  };
+  const late = onItsWay({ ...detail, sets: [set] });
+  stubFetch({
+    [`GET /api/v1/sessions/${SESSION}`]: late.answer,
+    "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+  });
+  const loading = loadWorkout(SESSION).catch(() => undefined);
+  await late.asked;
+  await dropAllHealthData();
+  late.arrive();
+  await loading;
+  expect(await (await db()).getAll("sets")).toEqual([]);
 });
 
 test("a workout on its way when another tab signs someone else in is not kept for them", async () => {

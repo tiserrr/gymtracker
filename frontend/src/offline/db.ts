@@ -276,10 +276,6 @@ export async function getMeta<T>(key: string): Promise<T | undefined> {
   return (await (await db()).get("meta", key)) as T | undefined;
 }
 
-export async function setMeta(key: string, value: unknown): Promise<void> {
-  await (await db()).put("meta", value, key);
-}
-
 /** Write a value that was read or asked for before a wait: not if the device was cleared since, or
  * someone else is signed in. */
 export async function setMetaSince(

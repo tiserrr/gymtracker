@@ -3,8 +3,9 @@ import "@testing-library/jest-dom/vitest";
 import "fake-indexeddb/auto";
 import "./i18n";
 
-import { clearOfflineData, setMeta } from "./offline/db";
+import { clearOfflineData } from "./offline/db";
 import { syncer } from "./offline/sync";
+import { setMeta } from "./test/meta";
 import { fakeMe } from "./test/render";
 
 // jsdom has no layout, so no scrolling; the router's scroll restoration calls it.
