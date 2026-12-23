@@ -16,6 +16,11 @@ export function formatWeight(kg: string, units: Units, locale = "en"): string {
   return `${amount} ${units}`;
 }
 
+/** "80 kg", "185 lb": a plate's weight, already in the user's unit. */
+export function formatPlateWeight(value: number, units: Units, locale: string): string {
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value)} ${units}`;
+}
+
 /** A set as done (or done last time): "52.5 kg × 8", "8 reps", "40 s", "250 m". */
 export function formatSet(
   t: TFunction,

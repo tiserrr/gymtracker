@@ -16,7 +16,7 @@ import { fromDisplay, stepFor, toDisplay, type Units } from "../../lib/units";
 import { useSyncStatus } from "../../offline/useSyncStatus";
 import { useOnline } from "../../offline/useOnline";
 import { useUnsaved } from "../../offline/useUnsaved";
-import { lastFigures, liftLine } from "./format";
+import { formatPlateWeight, lastFigures, liftLine } from "./format";
 import { beatsLast, liftPlate, type PlateView } from "./rewards";
 import { type AdjustField, type StepView, timeLeftS, type WorkoutState } from "./workoutMachine";
 
@@ -86,11 +86,6 @@ export function WorkoutTop({ state, children }: { state: WorkoutState; children?
   );
 }
 
-/** "80 kg", "185 lb": a plate's weight, already in the user's unit. */
-function plateWeight(value: number, units: Units, locale: string): string {
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value)} ${units}`;
-}
-
 function LiftPlate({ view, step, units }: { view: PlateView; step: StepView; units: Units }) {
   const { t, i18n } = useTranslation();
   if (view.kind === "plain") {
@@ -111,7 +106,7 @@ function LiftPlate({ view, step, units }: { view: PlateView; step: StepView; uni
       />
     );
   }
-  const weight = plateWeight(view.goal.next, units, i18n.language);
+  const weight = formatPlateWeight(view.goal.next, units, i18n.language);
   return (
     <Plate
       size={PHONE_PLATE}
@@ -123,7 +118,7 @@ function LiftPlate({ view, step, units }: { view: PlateView; step: StepView; uni
       label={t("plate.to_go_label", {
         name: step.name,
         weight,
-        left: plateWeight(view.goal.toGo, units, i18n.language),
+        left: formatPlateWeight(view.goal.toGo, units, i18n.language),
       })}
     />
   );

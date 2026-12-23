@@ -32,6 +32,7 @@ import {
   type LoggedSet,
   liveSets,
   type PreparedWorkout,
+  type SetValues,
   type StepView,
   stepKey,
   type WorkoutState,
@@ -372,19 +373,19 @@ export function beatsLast(step: StepView): boolean {
   );
 }
 
-/** The best of some sets; the first one wins a tie, as on the server. */
-function bestOf(sets: Figures[]): Figures | null {
-  let best: Figures | null = null;
-  for (const set of sets) if (best === null || better(set, best)) best = set;
+const figuresOf = (set: SetValues): Figures => ({
+  kg: set.kg,
+  reps: set.reps,
+  seconds: set.duration_s,
+  meters: set.distance_m,
+});
+
+/** The best of some sets (spec §5.5); the first one wins a tie, as on the server. */
+export function bestSet<T extends SetValues>(sets: T[]): T | undefined {
+  let best: T | undefined;
+  for (const set of sets) if (!best || better(figuresOf(set), figuresOf(best))) best = set;
   return best;
 }
-
-const figuresOf = (set: {
-  kg: string | null;
-  reps: number | null;
-  duration_s: number | null;
-  distance_m: number | null;
-}): Figures => ({ kg: set.kg, reps: set.reps, seconds: set.duration_s, meters: set.distance_m });
 
 /** A lift that beat last time on Finish: its best set last time and today. */
 export interface Beaten {
@@ -411,8 +412,9 @@ export function beatLastTime(state: WorkoutState): Beaten[] {
     const member = state.blocks.flatMap((b) => b.members).find((m) => m.itemId === itemId);
     const lastSets =
       member?.plannedSlug === slug ? (state.prepared.items[member.preparedIndex]?.last?.sets ?? []) : [];
-    const last = bestOf(lastSets.map(figuresOf));
-    const today = bestOf(sets.map(figuresOf))!;
+    const lastBest = bestSet(lastSets);
+    const last = lastBest && figuresOf(lastBest);
+    const today = figuresOf(bestSet(sets)!);
     if (last && better(today, last)) {
       beaten.push({ slug, name: liftOf(state, slug).name, last, today });
     }

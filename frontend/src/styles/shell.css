@@ -113,6 +113,16 @@
   margin-left: auto;
 }
 
+/* A quiet line about the screen (Today's "Offline, saved here"): it takes no room of its own, so
+   nothing moves when it goes. On the phone it lies in the top row, left of the tools. */
+.frame__note {
+  position: absolute;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 44px;
+}
+
 .frame__head {
   margin: var(--space-1) 0 var(--space-5);
 }
@@ -325,6 +335,12 @@
 
   .frame__head {
     margin: 0 0 var(--space-5);
+  }
+
+  /* Above the title. */
+  .frame__note {
+    margin-top: -24px;
+    line-height: 20px;
   }
 }
 

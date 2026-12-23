@@ -1,53 +1,238 @@
-/* Today (spec redesign §3, pictures today-*): the workout's name, its time and the week line in the
-   page head, what is in it, and Start. On the phone Start floats above the tab bar; on the
-   desktop it sits in the toolbar. Plates and blocks come in plan 3.
+/* Today (spec redesign §3, pictures today-*): the name, the short line and the week line in the
+   page head; the plate, the exercises, nearly yours, the last workouts and the plates won. One
+   column; from 1100 px two, with the plates won across both. No panels or cards.
    Values the spec leaves open come from `docs/design/redesign/source/ui.css` and `gym.js`. */
 
-/* ---- What is in the workout: one row per exercise, a hairline between rows. */
-
-.today,
-.frame:has(.today) .frame__head {
+.today {
   max-width: 600px;
 }
 
-.today__items {
+/* ---- The big plate and what is left to it. */
+
+.today__plate {
+  display: grid;
+  justify-items: center;
+  margin-bottom: var(--space-4);
+  text-align: center;
+}
+
+.today__plate .plate {
+  max-width: 100%;
+  margin-bottom: var(--space-4);
+}
+
+.today__plate .plate__drawing {
+  max-width: 100%;
+  height: auto;
+}
+
+.today__to-go {
+  font-size: 1.25rem;
+  line-height: 1.625rem;
+  font-weight: 600;
+}
+
+.today__now {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* ---- What is in the workout: rows on the phone, a table on the desktop, a hairline between. */
+
+.today__note {
+  margin: 0 0 var(--space-3);
+  color: var(--ink-2);
+}
+
+.today-rows {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.today__item {
+.today-row {
   position: relative;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: var(--space-4);
-  min-height: 52px;
+  gap: 14px;
+  min-height: 64px;
   padding: var(--space-2) 0;
 }
 
-.today__item + .today__item::before {
+.today-row + .today-row::before {
   content: "";
   position: absolute;
   top: 0;
   right: 0;
-  left: 0;
+  left: 62px;
   height: 0.5px;
   background: var(--separator);
 }
 
-.today__name {
+.today-row__text {
+  flex: 1;
   min-width: 0;
+}
+
+.today-row__name {
+  overflow-wrap: anywhere;
   font-weight: 500;
 }
 
-.today__item .num {
+.today-row__detail {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+}
+
+.today-row__figure {
+  font-weight: 500;
+  text-align: end;
+}
+
+.today-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.today-table th {
+  padding: 0 0 6px 14px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  text-align: start;
+}
+
+.today-table td {
+  height: 54px;
+  padding: var(--space-1) 0 var(--space-1) 14px;
+  border-top: 0.5px solid var(--separator);
+}
+
+.today-table tr:first-child td,
+.today-table td.today-table__photo {
+  border-top: 0;
+}
+
+.today-table td.today-table__photo {
+  width: 58px;
+  padding-left: 0;
+}
+
+.today-table .today-row__detail {
+  margin-left: 10px;
+}
+
+.today-table .today-table__last,
+.today-table .today-table__today {
+  text-align: end;
   white-space: nowrap;
 }
 
-.today__note {
-  margin: 0 0 var(--space-3);
+.today-table td.today-table__last {
   color: var(--ink-2);
+}
+
+.today-table td.today-table__today {
+  font-weight: 600;
+}
+
+/* ---- The sections under the exercises. */
+
+.today__section {
+  margin-top: var(--space-8);
+  min-width: 0;
+}
+
+.today__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.today__section-note {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.today__nearly-list,
+.today__won-list {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today__nearly-list {
+  display: grid;
+  /* Three across; fewer when large text needs the room. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(6.25rem, 28%)), 1fr));
+  gap: var(--space-2);
+}
+
+.today-plate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.today-plate .plate {
+  margin-bottom: 10px;
+}
+
+.today-plate__name {
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+  font-weight: 500;
+}
+
+.today-plate__note {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.today__weeks .wall {
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.today__all {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin: -9px 0;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.today__all .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* On the phone a row that scrolls out to the screen's edge. */
+.today__won-list {
+  display: flex;
+  gap: var(--space-5);
+  margin-right: calc(-1 * var(--side));
+  padding: 4px var(--side) 12px 0;
+  overflow-x: auto;
+}
+
+.today__won-list .today-plate {
+  flex: none;
+  width: 5.75rem;
 }
 
 /* ---- Start: on the phone a floating button 10 above the tab bar, as wide as the tab bar. */
@@ -67,7 +252,8 @@
 
 @media (max-width: 899.98px) {
   /* On the phone the time and the week line are two short lines of the same size. */
-  .frame:has(.today) .frame__subtitle {
+  .frame:has(.today) .frame__subtitle,
+  .frame:has(.today) .frame__aside {
     font-size: 0.9375rem;
     line-height: 1.25rem;
   }
@@ -107,6 +293,111 @@
 
 .other-day .row__trailing {
   color: var(--ink);
+}
+
+/* ---- The gap between stacks, so that they stay in one row. */
+
+@media (max-width: 1099.98px) {
+  .today__weeks .wall {
+    --wall-gap: 15px;
+  }
+}
+
+@media (max-width: 389.98px) {
+  .today__weeks .wall {
+    --wall-gap: 10px;
+  }
+}
+
+/* Two columns: all six stacks stay in one row of the left one. */
+@media (min-width: 1100px) {
+  .today__weeks .wall {
+    --wall-gap: 12px;
+  }
+}
+
+@media (min-width: 1340px) {
+  .today__weeks .wall {
+    --wall-gap: clamp(10px, calc(6vw - 70px), 18px);
+  }
+}
+
+/* ---- From 1100 px two columns (600 and 460), row by row; the page head stands over the left one. */
+
+@media (min-width: 1100px) {
+  .frame:has(.today--planned) {
+    display: grid;
+    /* In proportion, so a narrow window narrows both alike. */
+    grid-template-columns: minmax(0, 600fr) minmax(0, 460fr);
+    grid-template-rows: min-content auto auto auto;
+    grid-template-areas:
+      "head plate"
+      "list plate"
+      "weeks nearly"
+      "won won";
+    justify-content: start;
+    align-content: start;
+    column-gap: clamp(32px, 5.5vw, 80px);
+    max-width: calc(1140px + 80px);
+  }
+
+  .frame:has(.today--planned) .frame__body,
+  .today--planned {
+    display: contents;
+  }
+
+  /* The week line beside the title while both fit, else under it. */
+  .frame:has(.today--planned) .frame__head {
+    grid-area: head;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: var(--space-5);
+  }
+
+  .frame:has(.today--planned) .frame__subtitle {
+    order: 1;
+    width: 100%;
+  }
+
+  .today--planned > .state {
+    grid-column: 1 / -1;
+  }
+
+  .today--planned .today__exercises {
+    grid-area: list;
+  }
+
+  .today--planned .today__plate {
+    grid-area: plate;
+    align-self: start;
+  }
+
+  .today--planned .today__weeks {
+    grid-area: weeks;
+  }
+
+  .today--planned .today__nearly {
+    grid-area: nearly;
+  }
+
+  .today--planned .today__won {
+    grid-area: won;
+  }
+
+  .today__won-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(5.75rem, 1fr));
+    gap: var(--space-6) var(--space-2);
+    margin-right: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .today__won-list .today-plate {
+    width: auto;
+  }
 }
 
 /* ---- No plan yet: its buttons side by side, wrapping when they do not fit. */

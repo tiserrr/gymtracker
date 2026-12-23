@@ -16,7 +16,13 @@ test("a new account picks another day and starts it", async ({ page }) => {
   // Whatever the weekday, Today names one of the plan's workouts, and Start is in view.
   const title = page.getByRole("heading", { level: 1 });
   await expect(title).toHaveText(new RegExp(WORKOUTS.map((w) => w.split(":")[0]).join("|")));
-  await expect(page.locator(".today__dock").getByRole("button")).toBeInViewport();
+  // On the phone and the small phone, without scrolling.
+  for (const viewport of [{ width: 390, height: 844 }, { width: 375, height: 667 }]) {
+    await page.setViewportSize(viewport);
+    await expect(page.locator(".today__dock").getByRole("button")).toBeInViewport({ ratio: 1 });
+  }
+  await expect(page.getByRole("list", { name: "In this workout" })).toBeVisible();
+  await expectNoAxeViolations(page);
 
   await page.getByRole("button", { name: "Other day" }).click();
   const sheet = page.getByRole("dialog", { name: "Other day" });

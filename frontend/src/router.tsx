@@ -154,7 +154,14 @@ const shellPages = [
   shellPage("/plan/$planId/history", HistoryScreen),
   shellPage("/exercises", ExerciseList),
   shellPage("/exercises/$slug", ExerciseDetail),
-  shellPage("/progress", ProgressScreen),
+  createRoute({
+    getParentRoute: () => shellRoute,
+    path: "/progress",
+    // Today's "See all" asks for the Plates view; the screen reads it once it has views.
+    validateSearch: (search: Record<string, unknown>): { view?: "plates" } =>
+      search.view === "plates" ? { view: "plates" } : {},
+    component: ProgressScreen,
+  }),
   shellPage("/settings", SettingsScreen),
   shellPage("/settings/sounds", SoundsScreen),
   shellPage("/rehab", () => <LaterPlaceholder title="nav.rehab" body="placeholder.rehab" />),

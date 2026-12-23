@@ -9,6 +9,7 @@ import { userDate } from "../../offline/today";
 import { setMeta } from "../../test/meta";
 import { fakeMe, json, onItsWay, renderScreen, stubFetch } from "../../test/render";
 import { serverHas, taken } from "../../test/syncServer";
+import { boardAnswer } from "../../test/todayFixtures";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
 import { syncer } from "../../offline/sync";
 import { createWorkout, reduce, type WorkoutState } from "../workout/workoutMachine";
@@ -95,10 +96,14 @@ function answer(parts: Partial<Today>): Today {
   };
 }
 
+const noFigures = () =>
+  json(boardAnswer({ nearly: [], stacks: [], plates: [], plates_total: 0 }));
+
 function renderToday(today: Today) {
   const fetchMock = stubFetch({
     "GET /api/v1/today": () => json(today),
     "POST /api/v1/workouts/prepare": () => json(benchOnly),
+    "GET /api/v1/progress/board": noFigures,
     [`GET /api/v1/plans/${PLAN_ID}`]: () => json(planOut),
     [`GET /api/v1/sessions/${SESSION_ID}`]: () =>
       json({ id: SESSION_ID, plan_id: PLAN_ID, workout_id: "w-b", workout_name: "Day B" }),
@@ -136,10 +141,10 @@ test("shows today's workout with its predicted time, the week and what is in it"
   );
 
   expect(await screen.findByRole("heading", { level: 1, name: "Day A" })).toBeVisible();
-  expect(screen.getByText("About 62 min")).toBeVisible();
+  expect(screen.getByText(/62 min/)).toBeVisible();
   expect(screen.getByText("Day B is Wednesday.")).toBeVisible();
   expect(await screen.findByText("Bench press")).toBeVisible();
-  expect(screen.getByText("2 × 8–10")).toBeVisible();
+  expect(screen.getByText("50 × 8")).toBeVisible();
   expect(screen.getByRole("button", { name: "Start workout" })).toHaveClass("button--primary");
   expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
 });
@@ -154,7 +159,7 @@ test("a waiting workout is offered by its name, ready when you are", async () =>
   );
 
   expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
-  expect(screen.getByText("Ready when you are. About 58 min")).toBeVisible();
+  expect(screen.getByText(/^Ready when you are\. .*58 min/)).toBeVisible();
   expect(screen.getByText("Day C is Friday.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Start workout" })).toHaveClass("button--primary");
 });
@@ -170,7 +175,7 @@ test("with nothing planned today, the next workout can be started now", async ()
   );
 
   expect(await screen.findByRole("heading", { level: 1, name: "Next is Day C" })).toBeVisible();
-  expect(screen.getByText("Friday. About 44 min")).toBeVisible();
+  expect(screen.getByText(/^Friday\. .*44 min/)).toBeVisible();
   expect(screen.getByText("Day A and Day B done.")).toBeVisible();
   const start = screen.getByRole("button", { name: "Start it now" });
   expect(start).toHaveClass("button--secondary");
@@ -194,7 +199,7 @@ test("resuming with nothing offered: the session is the title, and the next is s
   );
 
   expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
-  expect(screen.getByText("About 58 min")).toBeVisible();
+  expect(screen.getByText(/58 min/)).toBeVisible();
   expect(screen.getByText("Day A and Day B done. Day C is Friday.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Resume" })).toBeVisible();
   expect(screen.queryByText(/Ready when you are/)).not.toBeInTheDocument();
@@ -384,6 +389,7 @@ describe("the count of the week never drops around a sync", () => {
       stubFetch({
         "GET /api/v1/today": () => todayAnswer(),
         "POST /api/v1/workouts/prepare": () => json(dayBOnly),
+        "GET /api/v1/progress/board": noFigures,
         [`GET /api/v1/plans/${PLAN_ID}`]: () => json(planOut),
         [`GET /api/v1/sessions/${SESSION_ID}`]: () => json({ status: "finished" }),
         "GET /api/v1/auth/me": () => json(fakeMe),

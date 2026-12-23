@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Plate } from "../../components/Plate";
 import type { Goal } from "../../lib/plates";
 import type { Units } from "../../lib/units";
+import { formatPlateWeight } from "./format";
 import type { Plate as WonPlate, Reward } from "./rewards";
 
 /** As drawn on a phone; on the desktop CSS draws it at 360 (picture rest-desktop). */
@@ -30,8 +31,11 @@ export function plateWords(
   units: Units,
   locale: string,
 ): { said: string; lettered: string } {
+  if (family === "weight") {
+    const weight = formatPlateWeight(value, units, locale);
+    return { said: weight, lettered: weight };
+  }
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
-  if (family === "weight") return { said: `${number} ${units}`, lettered: `${number} ${units}` };
   if (family === "workouts") {
     return { said: t("reward.workouts", { count: value }), lettered: number };
   }

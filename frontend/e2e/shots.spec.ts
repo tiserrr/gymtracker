@@ -250,7 +250,7 @@ test("today", async ({ browser }) => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       kind === "nothing" ? /^Next is/ : /^Day B/,
     );
-    await expect(page.getByRole("list", { name: /./ }).first()).toBeVisible();
+    await expect(page.locator("[aria-label='In this workout']")).toBeVisible();
     if (name === "today-other-day-phone") {
       await page.getByRole("button", { name: "Other day" }).click();
       await expect(page.getByRole("dialog", { name: "Other day" })).toBeVisible();
@@ -259,6 +259,33 @@ test("today", async ({ browser }) => {
     await shot(page, name);
     await page.context().close();
   }
+});
+
+// Today with history, so there are plates, blocks and last times: the demo's own day, whatever
+// it offers. Also on the desktop, and on the phone without signal.
+test("today with history", async ({ browser }) => {
+  const page = await open(browser, "today-phone");
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
+  await expect(page.locator("[aria-label='In this workout']")).toBeVisible();
+  await shot(page, "today-phone");
+
+  for (const name of ["today-desktop", "today-offline-phone"]) {
+    const other = await open(browser, name, page.context());
+    await other.goto("/");
+    await expect(other.locator("[aria-label='In this workout']")).toBeVisible();
+    await other.waitForLoadState("networkidle");
+    if (name === "today-offline-phone") {
+      await other.route("**/api/v1/{today,progress/board*,workouts/prepare}", (r) => r.abort());
+      await other.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+      await expect(other.getByText("Offline, saved here")).toBeVisible({ timeout: 30_000 });
+    }
+    await shot(other, name);
+    await other.context().close();
+  }
+
+  await page.context().close();
 });
 
 // ---- Redesign plan 2: the workout, Finish and Sounds ----------------------------------------

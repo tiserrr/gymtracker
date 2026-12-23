@@ -19,6 +19,7 @@ import {
   userDate,
 } from "../offline/today";
 import { forgetPlanQueues } from "./planQueues";
+import { noteSource } from "./savedHere";
 import {
   api,
   ApiErrorClass,
@@ -188,10 +189,15 @@ export const todayQuery = queryOptions({
     const date = userDate();
     try {
       const asked = await ask();
-      return await keepToday(asked, date, await api<Today>("/api/v1/today"));
+      const today = await keepToday(asked, date, await api<Today>("/api/v1/today"));
+      noteSource("today", false);
+      return today;
     } catch (error) {
       const kept = isNetworkError(error) ? await keptToday(date) : null;
-      if (kept) return kept;
+      if (kept) {
+        noteSource("today", true);
+        return kept;
+      }
       throw error;
     }
   },
@@ -213,10 +219,15 @@ export const boardQuery = (chosen: Chosen | null) =>
       try {
         const asked = await ask();
         const board = await api<Board>(`/api/v1/progress/board${chosen ? `?${params}` : ""}`);
-        return await keepBoard(asked, chosen, board);
+        const shown = await keepBoard(asked, chosen, board);
+        noteSource("board", false);
+        return shown;
       } catch (error) {
         const kept = isNetworkError(error) ? await keptBoard(chosen) : null;
-        if (kept) return kept;
+        if (kept) {
+          noteSource("board", true);
+          return kept;
+        }
         throw error;
       }
     },

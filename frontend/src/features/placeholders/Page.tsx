@@ -9,6 +9,8 @@ interface PageProps {
   aside?: ReactNode;
   /** Toolbar controls: top right, above the title on the phone, 20 from the top on desktop. */
   tools?: ReactNode;
+  /** A quiet line about the screen: top left on the phone, above the title on desktop. */
+  note?: string;
   /** The way back (a link or button): top left on the phone, with the tools on desktop. */
   back?: ReactNode;
   /** While true the title shows at once and the content says "Loading" after 400 ms. */
@@ -19,7 +21,7 @@ interface PageProps {
 /** How long a page may load before it says so (spec §8): a quick answer never flickers. */
 export const LOADING_DELAY_MS = 400;
 
-function Loading() {
+export function Loading() {
   const { t } = useTranslation();
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -38,12 +40,14 @@ export function Page({
   subtitle,
   aside,
   tools,
+  note,
   back,
   loading = false,
   children,
 }: PageProps) {
   return (
     <div className="frame">
+      {note && <p className="frame__note">{note}</p>}
       <div className="frame__top">
         {back && <div className="frame__back">{back}</div>}
         {tools && <div className="frame__tools">{tools}</div>}

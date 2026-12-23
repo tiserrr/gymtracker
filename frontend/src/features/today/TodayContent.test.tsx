@@ -1,0 +1,441 @@
+// What Today shows and in which order (spec redesign §3, pictures today-*).
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { ME_KEY } from "../../api/client";
+import { weightGoal } from "../../lib/plates";
+import type { Marks } from "../../lib/bests";
+import { ask } from "../../offline/asks";
+import { cachePrepared } from "../../offline/db";
+import { userDate } from "../../offline/today";
+import { setMeta } from "../../test/meta";
+import { expectInOrder, fakeMe, json, renderScreen, stubFetch } from "../../test/render";
+import {
+  type Board,
+  boardAnswer,
+  dayB,
+  PLAN_ID,
+  type Today,
+  todayAnswer,
+  weekWorkout,
+} from "../../test/todayFixtures";
+import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
+import { LiftField } from "../workout/LiftField";
+import { createWorkout, currentStep } from "../workout/workoutMachine";
+import { TodayScreen } from "./TodayScreen";
+
+const SESSION_ID = "00000000-0000-4000-8000-0000000000c1";
+const BOARD = "GET /api/v1/progress/board";
+
+const problem = (status: number, code: string) => json({ error: { code } }, status);
+
+function screenWidth(wide: boolean) {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: wide,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+interface Answers {
+  today?: Today;
+  board?: () => Response | Promise<Response>;
+  prepared?: () => Response | Promise<Response>;
+  me?: typeof fakeMe;
+}
+
+function renderToday(answers: Answers = {}) {
+  const board = answers.board ?? (() => json(boardAnswer()));
+  const fetchMock = stubFetch({
+    "GET /api/v1/today": () => json(answers.today ?? todayAnswer()),
+    "POST /api/v1/workouts/prepare": answers.prepared ?? (() => json(dayB())),
+    [BOARD]: board,
+    [`GET /api/v1/plans/${PLAN_ID}`]: () => problem(404, "plan_not_found"),
+    [`GET /api/v1/sessions/${SESSION_ID}`]: () =>
+      json({ id: SESSION_ID, plan_id: PLAN_ID, workout_id: "w-gone", workout_name: "Old day" }),
+  });
+  const result = renderScreen(<TodayScreen />);
+  result.queryClient.setQueryData(ME_KEY, answers.me ?? fakeMe);
+  return { ...result, fetchMock };
+}
+
+const asked = (fetchMock: ReturnType<typeof stubFetch>) =>
+  fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes("/progress/board"));
+
+const goalPlate = () =>
+  screen.findByRole("img", { name: "Romanian deadlift, 80 kg plate, 5 kg to go" });
+
+async function pieces() {
+  return {
+    title: await screen.findByRole("heading", { level: 1, name: "Day B" }),
+    short: await screen.findByText(/^Back of the legs and shoulders, /),
+    week: screen.getByText("Day A done. Day C is Friday."),
+    plate: await goalPlate(),
+    rows: await screen.findByText("Side plank"),
+    nearly: screen.getByRole("heading", { level: 2, name: "Nearly yours" }),
+    weeks: screen.getByRole("heading", { level: 2, name: "Last two weeks" }),
+    won: screen.getByRole("heading", { level: 2, name: "22 plates won" }),
+  };
+}
+
+test("on the phone: title, short line, week, plate, exercises, nearly, two weeks, won", async () => {
+  renderToday();
+  const p = await pieces();
+
+  expect(p.short).toHaveTextContent("Back of the legs and shoulders, 58 min");
+  expectInOrder(p.title, p.short, p.week, p.plate, p.rows, p.nearly, p.weeks, p.won);
+  expect(screen.getByText("Each block is a set. Brass is a personal best.")).toBeVisible();
+  expect(screen.getByText("5 kg to go")).toBeVisible();
+  expect(screen.getByText("You're at 75 kg now")).toBeVisible();
+  // The five newest of the six workouts, each one sentence.
+  expect(screen.getAllByRole("img", { name: /^Day [ABC], / })).toHaveLength(5);
+  expect(screen.queryByRole("img", { name: /^Day A, 1 December/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+});
+
+test("on the desktop: a table, and each column in its order", async () => {
+  screenWidth(true);
+  renderToday();
+  const p = await pieces();
+
+  expect(p.short).toHaveTextContent("Back of the legs and shoulders, about 58 minutes");
+  const table = screen.getByRole("table");
+  expect(within(table).getAllByRole("columnheader").map((c) => c.textContent)).toEqual([
+    "Exercise",
+    "Last time",
+    "Today",
+  ]);
+  // Row by row, as the eye reads the two columns.
+  expectInOrder(p.title, table, p.plate, p.weeks, p.nearly, p.won);
+  expect(screen.getAllByRole("img", { name: /^Day [ABC], / })).toHaveLength(6);
+  expect(screen.getByText("You're at 75 kg. Reach 80 and this plate is yours.")).toBeVisible();
+  expect(within(table).getByRole("row", { name: /Warm-up/ })).toHaveTextContent(
+    "Warm-up6 quick moves8 min",
+  );
+});
+
+test("a row: photo, name, last time and the best of today's suggested sets", async () => {
+  renderToday();
+
+  const row = (await screen.findByText("Romanian deadlift", { selector: ".today-row__name" }))
+    .closest("li")!;
+  expect(within(row).getByText("Last time 75 × 7")).toBeVisible();
+  expect(within(row).getByText("75 × 8")).toBeVisible();
+  expect(row.querySelector(".photo")).not.toBeNull();
+
+  const plank = screen.getByText("Side plank").closest("li")!;
+  expect(within(plank).getByText("Last time 35 s")).toBeVisible();
+  expect(within(plank).getByText("35 s")).toBeVisible();
+
+  // Never done: the plan's figures, and no empty "Last time".
+  const pull = screen.getByText("Face pull").closest("li")!;
+  expect(within(pull).getByText("20 × 12")).toBeVisible();
+  expect(pull).not.toHaveTextContent("Last time");
+});
+
+test("a superset is marked once, and the warm-up is one row", async () => {
+  renderToday();
+
+  const pull = (await screen.findByText("Face pull")).closest("li")!;
+  expect(within(pull).getByText("superset with Lateral raise")).toBeVisible();
+  expect(screen.getAllByText(/superset with/)).toHaveLength(1);
+
+  const warmup = screen.getByText("Warm-up").closest("li")!;
+  expect(within(warmup).getByText("6 quick moves")).toBeVisible();
+  expect(within(warmup).getByText("8 min")).toBeVisible();
+  expect(screen.queryByText("Move 1")).not.toBeInTheDocument();
+});
+
+test("without notes the short line is the first three exercises, not the warm-up", async () => {
+  renderToday({ prepared: () => json(dayB("")) });
+
+  expect(
+    await screen.findByText("Romanian deadlift + Face pull + Lateral raise, 58 min"),
+  ).toBeVisible();
+});
+
+test("mobility work is not one of the three while there are others", async () => {
+  const workout = dayB("");
+  const rdl = workout.items.find((i) => i.item_id === "i-rdl")!;
+  rdl.exercise = { ...rdl.exercise!, pattern: "mobility" };
+  renderToday({ prepared: () => json(workout) });
+
+  expect(await screen.findByText("Face pull + Lateral raise + Side plank, 58 min")).toBeVisible();
+});
+
+test("a deleted exercise has its slug made readable, with initials for its photo", async () => {
+  const workout = prepared(
+    [exerciseItem("i-1", "cable_row", [repsSet("p1", 90)])],
+    [preparedItem("i-1", "cable_row", "x", { exercise: null })],
+  );
+  renderToday({ prepared: () => json(workout) });
+
+  const row = (await screen.findByText("Cable row", { selector: ".today-row__name" }))
+    .closest("li")!;
+  expect(row.querySelector(".photo--disc")).toHaveTextContent("CR");
+});
+
+test("an empty workout says what to do and offers no Start", async () => {
+  renderToday({ prepared: () => json(prepared([], [])) });
+
+  expect(await screen.findByText("Nothing in this workout yet")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open the plan" })).toHaveAttribute(
+    "href",
+    `/plan/${PLAN_ID}`,
+  );
+  expect(screen.queryByRole("button", { name: "Start workout" })).not.toBeInTheDocument();
+});
+
+test("a waiting workout opens its short line with Ready when you are", async () => {
+  screenWidth(true);
+  renderToday({
+    today: todayAnswer({
+      workouts: [{ workout_id: "w-b", name: "Day B", predicted_s: 3480, reason: "waiting" }],
+    }),
+  });
+
+  expect(
+    await screen.findByText(
+      "Ready when you are. Back of the legs and shoulders, about 58 minutes",
+    ),
+  ).toBeVisible();
+});
+
+const nothingPlanned = todayAnswer({
+  workouts: [],
+  week: [
+    weekWorkout("w-a", "Day A", "done", { weekday: 0, done_on: "2026-12-14" }),
+    weekWorkout("w-b", "Day B", "done", { done_on: "2026-12-16" }),
+    weekWorkout("w-c", "Day C", "upcoming", { weekday: 4, predicted_s: 2640 }),
+  ],
+  done_this_week: 2,
+});
+
+test("nothing planned: the next workout, its day and To beat it", async () => {
+  screenWidth(true);
+  const { fetchMock } = renderToday({ today: nothingPlanned });
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Next is Day C" })).toBeVisible();
+  expect(
+    await screen.findByText("Friday. Back of the legs and shoulders, about 44 minutes"),
+  ).toBeVisible();
+  expect(screen.getByRole("columnheader", { name: "To beat it" })).toBeVisible();
+  expect(screen.queryByRole("columnheader", { name: "Today" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start it now" })).toHaveClass("button--secondary");
+  await waitFor(() => expect(asked(fetchMock)).toEqual([`/api/v1/progress/board?plan_id=${PLAN_ID}&workout_id=w-c`]));
+});
+
+test("a resumed workout that left the week asks for the figures without it", async () => {
+  const { fetchMock } = renderToday({
+    today: todayAnswer({ active_session_id: SESSION_ID }),
+  });
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Old day" })).toBeVisible();
+  await goalPlate();
+  expect(asked(fetchMock)).toEqual(["/api/v1/progress/board"]);
+  expect(screen.getByRole("button", { name: "Resume" })).toBeVisible();
+});
+
+test("a plan without weekdays counts the week", async () => {
+  renderToday({
+    today: todayAnswer({
+      workouts: [
+        { workout_id: "w-b", name: "Day B", predicted_s: 3480, reason: "next_in_rotation" },
+      ],
+      next: null,
+      done_this_week: 2,
+    }),
+  });
+
+  expect(await screen.findByText("2 workouts this week")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start workout" })).toBeVisible();
+});
+
+test("a lighter week says so", async () => {
+  renderToday({ prepared: () => json({ ...dayB(), deload_week: true }) });
+
+  expect(await screen.findByText("Deload week: fewer sets than usual.")).toBeVisible();
+});
+
+test("plates won: named, newest first, with a way to all of them", async () => {
+  renderToday();
+
+  await goalPlate();
+  expect(screen.getByRole("img", { name: "Leg press, 130 kg plate, won" })).toBeVisible();
+  expect(screen.getByRole("img", { name: "First workout plate, won" })).toBeVisible();
+  expect(screen.getByRole("img", { name: "50 tonnes plate, won" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "See all" })).toHaveAttribute(
+    "href",
+    "/progress?view=plates",
+  );
+  expect(screen.getByRole("img", { name: "Dumbbell row, 25 kg plate, 1 kg to go" })).toBeVisible();
+  expect(screen.getByText("2.5 kg to go")).toBeVisible();
+});
+
+test("before the first workout nothing is empty: no sections, the workouts plate", async () => {
+  renderToday({
+    board: () =>
+      json(
+        boardAnswer({
+          goal: {
+            family: "workouts",
+            slug: null,
+            name: null,
+            next: "1",
+            now: "0",
+            to_go: "1",
+            fraction: 0,
+          },
+          nearly: [],
+          stacks: [],
+          plates: [],
+          plates_total: 0,
+        }),
+      ),
+  });
+
+  expect(
+    await screen.findByRole("img", { name: "1 workout plate, 1 workout to go" }),
+  ).toBeVisible();
+  expect(screen.getByText("1 workout to go")).toBeVisible();
+  expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+  expect(screen.queryByText(/You're at/)).not.toBeInTheDocument();
+});
+
+test("the workout and Start do not wait for the figures", async () => {
+  renderToday({ board: () => new Promise(() => {}) });
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start workout" })).toBeVisible();
+  expect(await screen.findByText("Side plank")).toBeVisible();
+});
+
+test("figures that failed: a sentence and Try again where they would be", async () => {
+  const user = userEvent.setup();
+  let fails = true;
+  const { router } = renderToday({
+    board: () => (fails ? problem(500, "server_error") : json(boardAnswer())),
+  });
+
+  expect(await screen.findByText("Your plates and blocks did not load.")).toBeVisible();
+  expect(await screen.findByText("Side plank")).toBeVisible();
+  fails = false;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await goalPlate()).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Start workout" }));
+  await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
+});
+
+test("exercises that failed: a sentence and Try again, and the figures stay", async () => {
+  const user = userEvent.setup();
+  let fails = true;
+  renderToday({
+    prepared: () => (fails ? problem(500, "server_error") : json(dayB())),
+  });
+
+  expect(await screen.findByText("The exercises did not load.")).toBeVisible();
+  expect(await goalPlate()).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start workout" })).toBeVisible();
+  fails = false;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Side plank")).toBeVisible();
+});
+
+test("without signal: the kept exercises and figures, and a line that says so until it is back", async () => {
+  await cachePrepared(PLAN_ID, "w-b", dayB(), await ask());
+  await setMeta("today", { date: userDate(), today: todayAnswer(), finished: {} });
+  await setMeta("board", { units: "kg", board: boardAnswer(), folds: {} });
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  const { queryClient } = renderScreen(<TodayScreen />);
+  queryClient.setQueryData(ME_KEY, fakeMe);
+
+  expect(await screen.findByText("Offline, saved here")).toBeVisible();
+  expect(await screen.findByText("Side plank")).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "22 plates won" })).toBeVisible();
+
+  stubFetch({
+    "GET /api/v1/today": () => json(todayAnswer()),
+    "POST /api/v1/workouts/prepare": () => json(dayB()),
+    [BOARD]: () => json(boardAnswer()),
+    [`GET /api/v1/plans/${PLAN_ID}`]: () => problem(404, "plan_not_found"),
+  });
+  await queryClient.refetchQueries();
+  await waitFor(() => expect(screen.queryByText("Offline, saved here")).not.toBeInTheDocument());
+});
+
+test("on a later day without signal the figures are under the list", async () => {
+  await cachePrepared(PLAN_ID, "w-b", dayB(), await ask());
+  await setMeta("today", {
+    date: userDate(Date.now() - 24 * 3_600_000),
+    today: todayAnswer(),
+    finished: {},
+  });
+  await setMeta("board", { units: "kg", board: boardAnswer(), folds: {} });
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  const { queryClient } = renderScreen(<TodayScreen />);
+  queryClient.setQueryData(ME_KEY, fakeMe);
+
+  const heading = await screen.findByRole("heading", { name: "Choose a workout" });
+  const nearly = await screen.findByRole("heading", { name: "Nearly yours" });
+  expectInOrder(heading, screen.getByRole("button", { name: /^Day B/ }), nearly);
+  expect(screen.getByText("Offline, saved here")).toBeVisible();
+});
+
+// ---- One "to go" (spec §1): Today and Lift read the same facts and say the same words.
+
+test.each(["kg", "lb"] as const)("Today and Lift say the same to go, in %s", async (units) => {
+  const marks: Marks = {
+    start_kg: "60.000",
+    left_kg: "72.500",
+    right_kg: "72.500",
+    reps: 8,
+    seconds: null,
+    meters: null,
+    sessions: 3,
+  };
+  const workout = prepared(
+    [exerciseItem("i-1", "romanian_deadlift", [repsSet("p1", 90)])],
+    [preparedItem("i-1", "romanian_deadlift", "Romanian deadlift", { marks })],
+  );
+  const goal = weightGoal(marks, "barbell", units)!;
+  const me = { ...fakeMe, settings: { ...fakeMe.settings, units } };
+
+  const lift = renderScreen(
+    <LiftField
+      state={createWorkout({ sessionId: SESSION_ID, planId: PLAN_ID, prepared: workout })}
+      step={currentStep(
+        createWorkout({ sessionId: SESSION_ID, planId: PLAN_ID, prepared: workout }),
+      )!}
+      units={units}
+      onAdjust={() => {}}
+      onSetDone={() => {}}
+      onAllSets={() => {}}
+    />,
+  );
+  const said = (await screen.findByRole("img", { name: /to go$/ })).getAttribute("aria-label");
+  lift.unmount();
+
+  // The board's strings, as the server sends this goal.
+  renderToday({
+    me,
+    board: () =>
+      json(
+        boardAnswer({
+          goal: {
+            family: "weight",
+            slug: "romanian_deadlift",
+            name: "Romanian deadlift",
+            next: String(goal.next),
+            now: String(goal.now),
+            to_go: String(goal.toGo),
+            fraction: goal.fraction,
+          },
+          nearly: [],
+          plates: [],
+          stacks: [],
+        }) satisfies Board,
+      ),
+  });
+  expect(await screen.findByRole("img", { name: said! })).toBeVisible();
+});

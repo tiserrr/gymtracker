@@ -1,0 +1,137 @@
+// What Today says about a prepared workout (spec redesign §3, pictures today-*): its rows with
+// last time and today's figures, and the short line under its name. Pure functions.
+import type { TFunction } from "i18next";
+
+import { photoSrc } from "../../components/photoCrops";
+import { roundedMinutes } from "../../lib/time";
+import type { Units } from "../../lib/units";
+import { joinNames, lastFigures } from "../workout/format";
+import { bestSet } from "../workout/rewards";
+import { createWorkout, type PreparedWorkout, type SetValues } from "../workout/workoutMachine";
+
+export interface WorkoutRow {
+  key: string;
+  name: string;
+  slug: string;
+  src: string | null;
+  /** "superset with Lateral raise", on the first exercise of a group. */
+  together?: string;
+  /** A warm-up section: `last` is its moves and `today` its minutes. */
+  warmup?: boolean;
+  last?: string;
+  today?: string;
+}
+
+/** "cable_row" -> "Cable row": for an exercise deleted from the library. */
+export function readableSlug(slug: string): string {
+  const words = slug.replace(/[_-]+/g, " ").trim();
+  return words.charAt(0).toLocaleUpperCase() + words.slice(1);
+}
+
+type Section = NonNullable<PreparedWorkout["session_template"]["workout"]["sections"]>[number];
+
+/** A plan has no kind of section, so a warm-up is known by its name. */
+const isWarmup = (section: Section) => /^\s*warm[\s-]?up/i.test(section.name ?? "");
+
+const exercisesIn = (item: NonNullable<Section["items"]>[number]) =>
+  item.type === "exercise"
+    ? [{ id: item.id, slug: item.exercise }]
+    : item.members.map((m) => ({ id: m.id, slug: m.exercise }));
+
+const exercisesOf = (section: Section) => (section.items ?? []).flatMap(exercisesIn);
+
+function lookup(prepared: PreparedWorkout) {
+  const byId = new Map(prepared.items.map((item) => [item.item_id, item]));
+  return ({ id, slug }: { id: string; slug: string }) => {
+    const { exercise, last } = byId.get(id) ?? {};
+    return {
+      name: exercise?.name ?? readableSlug(slug),
+      src: photoSrc(slug, exercise?.images ?? []),
+      mobility: exercise?.pattern === "mobility",
+      last: last?.sets ?? [],
+    };
+  };
+}
+
+export function workoutRows(
+  t: TFunction,
+  prepared: PreparedWorkout,
+  units: Units,
+  locale: string,
+): WorkoutRow[] {
+  const find = lookup(prepared);
+  // Today's figures are the ones Lift will start from: the workout as it would be built now.
+  const built = createWorkout({ sessionId: "", planId: null, prepared });
+  const toDo = new Map(
+    built.blocks.flatMap((block) =>
+      block.members.map((m) => [m.itemId, m.sets.filter((s) => s.kind === "working")] as const),
+    ),
+  );
+  const figures = (set: SetValues | undefined) =>
+    set && (lastFigures(t, set, units, locale) || undefined);
+
+  return (prepared.session_template.workout.sections ?? []).flatMap((section): WorkoutRow[] => {
+    const exercises = exercisesOf(section);
+    if (exercises.length === 0) return [];
+    if (isWarmup(section)) {
+      const seconds = prepared.prediction.by_section[section.id] ?? 0;
+      return [
+        {
+          key: section.id,
+          name: section.name!,
+          slug: exercises[0]!.slug,
+          src: find(exercises[0]!).src,
+          warmup: true,
+          last: t("today.moves", { count: exercises.length }),
+          today: seconds > 0 ? t("today.minutes", { count: roundedMinutes(seconds) }) : undefined,
+        },
+      ];
+    }
+    return (section.items ?? []).flatMap((item) => {
+      const members = exercisesIn(item);
+      return members.map((member, index): WorkoutRow => {
+        const { name, src, last } = find(member);
+        const partners =
+          item.type === "group" && index === 0
+            ? members.slice(1).map((m) => find(m).name)
+            : [];
+        const kind =
+          item.type === "group" && item.kind === "circuit" ? "circuit_with" : "superset_with";
+        return {
+          key: member.id,
+          name,
+          slug: member.slug,
+          src,
+          together:
+            partners.length > 0
+              ? t(`today.${kind}`, { names: joinNames(t, partners) })
+              : undefined,
+          last: figures(bestSet(last)),
+          today: figures(bestSet(toDo.get(member.id)?.map((s) => s.values) ?? [])),
+        };
+      });
+    });
+  });
+}
+
+/** The first line of the workout's notes, else its first three exercises; "" for none. */
+export function shortLine(t: TFunction, prepared: PreparedWorkout): string {
+  const workout = prepared.session_template.workout;
+  const note = (workout.notes ?? "")
+    .split("\n")
+    .map((line) => line.replace(/^[\s#>*-]+/, "").replace(/[\s.,;:]+$/, ""))
+    .find(Boolean);
+  if (note) return note;
+
+  const find = lookup(prepared);
+  const sections = workout.sections ?? [];
+  const all = sections.flatMap(exercisesOf);
+  const main = sections
+    .filter((section) => !isWarmup(section))
+    .flatMap(exercisesOf)
+    .filter((exercise) => !find(exercise).mobility);
+  return joinNames(
+    t,
+    (main.length > 0 ? main : all).slice(0, 3).map((exercise) => find(exercise).name),
+  );
+}

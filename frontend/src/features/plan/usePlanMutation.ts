@@ -16,6 +16,7 @@
 //   editor for History while a change is still being sent keeps the order.
 import { hashKey, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import { api, ApiErrorClass, NETWORK_ERROR } from "../../api/client";
@@ -188,7 +189,7 @@ export function usePlanMutation(planId: string) {
   return { change, undo, error, dismissError: () => setError(null) };
 }
 
-function errorMessage(t: ReturnType<typeof useTranslation>["t"], error: unknown): string {
+function errorMessage(t: TFunction, error: unknown): string {
   if (error instanceof ApiErrorClass && error.code === NETWORK_ERROR) return t("plan.save_offline");
   return t("plan.save_failed");
 }

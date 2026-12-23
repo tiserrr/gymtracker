@@ -1,9 +1,12 @@
-// Today (spec redesign §3, pictures today-*): the workout to do now, with its predicted time, the
-// week line and what is in it; Start floats above the tab bar on the phone and sits in the
-// toolbar on the desktop. Today's own workout comes first, else the oldest one still waiting
-// ("Ready when you are."), else "Next is Day C" with a secondary "Start it now". A workout in
-// progress is the title, with Resume. Other day lists the whole week. Without a plan: start one, or
-// try the sample.
+// Today (spec redesign §3, pictures today-*): the workout to do now, with its short line, the week
+// line, the plate, what is in it, nearly yours, the last workouts and the plates won. Start floats
+// above the tab bar on the phone and sits in the toolbar on the desktop. Today's own workout comes
+// first, else the oldest one still waiting ("Ready when you are."), else "Next is Day C" with a
+// secondary "Start it now". A workout in progress is the title, with Resume. Other day lists the
+// whole week. Without a plan: start one, or try the sample.
+//
+// The name and Start never wait: the exercises and the figures come after, each with its own "Try
+// again".
 //
 // Offline (spec §9.3): Today prepares the plan's workouts ahead and keeps them on the device,
 // so a workout can start at the gym without signal. On a later day without signal nothing is
@@ -14,23 +17,26 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
+  boardQuery,
+  meQuery,
   planQuery,
   prepareQuery,
   type Today,
   todayQuery,
   tryReferencePlan,
 } from "../../api/queries";
+import { useSavedHere } from "../../api/savedHere";
 import { Button, buttonClass } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { WIDE } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { roundedMinutes } from "../../lib/time";
+import type { Units } from "../../lib/units";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { keepOnlyPrepared } from "../../offline/db";
 import { startNewDay, userDate } from "../../offline/today";
-import { Page } from "../placeholders/Page";
-import { formatItem, joinNames } from "../workout/format";
+import { Loading, Page } from "../placeholders/Page";
 import {
   findResumable,
   prefetchPrepared,
@@ -38,10 +44,19 @@ import {
   sessionWorkout,
   startWorkout,
 } from "../workout/workoutStore";
+import { GoalPlate } from "./GoalPlate";
+import { LastWorkouts } from "./LastWorkouts";
+import { NearlyYours } from "./NearlyYours";
 import { offlineToday } from "./offlineToday";
 import { OtherDaySheet, WorkoutChoices } from "./OtherDaySheet";
+import { PlatesWon } from "./PlatesWon";
 import { useUserDate } from "./useUserDate";
 import { dayName, weekLine } from "./weekLine";
+import { shortLine, workoutRows } from "./workoutList";
+import { WorkoutRows } from "./WorkoutRows";
+
+/** From this width Today has two columns and the large plate. */
+const COLUMNS = "(min-width: 1100px)";
 
 type WeekWorkout = Today["week"][number];
 
@@ -71,40 +86,56 @@ function useStart(planId: string) {
   });
 }
 
-function WorkoutContents({ planId, workoutId }: { planId: string; workoutId: string }) {
-  const { t } = useTranslation();
-  const prepared = useQuery(prepareQuery(planId, workoutId));
-  if (!prepared.data) return null;
-  const names = new Map(prepared.data.items.map((i) => [i.item_id, i.exercise?.name]));
-  const items = (prepared.data.session_template.workout.sections ?? []).flatMap(
-    (s) => s.items ?? [],
-  );
+/**
+ * The workout as the phone would start it: from the server, else the kept copy. Keyed under
+ * "prepare", so it is asked again whenever prepared workouts are.
+ */
+function useShownWorkout(planId: string, workoutId: string | null) {
+  return useQuery({
+    queryKey: [...prepareQuery(planId, workoutId ?? "").queryKey, "shown"],
+    queryFn: () => preparedWorkout(planId, workoutId!),
+    enabled: workoutId !== null,
+    structuralSharing: false,
+  });
+}
 
-  return (
-    <>
-      {prepared.data.deload_week && <p className="today__note">{t("today.deload")}</p>}
-      <ul className="today__items" aria-label={t("today.contents")}>
-        {items.map((item) => {
-          const name =
-            item.type === "exercise"
-              ? (names.get(item.id) ?? item.exercise)
-              : t("today.group", {
-                  kind: t(item.kind === "superset" ? "today.superset" : "today.circuit"),
-                  names: joinNames(
-                    t,
-                    item.members.map((m) => names.get(m.id) ?? m.exercise),
-                  ),
-                });
-          return (
-            <li key={item.id} className="today__item">
-              <span className="today__name">{name}</span>
-              <span className="num mute">{formatItem(t, item)}</span>
-            </li>
-          );
-        })}
-      </ul>
-    </>
-  );
+function useUnits(): Units {
+  return useQuery(meQuery).data?.settings.units === "lb" ? "lb" : "kg";
+}
+
+/** The plate, nearly yours, the last workouts and the plates won, each left out when empty. */
+function useFigures(chosen: Parameters<typeof boardQuery>[0], enabled = true) {
+  const { t } = useTranslation();
+  const units = useUnits();
+  const large = useMediaQuery(COLUMNS);
+  const board = useQuery({ ...boardQuery(chosen), enabled });
+  const figures = board.data;
+  return {
+    plate: (figures || board.isError) && (
+      <div key="plate" className="today__plate">
+        {figures ? (
+          <GoalPlate goal={figures.goal} units={units} large={large} />
+        ) : (
+          <ErrorState body={t("today.figures_failed")} onRetry={() => void board.refetch()} />
+        )}
+      </div>
+    ),
+    nearly: figures && figures.nearly.length > 0 && (
+      <NearlyYours key="nearly" lifts={figures.nearly} units={units} />
+    ),
+    weeks: figures && figures.stacks.length > 0 && (
+      <LastWorkouts key="weeks" stacks={figures.stacks} large={large} />
+    ),
+    won: figures && figures.plates.length > 0 && (
+      <PlatesWon
+        key="won"
+        plates={figures.plates}
+        total={figures.plates_total}
+        units={units}
+        large={large}
+      />
+    ),
+  };
 }
 
 /** The workout after today's, when nothing is offered today ("Next is Day C"). */
@@ -119,7 +150,11 @@ function useSessionWorkout(sessionId: string | null) {
     queryFn: () => sessionWorkout(sessionId!),
     enabled: sessionId !== null,
   });
-  return sessionId ? (workout.data ?? null) : null;
+  return {
+    workout: sessionId ? (workout.data ?? null) : null,
+    /** Not yet known which it is. */
+    asking: sessionId !== null && workout.isPending,
+  };
 }
 
 /** Other day: a toolbar button and its sheet. */
@@ -168,25 +203,43 @@ function PlannedToday({
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const wide = useMediaQuery(WIDE);
+  const large = useMediaQuery(COLUMNS);
+  const units = useUnits();
+  const savedHere = useSavedHere();
   const start = useStart(planId);
-  const inProgress = useSessionWorkout(active);
+  const session = useSessionWorkout(active);
   const offered = today.workouts[0];
   const next = offered ? undefined : nextWorkout(today);
 
   // What the screen is about: the workout going on, else today's (or the waiting) one, else the
   // next one. TodayScreen sends a day with none of these to RestDay.
   const shownId = active
-    ? (inProgress?.id ?? offered?.workout_id ?? null)
+    ? (session.workout?.id ?? offered?.workout_id ?? null)
     : (offered?.workout_id ?? next!.workout_id);
+  // A session's workout may have left the plan: then there is nothing to prepare or to ask for.
+  const listId = today.week.some((w) => w.workout_id === shownId) ? shownId : null;
+  const list = useShownWorkout(planId, listId);
+  const rows = list.data && workoutRows(t, list.data, units, i18n.language);
+  const empty = rows?.length === 0;
+  const { plate, nearly, weeks, won } = useFigures(
+    listId ? { planId, workoutId: listId } : null,
+    !session.asking,
+  );
+
   const predicted =
     today.week.find((w) => w.workout_id === shownId)?.predicted_s ?? offered?.predicted_s;
-  const about =
-    predicted === undefined ? undefined : t("today.about_min", { count: roundedMinutes(predicted) });
+  const detail = list.data ? shortLine(t, list.data) : "";
+  let about: string | undefined;
+  if (predicted !== undefined && !empty) {
+    const count = roundedMinutes(predicted);
+    if (detail) about = t(wide ? "today.short_about" : "today.short_min", { detail, count });
+    else about = t(wide ? "today.about_minutes" : "today.minutes", { count });
+  }
 
   let title: string;
   let subtitle = about;
   if (active) {
-    title = inProgress?.name ?? offered?.name ?? t("nav.today");
+    title = session.workout?.name ?? offered?.name ?? t("nav.today");
   } else if (offered) {
     title = offered.name;
     // A workout from earlier in the week (spec §3): the pictures open its subtitle with this.
@@ -194,33 +247,57 @@ function PlannedToday({
   } else {
     title = t("today.next_is", { name: next!.name });
     if (today.next?.date) {
-      subtitle = t("today.next_when", {
-        day: dayName(today.next.date, i18n.language),
-        count: roundedMinutes(next!.predicted_s),
-      });
+      const day = dayName(today.next.date, i18n.language);
+      subtitle = about ? t("today.next_when", { day, rest: about }) : day;
     }
   }
 
   const size = wide ? "small" : "regular";
-  const action = active ? (
-    <Button
-      variant="primary"
-      size={size}
-      block={!wide}
-      onClick={() => navigate({ to: "/workout/$sessionId", params: { sessionId: active } })}
-    >
-      {t("today.resume")}
-    </Button>
-  ) : (
-    <Button
-      variant={offered ? "primary" : "secondary"}
-      size={size}
-      block={!wide}
-      busy={start.isPending}
-      onClick={() => start.mutate(shownId!)}
-    >
-      {offered ? t("today.start") : t("today.start_now")}
-    </Button>
+  let action = null;
+  if (active) {
+    action = (
+      <Button
+        variant="primary"
+        size={size}
+        block={!wide}
+        onClick={() => navigate({ to: "/workout/$sessionId", params: { sessionId: active } })}
+      >
+        {t("today.resume")}
+      </Button>
+    );
+  } else if (!empty) {
+    action = (
+      <Button
+        variant={offered ? "primary" : "secondary"}
+        size={size}
+        block={!wide}
+        busy={start.isPending}
+        onClick={() => start.mutate(shownId!)}
+      >
+        {offered ? t("today.start") : t("today.start_now")}
+      </Button>
+    );
+  }
+
+  const exercises = (
+    <div key="exercises" className="today__exercises">
+      {list.data?.deload_week && <p className="today__note">{t("today.deload")}</p>}
+      {list.isPending && listId && <Loading />}
+      {list.isError && !list.data && (
+        <ErrorState body={t("today.list_failed")} onRetry={() => void list.refetch()} />
+      )}
+      {rows && !empty && <WorkoutRows rows={rows} wide={wide} ahead={!offered && !active} />}
+      {empty && (
+        <EmptyState
+          title={t("today.empty")}
+          action={
+            <Link to="/plan/$planId" params={{ planId }} className={buttonClass("secondary")}>
+              {t("today.open_plan")}
+            </Link>
+          }
+        />
+      )}
+    </div>
   );
 
   return (
@@ -228,6 +305,7 @@ function PlannedToday({
       title={title}
       subtitle={subtitle}
       aside={weekLine(t, today, i18n.language, active !== null)}
+      note={savedHere ? t("today.offline") : undefined}
       tools={
         <>
           <OtherDay
@@ -241,10 +319,13 @@ function PlannedToday({
         </>
       }
     >
-      <div className="today">
-        {shownId && <WorkoutContents planId={planId} workoutId={shownId} />}
+      <div className="today today--planned">
         {start.isError && <ErrorState body={t("today.start_failed")} />}
-        {!wide && <div className="today__dock">{action}</div>}
+        {/* In the order the eye reads: two columns row by row, or the phone's one. */}
+        {large
+          ? [exercises, plate, weeks, nearly, won]
+          : [plate, exercises, nearly, weeks, won]}
+        {!wide && action && <div className="today__dock">{action}</div>}
       </div>
     </Page>
   );
@@ -253,10 +334,12 @@ function PlannedToday({
 /** A plan without a workout to offer (it has none yet): say so; Other day lists any there are. */
 function RestDay({ today, planId }: { today: Today; planId: string }) {
   const { t } = useTranslation();
+  const savedHere = useSavedHere();
   const start = useStart(planId);
   return (
     <Page
       title={t("nav.today")}
+      note={savedHere ? t("today.offline") : undefined}
       tools={
         <>
           <OtherDay
@@ -282,17 +365,27 @@ function RestDay({ today, planId }: { today: Today; planId: string }) {
 function ChooseWorkout({ today, planId }: { today: Today; planId: string }) {
   const { t, i18n } = useTranslation();
   const start = useStart(planId);
+  const savedHere = useSavedHere();
+  // No workout is known to be today's, so the figures are asked for without one.
+  const { plate, nearly, weeks, won } = useFigures(null);
   return (
-    <Page title={t("nav.today")} tools={<SettingsLink />}>
-      <h2>{t("today.choose")}</h2>
-      <WorkoutChoices
-        week={today.week}
-        current={null}
-        locale={i18n.language}
-        busy={start.isPending}
-        onStart={(id) => start.mutate(id)}
-      />
-      {start.isError && <ErrorState body={t("today.start_failed")} />}
+    <Page
+      title={t("nav.today")}
+      note={savedHere ? t("today.offline") : undefined}
+      tools={<SettingsLink />}
+    >
+      <div className="today">
+        <h2 className="t-3">{t("today.choose")}</h2>
+        <WorkoutChoices
+          week={today.week}
+          current={null}
+          locale={i18n.language}
+          busy={start.isPending}
+          onStart={(id) => start.mutate(id)}
+        />
+        {start.isError && <ErrorState body={t("today.start_failed")} />}
+        {[plate, nearly, weeks, won]}
+      </div>
     </Page>
   );
 }
