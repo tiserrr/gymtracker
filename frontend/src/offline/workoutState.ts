@@ -20,12 +20,9 @@ export interface Known {
   reopened: boolean;
   /** What the server last said it has; null: it never said. */
   server: Status | "none" | null;
-  /** The user deleted it here. */
-  deleting: boolean;
 }
 
-export function stateOf({ here, unsent, reopened, server, deleting }: Known): State {
-  if (deleting) return "deleted";
+export function stateOf({ here, unsent, reopened, server }: Known): State {
   if (here === "finished") return "finished";
   if (reopened) return "reopened";
   if (server === "none" && !unsent) return "deleted"; // on another device

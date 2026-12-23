@@ -52,7 +52,6 @@ test.each(foreseen)("the phone foresees it: $name", ({ stored, sent, kept }) => 
     unsent: true,
     reopened: sent.reopens === true,
     server: stored.status as "active" | "finished",
-    deleting: false,
   });
   expect(state === "reopened" ? "active" : state).toBe(kept.status);
 });

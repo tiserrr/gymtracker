@@ -15,7 +15,7 @@
 // was won before is not known, so there is no goal, plate or record until the server answers.
 //
 // The last part folds a finished workout into a prepared one (`foldOf`, `withFolds`), so the
-// next workout without signal starts from this one's marks. Storing that is `foldIntoCache`'s
+// next workout without signal starts from this one's marks. Storing that is `foldSaved`'s
 // job (workoutStore.ts); here it is plain data in, data out.
 import type { components } from "../../api/schema";
 import { addSession, type Marks, recordIds, type SetFact, withLive } from "../../lib/bests";

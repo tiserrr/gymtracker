@@ -43,7 +43,7 @@ import {
   type StepView,
   type WorkoutState,
 } from "./workoutMachine";
-import { foldIntoCache, preparedWorkout, saveChange } from "./workoutStore";
+import { foldSaved, preparedWorkout, saveChange } from "./workoutStore";
 
 type PreparedItem = components["schemas"]["PreparedItem"];
 type Stack = components["schemas"]["Stack"];
@@ -764,8 +764,8 @@ describe("kept prepared workouts", () => {
   test("folding twice counts once; a fix folds the fixed workout instead", async () => {
     await keepAnswer();
     let done = await workOut("s-1", ["80.000", "80.000", "80.000"], T0);
-    await foldIntoCache(null, done);
-    await foldIntoCache(null, done);
+    await foldSaved(null, null, done, false);
+    await foldSaved(null, null, done, false);
     expect((await cachedPrepared(PLAN, "w-a"))!.totals).toEqual({
       workouts: 41,
       sets: 703,
@@ -872,7 +872,7 @@ describe("kept prepared workouts", () => {
 
     // An answer that lists fewer than five workouts and not this one does not count it.
     await cachePrepared(PLAN, "w-a", answer, await ask());
-    await foldIntoCache(reopened, again);
+    await foldSaved(reopened, reopened, again, false);
     expect((await cachedPrepared(PLAN, "w-a"))!.totals!.workouts).toBe(41);
   });
 

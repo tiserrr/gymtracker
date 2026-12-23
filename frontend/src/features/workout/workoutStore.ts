@@ -154,8 +154,15 @@ async function retry(held: Unsaved): Promise<void> {
   await store(held, held.before, held.after);
 }
 
-/** As `foldIntoCache`, also after failed saves: what is folded so far is the workout `from`. */
-async function foldSaved(
+/**
+ * Count a finished workout once in every kept answer that does not count it yet, so the next workout
+ * without signal starts from its marks and Today says the same. Runs when it finishes and again
+ * when it is fixed; a `reopened` one is taken out until it finishes again. `from` is the workout as
+ * it was last stored, so as it was counted. Saved as a whole (`from` null: opened, moved here from
+ * an older version, or no save of it worked yet) it is counted only if the server has not got it:
+ * one it has is in the kept answers, or beside them since it was finished.
+ */
+export async function foldSaved(
   from: WorkoutState | null,
   before: WorkoutState | null,
   after: WorkoutState,
@@ -165,9 +172,11 @@ async function foldSaved(
     if (reopened) await unfold(after.sessionId);
     return;
   }
-  // Only a save of the whole failed before: the server having it says that it was folded.
-  const folded = from ?? ((await sessionSent(after.sessionId)) ? before : null);
-  await foldIntoCache(folded, after);
+  const sent = await sessionSent(after.sessionId);
+  // `from` null after failed saves: if the server has it, the kept answers have it as `before`.
+  const counted = from ?? (sent ? before : null);
+  if (counted?.status === "finished") await foldFinished(after, "fixed");
+  else if (counted || !sent) await foldFinished(after, "finished");
 }
 
 /** Save a whole workout, or not at all: the caller deals with a failure, so it is not tried again. */
@@ -199,26 +208,6 @@ export async function startWorkout(
 
 const isNetworkError = (error: unknown) =>
   error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
-
-/**
- * Count a finished workout once in every kept answer that does not count it yet, so the next workout
- * without signal starts from its marks and Today says the same. Runs when it finishes and again
- * when it is fixed; a reopened workout is taken out until it finishes again. Saved as a whole
- * (`before` null: opened, or moved here from an older version) it is counted only if the server
- * has not got it: one it has is in the kept answers, or beside them since it was finished.
- */
-export async function foldIntoCache(
-  before: WorkoutState | null,
-  after: WorkoutState,
-): Promise<void> {
-  if (after.status !== "finished") {
-    if (before?.status === "finished") await unfold(after.sessionId);
-  } else if (before?.status === "finished") {
-    await foldFinished(after, "fixed");
-  } else if (before || !(await sessionSent(after.sessionId))) {
-    await foldFinished(after, "finished");
-  }
-}
 
 /**
  * The prepared workout: from the server (and kept for later), else the copy kept offline. Both
@@ -299,7 +288,6 @@ async function workoutsHere(): Promise<Here[]> {
         unsent: true,
         reopened: reopened || before?.status === "finished" || copy?.known.reopened === true,
         server: copy?.known.server ?? null,
-        deleting: false,
       };
       return { state: { ...after, sessionId: id }, known, is: stateOf(known) };
     }),

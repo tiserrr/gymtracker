@@ -245,7 +245,8 @@ export async function saveUpgraded(sessionId: string): Promise<void> {
   const tx = (await db()).transaction(["sessions", "sets"], "readwrite");
   const record = await tx.objectStore("sessions").get(sessionId);
   if (!record) return;
-  const state = joined(record, await tx.objectStore("sets").index("sessionId").getAll(sessionId));
+  const sets = await tx.objectStore("sets").index("sessionId").getAll(sessionId);
+  const { state } = joined(record, sets);
   if (state.sessionUpdatedAt === record.state.sessionUpdatedAt) return;
   await tx.objectStore("sessions").put({
     id: sessionId,
@@ -309,22 +310,33 @@ const knownOf = (record: SessionRecord, sets: SetRecord[]): Known => ({
   unsent: isUnsent(record, sets),
   reopened: Boolean(record.reopened),
   server: serverCopy(record)?.status ?? null,
-  deleting: false, // that is not in the stores (marks.ts)
 });
+
+/** A workout on this phone, what is known about it, and the state it is in by that. */
+export interface Here {
+  state: WorkoutState;
+  known: Known;
+  is: State;
+}
 
 /**
  * A kept workout with its sets, read as this version reads them (offline/upgrade.ts), and finished
  * if that is its state although it was going on when it was last saved here.
  */
-function joined(record: SessionRecord, sets: SetRecord[]): WorkoutState {
-  const state = {
+function joined(record: SessionRecord, sets: SetRecord[]): Here {
+  const kept = {
     ...readWorkout(record.state),
     sets: Object.fromEntries(sets.map((r) => [r.id, readSet(r.set)])),
   };
-  const finished = stateOf(knownOf(record, sets)) === "finished";
-  return settleLoaded(
-    finished ? endedElsewhere(state, serverCopy(record)?.endedAt ?? null) : state,
+  const known = knownOf(record, sets);
+  const finished = stateOf(known) === "finished";
+  const state = settleLoaded(
+    finished ? endedElsewhere(kept, serverCopy(record)?.endedAt ?? null) : kept,
   );
+  // Read as finished although kept active (an older version's "all done"): not sent yet.
+  const upgraded = state.sessionUpdatedAt !== record.state.sessionUpdatedAt;
+  if (upgraded) Object.assign(known, { here: state.status, unsent: true });
+  return { state, known, is: stateOf(known) };
 }
 
 /** The workout as this device last saved it, sets included; null if it has none. */
@@ -334,14 +346,7 @@ export async function loadSession(sessionId: string): Promise<WorkoutState | nul
   const kept = await database.get("sessions", id);
   const [record] = await theirs(kept ? [kept] : []);
   if (!record) return null;
-  return joined(record, await database.getAllFromIndex("sets", "sessionId", id));
-}
-
-/** A workout on this phone, what is known about it, and the state it is in by that. */
-export interface Here {
-  state: WorkoutState;
-  known: Known;
-  is: State;
+  return joined(record, await database.getAllFromIndex("sets", "sessionId", id)).state;
 }
 
 /** Every workout on this device. */
@@ -349,23 +354,16 @@ export async function listWorkouts(): Promise<Here[]> {
   const database = await db();
   const sessions = await theirs(await database.getAll("sessions"));
   return Promise.all(
-    sessions.map(async (record) => {
-      const sets = await database.getAllFromIndex("sets", "sessionId", record.id);
-      const state = joined(record, sets);
-      const known = knownOf(record, sets);
-      // Read as finished although kept active (an older version's "all done"): not sent yet.
-      const upgraded = state.sessionUpdatedAt !== record.state.sessionUpdatedAt;
-      if (upgraded) Object.assign(known, { here: state.status, unsent: true });
-      return { state, known, is: stateOf(known) };
-    }),
+    sessions.map(async (record) =>
+      joined(record, await database.getAllFromIndex("sets", "sessionId", record.id)),
+    ),
   );
 }
 
 /** The state of every workout this phone knows of, also of those the user deleted here. */
 export async function statesHere(): Promise<ReadonlyMap<string, State>> {
   const states = new Map((await listWorkouts()).map(({ state, is }) => [state.sessionId, is]));
-  const deleted = { here: null, unsent: false, reopened: false, server: null, deleting: true };
-  for (const id of await deletedByUser()) states.set(id, stateOf(deleted));
+  for (const id of await deletedByUser()) states.set(id, "deleted"); // in the marks, not the stores
   return states;
 }
 
@@ -596,9 +594,9 @@ async function note(
   const sets = await tx.objectStore("sets").index("sessionId").getAll(id);
   if (noted) await tx.objectStore("sessions").put(noted);
   await tx.done;
-  if (!noted || joined(record, sets).status === "finished") return null;
+  if (!noted || joined(record, sets).is === "finished") return null;
   const now = joined(noted, sets);
-  return now.status === "finished" ? now : null;
+  return now.is === "finished" ? now.state : null;
 }
 
 /** The server's copy as its answers describe it. One given up ("abandoned") is over as well. */

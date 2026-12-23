@@ -292,7 +292,7 @@ describe("signed out in another tab, with a workout still open in this one", () 
       await two.startDemo();
       await two.preparedWorkout(plan, workout);
       await two.getQueryClient().fetchQuery(two.todayQuery);
-      await one.foldIntoCache(state, finished).catch(() => undefined); // its save just worked
+      await one.foldSaved(state, state, finished, false).catch(() => undefined); // its save just worked
 
       expect(await two.foldedIds()).toEqual([]);
       expect(await two.getMeta("today")).toMatchObject({ finished: {} });
