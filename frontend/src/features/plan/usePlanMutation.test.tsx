@@ -1,11 +1,12 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 import { ME_KEY, setQueryClient } from "../../api/client";
-import { planQuery, type PlanOut } from "../../api/queries";
-import { fakeMe, json, stubFetch } from "../../test/render";
-import { exerciseItem, repsSet } from "../../test/workoutFixtures";
+import { boardQuery, planQuery, type PlanOut, prepareQuery, todayQuery } from "../../api/queries";
+import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
+import { boardAnswer, todayAnswer } from "../../test/todayFixtures";
+import { benchWorkout, exerciseItem, repsSet } from "../../test/workoutFixtures";
 import { addSet, addSubstitution, editTarget } from "./ops";
 import { usePlanMutation } from "./usePlanMutation";
 
@@ -257,4 +258,112 @@ test("on a 409 re-apply, a max changed by another device survives this device's 
     await hook.result.current.change((doc) => editTarget(doc, "p1", { kind: "reps", fields: { min: 6 } }));
   });
   expect(bodies[1]!.ops[0]!.fields!.target).toEqual({ kind: "reps", min: 6, max: 15 });
+});
+
+// ---- What a changed plan makes out of date: prepared workouts, the board, Today -------------
+
+/** A plan with a workout's figures on screen; `prepares` counts how often they were asked for. */
+function withFigures(answers: Record<string, () => Response | Promise<Response>>) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  setQueryClient(client);
+  client.setQueryData(ME_KEY, fakeMe);
+  client.setQueryData(planQuery(PLAN_ID).queryKey, plan("rev-1", ["p1"]));
+  const log: string[] = [];
+  const logged = Object.fromEntries(
+    Object.entries({
+      "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+      [`GET /api/v1/plans/${PLAN_ID}/revisions`]: () => json([]),
+      ...answers,
+    }).map(([key, answer]) => [
+      key,
+      () => {
+        log.push(key.split(" ")[0] + " " + key.split("/").at(-1)!);
+        return answer();
+      },
+    ]),
+  );
+  stubFetch(logged);
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const hook = renderHook(
+    () => {
+      useQuery(prepareQuery(PLAN_ID, "w-1"));
+      return usePlanMutation(PLAN_ID);
+    },
+    { wrapper },
+  );
+  const prepares = () => log.filter((line) => line === "POST prepare").length;
+  const stale = (key: readonly unknown[]) => client.getQueryState(key)?.isInvalidated;
+  return { client, hook, log, prepares, stale };
+}
+
+const board = boardQuery(null).queryKey;
+
+test("a burst of changes asks for the figures once more, after the last save", async () => {
+  let revision = 1;
+  const { client, hook, log, prepares, stale } = withFigures({
+    [`PATCH /api/v1/plans/${PLAN_ID}`]: () => json(plan(`rev-${++revision}`, ["p1", "p2"])),
+  });
+  client.setQueryData(board, boardAnswer());
+  client.setQueryData(todayQuery.queryKey, todayAnswer());
+  await waitFor(() => expect(prepares()).toBe(1));
+  await act(async () => {
+    const { change } = hook.result.current;
+    await Promise.all([1, 2, 3].map(() => change((doc) => [addSet(doc, "i-1")])));
+  });
+  await waitFor(() => expect(prepares()).toBe(2));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(prepares()).toBe(2);
+  expect(log.lastIndexOf(`PATCH ${PLAN_ID}`)).toBeLessThan(log.lastIndexOf("POST prepare"));
+  expect(stale(board)).toBe(true);
+  expect(stale(todayQuery.queryKey)).toBe(true);
+});
+
+test("an undo makes the figures out of date too", async () => {
+  const { client, hook, prepares, stale } = withFigures({
+    [`POST /api/v1/plans/${PLAN_ID}/revisions/rev-1/undo`]: () => json(plan("rev-2", ["p1"])),
+  });
+  client.setQueryData(board, boardAnswer());
+  await waitFor(() => expect(prepares()).toBe(1));
+  await act(async () => void (await hook.result.current.undo("rev-1", "only_this")));
+  await waitFor(() => expect(prepares()).toBe(2));
+  expect(stale(board)).toBe(true);
+});
+
+test("a change that was not saved leaves the figures; one saved before it does not", async () => {
+  let patches = 0;
+  const failed = () => json({ error: { code: "internal", detail: null } }, 500);
+  const { hook, prepares } = withFigures({
+    [`PATCH /api/v1/plans/${PLAN_ID}`]: () =>
+      [failed, () => json(plan("rev-2", ["p1", "p2"])), failed][patches++]!(),
+  });
+  await waitFor(() => expect(prepares()).toBe(1));
+  const add = () => hook.result.current.change((doc) => [addSet(doc, "i-1")]);
+  await act(async () => void (await add()));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(prepares()).toBe(1);
+  await act(async () => void (await Promise.all([add(), add()])));
+  await waitFor(() => expect(prepares()).toBe(2));
+});
+
+test("figures asked for before a change and answered after it do not count as new", async () => {
+  const late = onItsWay(benchWorkout());
+  let asked = 0;
+  const { client, hook, prepares, stale } = withFigures({
+    [`PATCH /api/v1/plans/${PLAN_ID}`]: () => json(plan("rev-2", ["p1", "p2"])),
+    "POST /api/v1/workouts/prepare": () =>
+      ++asked === 2 ? late.answer() : json(benchWorkout()),
+  });
+  await waitFor(() => expect(prepares()).toBe(1));
+  // Another workout's figures, asked for ahead by Today: nothing on this screen shows them.
+  const other = prepareQuery(PLAN_ID, "w-2");
+  const ahead = client.fetchQuery(other).catch(() => undefined);
+  await late.asked;
+  await act(async () => void (await hook.result.current.change((doc) => [addSet(doc, "i-1")])));
+  await act(async () => {
+    late.arrive();
+    await ahead;
+  });
+  expect(client.getQueryData(other.queryKey) === undefined || stale(other.queryKey)).toBe(true);
 });

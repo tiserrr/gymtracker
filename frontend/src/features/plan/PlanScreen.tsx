@@ -1,18 +1,18 @@
 // The week of a plan: the workspace on a wide screen (1100 px and up), the editor below. Both
 // edit the same cached plan through one usePlanMutation, so changes queue in one place.
-// /plan/$planId shows the plan named; /plan the followed one, else the list.
+// /plan/$planId shows the plan named; /plan the followed one, else it goes on to /plans.
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
-import { useState } from "react";
+import { Link, Navigate, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
+import { ApiErrorClass, NETWORK_ERROR } from "../../api/client";
 import { planQuery, plansQuery } from "../../api/queries";
+import { buttonClass } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { Loading } from "../placeholders/Page";
 import { PlanProvider, useExercises, useUnits } from "./planContext";
 import { PlanEditor } from "./PlanEditor";
-import { PlanList } from "./PlanList";
 import { PlanWorkspace } from "./PlanWorkspace";
 import { Unreachable } from "./Unreachable";
 import { usePlanMutation } from "./usePlanMutation";
@@ -32,8 +32,6 @@ function WeekLoading() {
 
 export function PlanHome() {
   const plans = useQuery(plansQuery);
-  // Following or creating from the list shown here must not swap the list away under the person.
-  const [stay, setStay] = useState(false);
   if (!plans.data) {
     return plans.isError || plans.fetchStatus === "paused" ? (
       <Unreachable error={plans.error} onRetry={() => void plans.refetch()} />
@@ -42,8 +40,10 @@ export function PlanHome() {
     );
   }
   const followed = plans.data.find((plan) => plan.is_active);
-  if (followed && !stay) return <Week key={followed.id} planId={followed.id} />;
-  return <PlanList onActing={() => setStay(true)} />;
+  if (followed) return <Week key={followed.id} planId={followed.id} />;
+  // A list kept from before may be out of date: wait for the answer before moving on.
+  if (plans.isFetching) return <WeekLoading />;
+  return <Navigate to="/plans" replace />;
 }
 
 export function PlanScreen() {
@@ -61,13 +61,22 @@ function Week({ planId }: { planId: string }) {
   // The server still answers for a deleted plan (its history is kept), so for one that is not
   // followed the list says whether it is gone.
   const list = useQuery({ ...plansQuery, enabled: plan.data?.is_active === false });
+  const unfollowed = plan.data?.is_active === false;
+  // Until the list answers, a deleted plan's week must not be shown (without signal it may be).
+  const checking = unfollowed && !list.isFetchedAfterMount && list.fetchStatus !== "paused";
   const deleted =
-    plan.data?.is_active === false &&
+    unfollowed &&
     list.isFetchedAfterMount &&
     !list.isFetching &&
     list.isSuccess &&
     !list.data.some((other) => other.id === planId);
 
+  const offline =
+    plan.fetchStatus === "paused" ||
+    (plan.error instanceof ApiErrorClass && plan.error.code === NETWORK_ERROR);
+  if (!plan.data && offline) {
+    return <Unreachable error={plan.error} onRetry={() => void plan.refetch()} />;
+  }
   if (deleted || (plan.isError && !plan.data)) {
     return (
       <div className="route-message">
@@ -76,7 +85,7 @@ function Week({ planId }: { planId: string }) {
           body={t("plan.load_failed")}
           onRetry={deleted ? undefined : () => void plan.refetch()}
           action={
-            <Link to="/plans" className="button button--secondary button--regular">
+            <Link to="/plans" className={buttonClass()}>
               {t("plan.all_plans")}
             </Link>
           }
@@ -84,7 +93,7 @@ function Week({ planId }: { planId: string }) {
       </div>
     );
   }
-  if (!plan.data) return <WeekLoading />;
+  if (!plan.data || checking) return <WeekLoading />;
   return (
     <PlanProvider value={{ plan: plan.data, change, undo, units, nameOf, exerciseOf }}>
       {wide ? (

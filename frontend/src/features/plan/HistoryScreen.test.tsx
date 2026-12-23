@@ -110,3 +110,14 @@ test("the history of a plan that is not yours offers All plans", async () => {
   });
   expect(await screen.findByRole("link", { name: "All plans" })).toHaveAttribute("href", "/plans");
 });
+
+test("while one change is being undone, the others cannot be", async () => {
+  const user = userEvent.setup();
+  open([revision(1, []), revision(2, ["p1"]), revision(3, ["w-b"])], {
+    "GET /api/v1/plans/plan-1/revisions/rev-3/conflicts": () => new Promise<Response>(() => {}) as never,
+  });
+  const first = await screen.findByRole("button", { name: /Undo: You changed Day B/ });
+  await user.click(first);
+  expect(first).toHaveAttribute("aria-busy", "true");
+  expect(screen.getByRole("button", { name: /Undo: You changed Barbell Squat/ })).toBeDisabled();
+});

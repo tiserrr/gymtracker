@@ -378,9 +378,24 @@ export async function createPlan(document: PlanDocumentIn): Promise<PlanOut> {
 
 export async function activatePlan(planId: string): Promise<PlanOut> {
   const plan = await api<PlanOut>(`/api/v1/plans/${planId}/activate`, { method: "POST" });
-  await getQueryClient().invalidateQueries({ queryKey: plansQuery.queryKey, exact: true });
-  await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+  await planChanged(planId);
   return plan;
+}
+
+/**
+ * A plan was changed, or is the followed one now: what was worked out from it is asked for again
+ * where it is on the screen, and when it is next shown elsewhere. An answer still on its way to a
+ * screen that has gone is from before the change, so it is dropped: arriving late, it would count
+ * as new.
+ */
+export async function planChanged(planId: string): Promise<void> {
+  const client = getQueryClient();
+  const workedOut = [["prepare", planId], BOARD_KEY, todayQuery.queryKey];
+  for (const queryKey of workedOut) void client.cancelQueries({ queryKey, type: "inactive" });
+  await Promise.all([
+    ...workedOut.map((queryKey) => client.invalidateQueries({ queryKey })),
+    client.invalidateQueries({ queryKey: plansQuery.queryKey, exact: true }),
+  ]);
 }
 
 /** Delete a plan. The server keeps the workouts logged with it, so progress is unchanged. */
@@ -401,7 +416,10 @@ export function revisionConflicts(planId: string, revisionId: string): Promise<s
   return api<string[]>(`/api/v1/plans/${planId}/revisions/${revisionId}/conflicts`);
 }
 
-/** Undo one revision (recorded as a new one). Refreshes the plan and its history. */
+/**
+ * Undo one revision (recorded as a new one). Refreshes the plan and its history; the caller says
+ * `planChanged` once nothing more is waiting to be sent.
+ */
 export async function undoRevision(
   planId: string,
   revisionId: string,
@@ -414,7 +432,6 @@ export async function undoRevision(
   const client = getQueryClient();
   client.setQueryData(planQuery(planId).queryKey, plan);
   await client.invalidateQueries({ queryKey: revisionsQuery(planId).queryKey });
-  await client.invalidateQueries({ queryKey: todayQuery.queryKey });
   return plan;
 }
 

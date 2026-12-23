@@ -159,6 +159,7 @@ export function HistoryScreen() {
                 <Button
                   size="small"
                   busy={busy === revision.id}
+                  disabled={busy !== null && busy !== revision.id}
                   aria-label={t("history.undo_named", { what, when })}
                   onClick={() => void startUndo(revision.id)}
                 >

@@ -7,10 +7,12 @@ import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState 
 
 import { Icon } from "./Icon";
 
-interface MenuItem {
+export interface MenuItem {
   label: string;
   onSelect: () => void;
   checked?: boolean;
+  /** Shown and reachable, but choosing it does nothing. */
+  disabled?: boolean;
 }
 
 interface MenuProps {
@@ -108,8 +110,10 @@ export function Menu({ label, items, trigger, above = false }: MenuProps) {
               role={item.checked === undefined ? "menuitem" : "menuitemradio"}
               aria-checked={item.checked}
               className="menu__item"
+              aria-disabled={item.disabled || undefined}
               onKeyDown={onListKey}
               onClick={() => {
+                if (item.disabled) return;
                 item.onSelect();
                 close();
               }}

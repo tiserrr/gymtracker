@@ -241,7 +241,13 @@ function scheduleIntent(schedule: "weekdays" | "rotation") {
   };
 }
 
-export function PlanSettings({ headingId }: { headingId?: string }) {
+export function PlanSettings({
+  headingId,
+  headingRef,
+}: {
+  headingId?: string;
+  headingRef?: React.Ref<HTMLHeadingElement>;
+}) {
   const { t } = useTranslation();
   const { plan, change } = usePlan();
   const doc = plan.document;
@@ -251,7 +257,7 @@ export function PlanSettings({ headingId }: { headingId?: string }) {
 
   return (
     <div className="plan-settings">
-      <h2 id={headingId} className="inspector__title">
+      <h2 id={headingId} ref={headingRef} tabIndex={-1} className="inspector__title">
         {t("plan.settings")}
       </h2>
       <div className="grouped">

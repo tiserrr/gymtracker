@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { fakeMe, json, renderScreen, stubFetch } from "../../test/render";
+import { fakeMe, json, onItsWay, renderScreen, stubFetch } from "../../test/render";
 import { exerciseItem, exerciseSummary, repsSet } from "../../test/workoutFixtures";
 import type { PlanDocument } from "./ops";
 import { PlanList } from "./PlanList";
@@ -234,4 +234,45 @@ test("while the plans load, the title stands alone", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: "Plans" })).toBeVisible();
   expect(screen.getByRole("status")).toBeInTheDocument();
   expect(screen.queryByText("No plan yet")).not.toBeInTheDocument();
+});
+
+test("two presses on the plus make one plan", async () => {
+  const user = userEvent.setup();
+  const made = plan(3, "My plan", {}, { workouts: [] });
+  const slow = onItsWay(made);
+  const { router, fetchMock } = show(() => [followed()], { "POST /api/v1/plans": slow.answer });
+  const plus = await screen.findByRole("button", { name: "New plan" });
+  await user.click(plus);
+  await user.click(plus);
+  await slow.asked;
+  // Time for a second request, had there been one.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+  await act(async () => slow.arrive());
+  await waitFor(() => expect(router.state.location.pathname).toBe("/plan/plan-3"));
+});
+
+test("while a plan is being followed its row says so, and no other can be", async () => {
+  const user = userEvent.setup();
+  const third = () => plan(3, "Hotel gym");
+  show(() => [followed(), other(), third()], {
+    "POST /api/v1/plans/plan-2/activate": () => new Promise<Response>(() => {}),
+  });
+  await user.click(await screen.findByRole("button", { name: "More for Two-day full body" }));
+  await user.click(screen.getByRole("menuitem", { name: "Follow this plan" }));
+
+  const note = await screen.findByText("Following…");
+  expect(note.closest("li")).toHaveTextContent("Two-day full body");
+  expect(note.closest("li")).toHaveAttribute("aria-busy", "true");
+  await user.click(screen.getByRole("button", { name: "More for Hotel gym" }));
+  expect(screen.getByRole("menuitem", { name: "Follow this plan" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});
+
+test("a day's name is a heading that sits in valid markup", async () => {
+  const { container } = show(() => [followed()]);
+  await screen.findByRole("heading", { level: 3, name: "Day A" });
+  expect(container.querySelector("span h3")).toBeNull();
 });

@@ -156,7 +156,8 @@ export function describeId(
 /**
  * What one revision changed, for "You changed {{what}}": the exercise and its workout when it
  * touched one item ("Barbell Squat in Day A"), the workout when several things in one workout,
- * else "the plan" (the plan's own fields, several workouts, or nothing still in the plan).
+ * "the plan's settings" when it touched only the plan's own fields, else "the plan" (several
+ * workouts, or nothing still in the plan).
  */
 export function revisionSubject(
   t: TFunction,
@@ -165,7 +166,9 @@ export function revisionSubject(
   nameOf: NameOf,
 ): string {
   const thePlan = t("history.the_plan");
-  if (touchedIds.length === 0 || touchedIds.includes("plan")) return thePlan;
+  if (touchedIds.length === 0) return thePlan;
+  if (touchedIds.every((id) => id === "plan")) return t("history.the_settings");
+  if (touchedIds.includes("plan")) return thePlan;
   const found = touchedIds.map((id) => locate(doc, id)).filter((w): w is Located => w !== null);
   if (found.length === 0) return thePlan;
   const workouts = new Set(found.map((w) => w.workout.id));

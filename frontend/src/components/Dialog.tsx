@@ -1,6 +1,6 @@
 // A modal layer over the screen (spec §2.4, §8): under 900 px a sheet from the bottom, from 900 px
 // a centred 480 px dialog. Focus, Tab, Escape and the focus going back are in `useModal`.
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, type RefObject, useRef } from "react";
 
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { useModal } from "./useModal";
@@ -21,6 +21,8 @@ interface DialogProps {
   /** How it sits; by default a sheet on the phone and a dialog on the desktop. */
   kind?: ModalKind;
   className?: string;
+  /** Where the focus starts, when not on the first control. */
+  initial?: RefObject<HTMLElement | null>;
 }
 
 export function Dialog({
@@ -31,10 +33,11 @@ export function Dialog({
   full = false,
   kind,
   className,
+  initial,
 }: DialogProps) {
   const layer = useRef<HTMLDivElement>(null);
   const wide = useMediaQuery(WIDE);
-  useModal(layer, onClose);
+  useModal(layer, onClose, initial);
 
   return (
     <div

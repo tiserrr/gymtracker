@@ -42,9 +42,13 @@ test("several things in one workout name the workout", () => {
 
 test("more than one workout, the plan itself, or nothing found: the plan", () => {
   expect(revisionSubject(t, plan, ["p1", "w-b"], nameOf)).toBe("the plan");
-  expect(revisionSubject(t, plan, ["plan"], nameOf)).toBe("the plan");
   expect(revisionSubject(t, plan, ["gone"], nameOf)).toBe("the plan");
   expect(revisionSubject(t, plan, [], nameOf)).toBe("the plan");
+});
+
+test("only the plan's own fields: the plan's settings", () => {
+  expect(revisionSubject(t, plan, ["plan"], nameOf)).toBe("the plan's settings");
+  expect(revisionSubject(t, plan, ["plan", "w-a"], nameOf)).toBe("the plan");
 });
 
 test("history says when: how long ago today, then the day", () => {

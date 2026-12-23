@@ -14,6 +14,8 @@
 //   the changes before it, and its answer becomes the confirmed plan the next change builds on.
 // - One queue per plan (and query client), shared by every screen that edits it, so leaving the
 //   editor for History while a change is still being sent keeps the order.
+// - What was worked out from the plan (prepared workouts, the board, Today) is asked for again
+//   once, when the queue is empty: a burst of quick changes ends in one round of requests.
 import { hashKey, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { TFunction } from "i18next";
@@ -21,7 +23,7 @@ import { useTranslation } from "react-i18next";
 
 import { api, ApiErrorClass, NETWORK_ERROR } from "../../api/client";
 import { planQueue } from "../../api/planQueues";
-import { planQuery, type PlanOut, revisionsQuery, undoRevision } from "../../api/queries";
+import { planChanged, planQuery, type PlanOut, revisionsQuery, undoRevision } from "../../api/queries";
 import { applyOps, type PlanDocument, type PlanOp } from "./ops";
 
 /** Ops for the plan as it is now. Called again on a fresh plan after a 409. */
@@ -39,6 +41,8 @@ interface Queue {
   tail: Promise<unknown>;
   waiting: Waiting[];
   confirmed: PlanOut | null;
+  /** Something was saved since the figures worked out from the plan were last asked for. */
+  saved: boolean;
 }
 
 function queueFor(client: QueryClient, planId: string): Queue {
@@ -46,7 +50,27 @@ function queueFor(client: QueryClient, planId: string): Queue {
     tail: Promise.resolve(),
     waiting: [],
     confirmed: null,
+    saved: false,
   }));
+}
+
+/** Put `work` at the end of the queue. The last one to finish says that the plan changed. */
+function enqueue<T>(queue: Queue, planId: string, work: () => Promise<T>): Promise<T> {
+  const result = queue.tail.then(work);
+  const tail = result
+    .catch(() => undefined)
+    .then(() => {
+      if (queue.tail !== tail || !queue.saved) return;
+      queue.saved = false;
+      void planChanged(planId);
+    });
+  queue.tail = tail;
+  return result;
+}
+
+/** Resolves once every change made to the plan so far was sent (or given up). */
+export async function planSettled(client: QueryClient, planId: string): Promise<void> {
+  await queueFor(client, planId).tail;
 }
 
 export function usePlanMutation(planId: string) {
@@ -101,6 +125,7 @@ export function usePlanMutation(planId: string) {
         });
       const done = (result: PlanOut) => {
         queue.confirmed = result;
+        queue.saved = true;
         queue.waiting.splice(queue.waiting.indexOf(change), 1);
         showWithWaiting(result);
         void client.invalidateQueries({ queryKey: revisionsQuery(planId).queryKey });
@@ -163,9 +188,7 @@ export function usePlanMutation(planId: string) {
       const entry: Waiting = { ops };
       queue.waiting.push(entry);
       client.setQueryData(key, { ...current, document });
-      const result = queue.tail.then(() => send(intent, entry));
-      queue.tail = result;
-      return result;
+      return enqueue(queue, planId, () => send(intent, entry));
     },
     [client, key, planId, send],
   );
@@ -174,14 +197,13 @@ export function usePlanMutation(planId: string) {
   const undo = useCallback(
     (revisionId: string, mode: "only_this" | "restore_before"): Promise<PlanOut> => {
       const queue = queueFor(client, planId);
-      const result = queue.tail.then(async () => {
+      return enqueue(queue, planId, async () => {
         const plan = await undoRevision(planId, revisionId, mode);
         queue.confirmed = plan;
+        queue.saved = true;
         showWithWaiting(plan);
         return plan;
       });
-      queue.tail = result.catch(() => undefined);
-      return result;
     },
     [client, planId, showWithWaiting],
   );
