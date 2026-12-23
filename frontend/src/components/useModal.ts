@@ -1,6 +1,6 @@
 // What every modal layer does (dialogs, sheets, the sign-out question): focus moves into it when
 // it opens, Tab stays inside it, Escape closes it, and focus goes back to where it was on close.
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -20,7 +20,9 @@ export function useModal(
     close.current = onClose;
   }, [onClose]);
 
-  useEffect(() => {
+  // A layout effect: focus is inside before the modal is seen. A plain effect can run later, so a
+  // key pressed at once would still go to the screen behind.
+  useLayoutEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     (initial?.current ?? layer.current?.querySelector<HTMLElement>(FOCUSABLE))?.focus();
     const onKey = (event: KeyboardEvent) => {
