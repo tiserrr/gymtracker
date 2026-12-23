@@ -734,3 +734,22 @@ async def test_a_deleted_exercise_keeps_its_new_fields(
     assert Decimal(body["goal"]["next"]) == 50  # no row: the plates of "other", every 10
     assert body["results"] == ["first"]
     assert [(r["reps"], r["day"]) for r in body["rep_bests"]] == [(10, "2026-12-07")]
+
+
+async def test_goal_and_pace_are_in_pounds_for_a_pound_user(
+    signed_in_client: SignedInClient, thursday: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    settings = (await http.get("/api/v1/me/settings")).json()
+    await http.put("/api/v1/me/settings", json={**settings, "units": "lb"})
+    # 135, 140, 145 and 150 lb, a week apart, as the phone sends them in kg.
+    await weekly_squats(http, "61.235", "63.503", "65.771", "68.039")
+
+    body = await progress(http, SQUAT)
+
+    board = (await http.get("/api/v1/progress/board")).json()
+    assert [body["goal"]] == board["nearly"]  # no workout chosen: the squat is nearly yours
+    assert Decimal(body["goal"]["next"]) == 160  # pound plates go by 20
+    assert Decimal(body["goal"]["to_go"]) == 10
+    # 10 lb at 5 lb a week. In kg it would be 1.96 kg to the 70 at 2.27 kg a week: one week.
+    assert body["pace_weeks"] == 2

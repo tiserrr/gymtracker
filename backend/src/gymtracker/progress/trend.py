@@ -356,7 +356,7 @@ def rep_bests(log: TrainingLog, slug: str, p: Period) -> list[RepBest]:
 def pace(points: Sequence[tuple[date, Decimal]], goal: Decimal) -> Pace | None:
     """Weeks to `goal` at the slope of the last eight (day, heaviest) points, oldest first: a
     least-squares line, at least four points on two days. None when level, falling or over a
-    year. The gap is from the best of all the points."""
+    year. The gap is from the best of those same points (ruling G12)."""
     recent = points[-PACE_SESSIONS:]
     if len(recent) < PACE_AT_LEAST or len({day for day, _ in recent}) < 2:
         return None
@@ -367,7 +367,7 @@ def pace(points: Sequence[tuple[date, Decimal]], goal: Decimal) -> Pace | None:
     slope = sum(
         (day - mean_day) * (kg - mean_kg) for day, kg in zip(days, weights, strict=True)
     ) / sum((day - mean_day) ** 2 for day in days)
-    gap = Fraction(goal) - Fraction(max(kg for _, kg in points))
+    gap = Fraction(goal) - max(weights)
     if slope <= 0 or gap <= 0:
         return None
     weeks = ceil(gap / (slope * 7))

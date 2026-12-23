@@ -454,6 +454,14 @@ def test_rep_bests_leave_out_rows_that_a_higher_count_has_too() -> None:
     assert rows(log) == [(6, 80, 0), (8, 75, 1), (12, 60, 1)]
 
 
+def test_rep_bests_have_these_nine_counts() -> None:
+    # A set of exactly n reps for each count, lighter the more reps: every row is its own.
+    lifted = [(1, 100), (3, 95), (5, 90), (6, 85), (8, 80), (10, 75), (12, 70), (15, 65), (20, 60)]
+    log = daily([done(kg=str(kg), reps=reps) for reps, kg in lifted])
+
+    assert rows(log) == [(reps, kg, 0) for reps, kg in lifted]
+
+
 def test_rep_bests_of_the_period_with_the_first_day_in_it() -> None:
     log = daily([done(kg="100", reps=3)], [done(kg="80", reps=25)], [done(kg="80", reps=25)])
 
@@ -515,12 +523,15 @@ def test_pace_stops_at_a_year() -> None:
     assert pace(points, Decimal(57)) is None  # 53
 
 
-def test_pace_reads_the_last_eight_but_the_best_of_all() -> None:
-    # The last eight rise by 1 a week, to 17; before them there was a 20.
-    points = weekly("20", "10", "11", "12", "13", "14", "15", "16", "17")
+def test_pace_starts_at_the_best_of_the_last_eight() -> None:
+    # A 100 long ago, then a break, then eight sessions from 60 up by 2.5 a week to 77.5.
+    after_the_break = [
+        (MON + timedelta(weeks=20 + n), Decimal(60) + n * Decimal("2.5")) for n in range(8)
+    ]
+    points = [(MON, Decimal(100)), *after_the_break]
 
-    assert pace(points, Decimal(22)) == Pace(weeks=2)  # (22 - 20) / 1
-    assert pace(points, Decimal(20)) is None  # reached already
+    assert pace(points, Decimal(110)) == Pace(weeks=13)  # (110 - 77.5) / 2.5
+    assert pace(points, Decimal("77.5")) is None  # reached already
 
 
 # --- Nothing ------------------------------------------------------------------------------
