@@ -40,7 +40,7 @@ function addDays(day: string, days: number): string {
 }
 
 /** The Monday of the week a day is in. */
-function mondayOf(day: string): string {
+export function mondayOf(day: string): string {
   return addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 }
 

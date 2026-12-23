@@ -1440,6 +1440,8 @@ export interface components {
         /** PlanOut */
         PlanOut: {
             document: components["schemas"]["PlanDocument-Output"];
+            /** Followed Since */
+            followed_since: string | null;
             /**
              * Id
              * Format: uuid
@@ -1453,6 +1455,8 @@ export interface components {
              * Format: uuid
              */
             revision_id: string;
+            /** Workouts Done */
+            workouts_done: number;
         };
         /** PlanPrediction */
         PlanPrediction: {

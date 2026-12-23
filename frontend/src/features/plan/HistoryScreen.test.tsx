@@ -79,3 +79,34 @@ test("undo goes through the plan's change queue and reports nothing left to undo
   await user.click(await screen.findByRole("button", { name: /Undo: You changed Barbell Squat/ }));
   expect(await screen.findByText(/Nothing to undo/)).toBeInTheDocument();
 });
+
+test("names the plan, leads back to it, and the first change has no Undo", async () => {
+  open([revision(1, []), revision(2, ["p1"], { reason: "Two weeks at the top of the range", created_at: ago(26 * 60) })]);
+  expect(await screen.findByText("Invented plan")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Back to plan" })).toHaveAttribute("href", "/plan/plan-1");
+  expect((await screen.findByText(/^Two weeks at the top of the range\./)).textContent).toBe(
+    "Two weeks at the top of the range. Yesterday",
+  );
+  expect(screen.getAllByRole("button", { name: /^Undo/ })).toHaveLength(1);
+});
+
+test("a finished undo is announced where it can be seen", async () => {
+  const user = userEvent.setup();
+  open([revision(1, []), revision(2, ["p1"])], {
+    "GET /api/v1/plans/plan-1/revisions/rev-2/conflicts": () => json([]),
+    "POST /api/v1/plans/plan-1/revisions/rev-2/undo": () => json(plan),
+  });
+  await user.click(await screen.findByRole("button", { name: /Undo: You changed Barbell Squat/ }));
+  const note = await screen.findByText(/^Undone\./);
+  expect(note).toBeVisible();
+  expect(note.closest("[role=status]")).not.toBeNull();
+});
+
+test("the history of a plan that is not yours offers All plans", async () => {
+  const notFound = () => json({ error: { code: "plan_not_found" } }, 404);
+  open([], {
+    "GET /api/v1/plans/plan-1": notFound,
+    "GET /api/v1/plans/plan-1/revisions": notFound,
+  });
+  expect(await screen.findByRole("link", { name: "All plans" })).toHaveAttribute("href", "/plans");
+});

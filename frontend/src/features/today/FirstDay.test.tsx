@@ -236,7 +236,7 @@ test("with plans that are not active, the second button leads to them", async ()
   show(server({ board: history(), plans: [sample] }));
 
   const link = await screen.findByRole("link", { name: "See my plans" });
-  expect(link).toHaveAttribute("href", "/plan");
+  expect(link).toHaveAttribute("href", "/plans");
   expect(screen.queryByRole("link", { name: "Build my own" })).not.toBeInTheDocument();
   expect(await useSample()).toHaveClass("button--primary");
 });

@@ -3,7 +3,7 @@
 // items on the sheet. Tapping an item opens the item editor; "Add exercise" opens the library.
 // One thing at a time: each editor opens over the plan and "Done" comes back.
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { type KeyboardEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -55,7 +55,9 @@ export function PlanEditor({ error, onDismissError }: { error: string | null; on
   const { plan, change, undo, nameOf, units } = usePlan();
   const doc = plan.document;
   const workouts = doc.workouts ?? [];
-  const [tab, setTab] = useState<string | null>(workouts[0]?.id ?? null);
+  // The plan list opens the week at one day.
+  const { day } = useSearch({ strict: false }) as { day?: string };
+  const [tab, setTab] = useState<string | null>(day ?? workouts[0]?.id ?? null);
   const [layer, setLayer] = useState<Layer>(null);
   const { remove, copy, toast } = useRemoveWithUndo(change, undo);
   const ids = useId();

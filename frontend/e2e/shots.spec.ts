@@ -19,7 +19,14 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
+import {
+  type Browser,
+  type BrowserContext,
+  expect,
+  type Page,
+  type Route,
+  test,
+} from "@playwright/test";
 
 import {
   apiPost,
@@ -864,6 +871,151 @@ test("sounds", async ({ browser }) => {
     await shot(page, name);
     await page.context().close();
   }
+});
+
+// ---- Redesign plan 3: the plan list and the history ------------------------------------------
+
+/** One invented day of a plan with fixed weekdays. */
+function day(name: string, weekday: number, notes: string, slugs: string[]) {
+  const items = slugs.map((exercise) => ({ exercise, sets: 3, reps: [6, 8] as [number, number], rest: 90 }));
+  return { ...planOf(name, items).workouts[0]!, weekday, notes };
+}
+
+const weekPlan = (name: string, workouts: ReturnType<typeof day>[]) => ({
+  name,
+  schedule: "weekdays",
+  workouts,
+});
+
+const BENCH = "barbell_bench_press_-_medium_grip";
+const threeDays = weekPlan("Three-day strength", [
+  day("Day A", 0, "Squat, bench and rows", [
+    "barbell_squat",
+    BENCH,
+    "bent_over_barbell_row",
+    "seated_cable_rows",
+    "triceps_pushdown",
+    "one-arm_dumbbell_row",
+  ]),
+  day("Day B", 2, "Back of the legs and shoulders", [
+    "romanian_deadlift",
+    "dumbbell_shoulder_press",
+    "face_pull",
+    "side_lateral_raise",
+    "plank",
+    "rowing_stationary",
+  ]),
+  day("Day C", 4, "Leg press and pulldown", ["leg_press", "wide-grip_lat_pulldown", "plank"]),
+]);
+
+const otherPlans = [
+  weekPlan("Two-day full body", [
+    day("Day A", 0, "", ["barbell_squat", BENCH, "one-arm_dumbbell_row", "plank"]),
+    day("Day B", 3, "", ["romanian_deadlift"]),
+  ]),
+  weekPlan("Hotel gym", [
+    day("Day A", 0, "", ["dumbbell_shoulder_press", "one-arm_dumbbell_row"]),
+    day("Day B", 3, "", ["side_lateral_raise"]),
+  ]),
+];
+
+/** As the pictures: followed for twelve weeks, 32 workouts done. Changed in the browser only. */
+async function followedForWeeks(page: Page) {
+  await page.context().route("**/api/v1/plans", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const plans = (await response.json()) as { is_active: boolean }[];
+    const since = new Date(Date.now() - 77 * 86_400_000).toISOString();
+    await route.fulfill({
+      response,
+      json: plans.map((p) => (p.is_active ? { ...p, followed_since: since, workouts_done: 32 } : p)),
+    });
+  });
+}
+
+async function patchPlan(page: Page, planId: string, ops: unknown[]) {
+  const me = (await (await page.request.get("/api/v1/auth/me")).json()) as { csrf_token: string };
+  const plan = (await (await page.request.get(`/api/v1/plans/${planId}`)).json()) as {
+    revision_id: string;
+  };
+  const response = await page.request.patch(`/api/v1/plans/${planId}`, {
+    headers: { "X-CSRF-Token": me.csrf_token },
+    data: { base_revision_id: plan.revision_id, ops },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+}
+
+test("plans and plan history", async ({ browser }) => {
+  const page = await open(browser, "plans-phone");
+  await setUp(page);
+  const planId = await activate(page, threeDays as ReturnType<typeof planOf>);
+  for (const other of otherPlans) {
+    await apiPost(page, "/api/v1/plans/import", { document: other });
+  }
+  const b = threeDays.workouts[1]!;
+  const items = b.sections[0]!.items as { id: string }[];
+  await patchPlan(page, planId, [{ op: "update", id: "plan", fields: { notes: "Invented." } }]);
+  await patchPlan(page, planId, [{ op: "update", id: items[2]!.id, fields: { cues: "Elbows high" } }]);
+  await patchPlan(page, planId, [{ op: "update", id: items[0]!.id, fields: { cues: "Hips back" } }]);
+
+  for (const name of ["plans-phone", "plans-desktop"]) {
+    const list = await open(browser, name, page.context());
+    await followedForWeeks(list);
+    await list.goto("/plans");
+    await expect(list.getByText(/Week 12, 32 workouts done/)).toBeVisible();
+    await photosDrawn(list);
+    await shot(list, name);
+    await list.context().close();
+  }
+
+  // An assistant's change with its reason, and times as in the picture: in the browser only.
+  const asPictured = async (route: Route) => {
+    const response = await route.fetch();
+    const revisions = (await response.json()) as Record<string, unknown>[];
+    const ago = [86 * 24, 37 * 24, 26, 2];
+    revisions.forEach((r, i) => (r.created_at = new Date(Date.now() - ago[i]! * 3_600_000).toISOString()));
+    Object.assign(revisions[2]!, {
+      actor_kind: "agent",
+      actor_label: "Your assistant",
+      reason: "Two weeks at the top of the range",
+    });
+    await route.fulfill({ response, json: revisions });
+  };
+  for (const name of ["plan-history-phone", "plan-history-desktop"]) {
+    const history = await open(browser, name, page.context());
+    await history.context().route("**/revisions", asPictured);
+    await history.goto(`/plan/${planId}/history`);
+    await expect(history.getByRole("button", { name: /^Undo/ }).first()).toBeVisible();
+    await shot(history, name);
+    await history.context().close();
+  }
+
+  // States without a picture: the undo conflict, the settings sheet, long names at 200% text.
+  await patchPlan(page, planId, [{ op: "update", id: items[2]!.id, fields: { cues: "Slow" } }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/plan/${planId}/history`);
+  await page.getByRole("button", { name: /^Undo/ }).nth(2).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await settle(page);
+  await shot(page, "extra-undo-conflict-phone");
+  await page.keyboard.press("Escape");
+  await page.goto(`/plan/${planId}`);
+  await page.getByRole("button", { name: "Plan settings" }).click();
+  await settle(page);
+  await shot(page, "extra-plan-settings-phone");
+
+  await apiPost(page, "/api/v1/plans/import", {
+    document: weekPlan("Тренування для всього тіла з дуже довгою назвою плану на тиж", [
+      day("День перший, присідання та жим лежачи з довгою назвою", 0, "", ["barbell_squat"]),
+    ]),
+  });
+  await page.goto("/plans");
+  await page.getByRole("button", { name: /^More for Three/ }).click();
+  await shot(page, "extra-plans-menu-phone");
+  await page.keyboard.press("Escape");
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  await page.screenshot({ path: join(DIR!, "extra-plans-large-text-phone.png"), fullPage: true });
+  await page.context().close();
 });
 
 // The approved picture on the left, the built screen on the right, both at the picture's size.

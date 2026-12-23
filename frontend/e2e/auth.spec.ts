@@ -28,7 +28,10 @@ test("sign in by email, accept the terms, reach Today", async ({ page }) => {
   await page.getByRole("button", { name: "Continue" }).click();
 
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+  // A new account's Today: its title is only there once the figures have answered.
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Your first plate is waiting" }),
+  ).toBeVisible();
   await expectNoAxeViolations(page);
 
   // The choices were saved: units came back as lb.

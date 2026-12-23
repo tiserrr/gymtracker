@@ -54,33 +54,33 @@ export function useRemoveWithUndo(
   );
 
   const toast = (
-    <div className="undo-toast" role="status" aria-live="polite">
+    <div className="toast-region" role="status" aria-live="polite">
       {note && (
-        <div className="undo-toast__note">
-          <span>{note.text}</span>
+        <div className="toast">
+          <p className="toast__message">{note.text}</p>
           {note.undoable && (
-          <button
-            type="button"
-            className="undo-toast__button"
-            disabled={note.revisionId === null}
-            onClick={async () => {
-              const revisionId = note.revisionId!;
-              setNote({ text: t("plan.restoring"), revisionId: null, undoable: false });
-              try {
-                await undo(revisionId, "only_this");
-                setNote({ text: t("plan.restored"), revisionId: null, undoable: false });
-              } catch (error) {
-                const nothing = error instanceof ApiErrorClass && error.code === "nothing_to_undo";
-                setNote({
-                  text: t(nothing ? "history.nothing_to_undo" : "plan.undo_failed"),
-                  revisionId: null,
-                  undoable: false,
-                });
-              }
-            }}
-          >
-            {t("plan.undo")}
-          </button>
+            <button
+              type="button"
+              className="toast__action"
+              disabled={note.revisionId === null}
+              onClick={async () => {
+                const revisionId = note.revisionId!;
+                setNote({ text: t("plan.restoring"), revisionId: null, undoable: false });
+                try {
+                  await undo(revisionId, "only_this");
+                  setNote({ text: t("plan.restored"), revisionId: null, undoable: false });
+                } catch (error) {
+                  const nothing = error instanceof ApiErrorClass && error.code === "nothing_to_undo";
+                  setNote({
+                    text: t(nothing ? "history.nothing_to_undo" : "plan.undo_failed"),
+                    revisionId: null,
+                    undoable: false,
+                  });
+                }
+              }}
+            >
+              {t("plan.undo")}
+            </button>
           )}
         </div>
       )}

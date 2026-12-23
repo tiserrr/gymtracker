@@ -116,7 +116,10 @@ export function FirstDay({ active, tools }: FirstDayProps) {
       >
         {t("today.use_sample")}
       </Button>
-      <Link to="/plan" className={buttonClass("secondary", "regular", !wide)}>
+      <Link
+        to={hasPlans && !tryIt.isPending ? "/plans" : "/plan"}
+        className={buttonClass("secondary", "regular", !wide)}
+      >
         {t(hasPlans && !tryIt.isPending ? "today.see_plans" : "today.build_own")}
       </Link>
     </>

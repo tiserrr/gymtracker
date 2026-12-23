@@ -85,7 +85,6 @@ test("the week by keyboard: move, remove and undo", async ({ page }) => {
   await page.getByRole("button", { name: "Use the sample plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
   await page.goto("/plan");
-  await page.locator(".plan-list__link").first().click();
   const first = page.locator(".day").first().locator(".it");
   await expect(first.first()).toContainText("Cat-Cow");
   await first.first().focus();
@@ -110,8 +109,9 @@ test("copy an exercise to another workout, by menu and by Option-drag", async ({
   await signUp(page, "e2e-copy");
   await page.getByRole("button", { name: "Use the sample plan" }).click();
   await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
-  await page.goto("/plan");
-  await page.locator(".plan-list__link").first().click();
+  await page.goto("/plans");
+  await page.locator(".plans-day__link").first().click();
+  await expect(page).toHaveURL(/\/plan\/[0-9a-f-]{36}/);
   const planUrl = new URL(page.url()).pathname;
 
   const days = page.locator(".day");
