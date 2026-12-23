@@ -6,6 +6,7 @@ import { cachedPrepared, db, type PreparedRecord, type SessionRecord, type SetRe
 import keptPrepared from "./kept/prepared.json";
 import keptSets from "./kept/sets.json";
 import keptWorkout from "./kept/workout.json";
+import keptBeforePrefill from "./kept/workout-before-prefill.json";
 import { listWorkouts, loadSession, pending } from "./queue";
 import { toSessionUpsert, toSetUpsert } from "./sync";
 import { readPrepared, readSet, readToday, readWorkout } from "./upgrade";
@@ -141,4 +142,35 @@ test("a prepared workout kept by an older version starts offline and finishes", 
 test("a workout kept before the reward was remembered has shown no reward yet", () => {
   expect(readWorkout(keptWorkout.state).rewardedSetId).toBeNull();
   expect(readWorkout({ ...keptWorkout.state, rewardedSetId: "set-9" }).rewardedSetId).toBe("set-9");
+});
+
+// ---- Sets that follow the set before (the "Prefill" order in workoutMachine.ts)
+//
+// `kept/workout-before-prefill.json` is a workout as the version before it kept it: two bench
+// sets logged at 52.5 kg x 8 and the third set, with no suggestion or last time, set by the
+// user to 57.5 kg x 6. That version did not mark what the user changed, so every set it kept
+// counts as changed by the user and keeps its figures.
+
+test("a planned set kept before user changes were marked counts as changed", () => {
+  const state = readWorkout(keptBeforePrefill.state);
+  const sets = state.blocks[0]!.members[0]!.sets;
+  expect(sets.map((s) => s.adjusted)).toEqual([true, true, true]);
+  expect(sets[2]!.values).toEqual(keptBeforePrefill.state.blocks[0]!.members[0]!.sets[2]!.values);
+});
+
+test("fixing a set of a workout kept before the marks leaves the user's figures alone", () => {
+  const kept = readWorkout(keptBeforePrefill.state);
+  const sets = Object.fromEntries(keptSets.map((r) => [r.id, readSet(r.set)]));
+  let state = { ...kept, sets };
+  state = reduce(state, { type: "REST_ELAPSED" }, kept.restEndsAt!);
+  const second = keptSets[1]!.id;
+  state = reduce(state, { type: "SET_EDIT", setId: second, values: { kg: "60.000" } }, T0 + 1e6);
+
+  expect(state.sets[second]!.kg).toBe("60.000");
+  expect(state.blocks[0]!.members[0]!.sets[2]!.values).toMatchObject({ kg: "57.500", reps: 6 });
+});
+
+test("a planned set kept by this version is read as it is", () => {
+  const current = createWorkout({ sessionId: SESSION, planId: PLAN_ID, prepared: benchWorkout() });
+  expect(readWorkout(current)).toEqual({ ...current });
 });

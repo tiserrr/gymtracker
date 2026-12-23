@@ -103,3 +103,71 @@ test("the week by keyboard: move, remove and undo", async ({ page }) => {
   await expect(page.getByText("Put back.")).toBeVisible();
   await expect(page.locator(".day").nth(1).locator(".it").first()).toContainText("Cat-Cow");
 });
+
+// Copying an exercise with everything on it: "Copy to…" on a computer and on a phone, Option
+// held while dragging, and Undo. A plain drag still moves.
+test("copy an exercise to another workout, by menu and by Option-drag", async ({ page }) => {
+  await signUp(page, "e2e-copy");
+  await page.getByRole("button", { name: "Try the reference plan" }).click();
+  await expect(page.getByRole("button", { name: "Other day" })).toBeVisible();
+  await page.goto("/plan");
+  await page.locator(".plan-list__link").first().click();
+  const planUrl = new URL(page.url()).pathname;
+
+  const days = page.locator(".day");
+  const firstDay = days.first();
+  const secondDay = days.nth(1);
+  const secondName = (await secondDay.getAttribute("aria-label"))!;
+  const source = firstDay.locator(".it").first();
+  // The reference plan starts with Cat-Cow (waiting for it waits for the library's names).
+  const name = "Cat-Cow";
+  await expect(source.locator("b")).toHaveText(name);
+  const secondCount = await secondDay.locator(".it").count();
+
+  // The menu in the details panel: the copy lands at the end of the other workout.
+  await source.click();
+  const details = page.getByRole("complementary", { name: "Details" });
+  await details.getByRole("button", { name: "Copy to…" }).click();
+  await page.getByRole("menuitem", { name: secondName }).click();
+  await expect(page.getByRole("status").filter({ hasText: `Copied to ${secondName}` })).toBeVisible();
+  await expect(secondDay.locator(".it")).toHaveCount(secondCount + 1);
+  await expect(secondDay.locator(".it b").last()).toHaveText(name);
+  // The original stays.
+  await expect(firstDay.locator(".it b").first()).toHaveText(name);
+  await expectNoAxeViolations(page);
+
+  // Undo takes the copy away again.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Put back.")).toBeVisible();
+  await expect(secondDay.locator(".it")).toHaveCount(secondCount);
+
+  // Option-drag copies to where it is dropped; the original stays.
+  const target = secondDay.locator(".day__items li").first();
+  const option = async (alt: boolean) => {
+    const data = await page.evaluateHandle(() => new DataTransfer());
+    await source.locator("xpath=ancestor::li[1]").dispatchEvent("dragstart", { dataTransfer: data });
+    await target.dispatchEvent("dragover", { dataTransfer: data, altKey: alt });
+    await target.dispatchEvent("drop", { dataTransfer: data, altKey: alt });
+  };
+  const firstCount = await firstDay.locator(".it").count();
+  await option(true);
+  await expect(page.getByRole("status").filter({ hasText: `Copied to ${secondName}` })).toBeVisible();
+  await expect(secondDay.locator(".it")).toHaveCount(secondCount + 1);
+  await expect(secondDay.locator(".it b").first()).toHaveText(name);
+  await expect(firstDay.locator(".it")).toHaveCount(firstCount);
+
+  // A plain drag still moves: the first workout loses it.
+  await option(false);
+  await expect(firstDay.locator(".it")).toHaveCount(firstCount - 1);
+  await expect(secondDay.locator(".it")).toHaveCount(secondCount + 2);
+
+  // A phone: "Copy to…" in the item editor.
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto(planUrl);
+  await page.locator(".plan-editor__items button.ex").first().click();
+  const editor = page.getByRole("dialog");
+  await editor.getByRole("button", { name: "Copy to…" }).click();
+  await editor.getByRole("menuitem", { name: secondName }).click();
+  await expect(page.getByRole("status").filter({ hasText: `Copied to ${secondName}` })).toBeVisible();
+  await expectNoAxeViolations(page);
+});
