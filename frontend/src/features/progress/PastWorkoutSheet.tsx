@@ -98,21 +98,25 @@ export function PastWorkouts({ children }: { children: ReactNode }) {
     setDeleted(null);
     setOpened(workout);
   };
-  const close = () => {
-    setOpened(null);
-    setRemoved(null);
-    if (!removed) return;
-    // The sheet's own note goes with it: Undo stays for its time at the foot of the screen.
+  const offerUndo = (removed: Removed, message: string) =>
     showNotice({
-      message: t("workout.set_removed"),
+      message,
       actionLabel: t("workout.undo"),
       onAction: () => {
         restorePastSet(removed.workout, removed.set).then(
           () => void syncNow(),
-          () => showNotice({ message: t("sync.unsaved") }),
+          (error: unknown) =>
+            error instanceof WorkoutDeleted
+              ? showNotice({ message: t("progress.workout_deleted") })
+              : offerUndo(removed, t("sync.unsaved")),
         );
       },
     });
+  const close = () => {
+    setOpened(null);
+    setRemoved(null);
+    // The sheet's own note goes with it: Undo stays for its time at the foot of the screen.
+    if (removed) offerUndo(removed, t("workout.set_removed"));
   };
 
   return (
@@ -217,7 +221,7 @@ interface SetsProps extends Pick<PastWorkoutSheetProps, "removed" | "onRemoved">
 interface Unstored {
   setId: string;
   attempt: number;
-  values: SetValues;
+  typed: Partial<SetValues>;
 }
 
 function Sets({ workout, removed, onRemoved, onGone, onDelete }: SetsProps) {
@@ -231,6 +235,8 @@ function Sets({ workout, removed, onRemoved, onGone, onDelete }: SetsProps) {
   const [failed, setFailed] = useState(false);
   const [unstored, setUnstored] = useState<Unstored | null>(null);
   const unsaved = useUnsaved(workout.id);
+  const notStored = failed || unsaved;
+  const { amount } = workout;
 
   // Where the focus goes once it is on screen: the row whose editor closed, or a set put back.
   const focusNext = useRef<string | null>(null);
@@ -256,10 +262,10 @@ function Sets({ workout, removed, onRemoved, onGone, onDelete }: SetsProps) {
     }
   };
 
-  const keep = (setId: string, values: SetValues) =>
-    setUnstored((before) => ({ setId, values, attempt: (before?.attempt ?? 0) + 1 }));
+  const keep = (setId: string, typed: Partial<SetValues>) =>
+    setUnstored((before) => ({ setId, typed, attempt: (before?.attempt ?? 0) + 1 }));
 
-  const save = async (set: LoggedSet, values: SetValues) => {
+  const save = async (set: LoggedSet, values: Partial<SetValues>) => {
     const stored = await store(() => editPastSet(workout, set, values));
     focusNext.current = rowId(set.id);
     if (stored) setEditing(null);
@@ -273,7 +279,7 @@ function Sets({ workout, removed, onRemoved, onGone, onDelete }: SetsProps) {
     const stored = await store(() => removePastSet(workout, set));
     if (!stored) {
       focusNext.current = rowId(set.id);
-      keep(set.id, set);
+      keep(set.id, {});
       return;
     }
     focusNext.current = beside ? rowId(beside) : deleteId;
@@ -284,20 +290,23 @@ function Sets({ workout, removed, onRemoved, onGone, onDelete }: SetsProps) {
   const undo = async (set: LoggedSet) => {
     const stored = await store(() => restorePastSet(workout, set));
     if (stored) focusNext.current = rowId(stored.id);
+    else onRemoved({ workout, set }); // the note went with the tap: it can be tried again
   };
 
   return (
     <div className="past-workout">
-      <p className="past-workout__line num">
-        {workoutLine(t, workout.seconds, workout.amount, units, i18n.language)}
-      </p>
-      {failed || unsaved ? (
+      <div className="past-workout__line">
+        <p className="num">
+          {workoutLine(t, workout.seconds, { ...amount, sets: amount.sets || null }, units, i18n.language)}
+        </p>
+        {/* Its words also keep its place (progress.css): the rows stay where they are. */}
+        <p role="status" className="past-workout__note" data-room={t("sync.not_synced")}>
+          {workout.unsent && !notStored && <span>{t("sync.not_synced")}</span>}
+        </p>
+      </div>
+      {notStored && (
         <p role="alert" className="past-workout__alert">
           {t("sync.unsaved")}
-        </p>
-      ) : (
-        <p role="status" className="past-workout__line">
-          {workout.unsent && t("sync.not_synced")}
         </p>
       )}
       {workout.exercises.map((exercise) => (
@@ -348,7 +357,7 @@ interface ExerciseProps {
   editing: string | null;
   unstored: Unstored | null;
   onToggle: (setId: string) => void;
-  onSave: (set: LoggedSet, values: SetValues) => void;
+  onSave: (set: LoggedSet, values: Partial<SetValues>) => void;
   onRemove: (set: LoggedSet) => void;
 }
 
@@ -369,7 +378,7 @@ function Exercise(props: ExerciseProps) {
       <ol role="list" className="allsets__sets" aria-label={t("workout.sets_caption", { name })}>
         {exercise.sets.map(({ set, last }) => {
           const open = editing === set.id;
-          const typed = unstored?.setId === set.id ? unstored.values : null;
+          const again = unstored?.setId === set.id ? unstored : null;
           return (
             <li key={set.id} className="allsets__set allsets__set--done">
               <SetLine
@@ -390,11 +399,12 @@ function Exercise(props: ExerciseProps) {
               />
               {open && (
                 <SetEditor
-                  key={typed ? unstored!.attempt : 0}
-                  set={{ ...set, ...typed, measure: lift?.measure ?? "" }}
+                  key={again?.attempt ?? 0}
+                  set={{ ...set, measure: lift?.measure ?? "" }}
+                  typed={again?.typed}
                   units={units}
                   stepKg={stepKgOf(undefined, slug, lift?.equipment, increments)}
-                  onSave={(values) => onSave(set, values)}
+                  onSave={(_, changed) => onSave(set, changed)}
                   onRemove={() => onRemove(set)}
                 />
               )}

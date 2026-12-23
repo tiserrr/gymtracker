@@ -598,7 +598,30 @@
 /* ---- A past workout in its sheet (picture past-workout-phone): rows as in All sets. */
 
 .past-workout__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-2);
   color: var(--ink-2);
+}
+
+/* "Not synced yet" comes and goes with each fix. Its place is held by the same words unseen, beside
+   the line or, where that is too long, under it. */
+.past-workout__note {
+  display: grid;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.past-workout__note::before {
+  content: attr(data-room);
+  visibility: hidden;
+}
+
+.past-workout__note::before,
+.past-workout__note > span {
+  grid-area: 1 / 1;
 }
 
 .past-workout__alert {

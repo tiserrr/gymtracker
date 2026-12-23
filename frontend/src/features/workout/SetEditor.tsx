@@ -23,19 +23,25 @@ interface SetEditorProps {
   units: Units;
   /** The exercise's weight step in kg; shown in the user's unit. */
   stepKg: number;
-  onSave: (values: SetValues) => void;
+  /** What was typed before, when it could not be saved. */
+  typed?: Partial<SetValues>;
+  /** All its figures, and of them only the ones changed here. */
+  onSave: (values: SetValues, changed: Partial<SetValues>) => void;
   onRemove: () => void;
 }
 
-export function SetEditor({ set, units, stepKg, onSave, onRemove }: SetEditorProps) {
+export function SetEditor({ set, units, stepKg, typed = {}, onSave, onRemove }: SetEditorProps) {
   const { t } = useTranslation();
-  const [values, setValues] = useState<SetValues>({
+  // Only what is changed here is kept: the other figures follow the set, also while this is open.
+  const [changed, setChanged] = useState(typed);
+  const values: SetValues = {
     kg: set.kg,
     reps: set.reps,
     duration_s: set.duration_s,
     distance_m: set.distance_m,
-  });
-  const change = (edit: Partial<SetValues>) => setValues((now) => ({ ...now, ...edit }));
+    ...changed,
+  };
+  const change = (edit: Partial<SetValues>) => setChanged((now) => ({ ...now, ...edit }));
   const whole = (value: number | null) => (value === null ? null : Math.round(value));
   // One answer per editor: a second tap before it closes must not save or remove again (two
   // removals would show two toasts).
@@ -98,7 +104,7 @@ export function SetEditor({ set, units, stepKg, onSave, onRemove }: SetEditorPro
         )}
       </div>
       <div className="set-editor__actions">
-        <Button variant="primary" onClick={once(() => onSave(values))}>
+        <Button variant="primary" onClick={once(() => onSave(values, changed))}>
           {t("workout.save")}
         </Button>
         <Button variant="danger" onClick={once(onRemove)}>

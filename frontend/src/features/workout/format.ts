@@ -5,7 +5,6 @@ import type { TFunction } from "i18next";
 import { lifted } from "../../lib/plates";
 import { roundedMinutes } from "../../lib/time";
 import { toDisplay, type Units } from "../../lib/units";
-import type { Amount } from "./rewards";
 import type { SetValues, StepView, Target } from "./workoutMachine";
 
 export function formatWeight(kg: string, units: Units, locale = "en"): string {
@@ -157,17 +156,17 @@ function liftedWords(t: TFunction, volumeKg: string, units: Units, locale: strin
   return t(units === "kg" ? "reward.lifted_kg" : "reward.lifted_lb", { count });
 }
 
-/** "57 minutes, 24 sets, 4.1 tonnes"; what there is nothing of is left out. */
+/** "57 minutes, 24 sets, 4.1 tonnes"; no time and no weight are left out, and `sets` if null. */
 export function workoutLine(
   t: TFunction,
   seconds: number,
-  { sets, volumeKg }: Amount,
+  { sets, volumeKg }: { sets: number | null; volumeKg: string },
   units: Units,
   locale: string,
 ): string {
   return [
     timeWords(t, seconds),
-    sets > 0 ? t("wall.sets", { count: sets }) : null,
+    sets !== null ? t("wall.sets", { count: sets }) : null,
     liftedWords(t, volumeKg, units, locale),
   ]
     .filter((part) => part !== null)

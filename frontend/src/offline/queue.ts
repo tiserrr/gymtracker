@@ -478,6 +478,31 @@ export async function drop(sessionId: string): Promise<void> {
  */
 export const forgetIfSent = (sessionId: string): Promise<void> => inTurn(() => drop(sessionId));
 
+/**
+ * Let go of a finished workout the server has just been asked about, also if sets of it were fixed
+ * meanwhile: those stay, each alone as `saveAlone` keeps them. So nothing is lost, and if the server
+ * has it no more, no set sends it again. It stays if the server lacks the workout's own record.
+ * Returns whether it was let go of. Call it in turn.
+ */
+export async function leaveFixes(sessionId: string): Promise<boolean> {
+  const tx = saving(await db());
+  const meta = tx.objectStore("meta");
+  const id = await currentId(meta, sessionId);
+  const session = await tx.objectStore("sessions").get(id);
+  const leaves = session?.synced === 1 && session.state.status === "finished";
+  if (leaves) {
+    const { owner } = session.state;
+    const { sets } = await takeOut(tx, id);
+    for (const set of sets) {
+      if (set.synced === 0) await tx.objectStore("sets").put({ ...set, owner });
+    }
+    await writeMark(meta, id, "sent");
+  }
+  await tx.done;
+  if (leaves) changed();
+  return leaves;
+}
+
 // ---- The user deletes a workout (the states are in marks.ts). Call these in turn: they do not
 // wait for one themselves. Each returns every id the workout has had here, the current one first,
 // as a screen may still hold an old one.

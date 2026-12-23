@@ -114,7 +114,7 @@ export function toSetUpsert(set: LoggedSet, sessionId: string): SetUpsert {
     id: set.id,
     session_id: sessionId,
     item_id: set.itemId,
-    section_id: set.sectionId,
+    section_id: set.sectionId || null, // "" for a set the server has without one
     exercise_slug: set.slug,
     set_index: set.setIndex,
     kind: set.kind,

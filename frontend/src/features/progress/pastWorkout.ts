@@ -1,18 +1,31 @@
 // A past workout opened from Progress (spec §4.6): what its sheet shows, and changing its sets.
 //
 // It is in one of two places. If it is still on this phone (not all sent yet, say), that copy is
-// the truth, and it is changed as on the workout screen: the reducer, then `saveChange`. If not, it
+// shown, and it is changed as on the workout screen: the reducer, then `saveChange`. If not, it
 // is the server's, with the sets fixed here that are not sent yet over it, and a fix is stored and
 // sent as that one set (`saveAlone`). Which of the two it is can change while the sheet is open,
 // so it is looked at again for each change, and once more in the transaction that writes.
+//
+// A finished copy that is all sent may be older than the server's: another device can have changed
+// or deleted the workout since. So the server is asked, and once it has answered the copy goes
+// (`askInstead`). Without an answer the copy is what there is.
 import { queryOptions } from "@tanstack/react-query";
 
-import { api, getQueryClient, ME_KEY } from "../../api/client";
+import { api, ApiErrorClass, fetchMe, getQueryClient, ME_KEY } from "../../api/client";
 import { PROGRESS_KEY, unlessMissing } from "../../api/progress";
 import type { components } from "../../api/schema";
 import { ClearedMeanwhile } from "../../offline/clearings";
-import { currentSessionId, hasUnsynced, inTurn, saveAlone, setsAlone } from "../../offline/queue";
+import { rememberedUser } from "../../offline/db";
+import {
+  currentSessionId,
+  hasUnsynced,
+  inTurn,
+  leaveFixes,
+  saveAlone,
+  setsAlone,
+} from "../../offline/queue";
 import { isUnsaved } from "../../offline/unsaved";
+import { inTime } from "../workout/inTime";
 import { type Amount, amountOf } from "../workout/rewards";
 import {
   finishTimeS,
@@ -31,6 +44,7 @@ import {
   mergePending,
   newest,
   onPhone,
+  onSteps,
   saveChange,
   signedIn,
 } from "../workout/workoutStore";
@@ -48,16 +62,20 @@ export interface PastWorkoutId {
 
 let last: Promise<unknown> = Promise.resolve();
 
-/** One change after another: each starts from the workout as the one before it left it. */
+/** One after another: each starts from the workout as the one before it left it. */
+function inLine<T>(job: () => Promise<T>): Promise<T> {
+  const run = last.then(job);
+  last = run.catch(() => undefined);
+  return run;
+}
+
 function change(
   workout: PastWorkoutId,
   set: LoggedSet,
   edit: Partial<LoggedSet>,
   event: (setId: string) => WorkoutEvent,
 ): Promise<LoggedSet> {
-  const run = last.then(() => changeNow(workout, set, edit, event));
-  last = run.catch(() => undefined);
-  return run;
+  return inLine(() => changeNow(workout, set, edit, event));
 }
 
 async function changeNow(...[workout, set, edit, event]: Parameters<typeof change>) {
@@ -65,9 +83,16 @@ async function changeNow(...[workout, set, edit, event]: Parameters<typeof chang
     const state = await onPhone(workout.id);
     if (state) {
       const setId = await currentSessionId(set.id); // it may have a new id since (`renameSet`)
-      const after = reduce(state, event(setId), Date.now());
-      if (after !== state) await saveChange(state, after);
-      return after.sets[setId] ?? set;
+      // It may not know the set: one removed and sent before it was opened again is not in the
+      // server's answer. What was asked is then done to the set as the sheet has it.
+      const [unknown] = state.sets[setId] ? [] : onSteps(state, [{ ...set, id: setId }]);
+      const from = unknown ? { ...state, sets: { ...state.sets, [setId]: unknown } } : state;
+      const after = reduce(from, event(setId), Date.now());
+      const now = after.sets[setId]!;
+      // The reducer puts no set back whose place was taken: two sets would be one.
+      if (edit.removed !== undefined && now.removed !== edit.removed) throw new Error("not_restored");
+      if (after !== from) await saveChange(state, after);
+      return now;
     }
     const stored = await inTurn(() => saveAlone(workout, set, edit)).catch((error: unknown) => {
       // This phone is not theirs any more: ask who is signed in, so that the screen changes.
@@ -99,8 +124,14 @@ export const restorePastSet = (workout: PastWorkoutId, set: LoggedSet) =>
 
 /** What this phone has of it: the workout itself, or the sets that wait without it. */
 async function readHere(id: string) {
-  const state = await onPhone(id);
-  if (state) return { state, waiting: [], unsent: isUnsaved(id) || (await hasUnsynced(id)) };
+  let state = await onPhone(id);
+  const isUnsent = async () => isUnsaved(id) || (await hasUnsynced(id));
+  if (state?.status === "finished" && !(await isUnsent())) {
+    // On a weak signal the copy is shown after a moment; a later answer still takes its place.
+    await inTime(askInstead(id, state));
+    state = await onPhone(id);
+  }
+  if (state) return { state, waiting: [], unsent: await isUnsent() };
   const waiting = await setsAlone(id);
   return { state, waiting, unsent: waiting.length > 0 };
 }
@@ -112,7 +143,40 @@ async function readServer(id: string) {
     fetchSession(id),
     api<SessionSummary>(`/api/v1/sessions/${id}/summary`),
   ]);
+  // The server sends pain only with consent. If this phone remembers none, one of the two is out of
+  // date, and a fix would erase the score (`saveAlone`): ask before there is anything to fix.
+  const pain = detail.sets.some((set) => set.pain !== null);
+  if (pain && !(await rememberedUser())?.health_consent) await fetchMe();
   return { owner, detail, summary, sets: mergePending(detail, await setsAlone(id)) };
+}
+
+/**
+ * Ask the server for the workout and let go of the copy here, `asked`, which it has all of. Sets
+ * fixed while the question was out stay, newer than the answer. True once the copy is gone.
+ */
+async function askInstead(id: string, asked: WorkoutState): Promise<boolean> {
+  const answer = await readServer(id).catch((error: unknown) => {
+    if (error instanceof ApiErrorClass && error.status === 404) return null; // deleted elsewhere
+    throw error;
+  });
+  // In line: a change under way would save the whole copy again.
+  return inLine(async () => {
+    const copy = await onPhone(id);
+    // Not one held in memory because it could not be stored: that is tried again, whole.
+    if (!copy || isUnsaved(id)) return false;
+    const client = getQueryClient();
+    if (answer) {
+      const fixed = Object.values(copy.sets).filter(
+        (set) => set.updatedAt !== asked.sets[set.id]?.updatedAt,
+      );
+      // Before the copy goes, so that the open sheet always has one of the two.
+      const sets = newest(answer.sets, fixed);
+      client.setQueryData(pastServerQuery(id).queryKey, { ...answer, sets });
+    }
+    const left = await inTurn(() => leaveFixes(id));
+    if (left && !answer) void client.invalidateQueries({ queryKey: PROGRESS_KEY });
+    return left;
+  });
 }
 
 export const pastHereQuery = (id: string) =>

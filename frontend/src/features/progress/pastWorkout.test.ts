@@ -2,7 +2,7 @@
 // is sent alone and then leaves the phone. The server here has the rules of the real one.
 import { QueryClient } from "@tanstack/react-query";
 
-import { ME_KEY, setQueryClient } from "../../api/client";
+import { getQueryClient, ME_KEY, setQueryClient } from "../../api/client";
 import { deleteSession } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { clearOfflineData, db, rememberUser } from "../../offline/db";
@@ -23,12 +23,20 @@ import {
   undoDelete,
 } from "../../offline/queue";
 import { syncer, type SyncIn, toSessionUpsert, toSetUpsert } from "../../offline/sync";
+import { clearAllUnsaved } from "../../offline/unsaved";
 import { fakeMe, json } from "../../test/render";
 import { syncRows } from "../../test/syncServer";
 import { benchWorkout, exerciseSummary } from "../../test/workoutFixtures";
-import { createWorkout, liveSets, reduce, type WorkoutState } from "../workout/workoutMachine";
-import { findResumable, loadWorkout, mergePending, saveChange, toLogged } from "../workout/workoutStore";
-import { editPastSet, pastWorkout, removePastSet, restorePastSet } from "./pastWorkout";
+import { createWorkout, liveSets, type LoggedSet, reduce, type WorkoutState } from "../workout/workoutMachine";
+import { findResumable, loadWorkout, mergePending, onPhone, saveChange, toLogged } from "../workout/workoutStore";
+import {
+  editPastSet,
+  pastHereQuery,
+  pastServerQuery,
+  pastWorkout,
+  removePastSet,
+  restorePastSet,
+} from "./pastWorkout";
 
 type SessionDetail = components["schemas"]["SessionDetail"];
 
@@ -60,11 +68,14 @@ function serve() {
     /** Answers the next syncs in place of the usual; `usual` does the usual. */
     onSync: [] as ((usual: Answer) => Response | Promise<Response>)[],
     refuseDelete: false,
+    me: () => json(consenting),
+    /** What GET /sessions/{id} waits for; it answers with what the server had when asked. */
+    slow: null as Promise<void> | null,
   };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (server.offline) throw new TypeError("Failed to fetch");
     const { pathname } = new URL(String(input), "http://localhost");
-    if (pathname === "/api/v1/auth/me") return json(consenting);
+    if (pathname === "/api/v1/auth/me") return server.me();
     if (pathname === "/api/v1/sync") {
       const body = JSON.parse(String(init!.body)) as SyncIn;
       server.bodies.push(body);
@@ -72,12 +83,18 @@ function serve() {
       return (server.onSync.shift() ?? ((answer) => answer()))(usual);
     }
     if (pathname === "/api/v1/workouts/prepare") return json(benchWorkout());
+    if (pathname.endsWith("/summary")) {
+      const there = server.sessions.has(pathname.split("/").at(-2)!);
+      await server.slow;
+      return there ? json({ duration_s: 3600, items: [] }) : json({}, 404);
+    }
     const id = pathname.split("/").at(-1)!;
     if (init?.method === "DELETE") {
       if (server.refuseDelete) return json({ error: { code: "no", detail: null } }, 409);
       return server.remove(id) ? new Response(null, { status: 204 }) : json({}, 404);
     }
     const detail = server.detail(id);
+    await server.slow;
     return detail ? json(detail) : json({ error: { code: "session_not_found", detail: null } }, 404);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -92,6 +109,33 @@ function onServer(server: ReturnType<typeof serve>, state = finished()) {
   });
   return state;
 }
+
+/** The workout as its sheet reads it when it opens. */
+async function open() {
+  const client = getQueryClient();
+  const here = await client.fetchQuery({ ...pastHereQuery(ID), staleTime: 0 });
+  const answer = here.state
+    ? undefined
+    : await client.fetchQuery({ ...pastServerQuery(ID), retry: false });
+  return pastWorkout(here, answer)!;
+}
+const figuresOf = ({ exercises }: Awaited<ReturnType<typeof open>>) =>
+  exercises.flatMap(({ sets }) => sets.map(({ set }) => [set.id, set.kg, set.reps]));
+
+/** Finished here and all sent, but not let go of: Done was tapped without signal, say. */
+async function sentButHere() {
+  await saveChange(null, state);
+  await syncer.syncNow();
+  expect(await counts()).toEqual({ pending: 0, failed: 0 });
+  expect(await loadSession(ID)).not.toBeNull();
+}
+
+/** Another device changes the second set. */
+const elsewhere = (over: Partial<LoggedSet>) =>
+  server.sync({
+    sessions: [],
+    sets: [toSetUpsert({ ...state.sets["set-2"]!, updatedAt: Date.now() + 1000, ...over }, ID)],
+  });
 
 const kg = (n: number) => ({ kg: `${n}.000` });
 const setOf = (state: WorkoutState, id: string) => ({ ...state.sets[id]!, stepKey: null });
@@ -355,9 +399,6 @@ describe("a workout that is on the phone", () => {
     await saveChange(null, state);
     const removed = await removePastSet(PAST, state.sets["set-3"]!);
     expect(await removePastSet(PAST, removed)).toEqual(removed);
-    const unknown = { ...setOf(state, "set-1"), id: "set-9" };
-    expect(await editPastSet(PAST, unknown, kg(55))).toBe(unknown);
-    expect((await loadSession(ID))!.sets["set-1"]!.kg).toBe("52.500");
   });
 
   test("two fixes at once both hold", async () => {
@@ -409,6 +450,170 @@ describe("a workout that is on the phone", () => {
     expect([sets["set-1"]!.kg, sets["set-2"]!.kg]).toEqual(["60.000", "55.000"]);
     expect(sets["set-2"]!.stepKey).toBe(state.sets["set-2"]!.stepKey);
   });
+});
+
+describe("a finished workout all sent but still on the phone", () => {
+  beforeEach(sentButHere);
+
+  test("shows what another device changed since", async () => {
+    elsewhere({ kg: "70.000" });
+    expect(figuresOf(await open())[1]).toEqual(["set-2", "70.000", 8]);
+    expect(await loadSession(ID)).toBeNull();
+  });
+
+  test("a fix here leaves the other device's in place", async () => {
+    elsewhere({ kg: "70.000" });
+    const shown = (await open()).exercises[0]!.sets[1]!.set;
+    await editPastSet(PAST, shown, { reps: 7 });
+    await syncer.syncNow();
+    expect(server.sets.get("set-2")).toMatchObject({ weight_kg: "70.000", reps: 7 });
+  });
+
+  test("deleted elsewhere: opening learns it, and a fix does not bring it back", async () => {
+    server.remove(ID);
+    await expect(open()).rejects.toMatchObject({ status: 404 });
+    await editPastSet(PAST, state.sets["set-1"]!, kg(60));
+    await syncer.syncNow();
+    expect(server.sessions.size).toBe(0);
+    expect(await stored()).toEqual([]);
+  });
+
+  test("without signal the copy is shown, stays and can be fixed", async () => {
+    server.offline = true;
+    expect(figuresOf(await open())[1]).toEqual(["set-2", "52.500", 8]);
+    await editPastSet(PAST, state.sets["set-2"]!, kg(55));
+    expect((await loadSession(ID))!.sets["set-2"]!.kg).toBe("55.000");
+  });
+
+  test("one with something unsent, or reopened, is not asked about", async () => {
+    server.offline = true;
+    await editPastSet(PAST, state.sets["set-2"]!, kg(55));
+    server.offline = false;
+    elsewhere({ kg: "70.000", updatedAt: T0 });
+    expect(figuresOf(await open())[1]).toEqual(["set-2", "55.000", 8]);
+    expect(await loadSession(ID)).not.toBeNull();
+  });
+
+  describe("on a weak signal", () => {
+    let answer: () => void;
+    beforeEach(() => {
+      server.slow = new Promise((resolve) => (answer = resolve));
+    });
+    const arrived = () => vi.waitFor(async () => expect(await loadSession(ID)).toBeNull());
+
+    test("the copy is shown after a short wait; the late answer takes its place", async () => {
+      elsewhere({ kg: "70.000" });
+      const asked = Date.now();
+      expect(figuresOf(await open())[1]).toEqual(["set-2", "52.500", 8]);
+      expect(Date.now() - asked).toBeLessThan(3000);
+      answer();
+      await arrived();
+      // There at once: the open sheet has no moment without the workout.
+      const held = getQueryClient().getQueryData(pastServerQuery(ID).queryKey);
+      const here = await getQueryClient().fetchQuery({ ...pastHereQuery(ID), staleTime: 0 });
+      expect(figuresOf(pastWorkout(here, held)!)[1]).toEqual(["set-2", "70.000", 8]);
+    });
+
+    test.each([false, true])("a fix made meanwhile is kept and sent (sent before: %s)", async (sent) => {
+      await open();
+      if (!sent) server.offline = true;
+      await editPastSet(PAST, state.sets["set-2"]!, kg(55));
+      await syncer.syncNow();
+      answer();
+      await arrived();
+      const held = getQueryClient().getQueryData(pastServerQuery(ID).queryKey);
+      const here = await getQueryClient().fetchQuery({ ...pastHereQuery(ID), staleTime: 0 });
+      expect(here.unsent).toBe(!sent);
+      expect(figuresOf(pastWorkout(here, held)!)[1]).toEqual(["set-2", "55.000", 8]);
+      server.offline = false;
+      await syncer.retryNow();
+      expect(server.sets.get("set-2")!.weight_kg).toBe("55.000");
+      expect(await stored()).toEqual([]);
+    });
+
+    test("deleted elsewhere: a fix made meanwhile does not bring it back", async () => {
+      server.remove(ID);
+      await open();
+      await editPastSet(PAST, state.sets["set-2"]!, kg(55));
+      answer();
+      await arrived();
+      await syncer.syncNow();
+      expect(server.sessions.size).toBe(0);
+      expect(await stored()).toEqual([]);
+    });
+  });
+
+  test("a fix this phone could not store holds the copy here", async () => {
+    let answer = () => {};
+    server.slow = new Promise((resolve) => (answer = resolve));
+    await open();
+    const put = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    await expect(editPastSet(PAST, state.sets["set-2"]!, kg(55))).rejects.toThrow("full");
+    put.mockRestore();
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(await loadSession(ID)).not.toBeNull();
+    expect((await onPhone(ID))!.sets["set-2"]!.kg).toBe("55.000");
+    clearAllUnsaved();
+  });
+});
+
+describe("pain the server has while this phone remembers no consent", () => {
+  beforeEach(async () => {
+    elsewhere({ pain: 6 });
+    await rememberUser(fakeMe as Parameters<typeof rememberUser>[0]);
+  });
+
+  test("consent given on another device: a fix keeps it", async () => {
+    const shown = (await open()).exercises[0]!.sets[1]!.set;
+    await editPastSet(PAST, shown, kg(55));
+    await syncer.syncNow();
+    expect(server.sets.get("set-2")).toMatchObject({ weight_kg: "55.000", pain: 6 });
+  });
+
+  test("withdrawn meanwhile: it is not kept here", async () => {
+    server.me = () => json(fakeMe);
+    server.offline = false;
+    const shown = (await open()).exercises[0]!.sets[1]!.set;
+    server.offline = true;
+    await editPastSet(PAST, shown, kg(55));
+    expect((await setsAlone(ID))[0]!.pain).toBeNull();
+  });
+
+  test("who cannot be asked, cannot fix it", async () => {
+    server.me = () => json({}, 500);
+    await expect(open()).rejects.toMatchObject({ status: 500 });
+  });
+});
+
+test("Undo of a set the workout on the phone has not heard of puts it in", async () => {
+  const removed = await removePastSet(PAST, setOf(state, "set-2"));
+  await syncer.syncNow();
+  const opened = await loadWorkout(ID); // the server leaves removed sets out
+  expect(opened.sets["set-2"]).toBeUndefined();
+  const back = await restorePastSet(PAST, removed);
+  expect(back).toMatchObject({ removed: false, stepKey: state.sets["set-2"]!.stepKey });
+  await syncer.syncNow();
+  expect(server.sets.get("set-2")!.deleted).toBe(false);
+});
+
+test("Undo is refused, not passed over, when the set was done again meanwhile", async () => {
+  await saveChange(null, state);
+  const removed = await removePastSet(PAST, state.sets["set-2"]!);
+  const now = (await loadSession(ID))!;
+  const again = { ...state.sets["set-2"]!, id: "set-9" };
+  await saveChange(now, { ...now, sets: { ...now.sets, "set-9": again } });
+  await expect(restorePastSet(PAST, removed)).rejects.toThrow("not_restored");
+});
+
+test("a set without a section is sent without one", async () => {
+  server.sets.set("set-2", { ...server.sets.get("set-2")!, section_id: null });
+  const shown = (await open()).exercises[0]!.sets[1]!.set;
+  await editPastSet(PAST, shown, kg(55));
+  await syncer.syncNow();
+  expect(server.sets.get("set-2")).toMatchObject({ weight_kg: "55.000", section_id: null });
 });
 
 test("a full phone says so, and nothing is half stored", async () => {

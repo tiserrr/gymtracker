@@ -22,7 +22,10 @@ test("a weighted set changes its weight and reps, and Save sends them", async ()
   await user.click(screen.getByRole("button", { name: "Fewer reps" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
 
-  expect(onSave).toHaveBeenCalledWith({ kg: "72.500", reps: 7, duration_s: null, distance_m: null });
+  expect(onSave).toHaveBeenCalledWith(
+    { kg: "72.500", reps: 7, duration_s: null, distance_m: null },
+    { kg: "72.500", reps: 7 },
+  );
 });
 
 test("in pounds the weight shows in pounds; left alone it is saved exactly as it came", async () => {

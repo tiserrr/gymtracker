@@ -411,6 +411,23 @@ function asPerformed(planned: WorkoutState, snapshot: Workout): WorkoutState {
     );
 }
 
+/** These sets with the step of the workout each belongs to: same item, kind, position and side. */
+export function onSteps({ blocks }: Pick<WorkoutState, "blocks">, logged: LoggedSet[]): LoggedSet[] {
+  const steps = new Map<string, string>();
+  blocks.forEach((block, itemIndex) => {
+    for (const cursor of blockSteps(block, itemIndex)) {
+      const exercise = block.members[cursor.memberIndex]!;
+      const set = exercise.sets[cursor.setIndex]!;
+      const place = `${exercise.itemId}/${set.kind}/${set.index}/${cursor.side ?? ""}`;
+      steps.set(place, stepKey(set, cursor.side));
+    }
+  });
+  return logged.map((set) => {
+    const place = `${set.itemId}/${set.kind}/${set.setIndex}/${set.side ?? ""}`;
+    return { ...set, stepKey: steps.get(place) ?? null };
+  });
+}
+
 /** A freshly prepared workout as the session has it, its logged sets put back onto its steps.
  * `logged`: the sets, where this phone has newer ones than the server (`mergePending`). */
 export function restoreSession(
@@ -423,21 +440,7 @@ export function restoreSession(
     createWorkout({ sessionId: detail.id, planId: detail.plan_id, prepared, owner }),
     detail.snapshot as unknown as Workout, // checked by the server when it was synced
   );
-  // The key of each (item, kind, position, side) in the workout.
-  const steps = new Map<string, string>();
-  base.blocks.forEach((block, itemIndex) => {
-    for (const cursor of blockSteps(block, itemIndex)) {
-      const exercise = block.members[cursor.memberIndex]!;
-      const set = exercise.sets[cursor.setIndex]!;
-      const place = `${exercise.itemId}/${set.kind}/${set.index}/${cursor.side ?? ""}`;
-      steps.set(place, stepKey(set, cursor.side));
-    }
-  });
-  const sets: Record<string, LoggedSet> = {};
-  for (const set of logged) {
-    const place = `${set.itemId}/${set.kind}/${set.setIndex}/${set.side ?? ""}`;
-    sets[set.id] = { ...set, stepKey: steps.get(place) ?? null };
-  }
+  const sets = Object.fromEntries(onSteps(base, logged).map((set) => [set.id, set]));
 
   const last = liveSets({ sets }).at(-1);
   const startedAt = new Date(detail.started_at).getTime();

@@ -8,6 +8,7 @@ import { setsAlone } from "../../offline/queue";
 import { syncer, type SyncIn, toSessionUpsert, toSetUpsert } from "../../offline/sync";
 import { Notices } from "../../components/Notices";
 import { clearNotices } from "../../lib/notices";
+import { userDeleted } from "../../test/deletes";
 import { liftOf, strength, type WallAnswer, wallStack, wallView } from "../../test/progressServer";
 import { fakeMe, json, renderScreen } from "../../test/render";
 import { syncRows } from "../../test/syncServer";
@@ -74,7 +75,7 @@ function serve(sets: LoggedSet[] = TWO, me: unknown = fakeMe) {
     sessions: [{ ...session, workout_name: "Day B" }],
     sets: sets.map((set) => toSetUpsert(set, ID)),
   });
-  const server = { ...rows, offline: false, broken: false, refuseDelete: false, asked: [] as string[] };
+  const server = { ...rows, offline: false, broken: false, refuseDelete: false, asked: [] as string[], slow: null as Promise<void> | null };
   const live = () => [...rows.sets.values()].filter((row) => !row.deleted && row.kind === "working");
   const wall = (): Partial<WallAnswer> => {
     const here = rows.sessions.has(ID) && live().length > 0;
@@ -112,6 +113,7 @@ function serve(sets: LoggedSet[] = TWO, me: unknown = fakeMe) {
       }
       // A lift's sessions are named "s-<day>" in the invented answers.
       const detail = rows.detail(last === "s-2026-12-09" ? ID : last);
+      await server.slow;
       return detail ? json(detail) : missing;
     }),
   );
@@ -314,6 +316,86 @@ describe("delete", () => {
     await user.click(within(question).getByRole("button", { name: "Keep" }));
     expect(await within(await sheet()).findByRole("button", { name: /72\.5 × 8/ })).toBeInTheDocument();
     expect(await stack()).toBeInTheDocument();
+  });
+});
+
+test("the note has its place kept, so the rows do not move when it comes", async () => {
+  serve();
+  const { dialog } = await openSheet();
+  const note = within(dialog).getByRole("status");
+  expect(note).toBeEmptyDOMElement(); // nothing is read out, and there from the start
+  expect(note).toHaveAttribute("data-room", "Not synced yet");
+});
+
+test("an editor left open while the answer of a weak signal comes keeps what was typed, no more", async () => {
+  const server = serve([logged("plank", 0, { duration_s: 40 })]);
+  const user = userEvent.setup();
+  let state = createWorkout({ owner: fakeMe.id, sessionId: ID, planId: "plan-1", prepared: benchWorkout() });
+  state = reduce(state, { type: "START" }, T0);
+  state = reduce(state, { type: "SET_DONE", setId: "b-1" }, T0 + 60_000);
+  state = reduce(state, { type: "FINISH" }, T0 + 5 * 60_000);
+  await screenAt();
+  await saveChange(null, state);
+  await syncer.syncNow();
+  const mine = server.sets.get("b-1")!;
+  const later = new Date(Date.now() + 1000).toISOString();
+  server.sets.set("b-1", { ...mine, weight_kg: "70.000", client_updated_at: later });
+  let answer = () => {};
+  server.slow = new Promise((resolve) => (answer = resolve));
+  await user.click(await stack());
+  const dialog = await sheet();
+  await user.click(await within(dialog).findByRole("button", { name: /52\.5 × 8/ }, { timeout: 3000 }));
+  await user.click(within(dialog).getByRole("button", { name: "Fewer reps" }));
+  act(() => answer());
+  await within(dialog).findByRole("button", { name: /70 × 8/ });
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  expect(await within(dialog).findByRole("button", { name: /70 × 7/ })).toBeInTheDocument();
+  await waitFor(() => expect(server.sets.get("b-1")).toMatchObject({ weight_kg: "70.000", reps: 7 }));
+});
+
+describe("Undo that cannot be stored", () => {
+  const fillPhone = () =>
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+  async function removeOne() {
+    const server = serve();
+    const opened = await openSheet();
+    await opened.user.click(within(opened.dialog).getByRole("button", { name: /40 s/ }));
+    await opened.user.click(within(opened.dialog).getByRole("button", { name: "Remove set" }));
+    await within(opened.dialog).findByText("Set removed");
+    await waitFor(() => expect(server.sets.get("plank-0")!.deleted).toBe(true));
+    return { server, ...opened };
+  }
+
+  test("is offered again in the sheet", async () => {
+    const { user, dialog } = await removeOne();
+    const put = fillPhone();
+    await user.click(within(dialog).getByRole("button", { name: "Undo" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Could not save on this phone");
+    put.mockRestore();
+    await user.click(await within(dialog).findByRole("button", { name: "Undo" }));
+    expect(await within(dialog).findByRole("button", { name: /40 s/ })).toBeInTheDocument();
+  });
+
+  test("and after the sheet is closed", async () => {
+    const { user, dialog, server } = await removeOne();
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    const put = fillPhone();
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Could not save on this phone")).toBeInTheDocument();
+    put.mockRestore();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(server.sets.get("plank-0")!.deleted).toBe(false));
+  });
+
+  test("says so when the workout was deleted meanwhile", async () => {
+    const { user, dialog } = await removeOne();
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await userDeleted(ID);
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("This workout was deleted.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
   });
 });
 

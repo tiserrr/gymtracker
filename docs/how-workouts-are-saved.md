@@ -52,7 +52,8 @@ until a person reopens it, by adding a set for example:
 [ADR 0007](adr/0007-finished-stays-finished.md) says why, and `stateOf` decides it on the phone.
 
 **Fixed later, from Progress.** If the workout is still on the phone, it is changed there like any
-other. If not, only the set that was fixed is stored, with its owner (`saveAlone`), and sent without
+other. A finished copy that is all sent may be out of date, so opening it asks the server; with the
+answer, or word that it is deleted, the phone lets go of the copy. If the workout is not here, only the set that was fixed is stored, with its owner (`saveAlone`), and sent without
 its workout. Until then the sheet shows it over the server's copy; of two versions the newer one
 counts. Nothing that lists workouts can see such a set, and it leaves the phone as soon as the server
 has it, or says that the workout is deleted.
