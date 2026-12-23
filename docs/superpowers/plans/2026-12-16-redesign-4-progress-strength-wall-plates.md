@@ -228,7 +228,7 @@ A set may be in the queue without its session on the phone; it is sent alone. On
 **Files:** Create `backend/tests/progress/test_five_years.py`, `frontend/e2e/progress-views.spec.ts`; modify `e2e/{progress,delete,fix-set}.spec.ts`.
 
 - [x] **Step 1: Write:** five years of invented workouts (3 a week, 24 sets, 30 exercises, inserted in bulk): strength, wall, plates, board and prepare each answer within 2 s with `period=all`, with the same number of queries as a one-month account. Browser, with the demo account at 1440 and 390: each view, a lift, each period, table, keyboard on a chart, opening and fixing a workout and seeing the number change; a new account after one and three workouts; `period=all` with the five-year wall scrolls without a frame over 100 ms; axe on each.
-- [ ] **Step 2:** `make check`, `make e2e`. Expected: PASS. If a query is slow, look at its plan first and add an index by migration only if it helps. **Step 3:** Compare with the pictures as in plan 1 Task 9 Step 5. **Step 4:** Privacy audit, commit, ask the owner before the pull request.
+- [x] **Step 2:** `make check`, `make e2e`. Expected: PASS. If a query is slow, look at its plan first and add an index by migration only if it helps. **Step 3:** Compare with the pictures as in plan 1 Task 9 Step 5. **Step 4:** Privacy audit, commit, ask the owner before the pull request.
 
 ## Every rule and screen has a test
 

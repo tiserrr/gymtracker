@@ -32,7 +32,8 @@ invented data instead.
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
 | Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
 | IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten when it next calls a limited route after its window (15 minutes, or an hour for demos) has passed, when more than 10,000 addresses are held, or when the API restarts (every deploy); so in practice until the next deploy (follow-up F-P2). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
-| Unsynced workouts, pain scores included, on the person's own device | Logging with no signal (spec §9.3) | The browser's IndexedDB, until the server has them; cleared on sign-out, consent withdrawal and account deletion |
+| Unsynced workouts, pain scores included, on the person's own device | Logging with no signal (spec §9.3) | The browser's IndexedDB, until the server has them; cleared on sign-out and account deletion. Withdrawing consent removes the pain scores |
+| The last answers for Today and the workouts prepared from the plan, on the person's own device. With consent they say the highest pain of an exercise's last session and that a lift is held because of pain | Starting a workout and seeing Today with no signal (spec §9.3) | The browser's IndexedDB, replaced by each newer answer; cleared and stripped as the row above |
 
 **Health data categories.** Stage 1 stores one: **pain scores** per set. Stage 4 adds **heart
 rate** (Apple Watch import) and optional **body measurements** (body weight and others). All are
@@ -173,9 +174,9 @@ read a person's history, including pain scores, or change their plan.
 
 ### R6. Request logs kept without a limit
 
-uvicorn writes one line per request (client IP, method, path, status) to the container's
-standard output, which Docker keeps on the server. Paths contain ids, never health data or
-tokens. Docker's default log driver does not rotate, so these lines (with IP addresses) are
+uvicorn writes one line per request (client IP, method, path with its query, status) to the
+container's standard output, which Docker keeps on the server. Paths contain ids, and a query can
+name the period and the exercise looked at in Progress; neither holds health data or tokens. Docker's default log driver does not rotate, so these lines (with IP addresses) are
 kept until the container is recreated, which happens on every deploy but has no fixed limit.
 
 - Action before public launch: cap the container logs (Docker `json-file` with `max-size` and
@@ -187,7 +188,9 @@ kept until the container is recreated, which happens on every deploy but has no 
 ### R7. Data left on a shared or lost device
 
 Offline logging keeps unsynced sets, pain scores included, in the browser until they reach the
-server (ASVS 14.3.3).
+server (ASVS 14.3.3). The last answers for Today and the prepared workouts stay there for a gym
+without signal; with consent they hold the highest pain of an exercise's last session and whether a
+lift is held because of pain.
 
 - Cleared on sign-out, consent withdrawal and account deletion (`frontend/src/offline`,
   "clearing offline data empties every store").

@@ -207,7 +207,7 @@ with an id each (F-…); the rows below name them.
 | 14.2.4 | Controls on sensitive data (retention, logging, access) | done | consent required (`test_pain_without_consent_dropped`), withdrawal clears (`test_consent_withdraw_clears_pain`), export and deletion (`test_export_contains_only_own_data`, `test_delete_account_removes_everything`) |
 | 14.3.1 | Client storage cleared when the session ends | done | sign-out, consent withdrawal and deletion clear the offline queue and caches (`frontend/src/offline`, Task 16 tests) |
 | 14.3.2 | `Cache-Control: no-store` on sensitive answers | done, with F-S1 | `test_api_no_store_header`; the unhandled-500 exception as in 14.2.2 |
-| 14.3.3 | No sensitive data in browser storage | done (accepted) | offline logging keeps unsynced sets (pain scores included) in IndexedDB until they sync; cleared on sign-out, consent withdrawal and deletion (`frontend/src/offline/queue.test.ts`). Accepted for offline use (spec §9.3) and recorded as risk R7 in `docs/privacy/dpia.md` |
+| 14.3.3 | No sensitive data in browser storage | done (accepted) | offline logging keeps unsynced sets (pain scores included) in IndexedDB until they sync, and the last answers for Today and the prepared workouts (last session's highest pain, held for pain); cleared on sign-out, consent withdrawal and deletion (`frontend/src/offline/queue.test.ts`). Accepted for offline use (spec §9.3) and recorded as risk R7 in `docs/privacy/dpia.md` |
 
 ## V16 Security Logging and Error Handling
 
