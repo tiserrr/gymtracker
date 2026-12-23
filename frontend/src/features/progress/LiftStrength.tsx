@@ -3,7 +3,6 @@
 // recent sessions. The last two also stand under All lifts, for its summary lift. A lift without
 // weight is measured in reps, seconds or metres, and never shows "0 kg".
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -15,7 +14,6 @@ import {
   type Strength,
 } from "../../api/progress";
 import { exerciseQuery, meQuery } from "../../api/queries";
-import { buttonClass } from "../../components/Button";
 import { calendarDay } from "../../components/charts/dates";
 import { type ChartPoint, LineChart } from "../../components/charts/LineChart";
 import { Photo } from "../../components/Photo";
@@ -29,14 +27,14 @@ import { formatPlateWeight } from "../workout/format";
 import { bestSet } from "../workout/rewards";
 import { shortDay, shortSet } from "./format";
 import { formatterFor, type Measure, plainMeasures, valueOf, WEIGHTED } from "./measures";
-import { Answer, DataTable, Headline, Nothing, Section, ShowAll, useInPeriod } from "./parts";
+import { AllLifts, Answer, DataTable, Headline, Nothing, Section, ShowAll, useInPeriod } from "./parts";
 import { useLiftName, WORKSPACE } from "./ProgressFrame";
 
 const RECENT_SESSIONS = 6;
 /** A lift that is not there is not asked again; a dropped request is, as other queries do. */
-const unlessMissing = (failed: number, error: Error) =>
+export const unlessMissing = (failed: number, error: Error) =>
   !(error instanceof ApiErrorClass && error.status === 404) && failed < 3;
-/** The order of the switch; other lifts keep the order of `measuresFor`. */
+/** The order of the switch; other lifts keep the order of `plainMeasures`. */
 const SWITCH: Measure[] = ["e1rm", "heaviest", "volume"];
 
 function useMe() {
@@ -49,16 +47,12 @@ export function LiftStrength({ slug, period }: { slug: string; period: PeriodKey
   const { t } = useTranslation();
   const name = useLiftName(slug);
   const query = useQuery({ ...exerciseProgressQuery(slug, period), retry: unlessMissing });
-  const allLifts = (
-    <Link to="/progress" search={{ view: "strength", period }} className={buttonClass("secondary")}>
-      {t("progress.all_lifts")}
-    </Link>
-  );
+  const allLifts = <AllLifts period={period} />;
   return (
     <Answer query={query} gone={<Nothing title={t("progress.not_found")} action={allLifts} />}>
       {(data) =>
         data.sessions.length === 0 ? (
-          <NotTrained slug={slug} name={name} period={data.period ?? period} allLifts={allLifts} />
+          <NotTrained slug={slug} name={name} period={data.period ?? period} />
         ) : (
           <Lift slug={slug} name={name} data={data} />
         )
@@ -68,8 +62,8 @@ export function LiftStrength({ slug, period }: { slug: string; period: PeriodKey
 }
 
 /** Nothing of this lift in the period: all of time says whether there is any at all. */
-function NotTrained(props: { slug: string; name: string; period: PeriodKey; allLifts: ReactNode }) {
-  const { slug, name, period, allLifts } = props;
+export function NotTrained({ slug, name, period }: { slug: string; name: string; period: PeriodKey }) {
+  const allLifts = <AllLifts period={period} />;
   const { t } = useTranslation();
   const inPeriod = useInPeriod(period);
   const ever = useQuery({ ...exerciseProgressQuery(slug, "all"), retry: unlessMissing });
@@ -96,7 +90,7 @@ type SessionSets = ExerciseProgress["sessions"][number];
  * side's for a one-sided lift). A total adds every set; reps, time and distance are the session's
  * best, as records count them.
  */
-function series(data: ExerciseProgress, measure: Measure, units: Units): ChartPoint[] {
+export function series(data: ExerciseProgress, measure: Measure, units: Units): ChartPoint[] {
   return data.sessions.flatMap((session) => {
     const x = calendarDay(session.date);
     if (measure === "e1rm" || measure === "heaviest") {

@@ -6,16 +6,6 @@ export function calendarDay(iso: string): Date {
   return new Date(`${iso}T00:00:00Z`);
 }
 
-/** The full date, for tooltips and tables: "Oct 7, 2026" in English. */
-export function formatChartDate(date: Date, locale: string): string {
-  return new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(date);
-}
-
 /** A day in a sentence: "9 December". English is written the British way, day first. */
 export function formatDayMonth(date: Date, locale: string, withYear = false): string {
   return new Intl.DateTimeFormat(locale.startsWith("en") ? "en-GB" : locale, {

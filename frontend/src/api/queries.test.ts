@@ -76,6 +76,8 @@ function progressWithPain(): ExerciseProgress {
     held: null,
     results: [],
     records_count: 0,
+    best: null,
+    has_plate: false,
     sessions: [
       {
         session_id: "s-1",

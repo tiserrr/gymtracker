@@ -766,7 +766,14 @@ async def test_plates_of_an_empty_account(signed_in_client: SignedInClient) -> N
     [first] = body.pop("coming")
     assert first["family"] == "workouts"
     assert (Decimal(first["next"]), Decimal(first["now"])) == (Decimal(1), Decimal(0))
-    assert body == {"road": None, "ladder": [], "points": [], "plates": [], "months": []}
+    assert body == {
+        "road": None,
+        "no_road": None,
+        "ladder": [],
+        "points": [],
+        "plates": [],
+        "months": [],
+    }
 
 
 async def test_plates_knows_which_lifts_exist(signed_in_client: SignedInClient) -> None:

@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from gymtracker.progress.bests import LoggedFact, SetFact, best_after_sessions, marks
 from gymtracker.progress.facts import (
     SetFigures,
+    best_figures,
     best_key,
     best_set,
     estimate_of,
@@ -117,6 +118,8 @@ class ExerciseProgress(ExerciseSeries):
     pace_weeks: int | None
     results: list[Result]  # one for each of `sessions`
     records_count: int  # personal-best sets
+    best: SetFigures | None  # the lift's best of the whole history
+    has_plate: bool  # the lift has a next weight plate, shown or held back
 
 
 # --- Sets and sessions --------------------------------------------------------------------
@@ -395,12 +398,23 @@ def goal_and_pace(
     return plate, found.weeks if found else None
 
 
+def _best_of_lift(log: TrainingLog, slug: str) -> SetFigures | None:
+    """A weighted lift's best is its weight (ADR 0005: the weaker side's for a one-sided lift);
+    without one, and until both sides are logged, its best set."""
+    facts = [x.fact for session in log.sessions for x in session.sets if x.fact.slug == slug]
+    kg = marks(facts).best_kg
+    if kg is not None:
+        return SetFigures(kg=kg, reps=None, seconds=None, meters=None)
+    return best_figures(figures_of(fact) for fact in facts)
+
+
 def exercise_page(
     log: TrainingLog, slug: str, p: Period, series: ExerciseSeries
 ) -> ExerciseProgress:
     """`series` and the figures worked out from the log. Rep bests, results and the records
     counted follow the period; the goal and the pace always use the whole history."""
-    goal, pace_weeks = goal_and_pace(log, slug, next_plate_of(log, slug))
+    plate = next_plate_of(log, slug)
+    goal, pace_weeks = goal_and_pace(log, slug, plate)
     return ExerciseProgress(
         **dict(series),
         rep_bests=rep_bests(log, slug, p),
@@ -413,4 +427,6 @@ def exercise_page(
             for session in _by_lift(log.within(p)).get(slug, [])
             for logged in session
         ),
+        best=_best_of_lift(log, slug),
+        has_plate=plate is not None,
     )

@@ -6,6 +6,9 @@ type Schemas = components["schemas"];
 export type Strength = Schemas["Strength"];
 export type Lift = Schemas["ExerciseProgress"];
 export type Figures = Schemas["SetFigures"];
+export type WallAnswer = Schemas["WallView"];
+export type PlatesAnswer = Schemas["PlatesView"];
+export type WonPlate = Schemas["WonPlate"];
 
 export const figures = (kg: number | null, reps: number | null, over: Partial<Figures> = {}): Figures => ({
   kg: kg === null ? null : kg.toFixed(3),
@@ -41,6 +44,8 @@ export function liftProgress(over: Partial<Lift> = {}): Lift {
     pace_weeks: null,
     results: [],
     records_count: 0,
+    best: null,
+    has_plate: false,
     ...over,
   };
 }
@@ -113,8 +118,42 @@ export function liftOf(
     }),
     results: dates.map((_, i) => (i === 0 ? "first" : "better")),
     records_count: entries.filter((entry) => entry.record).length,
+    best: figures(Math.max(0, ...entries.map((entry) => entry.kg ?? 0)) || null, null),
+    has_plate: over.goal != null,
     ...over,
   });
+}
+
+/** A workout's stack of `count` sets of one lift each; `bests` marks the personal bests. */
+export function wallStack(
+  date: string,
+  lifts: string[],
+  bests: number[] = [],
+): WallAnswer["stacks"][number] {
+  return {
+    session_id: `w-${date}`,
+    date,
+    workout_name: "Day A",
+    blocks: lifts.map((_, i) => bests.includes(i)),
+    lifts,
+  };
+}
+
+export function wallView(over: Partial<WallAnswer> = {}): WallAnswer {
+  return {
+    sets: (over.stacks ?? []).reduce((sum, stack) => sum + stack.blocks.length, 0),
+    volume_kg: "0",
+    stacks: [],
+    weeks: [],
+    muscles: [],
+    balance: { push: 0, pull: 0, front: 0, back: 0 },
+    lift_sets: null,
+    ...over,
+  };
+}
+
+export function platesView(over: Partial<PlatesAnswer> = {}): PlatesAnswer {
+  return { road: null, no_road: null, ladder: [], points: [], plates: [], months: [], coming: [], ...over };
 }
 
 export const benchExercise = {
@@ -129,11 +168,12 @@ export const benchExercise = {
 interface Answers {
   strength: (period: string) => Strength | Response;
   lift?: (slug: string, period: string | null) => Lift | Response;
-  wall?: (period: string) => { stacks: unknown[] };
+  wall?: (period: string, slug: string | null) => Partial<WallAnswer> | Response;
+  plates?: (period: string, slug: string | null) => PlatesAnswer | Response;
 }
 
 /** Stubs `fetch`; the addresses asked are in the returned mock. */
-export function stubProgress({ strength, lift, wall }: Answers) {
+export function stubProgress({ strength, lift, wall, plates }: Answers) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://localhost");
     const period = url.searchParams.get("period");
@@ -141,7 +181,9 @@ export function stubProgress({ strength, lift, wall }: Answers) {
     const answer = (body: unknown) =>
       body instanceof Response || body instanceof Promise ? body : json(body);
     if (url.pathname === "/api/v1/progress/strength") return answer(strength(period!));
-    if (url.pathname === "/api/v1/progress/wall" && wall) return answer(wall(period!));
+    const chosen = url.searchParams.get("slug");
+    if (url.pathname === "/api/v1/progress/wall" && wall) return answer(wall(period!, chosen));
+    if (url.pathname === "/api/v1/progress/plates" && plates) return answer(plates(period!, chosen));
     const slug = url.pathname.split("/").at(-1)!;
     if (url.pathname.startsWith("/api/v1/progress/exercises/") && lift) return answer(lift(slug, period));
     if (url.pathname.startsWith("/api/v1/exercises/")) return json({ ...benchExercise, slug });

@@ -1,5 +1,5 @@
 // What one point of a lift's history can be measured by, and how each measure is written. Shared
-// by the exercise page (ExerciseProgress) and the Strength view (LiftStrength).
+// by the exercise page (ExerciseSummary) and the Strength view (LiftStrength).
 import type { TFunction } from "i18next";
 
 import type { ExerciseProgress as Progress } from "../../api/progress";
@@ -29,14 +29,6 @@ export function valueOf(point: Point, measure: Measure, units: Units): number | 
   }
 }
 
-/**
- * The measures worth a switch: heaviest, estimated max and total when any set had weight;
- * otherwise reps, time or distance, whichever was logged (the exercise's own measure first).
- */
-export function measuresFor(points: Point[], exerciseMeasure: string): Measure[] {
-  return logged(points, "heaviest") ? WEIGHTED : plainMeasures(points, exerciseMeasure);
-}
-
 const logged = (points: Point[], measure: Measure) =>
   points.some((point) => valueOf(point, measure, "kg") !== null);
 
@@ -49,12 +41,6 @@ export function plainMeasures(points: Point[], exerciseMeasure: string): Measure
         ? ["distance", "time", "reps"]
         : ["reps", "time", "distance"];
   return preferred.filter((measure) => logged(points, measure));
-}
-
-export function unitOf(t: TFunction, measure: Measure, units: Units): string {
-  if (WEIGHTED.includes(measure)) return units;
-  if (measure === "reps") return t("progress.unit_reps");
-  return measure === "time" ? t("progress.unit_seconds") : t("progress.unit_metres");
 }
 
 export function formatterFor(t: TFunction, measure: Measure, units: Units, locale: string) {

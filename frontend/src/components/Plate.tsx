@@ -30,6 +30,8 @@ interface PlateProps {
   from?: number;
   /** The text equivalent: "Romanian deadlift, 80 kg plate, 5 kg to go". Empty: decoration. */
   label: string;
+  /** Leaves out the weight written under a plate far off: the caller says it itself. */
+  bare?: boolean;
   /** Announce the text equivalent to screen readers whenever it changes. */
   live?: boolean;
 }
@@ -72,7 +74,7 @@ function ringLanding(from: number): CSSProperties {
   return { "--ring-from": RING_LENGTH * from, "--ring-length": RING_LENGTH } as CSSProperties;
 }
 
-export function Plate({ size, state, value, name, top, fraction = 0, from, label, live = false }: PlateProps) {
+export function Plate({ size, state, value, name, top, fraction = 0, from, label, bare = false, live = false }: PlateProps) {
   const { i18n } = useTranslation();
   const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   // An id usable inside `href` on any browser: letters and digits only.
@@ -83,7 +85,7 @@ export function Plate({ size, state, value, name, top, fraction = 0, from, label
   const longName = name !== undefined && [...name].length > LONGEST_NAME;
   const topText = small ? undefined : (top ?? (longName ? undefined : name));
   const nameBelow = !small && top === undefined && longName ? name : undefined;
-  const valueBelow = state === "far" ? value : undefined;
+  const valueBelow = state === "far" && !bare ? value : undefined;
 
   const drawn = ringFraction(state, fraction);
   const landingFrom = from === undefined ? undefined : ringFraction("next", from);

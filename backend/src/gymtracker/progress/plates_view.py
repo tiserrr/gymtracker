@@ -10,10 +10,11 @@ from collections import Counter
 from collections.abc import Sequence
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel
 
-from gymtracker.progress.bests import LoggedFact
+from gymtracker.progress.bests import LoggedFact, marks
 from gymtracker.progress.facts import logged_by_lift, session_figures, totals_of
 from gymtracker.progress.goals import LiftGoal
 from gymtracker.progress.held import Held
@@ -49,8 +50,13 @@ class MonthCount(BaseModel):
     count: int
 
 
+# Why a chosen lift that was done has no road.
+NoRoad = Literal["unweighted", "one_side"]
+
+
 class PlatesView(BaseModel):
     road: Road | None
+    no_road: NoRoad | None
     ladder: list[Decimal]  # the plates above the start, up to the next one
     points: list[HeaviestPoint]  # the road lift's sessions in the period
     plates: list[WonPlate]  # every plate won, newest first
@@ -103,6 +109,19 @@ def _road(
     return road, [*(p.value for p in own), plate.next]
 
 
+def _no_road(log: TrainingLog, slug: str) -> NoRoad | None:
+    """Weight plates come with a weight on equipment that has them, once both sides of a
+    one-sided lift have one. None for a lift never done."""
+    history = [x.fact for x in _sets(log) if x.fact.slug == slug]
+    if not history:
+        return None
+    found = marks(history)
+    weighted = found.left_kg is not None or found.right_kg is not None
+    if not weighted or ladder(log.lifts[slug].equipment, log.units) is None:
+        return "unweighted"
+    return "one_side"
+
+
 def _points(log: TrainingLog, p: Period, slug: str) -> list[HeaviestPoint]:
     history = [x for x in _sets(log) if x.fact.slug == slug]
     figures = session_figures(history, log.records)
@@ -153,6 +172,7 @@ def plates_view(log: TrainingLog, p: Period, slug: str | None) -> PlatesView:
     days = {session.day for session in log.within(p)}
     return PlatesView(
         road=road,
+        no_road=_no_road(log, slug) if slug and road is None else None,
         ladder=steps,
         points=_points(log, p, road.slug) if road else [],
         plates=plates,

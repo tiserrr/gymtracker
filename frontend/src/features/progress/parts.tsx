@@ -61,6 +61,32 @@ export function ShowAll({ lift }: { lift?: string }) {
   );
 }
 
+/** The way back from one lift to all of them, on the view it is on. */
+export function AllLifts({ period }: { period: PeriodKey }) {
+  const { t } = useTranslation();
+  const { view } = useProgressSearch();
+  return (
+    <Link to="/progress" search={{ view, period }} className={buttonClass("secondary")}>
+      {t("progress.all_lifts")}
+    </Link>
+  );
+}
+
+/** Before the first workout: one sentence and the way to it. */
+export function NoWorkoutYet({ title }: { title: string }) {
+  const { t } = useTranslation();
+  return (
+    <Nothing
+      title={title}
+      action={
+        <Link to="/" className={buttonClass("secondary")}>
+          {t("progress.to_today")}
+        </Link>
+      }
+    />
+  );
+}
+
 /** "in these 4 weeks"; all time has no period to name. */
 export function useInPeriod(period: PeriodKey): string {
   const { t } = useTranslation();

@@ -2,12 +2,10 @@
 // how much stronger, one line, what improved most and the summary lift's figures. Before there is
 // a percent: first against now. A chosen lift has a view of its own (LiftStrength).
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { type PeriodKey, type Strength, strengthQuery, wallQuery } from "../../api/progress";
 import { meQuery } from "../../api/queries";
-import { buttonClass } from "../../components/Button";
 import { calendarDay, formatDayMonth } from "../../components/charts/dates";
 import { LineChart } from "../../components/charts/LineChart";
 import { useMediaQuery } from "../../lib/useMediaQuery";
@@ -15,7 +13,7 @@ import type { Units } from "../../lib/units";
 import { slugWords } from "../plan/format";
 import { changeWords, fullSet, setValues, shortDay, shortSet } from "./format";
 import { LiftStrength, SummarySections } from "./LiftStrength";
-import { Answer, DataTable, Headline, Nothing, Section, ShowAll, useInPeriod } from "./parts";
+import { Answer, DataTable, Headline, Nothing, NoWorkoutYet, Section, ShowAll, useInPeriod } from "./parts";
 import { WORKSPACE } from "./ProgressFrame";
 import type { ViewProps } from "./search";
 
@@ -39,18 +37,7 @@ function AllLifts({ period }: { period: PeriodKey }) {
 function Overall({ data, units }: { data: Strength; units: Units }) {
   const { t } = useTranslation();
   const inPeriod = useInPeriod(data.period);
-  if (data.workouts === 0) {
-    return (
-      <Nothing
-        title={t("progress.nothing_yet")}
-        action={
-          <Link to="/" className={buttonClass("secondary")}>
-            {t("progress.to_today")}
-          </Link>
-        }
-      />
-    );
-  }
+  if (data.workouts === 0) return <NoWorkoutYet title={t("progress.nothing_yet")} />;
   if (data.lifts.length === 0) {
     return <Nothing title={t("progress.no_workouts", { when: inPeriod })} action={<ShowAll />} />;
   }

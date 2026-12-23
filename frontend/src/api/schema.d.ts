@@ -970,7 +970,10 @@ export interface components {
         };
         /** ExerciseProgress */
         ExerciseProgress: {
+            best: components["schemas"]["SetFigures"] | null;
             goal: components["schemas"]["LiftGoal"] | null;
+            /** Has Plate */
+            has_plate: boolean;
             /** Held */
             held: ("pain" | "deload") | null;
             /** Measure */
@@ -1501,6 +1504,8 @@ export interface components {
             ladder: string[];
             /** Months */
             months: components["schemas"]["MonthCount"][];
+            /** No Road */
+            no_road: ("unweighted" | "one_side") | null;
             /** Plates */
             plates: components["schemas"]["WonPlate"][];
             /** Points */

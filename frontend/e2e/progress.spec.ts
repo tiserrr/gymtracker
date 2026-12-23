@@ -1,6 +1,7 @@
 // Progress on a computer: start a demo (12 weeks of invented history). Strength says how much
 // stronger, a lift in the list has its own line with a table and a keyboard, the views and the
-// period are in the address, and axe passes. Then switch units to lb in Settings: the chart and
+// period are in the address, the Wall and Plates show the same history, the lift's own page has
+// its plate, and axe passes. Then switch units to lb in Settings: the chart and
 // the Lift stepper of a workout show lb.
 import { expect, type Page, test } from "@playwright/test";
 
@@ -59,10 +60,37 @@ test("a demo's strength: overall, a lift, table, keyboard, views and pounds", as
   await page.getByRole("button", { name: "Period: 12 weeks" }).click();
   await page.getByRole("menuitemradio", { name: "4 weeks" }).click();
   await expect(page).toHaveURL(/period=4w/);
-  await page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: "Wall" }).click();
-  await expect(page.getByText("Coming with the next update")).toBeVisible();
+  const views = page.getByRole("navigation", { name: "Views" });
+  await views.getByRole("link", { name: "Wall" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: /^\d+ sets of Barbell Squat$/ })).toBeVisible();
   await expect(page).toHaveURL(/view=wall.*period=4w.*lift=barbell_squat/);
   await page.goBack();
+  await expect(page.getByRole("heading", { level: 2, name: /^Barbell Squat, / })).toBeVisible();
+
+  // The Wall of all lifts: a stack for every workout, read as a sentence, and what it added up to.
+  await views.getByRole("link", { name: "Wall" }).click();
+  await page.getByRole("navigation", { name: "Lifts" }).getByRole("link", { name: "All lifts" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: /^\d+ sets and [\d.]+ tonnes$/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: /^Day [A-C].*, \d+ sets/ }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tonnes each week" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Sets per muscle" })).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  // Plates: the road of the closest lift, the collection and the months.
+  await views.getByRole("link", { name: "Plates" }).click();
+  await expect(page.getByRole("list", { name: /^Plates of / })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Your collection, \d+ plates$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Also coming" })).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  // The lift's own page leads back to its Strength over all time.
+  await page.goto("/exercises/barbell_squat");
+  const progress = page.getByRole("region", { name: "Your progress" });
+  await expect(progress.getByRole("heading", { level: 3, name: /to the|Best set/ })).toBeVisible();
+  await expect(progress.getByRole("img", { name: /^Barbell Squat: Heaviest set\./ })).toBeVisible();
+  await expectNoAxeViolations(page);
+  await progress.getByRole("link", { name: "Open in Progress" }).click();
+  await expect(page).toHaveURL(/view=strength&period=all&lift=barbell_squat/);
   await expect(page.getByRole("heading", { level: 2, name: /^Barbell Squat, / })).toBeVisible();
 
   // Settings: pounds.

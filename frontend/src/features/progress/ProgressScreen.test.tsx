@@ -95,10 +95,10 @@ test("switching the view keeps period and lift in the address, and Back returns"
   server();
   const { router } = open("/progress?view=strength&period=4w&lift=bench");
   await headline("Bench press, 45 to 55 kg");
-  await user.click(screen.getByRole("link", { name: "Wall" }));
+  await user.click(screen.getByRole("link", { name: "Compare" }));
   expect(await screen.findByText("Coming with the next update")).toBeInTheDocument();
-  expect(router.state.location.search).toEqual({ view: "wall", period: "4w", lift: "bench" });
-  expect(screen.getByRole("link", { name: "Wall" })).toHaveAttribute("aria-current", "page");
+  expect(router.state.location.search).toEqual({ view: "compare", period: "4w", lift: "bench" });
+  expect(screen.getByRole("link", { name: "Compare" })).toHaveAttribute("aria-current", "page");
   expect(screen.getByRole("link", { name: "Strength" })).not.toHaveAttribute("aria-current");
   router.history.back();
   await headline("Bench press, 45 to 55 kg");
@@ -206,7 +206,8 @@ const early = (over: Partial<Strength> = {}) =>
     since: "2026-12-07",
     ...over,
   });
-const stacks = (count: number) => () => ({ stacks: Array.from({ length: count }, () => ({})) });
+// Only their number counts here.
+const stacks = (count: number) => () => ({ stacks: Array(count).fill({}) as never });
 
 test("not enough for a percent: first against now, and how many sessions are missing", async () => {
   wide();

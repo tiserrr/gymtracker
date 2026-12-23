@@ -123,8 +123,24 @@
   flex: none;
 }
 
-.wall__stack--dim .wall__blocks {
+.wall__block--back {
   opacity: 0.18;
+}
+
+/* A month's name over its first stack: it takes no width unless it needs it (Wall.tsx). */
+.wall__month {
+  display: block;
+  width: 0;
+  height: 1.125rem;
+  margin-bottom: 8px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  white-space: nowrap;
+}
+
+.wall__stack--wide .wall__month {
+  width: max-content;
 }
 
 .wall__label {

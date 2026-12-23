@@ -157,6 +157,7 @@ def test_a_lift_without_plates_has_no_road() -> None:
     view = plates_view(log, ALL, "pullup")
 
     assert (view.road, view.ladder, view.points) == (None, [], [])
+    assert view.no_road == "unweighted"  # even with a weight logged
     assert [values(*p[:2]) for p in collection(view)] == [("workouts", 1)]
     assert months_of(view) == [("2026-11", 1)]
     assert [g.family for g in view.coming] == ["workouts", "lifted"]
@@ -168,12 +169,26 @@ def test_a_lift_with_only_one_side_logged_has_no_road_yet() -> None:
     view = plates_view(log, ALL, "row")
 
     assert (view.road, view.ladder, view.points) == (None, [], [])
+    assert view.no_road == "one_side"
+
+
+def test_a_lift_never_done_with_weight_says_so() -> None:
+    log = daily([done("squat", None, 10)])
+
+    assert plates_view(log, ALL, "squat").no_road == "unweighted"
+
+
+def test_a_road_or_no_lift_to_speak_of_needs_no_reason() -> None:
+    assert plates_view(weekly("squat", "60"), ALL, "squat").no_road is None
+    bodyweight = daily([done("squat", None, 10)])
+    assert plates_view(bodyweight, ALL, None).no_road is None  # none was chosen
 
 
 def test_a_lift_never_trained_has_no_road() -> None:
     view = plates_view(weekly("squat", "60"), ALL, "bench")
 
     assert (view.road, view.ladder, view.points) == (None, [], [])
+    assert view.no_road is None
 
 
 def test_only_bodyweight_and_timed_sets_leave_only_workouts_coming() -> None:

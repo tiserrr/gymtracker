@@ -225,6 +225,53 @@
   pointer-events: none;
 }
 
+/* ---- Your progress: the plate beside its words, the chart and the way to Progress. */
+
+.exercise__next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+  margin-top: var(--space-6);
+}
+
+.exercise__next > div {
+  flex: 1 1 10em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.exercise__said {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.exercise__chart {
+  margin-top: var(--space-8);
+}
+
+.exercise__chart > h3 {
+  margin-bottom: 14px;
+}
+
+.exercise__open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.exercise__open .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
 @media (min-width: 1100px) {
   .library-tools {
     display: flex;
@@ -273,6 +320,13 @@
     grid-template-rows: auto 1fr;
     column-gap: 70px;
     align-items: start;
+  }
+
+  /* A lift never done has no progress: the rest takes the left column. */
+  .exercise:not(:has(.exercise__progress)) {
+    grid-template-areas:
+      "about photos"
+      "about .";
   }
 
   .exercise__photos {

@@ -655,3 +655,58 @@ def test_a_record_marks_a_session_only_at_the_new_best() -> None:
     period = Period(MON + timedelta(days=1), ALL.last)
     assert [best for _, _, best in session_values(log, period)] == [False, True]
     assert [point.record for point in plates_view(log, period, "squat").points] == [False, True]
+
+
+# --- A lift's best and whether it has plates ------------------------------------------------
+
+
+def best_and_plate(log: TrainingLog, slug: str = "squat") -> tuple[SetFigures | None, bool]:
+    """What the exercise page is told of the lift's whole history."""
+    series = exercise_series(
+        [x for session in log.sessions for x in session.sets], None, log.records, None, None
+    )
+    page = exercise_page(log, slug, ALL, series)
+    return page.best, page.has_plate
+
+
+def test_the_best_of_a_weighted_lift_is_its_heaviest_weight() -> None:
+    log = daily([done(kg="80", reps=1)], [done(kg="75", reps=12)])
+
+    assert best_and_plate(log) == (figures("80"), True)
+
+
+def test_the_best_of_a_one_sided_lift_is_the_weaker_sides() -> None:
+    log = daily(sides("30", "20"), sides("22", "25"))
+
+    assert best_and_plate(log) == (figures("25"), True)
+
+
+def test_one_side_only_has_no_plate_and_its_best_set() -> None:
+    log = daily([done(kg="20", reps=5, side="left")])
+
+    assert best_and_plate(log) == (figures("20", 5), False)
+
+
+def test_a_lift_without_weight_has_its_most_reps_or_longest_time() -> None:
+    reps = daily([done("squat", None, 8)], [done("squat", None, 12)])
+    held = daily([timed("squat", 30)], [timed("squat", 40)])
+
+    assert best_and_plate(reps) == (figures(reps=12), False)
+    assert best_and_plate(held) == (figures(seconds=40), False)
+
+
+def test_equipment_without_plates_has_none_even_with_weight() -> None:
+    log = daily([done(kg="10", reps=5)])
+    squat = replace(log.lifts["squat"], equipment="body only")
+
+    assert best_and_plate(replace(log, lifts={"squat": squat})) == (figures("10"), False)
+
+
+def test_a_held_lift_keeps_its_best_and_its_plates() -> None:
+    log = replace(daily([done(kg="70")], [done(kg="75")]), held={"squat": "deload"})
+
+    assert best_and_plate(log) == (figures("75"), True)
+
+
+def test_a_lift_never_done_has_no_best() -> None:
+    assert best_and_plate(daily([done("row", "20")])) == (None, False)

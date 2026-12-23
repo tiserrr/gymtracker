@@ -406,3 +406,169 @@
   font-size: 0.9375rem;
   line-height: 1.25rem;
 }
+
+/* ---- The wall (pictures progress-wall-*): four blocks to a row of a stack, 6 stacks to a row on
+   a phone and 16 on a computer. */
+
+.progress-wall .wall {
+  --wall-gap: 14.7px;
+
+  flex-wrap: wrap;
+  row-gap: 26px;
+}
+
+.progress-wall--few .wall {
+  --wall-gap: 20px;
+}
+
+@media (min-width: 900px) {
+  .progress-wall .wall {
+    --wall-gap: 6.75px;
+  }
+
+  .progress-wall--few .wall {
+    --wall-gap: 24px;
+  }
+}
+
+/* A stack widened for its month's name keeps its blocks under the first letter. */
+.progress-wall .wall__stack--wide .wall__picture {
+  justify-content: start;
+}
+
+.progress-wall .chart__toggle {
+  margin-top: var(--space-3);
+}
+
+.progress-thirds {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  column-gap: 50px;
+}
+
+/* Three while each has 15em. */
+.progress-desk .progress-thirds {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(15rem, 33.33% - 34px)), 1fr));
+}
+
+.progress-thirds .split + .split {
+  margin-top: 18px;
+}
+
+/* ---- The road: the plate won, the next one, the one after. The bar runs through a won one. */
+
+.road {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+}
+
+.road--won::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1.125rem - 8px);
+  right: 0;
+  left: 0;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(var(--fill), var(--mark-2));
+}
+
+/* Every place keeps room for two lines under its plate, so the plates stay level on the bar. */
+.road li {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto minmax(1.125rem, auto);
+  justify-items: center;
+  min-width: 0;
+  text-align: center;
+}
+
+/* Large text and narrow screens shrink a plate rather than overflow. */
+.road .plate {
+  width: min(var(--plate-size), 100%);
+}
+
+.road .plate__drawing {
+  width: 100%;
+  height: auto;
+}
+
+.road .plate,
+.collection .plate {
+  margin-bottom: var(--space-2);
+}
+
+.plate-caption,
+.collection__caption {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.plate-sub {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-weight: 400;
+}
+
+/* A held lift's "You're at" stands under the whole road. */
+.road + .plate-caption {
+  text-align: center;
+}
+
+/* ---- The collection: three across a phone, seven across a computer. */
+
+.collection {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(7rem, 45%), 1fr));
+  align-items: start;
+  gap: var(--space-6) 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.collection li {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  text-align: center;
+}
+
+.collection__caption {
+  display: grid;
+  justify-items: center;
+  max-width: 100%;
+}
+
+/* ---- Also coming. */
+
+.coming {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coming li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 88px;
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+  font-weight: 500;
+}
+
+.coming li + li {
+  border-top: 1px solid var(--separator);
+}

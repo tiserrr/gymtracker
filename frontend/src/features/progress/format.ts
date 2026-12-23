@@ -59,3 +59,26 @@ export function changeWords(
   }
   return t("progress.same");
 }
+
+/** An amount of weight lifted, in tonnes or tons: whole from 10, one decimal under it. */
+export function roundLifted(amount: number): number {
+  const factor = amount < 10 ? 10 : 1;
+  return Math.round(amount * factor) / factor;
+}
+
+/** "6.4 tonnes", "1 tonne", "163 tons". `amount` is rounded already. */
+export function liftedWords(t: TFunction, amount: number, units: Units, locale: string): string {
+  const said = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(amount);
+  return t(`progress.lifted_${units}`, { count: amount, amount: said });
+}
+
+/** Why a lift's weight is not to go up (spec §5.3). Pain is named only with health consent. */
+export function heldSentence(t: TFunction, held: "pain" | "deload", consent: boolean): string | null {
+  if (held === "deload") return t("workout.held_deload");
+  return consent ? t("workout.held_pain") : null;
+}
+
+/** "80", "22.5": the number lettered on a plate under 110 px, and in "to the 80". */
+export function plateNumber(value: string, locale: string): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(Number(value));
+}

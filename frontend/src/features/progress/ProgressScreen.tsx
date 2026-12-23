@@ -3,11 +3,17 @@
 import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 
+import { PlatesView } from "./PlatesView";
 import { ProgressFrame } from "./ProgressFrame";
 import { useProgressSearch, type View, type ViewProps } from "./search";
 import { StrengthView } from "./StrengthView";
+import { WallView } from "./WallView";
 
-const BUILT: Partial<Record<View, ComponentType<ViewProps>>> = { strength: StrengthView };
+const BUILT: Partial<Record<View, ComponentType<ViewProps>>> = {
+  strength: StrengthView,
+  wall: WallView,
+  plates: PlatesView,
+};
 
 export function ProgressScreen() {
   const { t } = useTranslation();
