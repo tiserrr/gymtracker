@@ -27,7 +27,7 @@ test("plan on a computer, undo from history, edit on a phone", async ({ page }) 
 
   // Today without a plan leads here.
   await page.getByRole("link", { name: "Build my own" }).click();
-  await expect(page).toHaveURL(/\/plan$/);
+  await expect(page).toHaveURL(/\/plans$/);
   await page.getByRole("button", { name: "Create a plan" }).click();
   await expect(page).toHaveURL(/\/plan\/[0-9a-f-]{36}$/);
   const planUrl = new URL(page.url()).pathname;
