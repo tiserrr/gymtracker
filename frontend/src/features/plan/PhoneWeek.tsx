@@ -17,6 +17,7 @@ import { joinNames } from "../workout/format";
 import { itemWords, memberWords } from "./figures";
 import { ItemSheet } from "./ItemEditor";
 import { MoveArrows } from "./MoveArrows";
+import { MutationError } from "./MutationError";
 import {
   addExerciseToWorkout,
   itemsOf,
@@ -27,17 +28,17 @@ import {
   type Workout,
 } from "./ops";
 import { useAddWorkout, usePlan } from "./planContext";
-import { type Layer, MutationError, PlanLayers } from "./PlanLayers";
+import { isShown, type Layer, PlanLayers } from "./PlanLayers";
+import { PlanNote, usePlanNotes } from "./planNotes";
 import { useItemActions } from "./useItemActions";
-import { useUndoToast } from "./useUndoToast";
 import { useWeekWords } from "./useWeekWords";
 import { useKeepPlace } from "./useKeepPlace";
 import { useOpenItem } from "./useOpenItem";
-import { openerOf, useFocusSoon, useMoves } from "./weekFocus";
+import { openerOf, rowOf, useFocusSoon, useMoves } from "./weekFocus";
 
 const PHOTO = 44;
 
-export function PhoneWeek({ error, onDismissError }: { error: string | null; onDismissError: () => void }) {
+export function PhoneWeek() {
   const { t } = useTranslation();
   const { plan, change } = usePlan();
   const doc = plan.document;
@@ -52,21 +53,29 @@ export function PhoneWeek({ error, onDismissError }: { error: string | null; onD
 
   const heading = (workoutId: string) =>
     root.current?.querySelector<HTMLElement>(`[data-day="${CSS.escape(workoutId)}"]`) ?? null;
-  const focusItem = (id: string) => focusSoon(() => openerOf(root, id));
-  // What came back is an exercise's row, or a whole workout.
-  const { withUndo, say, toast } = useUndoToast((id) =>
-    focusSoon(() => openerOf(root, id) ?? heading(id)),
-  );
-  const { place, openItem } = useOpenItem(() => say(t("plan.item_gone")));
+  // A superset has a button for each of its exercises: the one with the focus keeps it.
+  const focusItem = (id: string) =>
+    focusSoon(() => {
+      const at = document.activeElement;
+      return rowOf(root, id)?.contains(at) ? (at as HTMLElement) : openerOf(root, id);
+    });
+  /** On from a row that is gone. */
+  const goOn = (next: string | null, workoutId: string) =>
+    focusSoon(() => {
+      const row = next && openerOf(root, next);
+      const day = heading(workoutId);
+      return row || (day?.closest("section")?.querySelector<HTMLElement>("[data-add]") ?? day);
+    });
+  const { withUndo, say } = usePlanNotes();
+  const { place, openItem } = useOpenItem((next, workoutId) => {
+    say(t("plan.item_gone"));
+    goOn(next, workoutId);
+  });
 
-  const actions = useItemActions(withUndo, {
+  const actions = useItemActions({
     removed: (next, workoutId) => {
       openItem(null);
-      focusSoon(() => {
-        if (next) return openerOf(root, next);
-        const day = heading(workoutId);
-        return day?.closest("section")?.querySelector<HTMLElement>("[data-add]") ?? day;
-      });
+      goOn(next, workoutId);
     },
     paired: (id, was) => openItem({ id, was }),
     split: (firstId) => {
@@ -85,6 +94,8 @@ export function PhoneWeek({ error, onDismissError }: { error: string | null; onD
     heading(day)?.focus({ preventScroll: true });
   });
 
+  // The note and the error are in what is open over the week.
+  const layered = !!place || isShown(layer, doc);
   const addWorkout = useAddWorkout();
   const addWorkoutNamed = () => {
     const id = addWorkout();
@@ -116,7 +127,7 @@ export function PhoneWeek({ error, onDismissError }: { error: string | null; onD
       }
     >
       <div ref={root} className="week">
-        <MutationError error={error} onDismiss={onDismissError} />
+        {!layered && <MutationError />}
         <p className="visually-hidden" role="status">
           {said}
         </p>
@@ -169,7 +180,14 @@ export function PhoneWeek({ error, onDismissError }: { error: string | null; onD
       </div>
 
       {place && (
-        <ItemSheet place={place} actions={actions} onClose={() => openItem(null)} />
+        <ItemSheet
+          place={place}
+          actions={actions}
+          onClose={() => {
+            openItem(null);
+            focusItem(place.item.id);
+          }}
+        />
       )}
       <PlanLayers
         layer={layer}
@@ -182,14 +200,17 @@ export function PhoneWeek({ error, onDismissError }: { error: string | null; onD
         }}
         onRemoveWorkout={(workoutId, name) => {
           setLayer(null);
-          void withUndo(
+          withUndo(
             () => [removeEntity(workoutId)],
             t("plan.removed", { name }),
             workoutId,
           );
         }}
       />
-      {toast}
+      {/* What came back is an exercise's row, or a whole workout. */}
+      {!layered && (
+        <PlanNote onUndone={(id) => focusSoon(() => openerOf(root, id) ?? heading(id))} />
+      )}
     </Page>
   );
 }
@@ -216,7 +237,8 @@ function Day({ workout, line, editing, onAdd, onSettings, children }: DayProps) 
       {line && <p className="week-day__line">{line}</p>}
       {sections.map(
         (section) =>
-          itemsOf(section).length > 0 && (
+          // An empty one only where something can be moved into it.
+          (itemsOf(section).length > 0 || (editing && section.name)) && (
             <div key={section.id} className="week-day__section">
               {section.name && <h3 className="week-day__section-name">{section.name}</h3>}
               {/* Safari drops the list role from a list without bullets, so it is restated. */}

@@ -68,16 +68,20 @@ test("the next plate, but not for a lift that is held or has no weight", () => {
 
 test("the step is the lift's own, else the user's for its equipment", () => {
   const increments = { barbell: 2.5, dumbbell: 2, machine: 5, cable: 2.5, kettlebell: 4, other: 2.5 };
-  expect(stepKgOf(lift(), "machine", increments)).toBe(2.5);
-  expect(stepKgOf(undefined, "machine", increments)).toBe(5);
-  expect(stepKgOf(undefined, undefined, undefined)).toBe(2.5);
+  expect(stepKgOf(lift(), "romanian_deadlift", "machine", increments)).toBe(2.5);
+  expect(stepKgOf(undefined, "romanian_deadlift", "machine", increments)).toBe(5);
+  expect(stepKgOf(undefined, "romanian_deadlift", undefined, undefined)).toBe(2.5);
+  // Just swapped: the figures are still the old lift's.
+  expect(stepKgOf(lift(), "leg_press", "machine", increments)).toBe(5);
 });
 
 test("substitutes come with the figures, else from the library entry", () => {
   const known = { ...lift(), substitutes: [{ slug: "leg_curl" }] } as never;
-  expect(substitutesOf(known, undefined, () => undefined).map((s) => s.slug)).toEqual(["leg_curl"]);
+  expect(substitutesOf(known, "romanian_deadlift", undefined, () => undefined).map((s) => s.slug)).toEqual(["leg_curl"]);
   const library = { substitutions: [{ slug: "hip_thrust", name: "Hip thrust", reason: "Kinder" }] };
-  expect(substitutesOf(undefined, library as never, () => undefined)).toEqual([
+  expect(substitutesOf(undefined, "leg_press", library as never, () => undefined)).toEqual([
     { slug: "hip_thrust", name: "Hip thrust", reason: "Kinder", images: [], is_unilateral: false },
   ]);
+  // Just swapped: the old lift's substitutes are not this one's.
+  expect(substitutesOf(known, "leg_press", library as never, () => undefined)[0]!.slug).toBe("hip_thrust");
 });

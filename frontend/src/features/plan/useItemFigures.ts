@@ -33,6 +33,8 @@ import {
   update,
 } from "./ops";
 import { usePlan } from "./planContext";
+import { usePlanNotes } from "./planNotes";
+import type { PlanIntent } from "./usePlanMutation";
 
 const REST_STEP_S = 15;
 const SECONDS_STEP = 5;
@@ -46,6 +48,8 @@ export interface FigureStepper {
   more: string;
   value: number | null | typeof DIFFERENT;
   step: number;
+  /** See Stepper. */
+  grid?: boolean;
   min: number;
   max: number;
   unit?: string;
@@ -103,10 +107,24 @@ const wordsOf = (t: TFunction, value: FigureStepper["value"], write: (n: number)
 
 type Holder = Pick<SetPrescription, "target" | "weight_kg">;
 
+/** Makes one step, with the note "Sets: 4. Undo"; `itemId` is the row Undo goes back to. */
+function useStep(itemId: string) {
+  const { t } = useTranslation();
+  const { withUndo } = usePlanNotes();
+  return (label: string, value: string, intent: PlanIntent) =>
+    withUndo(intent, t("plan.figure_set", { label, value }), itemId);
+}
+
 /** The target and weight, the same for an exercise's sets and for a superset's exercise. */
-function useTargetFigures(id: string, slug: string, holders: Holder[]): Figure[] {
+function useTargetFigures(
+  itemId: string,
+  id: string,
+  slug: string,
+  holders: Holder[],
+): Figure[] {
   const { t, i18n } = useTranslation();
-  const { change, units, figures, exerciseOf } = usePlan();
+  const { units, figures, exerciseOf } = usePlan();
+  const step = useStep(itemId);
   const { data: me } = useQuery(meQuery);
   const found: Figure[] = [];
   const kind = shared(holders.map((holder) => holder.target.kind));
@@ -116,9 +134,10 @@ function useTargetFigures(id: string, slug: string, holders: Holder[]): Figure[]
     const reps = targets.flatMap((target) => (target.kind === "reps" ? [target] : []));
     const low = shared(reps.map((target) => target.min));
     const high = shared(reps.map((target) => target.max));
+    const labels = { lowest: t("plan.lowest_reps"), highest: t("plan.highest_reps") };
     const stepper = (key: "lowest" | "highest", value: FigureStepper["value"]): FigureStepper => ({
       key,
-      label: t(key === "lowest" ? "plan.lowest_reps" : "plan.highest_reps"),
+      label: labels[key],
       less: t(key === "lowest" ? "plan.lowest_fewer" : "plan.highest_fewer"),
       more: t(key === "lowest" ? "plan.lowest_more" : "plan.highest_more"),
       value,
@@ -126,7 +145,9 @@ function useTargetFigures(id: string, slug: string, holders: Holder[]): Figure[]
       min: 1,
       max: MAX_REPS,
       onChange: (n) =>
-        void change((doc) => (key === "lowest" ? setLowestReps : setHighestReps)(doc, id, n)),
+        step(labels[key], String(n), (doc) =>
+          (key === "lowest" ? setLowestReps : setHighestReps)(doc, id, n),
+        ),
     });
     let words = t("plan.different");
     if (low !== DIFFERENT && high !== DIFFERENT)
@@ -146,6 +167,7 @@ function useTargetFigures(id: string, slug: string, holders: Holder[]): Figure[]
       }),
     );
     const range = targets.some((target) => target.kind === "time" && target.min_s < target.max_s);
+    const label = t(timed ? (range ? "plan.longest_s" : "plan.seconds") : "plan.metres");
     const written = new Set(targets.map((target) => formatTarget(t, target)));
     found.push({
       key: "target",
@@ -154,14 +176,16 @@ function useTargetFigures(id: string, slug: string, holders: Holder[]): Figure[]
       steppers: [
         {
           key: "target",
-          label: t(timed ? (range ? "plan.longest_s" : "plan.seconds") : "plan.metres"),
+          label,
           less: t(timed ? "plan.less_seconds" : "plan.less_metres"),
           more: t(timed ? "plan.more_seconds" : "plan.more_metres"),
           value: written.size > 1 ? DIFFERENT : value,
           step: timed ? SECONDS_STEP : METRES_STEP,
+          grid: true,
           min: 1,
           max: timed ? 7200 : 100_000,
-          onChange: (n) => void change((doc) => (timed ? setSeconds : setMetres)(doc, id, n)),
+          onChange: (n) =>
+            step(label, String(n), (doc) => (timed ? setSeconds : setMetres)(doc, id, n)),
         },
       ],
     });
@@ -184,6 +208,7 @@ function useTargetFigures(id: string, slug: string, holders: Holder[]): Figure[]
     const kg = shared(planned.map((weight) => (weight === null ? null : Number(weight).toFixed(3))));
     const stepKg = stepKgOf(
       figures.get(id),
+      slug,
       exerciseOf(slug)?.equipment,
       me?.settings.increments as Increments | undefined,
     );
@@ -209,8 +234,11 @@ function useTargetFigures(id: string, slug: string, holders: Holder[]): Figure[]
           unit: units,
           empty: t("plan.none"),
           // Nothing on the bar is no planned weight.
-          onChange: (n) =>
-            void change((doc) => setStartingWeight(doc, id, n > 0 ? fromDisplay(n, units) : null)),
+          onChange: (n) => {
+            const next = n > 0 ? fromDisplay(n, units) : null;
+            const words = next ? formatWeight(next, units, i18n.language) : t("plan.none");
+            step(t("plan.starting_weight"), words, (doc) => setStartingWeight(doc, id, next));
+          },
         },
       ],
     });
@@ -220,8 +248,8 @@ function useTargetFigures(id: string, slug: string, holders: Holder[]): Figure[]
 
 export function useExerciseFigures(item: ExerciseItem): Figure[] {
   const { t } = useTranslation();
-  const { change } = usePlan();
-  const target = useTargetFigures(item.id, item.exercise, item.sets);
+  const step = useStep(item.id);
+  const target = useTargetFigures(item.id, item.id, item.exercise, item.sets);
   const rest = shared(item.sets.map((set) => set.rest_s ?? 60));
   return [
     {
@@ -238,7 +266,8 @@ export function useExerciseFigures(item: ExerciseItem): Figure[] {
           step: 1,
           min: 1,
           max: Math.max(MAX_SETS, item.sets.length),
-          onChange: (n) => void change((doc) => setSetCount(doc, item.id, n)),
+          onChange: (n) =>
+            step(t("plan.sets"), String(n), (doc) => setSetCount(doc, item.id, n)),
         },
       ],
     },
@@ -248,20 +277,21 @@ export function useExerciseFigures(item: ExerciseItem): Figure[] {
       label: t("plan.rest"),
       words: wordsOf(t, rest, formatRest),
       steppers: [
-        restStepper(t, t("plan.rest"), rest, (n) => void change((doc) => setRest(doc, item.id, n))),
+        restStepper(t, t("plan.rest"), rest, (n) =>
+          step(t("plan.rest"), formatRest(n), (doc) => setRest(doc, item.id, n)),
+        ),
       ],
     },
   ];
 }
 
-export function useMemberFigures(member: GroupMember): Figure[] {
-  return useTargetFigures(member.id, member.exercise, [member]);
+export function useMemberFigures(group: GroupItem, member: GroupMember): Figure[] {
+  return useTargetFigures(group.id, member.id, member.exercise, [member]);
 }
 
 export function useGroupFigures(group: GroupItem): Figure[] {
   const { t } = useTranslation();
-  const { change } = usePlan();
-  const save = (fields: Partial<GroupItem>) => void change(() => [update(group.id, fields)]);
+  const step = useStep(group.id);
   return [
     {
       key: "rounds",
@@ -277,7 +307,8 @@ export function useGroupFigures(group: GroupItem): Figure[] {
           step: 1,
           min: 1,
           max: MAX_GROUP_ROUNDS,
-          onChange: (rounds) => save({ rounds }),
+          onChange: (rounds) =>
+            step(t("plan.rounds"), String(rounds), () => [update(group.id, { rounds })]),
         },
       ],
     },
@@ -287,7 +318,9 @@ export function useGroupFigures(group: GroupItem): Figure[] {
       words: formatRest(group.rest_after_round_s),
       steppers: [
         restStepper(t, t("plan.rest_after_round"), group.rest_after_round_s, (n) =>
-          save({ rest_after_round_s: n }),
+          step(t("plan.rest_after_round"), formatRest(n), () => [
+            update(group.id, { rest_after_round_s: n }),
+          ]),
         ),
       ],
     },

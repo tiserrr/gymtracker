@@ -2,17 +2,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
-import { meQuery, todayQuery } from "../../api/queries";
+import { meQuery } from "../../api/queries";
 import { useUserDate } from "../today/useUserDate";
 import { usePlan } from "./planContext";
 import type { Workout } from "./ops";
+import { useTodaysAnswer } from "./useTodaysAnswer";
 import { dayStates, dayWords, weekWords } from "./weekWords";
 
 export function useWeekWords(long: boolean) {
   const { t, i18n } = useTranslation();
   const { plan } = usePlan();
   const { data: me } = useQuery(meQuery);
-  const { data: today } = useQuery({ ...todayQuery, enabled: plan.is_active });
+  const { today } = useTodaysAnswer();
   const date = useUserDate();
   const states = dayStates(today, plan.id);
   const doc = plan.document;

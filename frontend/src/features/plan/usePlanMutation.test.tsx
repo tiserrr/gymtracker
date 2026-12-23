@@ -85,7 +85,7 @@ const changed = () => json({ error: { code: "plan_changed", detail: null } }, 40
 
 test("a change is shown at once and replaced by the server's answer", async () => {
   const { client, hook, bodies } = setup([json(plan("rev-2", ["p1", "p-new"]))]);
-  let done: Promise<unknown>;
+  let done: Promise<unknown> | null;
   act(() => {
     done = hook.result.current.change((doc) => [addSet(doc, "i-1")]);
   });
@@ -150,7 +150,7 @@ test("a refetch that lands while a change waits keeps the change on screen", asy
     [`GET /api/v1/plans/${PLAN_ID}`]: () => json(plan("rev-1", ["p1"])),
     [`PATCH /api/v1/plans/${PLAN_ID}`]: () => new Promise<Response>((r) => (answer = r)) as never,
   });
-  let done: Promise<unknown>;
+  let done: Promise<unknown> | null;
   act(() => {
     done = hook.result.current.change((doc) => [addSet(doc, "i-1")]);
   });
@@ -225,7 +225,7 @@ test("undo waits for changes still being sent, then becomes the confirmed plan",
         active_session_id: null,
       }),
   });
-  let changeDone: Promise<unknown>, undoDone: Promise<unknown>;
+  let changeDone: Promise<unknown> | null, undoDone: Promise<unknown>;
   act(() => {
     changeDone = hook.result.current.change((doc) => [addSet(doc, "i-1")]);
     undoDone = hook.result.current.undo("rev-1", "only_this");

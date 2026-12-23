@@ -317,10 +317,44 @@
   }
 }
 
-/* "Undo" waits until the change is saved. */
+/* The same in an open sheet, at its foot: over the sheet's own bottom space, and in view however
+   far it is scrolled. In the exercise's sheet the place is kept free (`keepRoom`), so that the note
+   never comes over a figure or under a finger. */
+.sheet-notes {
+  --foot: calc(var(--space-7) + env(safe-area-inset-bottom));
+  position: sticky;
+  z-index: 1;
+  bottom: calc(-1 * var(--foot)); /* a sticky place is counted inside the padding */
+}
 
-.toast__action:disabled {
-  opacity: 0.45;
+.modal--dialog .sheet-notes {
+  --foot: var(--space-6);
+}
+
+.sheet-notes--on,
+.sheet-notes--room {
+  margin-bottom: calc(-1 * var(--foot));
+  padding: var(--space-2) 0 calc(var(--space-2) + env(safe-area-inset-bottom));
+  background: var(--raised);
+}
+
+.sheet-notes--room {
+  box-sizing: border-box;
+  min-height: calc(52px + 2 * var(--space-2) + env(safe-area-inset-bottom));
+}
+
+.modal__panel:has(.sheet-notes--room) {
+  scroll-padding-bottom: calc(52px + 3 * var(--space-2) + env(safe-area-inset-bottom));
+}
+
+.sheet-notes .toast-region {
+  position: static;
+  width: 100%;
+  transform: none;
+}
+
+.sheet-notes .plan-error {
+  margin-bottom: var(--space-2);
 }
 
 /* ---- Undo conflict. */
@@ -353,6 +387,10 @@
 /* ---- Plan and workout settings: grouped rows, on the page's ground so the groups show. */
 
 .modal__panel:has(.plan-settings) {
+  background: var(--bg);
+}
+
+.modal__panel:has(.plan-settings) .sheet-notes--on {
   background: var(--bg);
 }
 
@@ -632,6 +670,14 @@
 .week-item--moved {
   border-radius: var(--radius-row);
   animation: week-moved 1s;
+}
+
+/* The mark without the fading, taken away by the class. */
+@media (prefers-reduced-motion: reduce) {
+  .week-row--moved,
+  .week-item--moved {
+    background: var(--fill);
+  }
 }
 
 @keyframes week-moved {
@@ -1074,7 +1120,7 @@
   /* Four workouts and more scroll sideways here; the padding leaves room for the focus ring. */
   .week-days {
     display: grid;
-    grid-auto-columns: minmax(200px, 1fr);
+    grid-auto-columns: minmax(180px, 1fr);
     grid-auto-flow: column;
     min-width: 0;
     overflow-x: auto;

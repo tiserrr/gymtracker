@@ -1,6 +1,6 @@
 // One figure for every set of an exercise (or of a superset's member), as the exercise sheet's
-// steppers change it: the ops for all its sets go in one change. Each works on the plan as it is when it is sent, and gives
-// no ops when the exercise has gone or nothing would change.
+// steppers change it: the ops for all its sets go in one change. Each works on the plan as it is
+// when it is sent, and gives no ops when the exercise has gone or nothing would change.
 import {
   type ExerciseItem,
   findItem,

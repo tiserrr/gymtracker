@@ -1,16 +1,15 @@
 // The plan's week from 1100 px (spec §7, picture week-desktop): the library, a column per workout
 // and the selected exercise. What the picture leaves out is in one quiet row under them, then the
 // weekly sets per muscle. Times and sets update as you work.
-import { useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { todayQuery } from "../../api/queries";
 import { Button, buttonClass } from "../../components/Button";
 import { Page } from "../placeholders/Page";
 import { ItemColumn } from "./ItemEditor";
 import { LibraryPanel } from "./LibraryPanel";
+import { MutationError } from "./MutationError";
 import { MuscleFooter } from "./MuscleFooter";
 import {
   addExerciseToWorkout,
@@ -24,10 +23,11 @@ import {
   type Workout,
 } from "./ops";
 import { useAddWorkout, usePlan } from "./planContext";
-import { type Layer, MutationError, PlanLayers } from "./PlanLayers";
+import { isShown, type Layer, PlanLayers } from "./PlanLayers";
+import { PlanNote, usePlanNotes } from "./planNotes";
 import { StartWorkout } from "./StartWorkout";
 import { useItemActions } from "./useItemActions";
-import { useUndoToast } from "./useUndoToast";
+import { useTodaysAnswer } from "./useTodaysAnswer";
 import { useWeekWords } from "./useWeekWords";
 import { WeekColumns } from "./WeekColumns";
 import { openerOf, useFocusSoon, useMoves } from "./weekFocus";
@@ -35,14 +35,13 @@ import { openerOf, useFocusSoon, useMoves } from "./weekFocus";
 const firstItemOf = (workout: Workout | undefined) =>
   workout && sectionsOf(workout).flatMap(itemsOf)[0]?.id;
 
-export function PlanWorkspace({ error, onDismissError }: { error: string | null; onDismissError: () => void }) {
+export function PlanWorkspace() {
   const { t } = useTranslation();
   const { plan, change } = usePlan();
   const doc = plan.document;
   const workouts = doc.workouts ?? [];
   const { subtitle, lineOf } = useWeekWords(false);
-  const asked = useQuery({ ...todayQuery, enabled: plan.is_active });
-  const today = asked.data;
+  const { today, coming } = useTodaysAnswer();
   const { day } = useSearch({ strict: false }) as { day?: string };
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -51,14 +50,14 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const [addingTo, setAddingTo] = useState<string | null>(null);
   const byId = (id: string | null | undefined) => workouts.find((w) => w.id === id);
-  const todays = today?.plan_id === plan.id ? today.workouts[0]?.workout_id : undefined;
+  const todays = today?.workouts[0]?.workout_id;
   const begin =
     firstItemOf(byId(day)) ??
     firstItemOf(byId(todays)) ??
     workouts.map(firstItemOf).find(Boolean) ??
     null;
   // Kept from then on: moving the first exercise down must not select the one now above it.
-  if (picked === undefined && begin && !(asked.isLoading && !day)) setPicked(begin);
+  if (picked === undefined && begin && (day || !coming)) setPicked(begin);
   const selectedId = picked === undefined ? begin : picked;
   const place = (selectedId && findItem(doc, selectedId)) || null;
 
@@ -74,8 +73,8 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
     select(id);
     focusSoon(() => openerOf(root, id) ?? column(id)?.querySelector("button") ?? null);
   };
-  const { withUndo, toast } = useUndoToast(goTo);
-  const actions = useItemActions(withUndo, {
+  const { withUndo } = usePlanNotes();
+  const actions = useItemActions({
     removed: (next, workoutId) => {
       if (next) goTo(next);
       else {
@@ -103,6 +102,8 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
   if (target === null) cannotAdd = t("plan.add_workout_first");
   else if (groupFull) cannotAdd = t("plan.limit_members_max", { count: MAX_GROUP_MEMBERS });
 
+  // The note and the error are in what is open over the week.
+  const layered = isShown(layer, doc);
   const addWorkout = useAddWorkout();
   return (
     <Page
@@ -115,7 +116,7 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
       }
       tools={<StartWorkout />}
     >
-      <MutationError error={error} onDismiss={onDismissError} />
+      {!layered && <MutationError />}
       <div className="week-grid">
         <LibraryPanel
           heading={t("plan.results")}
@@ -155,7 +156,6 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
               setAddingTo(workoutId);
               search.current?.focus();
             }}
-            withUndo={withUndo}
           />
         )}
         <ItemColumn place={place} actions={actions} />
@@ -192,10 +192,10 @@ export function PlanWorkspace({ error, onDismissError }: { error: string | null;
         onAdd={() => {}}
         onRemoveWorkout={(workoutId, name) => {
           setLayer(null);
-          void withUndo(() => [removeEntity(workoutId)], t("plan.removed", { name }), workoutId);
+          withUndo(() => [removeEntity(workoutId)], t("plan.removed", { name }), workoutId);
         }}
       />
-      {toast}
+      {!layered && <PlanNote onUndone={goTo} />}
     </Page>
   );
 }

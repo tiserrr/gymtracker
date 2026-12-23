@@ -176,14 +176,17 @@ export function usePlanMutation(planId: string) {
     [confirm, planId, showWithWaiting, t],
   );
 
-  /** Make a change. Resolves with the server's plan, or null if it was not saved. */
+  /**
+   * Make a change. Resolves with the server's plan, or null if it was not saved. Null at once when
+   * it finds nothing to do.
+   */
   const change = useCallback(
-    (intent: PlanIntent): Promise<PlanOut | null> => {
+    (intent: PlanIntent): Promise<PlanOut | null> | null => {
       const queue = queueFor(client, planId);
       const current = client.getQueryData<PlanOut>(key);
       const entry: Waiting = { intent, ids: [] };
       const worked = current && workOut(entry, current.document);
-      if (!worked) return Promise.resolve(null);
+      if (!worked) return null;
       if (queue.waiting.length === 0) queue.confirmed = current;
       void client.cancelQueries({ queryKey: key, exact: true });
       setError(null);
@@ -207,7 +210,8 @@ export function usePlanMutation(planId: string) {
     [client, confirm, planId],
   );
 
-  return { change, undo, error, dismissError: () => setError(null) };
+  const dismissError = useCallback(() => setError(null), []);
+  return { change, undo, error, dismissError };
 }
 
 function errorMessage(t: TFunction, error: unknown): string {

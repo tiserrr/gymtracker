@@ -104,7 +104,7 @@ interface Options {
   answers?: Record<string, () => Response | Promise<Response>>;
 }
 
-/** Shows the week at /plan/<id>; `sent` lists the ops of every PATCH. */
+/** Shows the week at /plan/<id>; `sent` lists the ops of every PATCH, `plan` is the server's. */
 export async function showWeek({
   document = threeDays(),
   followed = true,
@@ -175,5 +175,5 @@ export async function showWeek({
   );
   await screen.findByRole("heading", { level: 1, name: document.name });
   if (document.workouts?.length) await screen.findAllByText("Romanian deadlift");
-  return { ...shown, server, sent: server.sent, fetchMock };
+  return { ...shown, server, plan, sent: server.sent, fetchMock };
 }

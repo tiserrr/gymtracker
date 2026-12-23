@@ -231,3 +231,32 @@ test("no value can have a word, and is then the least there is", async () => {
   await user.click(screen.getByRole("button", { name: "More weight" }));
   expect(onChange).toHaveBeenLastCalledWith(2.5);
 });
+
+test("on its grid, a step from the end goes back to the round figures", () => {
+  const changes: (number | null)[] = [];
+  function Metres() {
+    const [value, setValue] = useState<number | null>(50);
+    return (
+      <Stepper
+        label="metres"
+        grid
+        value={value}
+        step={50}
+        min={1}
+        onChange={(next) => {
+          setValue(next);
+          changes.push(next);
+        }}
+      />
+    );
+  }
+  render(<Metres />);
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  press("Less metres");
+  press("More metres");
+  press("More metres");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "120" } });
+  fireEvent.blur(screen.getByRole("textbox"));
+  press("Less metres");
+  expect(changes).toEqual([1, 50, 100, 120, 100]);
+});

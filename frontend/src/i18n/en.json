@@ -622,6 +622,18 @@
     "split_superset": "Split superset",
     "split_circuit": "Split circuit",
     "paired": "Superset made",
+    "paired_without": "Superset made. {{list}} left out.",
+    "left_out": {
+      "sets": "differences between sets",
+      "warmup": "warm-up",
+      "increase": "increase",
+      "tempo": "tempo",
+      "pace": "seconds per rep",
+      "start": "starting side",
+      "protects": "what it looks after",
+      "notes": "notes"
+    },
+    "figure_set": "{{label}}: {{value}}",
     "was_split": "Split into single exercises",
     "swapped": "Swapped for {{name}}",
     "swap_named": "Swap {{name}}",

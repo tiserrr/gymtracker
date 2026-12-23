@@ -2,10 +2,11 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { fakeMe, json } from "../../test/render";
-import { showWeek, threeDays } from "../../test/planServer";
-import { preparedItem } from "../../test/workoutFixtures";
-import { applyOps, findItem, move, removeEntity } from "./ops";
+import { todayQuery } from "../../api/queries";
+import { fakeMe, json, onItsWay } from "../../test/render";
+import { PLAN, showWeek, threeDays } from "../../test/planServer";
+import { exerciseItem, preparedItem, repsSet } from "../../test/workoutFixtures";
+import { findItem, move, removeEntity } from "./ops";
 
 const day = (name: string) => screen.getByRole("region", { name });
 const names = (where: HTMLElement) =>
@@ -139,11 +140,79 @@ test("a sheet whose exercise is removed on another device closes and says so", a
   const user = userEvent.setup();
   const { server, queryClient } = await showWeek();
   await user.click(screen.getByRole("button", { name: /Bench press/ }));
-  server.document = applyOps(server.document, [removeEntity("i-bench")]);
-  server.revision += 1;
+  server.change([removeEntity("i-bench")]);
   await act(async () => queryClient.invalidateQueries({ queryKey: ["plans"] }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(screen.getByText("This exercise is no longer in the plan.")).toBeInTheDocument();
+  expect(document.querySelector(".toast__message")).toHaveTextContent(
+    "This exercise is no longer in the plan.",
+  );
+  // On to the row that has its place now, or with none left to the day.
+  await waitFor(() => expect(screen.getByRole("button", { name: /Leg press/ })).toHaveFocus());
+  await user.click(screen.getByRole("button", { name: /Leg press/ }));
+  server.change([removeEntity("i-squat"), removeEntity("i-press")]);
+  await act(async () => queryClient.invalidateQueries({ queryKey: ["plans"] }));
+  await waitFor(() => expect(screen.getByRole("heading", { name: "Day A" })).toHaveFocus());
+});
+
+test("closing the sheet of a superset just made goes to its row", async () => {
+  const user = userEvent.setup();
+  await showWeek();
+  await user.click(screen.getByRole("button", { name: /Barbell squat/ }));
+  await user.click(screen.getByRole("button", { name: "Make a superset with Bench press" }));
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => {
+    const row = day("Day A").querySelector<HTMLElement>("[data-item-id]")!;
+    expect(row).toContainElement(document.activeElement as HTMLElement);
+  });
+});
+
+test("Undo in an open sheet keeps the focus there", async () => {
+  const user = userEvent.setup();
+  const { server } = await showWeek();
+  await user.click(screen.getByRole("button", { name: /Bench press/ }));
+  const sheet = screen.getByRole("dialog");
+  await user.click(within(sheet).getByRole("button", { name: "Copy to…" }));
+  await user.click(within(sheet).getByRole("menuitem", { name: "Day C" }));
+  await user.click(await within(sheet).findByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(server.revision).toBe(3));
+  await waitFor(() =>
+    expect(within(sheet).getByRole("heading", { name: "Bench press" })).toHaveFocus(),
+  );
+});
+
+test("the superset undone, the sheet goes back to the exercise it was made from", async () => {
+  const user = userEvent.setup();
+  await showWeek();
+  await user.click(screen.getByRole("button", { name: /Barbell squat/ }));
+  await user.click(screen.getByRole("button", { name: "Make a superset with Bench press" }));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  await waitFor(() =>
+    expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Barbell squat" })).toHaveFocus(),
+  );
+  expect(names(day("Day A"))).toEqual(["Barbell squat", "Bench press", "Leg press"]);
+});
+
+test("a move taken back does not take the focus from the other arrow", async () => {
+  const user = userEvent.setup();
+  let go!: () => void;
+  const waiting = new Promise<void>((resolve) => (go = resolve));
+  const shown = await showWeek({
+    answers: {
+      [`PATCH /api/v1/plans/${PLAN}`]: async () => {
+        await waiting;
+        return new Response("{}", { status: 500, headers: { "Content-Type": "application/json" } });
+      },
+    },
+  });
+  await edit(user);
+  await user.click(screen.getByRole("button", { name: "Move Bench press down" }));
+  expect(screen.getByRole("button", { name: "Move Bench press down" })).toHaveFocus();
+  await user.tab({ shift: true }); // to the other arrow of the same row
+  expect(screen.getByRole("button", { name: "Move Bench press up" })).toHaveFocus();
+  await act(async () => go());
+  await screen.findByRole("alert");
+  expect(screen.getByRole("button", { name: "Move Bench press up" })).toHaveFocus();
+  expect(shown.server.revision).toBe(1);
 });
 
 test("a week opened at a day puts the focus on that day's heading", async () => {
@@ -208,4 +277,88 @@ test("Edit keeps the row at the top of the screen where it was", async () => {
   expect(scrollBy).toHaveBeenLastCalledWith(0, 80);
   await user.click(screen.getByRole("button", { name: "Done" }));
   expect(scrollBy).toHaveBeenLastCalledWith(0, -80);
+});
+
+test("in Edit an empty section shows its name, to move an exercise into", async () => {
+  const user = userEvent.setup();
+  const document = threeDays();
+  document.workouts![0]!.sections!.push({ id: "s-core", name: "Core", items: [] });
+  await showWeek({ document });
+  expect(screen.queryByRole("heading", { name: "Core" })).not.toBeInTheDocument();
+  await edit(user);
+  expect(within(day("Day A")).getByRole("heading", { name: "Core" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Move Leg press down" }));
+  await waitFor(() => expect(screen.getByText("Leg press is now 1 of 1 in Core")).toBeInTheDocument());
+});
+
+test("after midnight, yesterday's answer does not say which day is today", async () => {
+  const { queryClient } = await showWeek();
+  expect(await within(day("Day B")).findByText("Wednesday, today. About 58 minutes")).toBeVisible();
+  await act(async () => {
+    const answer = queryClient.getQueryData(todayQuery.queryKey);
+    queryClient.setQueryData(todayQuery.queryKey, answer, { updatedAt: Date.now() - 30 * 3_600_000 });
+  });
+  expect(await within(day("Day B")).findByText("Wednesday. About 58 minutes")).toBeVisible();
+});
+
+test("a field being typed is saved when Escape closes the settings", async () => {
+  const user = userEvent.setup();
+  const { server } = await showWeek();
+  await edit(user);
+  await user.click(screen.getByRole("button", { name: "Plan settings" }));
+  await user.type(screen.getByRole("textbox", { name: "Plan name" }), " two{Escape}");
+  await waitFor(() => expect(server.document.name).toBe("Three-day strength two"));
+  await user.click(within(day("Day A")).getByRole("button", { name: /Workout settings/ }));
+  await user.type(screen.getByRole("textbox", { name: "Workout name" }), "1{Escape}");
+  await waitFor(() => expect(server.document.workouts![0]!.name).toBe("Day A1"));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("the last row removed, the focus goes on to Add exercise", async () => {
+  const user = userEvent.setup();
+  const document = threeDays();
+  document.workouts![2]!.sections![0]!.items = [exerciseItem("i-only", "leg_press", [repsSet("on1", 60)])];
+  await showWeek({ document });
+  await edit(user);
+  await user.click(within(day("Day C")).getByRole("button", { name: /^Leg press/ }));
+  await user.click(screen.getByRole("button", { name: "Remove from Day C" }));
+  await waitFor(() =>
+    expect(within(day("Day C")).getByRole("button", { name: "Add exercise" })).toHaveFocus(),
+  );
+});
+
+test("the focus is not taken back from where the user went meanwhile", async () => {
+  const user = userEvent.setup();
+  const answer = onItsWay({});
+  const { server, plan } = await showWeek({
+    answers: { "/undo": () => answer.answer().then(() => server.undo("rev-2", plan)) },
+  });
+  await user.click(screen.getByRole("button", { name: /Barbell squat/ }));
+  await user.click(screen.getByRole("button", { name: "Remove from Day A" }));
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await answer.asked;
+  const other = screen.getByRole("button", { name: /Side plank/ });
+  other.focus();
+  await act(async () => answer.arrive());
+  await screen.findByRole("button", { name: /Barbell squat/ });
+  expect(other).toHaveFocus();
+});
+
+test("a moved row comes into view, at once with reduced motion", async () => {
+  const user = userEvent.setup();
+  await showWeek();
+  const seen: unknown[] = [];
+  Element.prototype.scrollIntoView = function (this: Element, options) {
+    seen.push([this.getAttribute("data-item-id"), options]);
+  };
+  await edit(user);
+  await user.click(screen.getByRole("button", { name: "Move Bench press up" }));
+  expect(seen).toEqual([["i-bench", { block: "nearest", behavior: "smooth" }]]);
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("reduced-motion"),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  await user.click(screen.getByRole("button", { name: "Move Bench press down" }));
+  expect(seen[1]).toEqual(["i-bench", { block: "nearest", behavior: "auto" }]);
 });

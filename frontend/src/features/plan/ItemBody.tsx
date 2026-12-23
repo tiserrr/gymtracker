@@ -209,7 +209,7 @@ function Member({
 }) {
   const { t, i18n } = useTranslation();
   const { change, units, nameOf, exerciseOf, figures: known } = usePlan();
-  const figures = useMemberFigures(member);
+  const figures = useMemberFigures(group, member);
   const id = useId();
   const [open, setOpen] = useState(false);
   const name = nameOf(member.exercise);

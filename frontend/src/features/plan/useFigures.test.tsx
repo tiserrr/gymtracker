@@ -112,7 +112,7 @@ test("figures that arrive while a change is being saved are not kept", async () 
   const { change, holdSaving } = show(true, [first.answer, second.answer]);
   await first.asked;
   const save = holdSaving();
-  let done!: Promise<unknown>;
+  let done!: Promise<unknown> | null;
   act(() => void (done = change(60)));
   first.arrive();
   await soon();
