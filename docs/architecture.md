@@ -59,7 +59,7 @@ and publish no ports (spec §16). TLS ends at the edge Caddy. Details and comman
 |---|---|
 | `auth/` | Emailed sign-in links, Google sign-in, sessions and their cookie, CSRF |
 | `users/` | Settings, terms, health-data consent, export, account deletion |
-| `exercises/` | The library (seeded from free-exercise-db plus our own rehab exercises), search, custom exercises |
+| `exercises/` | The library (seeded from free-exercise-db plus the exercises we wrote), search, custom exercises |
 | `plans/` | The plan document, id-addressed operations, revisions and undo ([ADR 0003](adr/0003-plans-as-documents.md)), time prediction for a plan |
 | `training/` | Pure rules with no database: rounding to increments, warm-ups, estimated one-rep max, double progression, time prediction, weekly sets |
 | `workouts/` | Preparing today's workout, offline sync (idempotent, newest edit wins; a finished workout stays finished, [ADR 0007](adr/0007-finished-stays-finished.md)), finishing and the summary |

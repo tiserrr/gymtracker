@@ -1,4 +1,4 @@
-"""Fill the shared exercise library: free-exercise-db plus our own rehab exercises.
+"""Fill the shared exercise library: free-exercise-db plus the exercises we wrote.
 
 Some imported exercises get a common name or other names from `data/dataset-names.yaml`.
 
@@ -167,10 +167,11 @@ def load_name_overrides() -> dict[str, NameOverride]:
 
 
 def load_custom_exercises() -> list[ExerciseRecord]:
-    """Our rehab and mobility exercises, from `data/custom-exercises.yaml`."""
+    """The exercises we wrote ourselves: rehab and mobility, then common strength lifts."""
     return [
         ExerciseRecord(source="gymtracker", **entry)
-        for entry in yaml.safe_load(_data_text("custom-exercises.yaml"))
+        for name in ("custom-exercises.yaml", "strength-exercises.yaml")
+        for entry in yaml.safe_load(_data_text(name))
     ]
 
 
@@ -304,7 +305,7 @@ async def run(
             await load_library(session, dataset, load_custom_exercises(), load_substitutions())
     finally:
         await engine.dispose()
-    print(f"loaded {len(dataset)} free-exercise-db exercises and our own rehab exercises")
+    print(f"loaded {len(dataset)} free-exercise-db exercises and our own")
 
 
 def main() -> None:

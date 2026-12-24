@@ -221,3 +221,125 @@
   to: wrist-flexor-curl
   reason:
     en: "Lighter work for the forearm muscles, one arm at a time."
+
+# Swaps to and between the strength lifts in strength-exercises.yaml.
+
+- from: barbell_shoulder_press
+  to: landmine-press
+  reason:
+    en: "The bar travels up and forward instead of straight overhead, which many people find easier on the shoulders."
+
+- from: barbell_shoulder_press
+  to: half-kneeling-dumbbell-press
+  reason:
+    en: "One arm at a time with a lighter weight, and the kneeling position makes it harder to arch the back."
+
+- from: barbell_bench_press_-_medium_grip
+  to: paused-bench-press
+  reason:
+    en: "A pause on the chest takes away the bounce, so a lighter weight still gives hard work."
+
+- from: pushups
+  to: weighted-push-up
+  reason:
+    en: "The same movement with added weight, for when bodyweight sets become too easy."
+
+- from: side_lateral_raise
+  to: machine-lateral-raise
+  reason:
+    en: "The machine guides the arms and keeps the resistance steady, so there is less swinging."
+
+- from: pullups
+  to: machine-assisted-pull-up
+  reason:
+    en: "The machine lifts part of your body weight, so you can do full reps and use less help over time."
+
+- from: wide-grip_lat_pulldown
+  to: neutral-grip-lat-pulldown
+  reason:
+    en: "Palms facing each other and a narrower grip feel more natural for many shoulders and elbows."
+
+- from: bent_over_barbell_row
+  to: pendlay-row
+  reason:
+    en: "Each rep starts from the floor, so the back gets a short rest and momentum cannot help."
+
+- from: one-arm_dumbbell_row
+  to: meadows-row
+  reason:
+    en: "Another one-arm row, with the end of a barbell, useful when the dumbbells are not heavy enough."
+
+- from: barbell_squat
+  to: safety-bar-squat
+  reason:
+    en: "The handles are in front of you, so the shoulders and wrists do not have to reach back for the bar."
+
+- from: barbell_squat
+  to: belt-squat
+  reason:
+    en: "The weight hangs from the hips, so the legs work hard with very little load on the back."
+
+- from: hack_squat
+  to: pendulum-squat
+  reason:
+    en: "Another back-supported squat machine, with a curved path that suits a deep knee bend."
+
+- from: goblet_squat
+  to: heel-elevated-goblet-squat
+  reason:
+    en: "Raised heels make it easier to stay upright and shift more work to the front of the thighs."
+
+- from: leg_press
+  to: single-leg-leg-press
+  reason:
+    en: "Trains one leg at a time, so the stronger leg cannot take over."
+
+- from: dumbbell_lunges
+  to: front-foot-elevated-split-squat
+  reason:
+    en: "The feet stay in place, so there is less to balance, and the raised front foot gives room to go deeper when you are ready."
+
+- from: dumbbell_step_ups
+  to: step-down
+  reason:
+    en: "A slow lowering from a low step, with body weight only, trains control of the knee and hip."
+
+- from: romanian_deadlift
+  to: dumbbell-romanian-deadlift
+  reason:
+    en: "The same hip hinge with a weight in each hand, which is easier to set up and to start light."
+
+- from: dumbbell-single-leg-romanian-deadlift
+  to: b-stance-romanian-deadlift
+  reason:
+    en: "The back foot helps with balance, so the working leg rather than balance sets the limit."
+
+- from: barbell_deadlift
+  to: landmine-romanian-deadlift
+  reason:
+    en: "Lighter hinge practice from the top, with the bar guided by its fixed end."
+
+- from: barbell_hip_thrust
+  to: machine-hip-thrust
+  reason:
+    en: "The same movement without rolling a loaded bar over the legs."
+
+- from: hanging_leg_raise
+  to: hanging-knee-raise
+  reason:
+    en: "Bent knees make the lift shorter and lighter, so it is easier to do without swinging."
+
+- from: plank
+  to: suitcase-carry
+  reason:
+    en: "Trains the trunk to stay upright against a weight on one side while you walk."
+
+- from: rowing_stationary
+  to: ski-erg
+  reason:
+    en: "Hard cardio for the upper body and trunk, standing up instead of sitting."
+
+- from: bicycling
+  to: incline-treadmill-walk
+  reason:
+    en: "Steady, low-impact cardio on your feet; the incline sets the effort instead of the pedals."

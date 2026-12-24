@@ -1,0 +1,954 @@
+# Common gym lifts the imported dataset does not have (exercise library design §5), written for
+# GymTracker (source "gymtracker"). Fields as in custom-exercises.yaml, but `body_areas` may be left
+# out: it marks what a rehab exercise protects. The slug is the name in lower case with hyphens.
+# A landmine and a safety bar count as `barbell`; a belt or pendulum squat as `machine`.
+# Wording is general exercise guidance: it never names a diagnosis.
+
+# Landmine
+
+- slug: landmine-press
+  name: Landmine Press
+  aliases: [Single-arm landmine press, Standing landmine press]
+  category: strength
+  equipment: barbell
+  pattern: push
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [shoulders]
+  secondary_muscles: [chest, triceps, abdominals]
+  instructions:
+    - Fix one end of a barbell in a landmine holder or a secure corner. Stand facing it and hold the other end in one hand at the front of your shoulder.
+    - Set your feet hip-width apart or in a short split stance and lean slightly toward the bar.
+    - Press the bar up and forward until your arm is straight, without pushing from your legs.
+    - Lower it slowly to your shoulder. Finish all reps before changing arms.
+  cues:
+    - Ribs down, no leaning back
+    - Let the shoulder blade move as you reach
+
+- slug: half-kneeling-landmine-press
+  name: Half-Kneeling Landmine Press
+  aliases: [Kneeling landmine press]
+  category: strength
+  equipment: barbell
+  pattern: push
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [shoulders]
+  secondary_muscles: [chest, triceps, abdominals]
+  instructions:
+    - Fix one end of a barbell in a landmine holder. Kneel facing it on one knee, with the other foot flat in front of you.
+    - Hold the free end at the front of your shoulder, on the same side as the knee on the floor.
+    - Press the bar up and forward until your arm is straight, then lower it slowly.
+    - Finish all reps, then change both the arm and the knee.
+  cues:
+    - Squeeze the glute of the kneeling leg
+    - Stay tall, no twisting
+
+- slug: landmine-squat
+  name: Landmine Squat
+  aliases: [Landmine goblet squat]
+  category: strength
+  equipment: barbell
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes, adductors, abdominals]
+  instructions:
+    - Fix one end of a barbell in a landmine holder. Stand facing it and hold the free end with both hands at your chest.
+    - Set your feet about shoulder-width apart, toes slightly out, and lean a little toward the bar.
+    - Squat down between your knees as far as you can with your back in its natural shape.
+    - Push the floor away and stand up.
+  cues:
+    - Elbows close to your ribs
+    - Whole foot stays on the floor
+
+- slug: landmine-romanian-deadlift
+  name: Landmine Romanian Deadlift
+  aliases: [Landmine RDL]
+  category: strength
+  equipment: barbell
+  pattern: pull
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [hamstrings]
+  secondary_muscles: [glutes, lower back, forearms]
+  instructions:
+    - Fix one end of a barbell in a landmine holder. Stand facing it and hold the free end with both hands in front of your thighs.
+    - Bend your knees slightly and push your hips back, letting the bar end travel down close to your legs.
+    - Stop when your hamstrings are stretched or your back would start to round.
+    - Drive your hips forward and stand tall.
+  cues:
+    - Hips go back, not down
+    - Back stays long and still
+
+- slug: landmine-reverse-lunge
+  name: Landmine Reverse Lunge
+  aliases: [Landmine rear lunge]
+  category: strength
+  equipment: barbell
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes, hamstrings, adductors, abdominals]
+  instructions:
+    - Fix one end of a barbell in a landmine holder. Stand facing it and hold the free end at your chest with both hands.
+    - Step one foot straight back and lower until the back knee is just above the floor.
+    - Push through the front foot to return to standing.
+    - Finish all reps on one leg before changing sides.
+  cues:
+    - Most of your weight on the front foot
+    - Step back far enough to keep the front heel down
+
+# Press and shoulders
+
+- slug: half-kneeling-dumbbell-press
+  name: Half-Kneeling Dumbbell Press
+  aliases: [Half-kneeling single-arm dumbbell press, Half-kneeling overhead press]
+  category: strength
+  equipment: dumbbell
+  pattern: push
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [shoulders]
+  secondary_muscles: [triceps, abdominals, glutes]
+  instructions:
+    - Kneel on one knee with the other foot flat in front of you. Hold a dumbbell at your shoulder, on the same side as the knee on the floor.
+    - Brace your trunk and press the dumbbell overhead until your arm is straight.
+    - Lower it slowly to your shoulder. Finish all reps, then change both the arm and the knee.
+  cues:
+    - Squeeze the glute of the kneeling leg
+    - Ribs down, no leaning to the side
+
+- slug: z-press
+  name: Z Press
+  aliases: [Seated floor overhead press]
+  category: strength
+  equipment: barbell
+  pattern: push
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [shoulders]
+  secondary_muscles: [triceps, abdominals, middle back]
+  instructions:
+    - Set the bar on the safety pins of a rack at about shoulder height when you sit on the floor. Sit with your legs straight and apart and no back support.
+    - Hold the bar just outside your shoulders and sit as tall as you can.
+    - Press the bar overhead until your arms are straight, moving your head back slightly to let it pass.
+    - Lower it with control to your upper chest, and back onto the pins after the last rep. Start much lighter than in a standing press.
+  cues:
+    - Sit tall for the whole set
+    - Sit on a low pad if your back rounds
+
+- slug: deficit-push-up
+  name: Deficit Push-Up
+  aliases: [Deep push-up]
+  category: strength
+  equipment: body only
+  pattern: push
+  body_region: upper
+  measure: reps
+  is_unilateral: false
+  primary_muscles: [chest]
+  secondary_muscles: [shoulders, triceps, abdominals]
+  instructions:
+    - Put each hand on a stable raised surface of the same height, such as push-up handles or flat weight plates, a little wider than your shoulders.
+    - Hold your body in one straight line from head to heels.
+    - Lower your chest between your hands, only as deep as your shoulders stay comfortable.
+    - Push back up until your arms are straight.
+  cues:
+    - Body moves as one piece
+    - Elbows point back at an angle, not straight out
+
+- slug: weighted-push-up
+  name: Weighted Push-Up
+  aliases: [Weight vest push-up, Plate-loaded push-up]
+  category: strength
+  equipment: other
+  pattern: push
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [chest]
+  secondary_muscles: [shoulders, triceps, abdominals]
+  instructions:
+    - Wear a weight vest, or have someone place a flat plate on your upper back between the shoulder blades. Log only the added weight.
+    - Set your hands a little wider than your shoulders and hold a straight line from head to heels.
+    - Lower your chest to just above the floor, then push back up.
+    - End the set when your hips start to sag. Have your helper lift the plate off before you get up.
+  cues:
+    - Ribs and hips stay in line
+    - Push the floor away at the top
+
+- slug: paused-bench-press
+  name: Paused Bench Press
+  aliases: [Pause bench press]
+  category: strength
+  equipment: barbell
+  pattern: push
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [chest]
+  secondary_muscles: [shoulders, triceps]
+  instructions:
+    - Lie on a bench with your feet flat and your shoulder blades pulled back and down. Use safety arms or a spotter.
+    - Lift the bar out over your shoulders with straight arms, then lower it with control to your lower chest.
+    - Keep the bar still on your chest for one to two seconds without relaxing or letting it sink.
+    - Press it up until your arms are straight, and rack it after the last rep. Use less weight than in your normal bench press.
+  cues:
+    - Stay tight during the pause
+    - No bounce off the chest
+
+- slug: machine-lateral-raise
+  name: Machine Lateral Raise
+  aliases: [Lateral raise machine, Side raise machine]
+  category: strength
+  equipment: machine
+  pattern: push
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [shoulders]
+  secondary_muscles: [traps]
+  instructions:
+    - Set the seat so your shoulders line up with the turning points of the machine. Place your arms against the pads.
+    - Raise your arms out to the sides to about shoulder height.
+    - Lower slowly until just before the weights touch.
+  cues:
+    - Push with the upper arms, not the hands
+    - Shoulders stay away from your ears
+
+- slug: cable-y-raise
+  name: Cable Y-Raise
+  aliases: [Cable Y]
+  category: strength
+  equipment: cable
+  pattern: pull
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [shoulders]
+  secondary_muscles: [traps, middle back]
+  instructions:
+    - Set two cables low and stand facing them. Hold the left handle in your right hand and the right handle in your left hand.
+    - Step back until the cables pull lightly with your arms down in front of you, elbows almost straight.
+    - Raise your arms up and out until they form a Y with your body.
+    - Lower slowly. Use a light weight.
+  cues:
+    - Reach up and out, thumbs up
+    - Ribs down, no leaning back
+
+# Pull
+
+- slug: meadows-row
+  name: Meadows Row
+  aliases: [Staggered-stance landmine row]
+  category: strength
+  equipment: barbell
+  pattern: pull
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [middle back]
+  secondary_muscles: [lats, biceps, shoulders, forearms]
+  instructions:
+    - Fix one end of a barbell in a landmine holder. Stand beside the loaded end, side-on to the bar, in a staggered stance with the foot nearer the bar behind.
+    - Lean forward from the hips and rest your free forearm on the front thigh. With the hand nearer the bar, grip its thick end overhand.
+    - Row the bar up and back, leading with the elbow, until it is beside your ribs.
+    - Lower it to a full stretch. Finish all reps, then turn around to change sides.
+  cues:
+    - Elbow leads, slightly away from the body
+    - Trunk stays still
+
+- slug: pendlay-row
+  name: Pendlay Row
+  aliases: [Dead-stop barbell row]
+  category: strength
+  equipment: barbell
+  pattern: pull
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [middle back]
+  secondary_muscles: [lats, biceps, shoulders, lower back]
+  instructions:
+    - Stand with the bar on the floor over the middle of your feet. Bend at the hips until your trunk is almost level with the floor, back flat.
+    - Hold the bar overhand, a little wider than your shoulders.
+    - Pull the bar quickly to your lower chest without lifting your trunk.
+    - Return it to the floor under control and let it stop fully before the next rep.
+  cues:
+    - Every rep starts from a dead stop
+    - Back stays flat and level
+
+- slug: neutral-grip-lat-pulldown
+  name: Neutral-Grip Lat Pulldown
+  aliases: [Parallel-grip lat pulldown]
+  category: strength
+  equipment: cable
+  pattern: pull
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [lats]
+  secondary_muscles: [biceps, middle back, shoulders]
+  instructions:
+    - Attach a bar with parallel handles about shoulder-width apart. Sit with your thighs under the pads and your palms facing each other.
+    - Start with straight arms, lean back slightly and lift your chest.
+    - Pull the handles to your upper chest, driving your elbows down.
+    - Let the bar rise slowly until your arms are straight.
+  cues:
+    - Elbows go down toward your ribs
+    - No swinging back
+
+- slug: machine-assisted-pull-up
+  name: Machine-Assisted Pull-Up
+  aliases: [Assisted pull-up machine]
+  category: strength
+  equipment: machine
+  pattern: pull
+  body_region: upper
+  measure: reps  # not weight_reps: more kilos make it easier, so they are not a record
+  is_unilateral: false
+  primary_muscles: [lats]
+  secondary_muscles: [biceps, middle back]
+  instructions:
+    - Choose how much help the machine gives. More weight on the stack makes the exercise easier.
+    - Hold the handles first, then place your knees or feet on the platform.
+    - From straight arms, pull yourself up until your chin is about level with your hands.
+    - Lower slowly to straight arms. To finish, keep holding on and step onto the fixed step one foot at a time, because the platform rises when you take your weight off it.
+  cues:
+    - Pull your elbows down to your sides
+    - Use less help as you get stronger
+
+- slug: half-kneeling-single-arm-lat-pulldown
+  name: Half-Kneeling Single-Arm Lat Pulldown
+  aliases: [Half-kneeling one-arm cable pulldown]
+  category: strength
+  equipment: cable
+  pattern: pull
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [lats]
+  secondary_muscles: [biceps, middle back, abdominals]
+  instructions:
+    - Set a single handle high on a cable. Kneel facing it on one knee, holding the handle on the same side as the knee on the floor.
+    - Start with your arm straight and reaching up toward the pulley.
+    - Pull your elbow down to your side, then let the arm reach up again slowly.
+    - Finish all reps, then change both the arm and the knee.
+  cues:
+    - Elbow to the back pocket
+    - Trunk stays tall and still
+
+# Squat and knee
+
+- slug: belt-squat
+  name: Belt Squat
+  aliases: [Belt squat machine]
+  category: strength
+  equipment: machine
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes, adductors, hamstrings]
+  instructions:
+    - Fasten the belt around your hips, attach it to the machine and stand on the platform with your feet about shoulder-width apart.
+    - Stand up to take the weight and release the safety stop. Hold the handles for balance.
+    - Squat down as far as you can with your whole foot on the platform.
+    - Push up to standing. Put the safety stop back before you unhook the belt.
+  cues:
+    - Belt sits on the hips, not the waist
+    - Knees follow the direction of your toes
+
+- slug: pendulum-squat
+  name: Pendulum Squat
+  aliases: [Pendulum squat machine]
+  category: strength
+  equipment: machine
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes, adductors]
+  instructions:
+    - Stand on the platform with your back and hips against the pad and your shoulders under the shoulder pads.
+    - Straighten your legs and release the safety stop.
+    - Bend your knees and lower slowly as far as you can with your heels down and your hips on the pad.
+    - Push up until your legs are almost straight. Put the safety stop back at the end.
+  cues:
+    - Hips and back stay on the pad
+    - Slow down, steady up
+
+- slug: safety-bar-squat
+  name: Safety Bar Squat
+  aliases: [Safety squat bar squat, SSB squat]
+  category: strength
+  equipment: barbell
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes, hamstrings, lower back, middle back]
+  instructions:
+    - Set the safety arms of the rack just below your lowest position. Rest the bar pads on your upper back and hold the handles in front of you.
+    - Lift the bar out, step back and set your feet about shoulder-width apart.
+    - Squat down with your chest up and your whole foot on the floor.
+    - Stand up, keeping your upper back pressed into the pads. After the last rep, walk the bar back into the rack.
+  cues:
+    - Hold the handles lightly, do not pull them down
+    - Do not let the bar tip you forward
+
+- slug: paused-squat
+  name: Paused Squat
+  aliases: [Pause squat]
+  category: strength
+  equipment: barbell
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes, hamstrings, adductors, lower back]
+  instructions:
+    - Set the safety arms of the rack just below your lowest position. Take the bar on your upper back and step back.
+    - Brace and squat down to your normal depth.
+    - Stay still at the bottom for two to three seconds, keeping your trunk tight.
+    - Stand up without bouncing. After the last rep, walk the bar back into the rack. Use less weight than in your normal squat.
+  cues:
+    - Stay tight, do not relax into the bottom
+    - Whole foot on the floor
+
+- slug: heel-elevated-goblet-squat
+  name: Heel-Elevated Goblet Squat
+  aliases: [Heels-elevated goblet squat]
+  category: strength
+  equipment: dumbbell
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes, adductors, abdominals]
+  instructions:
+    - Stand with your heels on a wedge or a stable low plate, feet about hip-width apart. Hold a dumbbell upright against your chest.
+    - Squat straight down, letting your knees move forward over your toes as far as is comfortable.
+    - Keep your trunk upright, then push up to standing.
+  cues:
+    - Sit straight down between your heels
+    - Keep the weight close to your chest
+
+- slug: front-foot-elevated-split-squat
+  name: Front-Foot-Elevated Split Squat
+  aliases: [FFE split squat]
+  category: strength
+  equipment: dumbbell
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes, adductors, hamstrings]
+  instructions:
+    - Hold a dumbbell in each hand. Put your front foot flat on a stable low step and your other foot well behind you, heel lifted.
+    - Lower straight down until your back knee is close to the floor.
+    - Push through the front foot to come up, without stepping off.
+    - Finish all reps before changing legs.
+  cues:
+    - Front heel stays down
+    - Drop straight down, not forward
+
+- slug: dumbbell-walking-lunge
+  name: Dumbbell Walking Lunge
+  aliases: [DB walking lunge]
+  category: strength
+  equipment: dumbbell
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes, hamstrings, adductors, calves]
+  instructions:
+    - Stand tall with a dumbbell in each hand and clear space ahead of you.
+    - Step forward and lower until your back knee is just above the floor.
+    - Push through the front foot and bring the back leg through into the next step.
+    - Keep walking, changing legs each step.
+  cues:
+    - Feet on two rails, not on a tightrope
+    - Get steady before the next step
+
+- slug: lateral-lunge
+  name: Lateral Lunge
+  aliases: [Side lunge, Dumbbell lateral lunge]
+  category: strength
+  equipment: dumbbell
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [quadriceps]
+  secondary_muscles: [adductors, glutes, hamstrings]
+  instructions:
+    - Stand tall and hold a dumbbell at your chest. Learn the movement without a weight first.
+    - Take a wide step to one side. Bend that knee and push your hips back, keeping the other leg straight.
+    - Go as low as you can with both feet flat on the floor.
+    - Push off the bent leg to return to standing. Finish all reps before changing sides.
+  cues:
+    - Sit back into the hip
+    - Knee follows the direction of your toes
+
+- slug: step-down
+  name: Step-Down
+  aliases: [Eccentric step-down, Forward step-down]
+  category: strength
+  equipment: body only
+  pattern: push
+  body_region: lower
+  measure: reps
+  is_unilateral: true
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes, abductors]
+  instructions:
+    - Stand on a low, stable step on one leg, with the other foot held out just past the front edge. Hold a support if you need it.
+    - Bend the standing knee slowly until your free heel lightly touches the floor in front of the step.
+    - Without pushing off the floor, straighten the standing leg to come back up.
+    - Finish all reps before changing legs. Use a higher step as you get stronger.
+  cues:
+    - Take about three seconds on the way down
+    - Hips level, knee in line with your toes
+
+- slug: single-leg-leg-press
+  name: Single-Leg Leg Press
+  aliases: [One-leg leg press, Unilateral leg press]
+  category: strength
+  equipment: machine
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [quadriceps]
+  secondary_muscles: [glutes, hamstrings, adductors]
+  instructions:
+    - Sit in the leg press with both feet on the platform. Press it up to take the weight, then release the safety stop.
+    - Move one foot in line with its hip and rest the other foot on the floor.
+    - Lower the platform slowly, only as far as your hips stay on the seat, then press until your leg is almost straight, without locking the knee hard.
+    - Finish with the platform up and put the safety stop back before changing legs. Start with less than half of your two-leg weight.
+  cues:
+    - Both hips stay on the seat
+    - Knee in line with your foot
+
+- slug: reverse-nordic-curl
+  name: Reverse Nordic Curl
+  aliases: [Reverse nordic]
+  category: strength
+  equipment: body only
+  pattern: push
+  body_region: lower
+  measure: reps
+  is_unilateral: false
+  primary_muscles: [quadriceps]
+  secondary_muscles: [abdominals, glutes]
+  instructions:
+    - Kneel upright on a soft mat with your knees hip-width apart. Use a stable support in front of you or a band if you need help.
+    - Keep a straight line from knees to head and lean back slowly from the knees.
+    - Stop while you can still control the movement. Start with a small lean.
+    - Use the front of your thighs to pull yourself back up.
+  cues:
+    - Hips stay straight, glutes tight
+    - Add depth little by little
+
+# Hinge and hip
+
+- slug: dumbbell-romanian-deadlift
+  name: Dumbbell Romanian Deadlift
+  aliases: [DB RDL, Dumbbell RDL]
+  category: strength
+  equipment: dumbbell
+  pattern: pull
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [hamstrings]
+  secondary_muscles: [glutes, lower back, forearms]
+  instructions:
+    - Stand tall with a dumbbell in each hand in front of your thighs, knees slightly bent.
+    - Push your hips back and let the dumbbells slide down close to your legs.
+    - Stop when your hamstrings are stretched or your back would start to round, often around mid-shin.
+    - Drive your hips forward and stand tall.
+  cues:
+    - Push your hips back, as if closing a car door behind you
+    - Dumbbells stay close to your legs
+
+- slug: dumbbell-single-leg-romanian-deadlift
+  name: Dumbbell Single-Leg Romanian Deadlift
+  aliases: [Dumbbell single-leg RDL, Single-leg dumbbell deadlift]
+  category: strength
+  equipment: dumbbell
+  pattern: pull
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [hamstrings]
+  secondary_muscles: [glutes, lower back, abductors]
+  instructions:
+    - Stand on one leg with the knee slightly bent. Hold a dumbbell in the hand opposite the standing leg.
+    - Push your hips back and lean forward while your free leg reaches behind you.
+    - Stop when your hamstring is stretched or your hips start to turn.
+    - Drive your hips forward to stand up. Finish all reps before changing legs.
+  cues:
+    - Both hip bones face the floor
+    - Touch a wall lightly if balance is the limit
+
+- slug: b-stance-romanian-deadlift
+  name: B-Stance Romanian Deadlift
+  aliases: [B-stance RDL, Kickstand Romanian deadlift, Kickstand RDL]
+  category: strength
+  equipment: dumbbell
+  pattern: pull
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [hamstrings]
+  secondary_muscles: [glutes, lower back]
+  instructions:
+    - Hold a dumbbell in each hand. Stand on one foot and place the toes of the other foot beside its heel, only for balance.
+    - Push your hips back over the front leg and lower the dumbbells close to that leg.
+    - Stop when your hamstring is stretched and your back is still flat.
+    - Push through the front foot to stand up. Finish all reps before changing legs.
+  cues:
+    - Almost all your weight on the front foot
+    - Hips stay square
+
+- slug: dumbbell-hip-thrust
+  name: Dumbbell Hip Thrust
+  aliases: [DB hip thrust]
+  category: strength
+  equipment: dumbbell
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [glutes]
+  secondary_muscles: [hamstrings, adductors]
+  instructions:
+    - Sit on the floor with your upper back against the long side of a bench that cannot slide. Hold a dumbbell across the front of your hips.
+    - Set your feet flat so your shins are upright at the top.
+    - Push through your feet and lift your hips until your trunk is level.
+    - Pause briefly, then lower with control.
+  cues:
+    - Chin tucked, ribs down
+    - Finish with the glutes, not the lower back
+
+- slug: machine-hip-thrust
+  name: Machine Hip Thrust
+  aliases: [Hip thrust machine, Glute drive machine]
+  category: strength
+  equipment: machine
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [glutes]
+  secondary_muscles: [hamstrings, adductors]
+  instructions:
+    - Sit with your back against the pad and fasten the belt or pad across the front of your hips.
+    - Set your feet flat on the platform so your shins are upright at the top. Release the safety stop if there is one.
+    - Push through your feet and lift until your hips are straight.
+    - Pause briefly and lower with control. Put the safety stop back before you get out.
+  cues:
+    - Ribs down at the top
+    - Push through the whole foot
+
+- slug: single-leg-hip-thrust
+  name: Single-Leg Hip Thrust
+  aliases: [One-leg hip thrust]
+  category: strength
+  equipment: body only
+  pattern: push
+  body_region: lower
+  measure: reps
+  is_unilateral: true
+  primary_muscles: [glutes]
+  secondary_muscles: [hamstrings, abdominals]
+  instructions:
+    - Rest your upper back on the long side of a bench that cannot slide. Put one foot flat on the floor and lift the other.
+    - Push through the planted foot and lift your hips until your trunk is level.
+    - Pause briefly, then lower with control.
+    - Finish all reps before changing legs.
+  cues:
+    - Hips stay level
+    - Finish with the glute, not the lower back
+
+- slug: two-hand-kettlebell-swing
+  name: Two-Hand Kettlebell Swing
+  aliases: [Kettlebell swing, Russian kettlebell swing, KB swing]
+  category: strength
+  equipment: kettlebell
+  pattern: pull
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: false
+  primary_muscles: [hamstrings]
+  secondary_muscles: [glutes, lower back, abdominals, forearms]
+  instructions:
+    - Stand with your feet a little wider than your hips and the kettlebell on the floor a short step in front of you.
+    - Push your hips back, hold the handle with both hands and swing the kettlebell back between your thighs with a flat back.
+    - Snap your hips straight so the kettlebell floats up to about chest height.
+    - Let it fall and fold at the hips again only when your arms reach your body. Put it down with a flat back.
+  cues:
+    - It is a hinge, not a squat
+    - Hips do the work, arms only guide
+
+- slug: cable-hip-abduction
+  name: Cable Hip Abduction
+  aliases: [Standing cable hip abduction]
+  category: strength
+  equipment: cable
+  pattern: push
+  body_region: lower
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [abductors]
+  secondary_muscles: [glutes]
+  instructions:
+    - Fasten an ankle cuff to a low cable. Stand side-on to the machine with the cuff on the leg farther from it, and hold on for balance.
+    - Move that leg out to the side, away from the machine, without leaning your trunk.
+    - Return slowly until your feet are almost together.
+    - Finish all reps before turning around to change legs.
+  cues:
+    - Toes point forward
+    - A small, clean range is enough
+
+# Arms and lower leg
+
+- slug: bayesian-cable-curl
+  name: Bayesian Cable Curl
+  aliases: [Bayesian curl, Behind-the-body cable curl]
+  category: strength
+  equipment: cable
+  pattern: pull
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [biceps]
+  secondary_muscles: [forearms]
+  instructions:
+    - Set a single handle low on a cable. Stand facing away from it, holding the handle with your arm slightly behind your body.
+    - Take a small step forward so the cable pulls your arm back gently.
+    - Curl the handle up without letting your elbow drift forward.
+    - Lower slowly until your arm is straight. Finish all reps before changing arms.
+  cues:
+    - Elbow stays behind your ribs
+    - Slow on the way down
+
+- slug: cross-body-cable-triceps-extension
+  name: Cross-Body Cable Triceps Extension
+  aliases: [Cross-body triceps extension, Single-arm cross-body cable extension]
+  category: strength
+  equipment: cable
+  pattern: push
+  body_region: upper
+  measure: weight_reps
+  is_unilateral: true
+  primary_muscles: [triceps]
+  secondary_muscles: []
+  instructions:
+    - Set a cable at about head height. Stand side-on to it and take the cable in the hand farther from it, so it runs across your chest.
+    - Hold your upper arm a little away from your side, with the elbow bent.
+    - Straighten your elbow down and out, in line with the cable.
+    - Bend it again slowly. Finish all reps before changing arms.
+  cues:
+    - Only the forearm moves
+    - Straighten the arm fully
+
+- slug: tibialis-raise
+  name: Tibialis Raise
+  aliases: [Tib raise, Wall tibialis raise]
+  category: strength
+  equipment: body only
+  pattern: pull
+  body_region: lower
+  measure: reps
+  is_unilateral: false
+  # The muscle list has no word for the front of the shin; "calves" is its lower leg.
+  primary_muscles: [calves]
+  secondary_muscles: []
+  instructions:
+    - Lean your back and hips against a wall with your legs straight and your heels a short step in front of it.
+    - Lift the front of both feet as high as you can, keeping your heels on the floor.
+    - Lower slowly until your feet are flat. Step closer to the wall to make it easier.
+  cues:
+    - Knees stay straight
+    - Slow on the way down
+
+# Core and carries
+
+- slug: suitcase-carry
+  name: Suitcase Carry
+  aliases: [Single-arm farmer's carry, One-arm farmer's walk]
+  category: strength
+  equipment: dumbbell
+  pattern: compound
+  body_region: core
+  measure: time
+  is_unilateral: true
+  primary_muscles: [abdominals]
+  secondary_muscles: [forearms, traps, glutes, lower back]
+  instructions:
+    - Put a dumbbell or kettlebell beside one foot. Bend your hips and knees and pick it up with a flat back.
+    - Stand tall with the weight at your side and walk with short, steady steps.
+    - Do not lean toward the weight or away from it.
+    - Put it down with control, then repeat with the other hand.
+  cues:
+    - Shoulders level
+    - Walk tall, breathe normally
+
+- slug: front-rack-carry
+  name: Front Rack Carry
+  aliases: [Kettlebell front rack carry, Rack walk]
+  category: strength
+  equipment: kettlebell
+  pattern: compound
+  body_region: core
+  measure: time
+  is_unilateral: false
+  primary_muscles: [abdominals]
+  secondary_muscles: [shoulders, middle back, biceps, glutes]
+  instructions:
+    - Bring two kettlebells to the front of your shoulders, using your legs to help. Keep your wrists straight and your elbows close to your body.
+    - Stand tall and walk with short, steady steps.
+    - Keep breathing behind a firm trunk. Lower the kettlebells with control at the end.
+  cues:
+    - Ribs down, no leaning back
+    - Wrists straight
+
+- slug: overhead-carry
+  name: Overhead Carry
+  aliases: [Overhead walk, Two-arm overhead carry]
+  category: strength
+  equipment: dumbbell
+  pattern: compound
+  body_region: upper
+  measure: time
+  is_unilateral: false
+  primary_muscles: [shoulders]
+  secondary_muscles: [triceps, traps, abdominals]
+  instructions:
+    - Press a light dumbbell overhead in each hand until your arms are straight beside your ears.
+    - Walk with short, steady steps in a clear space, keeping the weights still above your shoulders.
+    - Stop before your arms bend or your back arches. Lower the weights to your shoulders, then to the floor.
+  cues:
+    - Reach up tall
+    - Ribs down, no arching
+
+- slug: hollow-hold
+  name: Hollow Hold
+  aliases: [Hollow body hold]
+  category: strength
+  equipment: body only
+  pattern: static
+  body_region: core
+  measure: time
+  is_unilateral: false
+  primary_muscles: [abdominals]
+  secondary_muscles: [quadriceps]
+  instructions:
+    - Lie on your back and press your lower back gently into the floor.
+    - Lift your shoulders and straight legs a little off the floor, with your arms reaching overhead.
+    - Hold and keep breathing. Bend your knees or bring your arms forward for an easier version.
+    - Stop when your lower back lifts off the floor.
+  cues:
+    - Lower back stays on the floor
+    - Long and tight, like a shallow bowl
+
+- slug: hanging-knee-raise
+  name: Hanging Knee Raise
+  aliases: [Hanging knee tuck]
+  category: strength
+  equipment: body only
+  pattern: pull
+  body_region: core
+  measure: reps
+  is_unilateral: false
+  primary_muscles: [abdominals]
+  secondary_muscles: [forearms]
+  instructions:
+    - Hang from a bar with straight arms and your shoulders pulled slightly down.
+    - Lift your bent knees toward your chest, curling your hips up at the top.
+    - Lower your legs slowly until they are straight, without swinging.
+  cues:
+    - Curl the hips, do not just lift the knees
+    - Pause at the bottom to stop the swing
+
+- slug: bear-crawl
+  name: Bear Crawl
+  aliases: [Bear walk]
+  category: strength
+  equipment: body only
+  pattern: compound
+  body_region: core
+  measure: time
+  is_unilateral: false
+  primary_muscles: [abdominals]
+  secondary_muscles: [shoulders, quadriceps, triceps]
+  instructions:
+    - Start on hands and knees, hands under shoulders. Lift your knees just off the floor.
+    - Move the opposite hand and foot forward together, in small steps.
+    - Keep your back flat and your knees low as you crawl.
+  cues:
+    - Imagine a cup of water on your back
+    - Small, quiet steps
+
+# Cardio
+
+- slug: ski-erg
+  name: Ski Erg
+  aliases: [Ski machine, Ski ergometer]
+  category: cardio
+  equipment: machine
+  pattern: other
+  body_region: upper
+  measure: time
+  is_unilateral: false
+  primary_muscles: [lats]
+  secondary_muscles: [triceps, abdominals, shoulders, glutes, hamstrings]
+  instructions:
+    - Stand facing the machine with your feet hip-width apart and hold the handles above head height, elbows slightly bent.
+    - Pull the handles down by bracing your trunk, bending at the hips and letting your knees bend a little.
+    - Finish with your hands beside your thighs.
+    - Stand up tall as your arms return to the top, and find a steady rhythm.
+  cues:
+    - Trunk first, then arms
+    - Stand tall between pulls
+
+- slug: incline-treadmill-walk
+  name: Incline Treadmill Walk
+  aliases: [Incline walk, Uphill treadmill walk]
+  category: cardio
+  equipment: machine
+  pattern: other
+  body_region: lower
+  measure: time
+  is_unilateral: false
+  primary_muscles: [glutes]
+  secondary_muscles: [calves, hamstrings, quadriceps]
+  instructions:
+    - Clip on the safety key and start walking slowly on a flat belt.
+    - Raise the incline, then the speed, until you breathe harder but can still walk without holding on.
+    - Walk with a steady stride and a slight lean from the ankles.
+    - Lower the incline and slow down for a few minutes before you stop.
+  cues:
+    - Hands off the rails
+    - Lower the incline if you have to hold on

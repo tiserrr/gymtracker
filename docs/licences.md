@@ -38,7 +38,7 @@ only in build and test tools.
 
 ### Our own exercise content
 
-The rehab and mobility exercises in `backend/src/gymtracker/exercises/data/` are written for
+The rehab, mobility and strength exercises in `backend/src/gymtracker/exercises/data/` are written for
 this project. The repository has no licence file yet (an owner decision, logged in
 `docs/superpowers/followups/2026-12-stage-1.md`); until one is added, all rights are reserved.
 

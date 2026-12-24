@@ -52,6 +52,12 @@ async def test_search_exact_name_first_and_typo_tolerant(signed_in_client: Signe
     assert "Barbell Squat" in await names(http, q="barbel squta")  # trigram similarity
 
 
+async def test_search_finds_our_own_strength_lifts(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    assert (await names(http, q="landmine press"))[0] == "Landmine Press"
+    assert "Dumbbell Romanian Deadlift" in await names(http, q="db rdl")  # an alias
+
+
 async def test_search_finds_aliases_and_ignores_punctuation(
     signed_in_client: SignedInClient,
 ) -> None:
