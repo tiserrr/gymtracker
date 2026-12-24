@@ -7,7 +7,7 @@ Written 2026-12-10, **revised and approved by the owner on 2026-12-24** against 
 **Goal:** Any signed-in user can connect their own AI agent over MCP, choose what it may do, and let it read their training and change their plan. Every change an agent makes is visible with its reason and can be undone.
 
 **Architecture:** The FastAPI service gains three things:
-- **An OAuth 2.1 authorization server** in our own modules: Client ID Metadata Documents (CIMD) first, dynamic client registration (DCR) as a fallback, PKCE S256, resource indicators and the `iss` response parameter.
+- **An OAuth 2.1 authorization server** inside the API, on the handlers of the official `mcp` package (`mcp.server.auth`). The library checks requests, PKCE and clients and writes the answers; we write its provider (storage, rotation, revoking) and what it lacks. It covers: Client ID Metadata Documents (CIMD) first, dynamic client registration (DCR) as a fallback, PKCE S256, resource indicators and the `iss` response parameter.
 - **An MCP server** built with the official Python SDK (`MCPServer`, Streamable HTTP, stateless), in the same process at `/mcp`.
 - **Tools** that are thin adapters over the services the app uses, so the app and agents follow the same rules.
 
@@ -92,11 +92,23 @@ Closes stage 1 follow-ups F-S1, F-S2, F-P2, O4 and O5.
 
 ### Task 2: OAuth tables, metadata and how an agent identifies itself
 
-**Files:** Create `oauth/{__init__,models,scopes,metadata,clients,cimd,redirects,routes}.py`, `migrations/versions/0008_oauth.py`, `docs/adr/0008-built-in-authorization-server.md`. Modify `main.py`, `tests/security/test_identity_tables_access.py`, `tests/security/test_route_inventory.py`. Test `tests/oauth/test_{metadata,cimd,dcr,redirects}.py`. (Take the next free migration and ADR numbers if these are used.)
+**Files:** Create `oauth/{__init__,models,scopes,metadata,clients,cimd,redirects,routes}.py`, `migrations/versions/0008_oauth.py`, `docs/adr/0008-authorization-server-library.md`. Modify `pyproject.toml` (`mcp`), `main.py`, `deploy/docker-compose.yml` and `.env.example` (pass `GT_AGENTS_ENABLED`, default false), `tests/security/test_identity_tables_access.py`, `tests/security/test_route_inventory.py`. Test `tests/oauth/test_{metadata,cimd,dcr,redirects}.py`. (Take the next free migration and ADR numbers if these are used.)
+
+**The library, and what is ours** (owner's decision, 2026-12-24: a library, not our own protocol code; tried against `mcp` 2.4.1). Use the handler classes `AuthorizationHandler`, `TokenHandler`, `RegistrationHandler`, `RevocationHandler`, `MetadataHandler` and `ClientAuthenticator` behind our own routes, not `create_auth_routes`: that one fixes the addresses and offers client secrets. Never patch or copy library code. Ours, through its own hooks:
+
+| Missing in the library | Where we add it |
+|---|---|
+| CIMD on the server side | `provider.get_client` |
+| Any port on this computer; dropping unknown scopes | a subclass of `OAuthClientInformationFull` with its own `validate_redirect_uri` and `validate_scope` |
+| Our metadata (`none` only, CIMD, `iss`) | build `OAuthMetadata` ourselves |
+| Public clients only: it creates a secret unless a client asks for `none` | `provider.register_client` sets `none` and removes the secret before anything is stored or answered |
+| `iss` on error redirects; a page for a wrong client or redirect, where it answers JSON | the authorize route (Task 3) |
+| `resource` at the token endpoint, which it reads but does not check | the token route (Task 3) |
+| Quiet logs: it logs unexpected errors with message and traceback | a filter on the logger `mcp.server.auth` and its children that keeps only the exception's type; tested with an address in the message |
 
 **Tables**, without row-level security because they are read before the user is known. Only `oauth/` and `agents/` may touch them, and the source-reading test enforces it:
 
-- `oauth_clients`: id, client_id unique (an address, or `dcr-<uuid>`), kind `cimd|dcr`, name, redirect_uris, metadata_expires_at, created_at.
+- `oauth_clients`: id, client_id unique (an address for CIMD, the library's UUID for DCR), kind `cimd|dcr`, name, redirect_uris, metadata_expires_at, created_at.
 - `agent_connections`: id, user_id, client fk, scopes, created_at, last_used_at, revoked_at; one live row per user and client.
 - `oauth_requests`: id, client fk, user_id nullable, redirect_uri, scopes, state, code_challenge, resource, expires_at (30 minutes, so an emailed sign-in link has time), decided_at.
 - `oauth_codes`: code_hash, request fk, connection fk, expires_at (60 s), used_at.
@@ -111,7 +123,8 @@ class Scope(StrEnum): HISTORY_READ = "history:read"; PLANS_WRITE = "plans:write"
 OFFERED: tuple[Scope, ...]                  # the first three until stage 3
 def parse_scopes(raw: str | None) -> list[Scope]          # unknown or not offered: dropped; nothing left: all offered
 def redirect_allowed(sent: str, registered: Sequence[str]) -> bool
-async def resolve_client(db, client_id: str, *, http, resolve_host) -> OAuthClient   # OAuthError("invalid_client")
+class AgentClient(OAuthClientInformationFull): ...        # validate_redirect_uri, validate_scope
+class AgentOAuthProvider(OAuthAuthorizationServerProvider[...]): ...   # Task 2: get_client, register_client; Task 3: the rest
 async def fetch_client_metadata(url: str, *, http, resolve_host) -> ClientMetadata
 ```
 
@@ -120,14 +133,16 @@ async def fetch_client_metadata(url: str, *, http, resolve_host) -> ClientMetada
 - `POST /api/v1/oauth/register`: public clients only, 10 an hour per address, the same redirect rules.
 - Logos are not stored or shown: the page's security policy forbids foreign pictures, and a logo is easy to fake.
 
-- [ ] **Step 1: Failing tests:** the exact metadata; no `offline_access` or `rehab:read`; a valid document is fetched once within its time; refused without a connection for 127.0.0.1, 10.0.0.5, 100.64.0.1, 169.254.169.254, ::1, fd00::1 and an IPv4 address inside IPv6; refused for a redirect, 65 KiB, a timeout, wrong `client_id`, `http`; the address that was checked is the one connected to. `redirect_allowed`: `http://localhost:3118/callback` matches `http://localhost/callback`; another path, `https`, `localhost.evil.example` and an added query do not; an `https` address with another port does not. DCR: works, refuses `*`, limited. Cleanup keeps a client that has a connection. Everything is 404 with `agents_enabled` off.
-- [ ] **Steps 2 to 4:** FAIL, implement, PASS. ADR 0008: built in against a hosted provider. **Step 5:** Commit `feat(oauth): client identity, metadata and tables`.
+- [ ] **Step 1: Failing tests:** the exact metadata; no `offline_access` or `rehab:read`; a valid document is fetched once within its time; refused without a connection for 127.0.0.1, 10.0.0.5, 100.64.0.1, 169.254.169.254, ::1, fd00::1 and an IPv4 address inside IPv6; refused for a redirect, 65 KiB, a timeout, wrong `client_id`, `http`; the address that was checked is the one connected to. `redirect_allowed`: `http://localhost:3118/callback` matches `http://localhost/callback`; another path, `https`, `localhost.evil.example` and an added query do not; an `https` address with another port does not. DCR: works, refuses `*`, limited. Cleanup keeps a client that has a connection. Everything is 404 with `agents_enabled` off. An unexpected error in a library handler logs its type only.
+- [ ] **Steps 2 to 4:** FAIL, implement, PASS. ADR 0008: the official package inside the API, against our own protocol code, Authlib (its server side supports Flask and Django, not FastAPI) and a hosted provider; what is ours and why. **Step 5:** Commit `feat(oauth): client identity, metadata and tables`.
 
 ---
 
 ### Task 3: Codes, tokens and revoking
 
-**Files:** Create `oauth/{authorize,token,grants}.py`. Modify `oauth/routes.py`, `audit/service.py`, `users/export.py` registration. Test `tests/oauth/test_{flow,tokens}.py`, `tests/security/test_cross_user.py`.
+The library's handlers do the protocol checks; this task writes the rest of `AgentOAuthProvider` and the thin routes around the handlers. The tests go through the routes, so they hold whoever does a check.
+
+**Files:** Create `oauth/{provider,grants}.py` (or extend Task 2's). Modify `oauth/routes.py`, `audit/service.py`, `users/export.py` registration. Test `tests/oauth/test_{flow,tokens}.py`, `tests/security/test_cross_user.py`.
 
 - `GET /api/v1/oauth/authorize`: checks client, redirect, S256 and `resource`. A wrong client or redirect goes to `/connect?error=...` and **never** to the address sent. Other errors go back to the agent with `error`, `state` and `iss`. Success stores a request and goes to `/connect?request=<id>`.
 - `GET /api/v1/oauth/requests/{id}` (signed in) gives client name, `client_host` (null for DCR), `redirect_host`, `local_only` and scopes. `POST .../decision {allow, scopes}` (CSRF, `forbid_demo`): the first signed-in user to open a request owns it; scopes can only shrink, at least one; it can be decided once.
@@ -339,4 +354,5 @@ One commit each, test first. Coordinate with the iPhone fixes, which touch Today
 | Dictated times were made up and counted | Marked, and left out of pace and Time | They would have spoiled both |
 | Sign-in could not return | It does | Connecting while signed out would have got lost |
 | One pull request, live at once | Five, behind a switch | A merge deploys |
+| Our own sign-in protocol code | The official `mcp` package's handlers | Owner's decision, and what the spec §9.8 asks |
 | Old look, old numbers, `httpx`, `respx` | Redesign look, next free numbers, `httpx2` | The project moved on |
