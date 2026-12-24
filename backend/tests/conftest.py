@@ -257,3 +257,9 @@ async def seeded_library(owner_engine: AsyncEngine, sample_dataset: list[dict[st
     """
     async with async_sessionmaker(owner_engine)() as session, session.begin():
         await load_library(session, sample_dataset, load_custom_exercises(), load_substitutions())
+
+
+def refusals(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The refusal lines logged so far (`errors.log_refusal`)."""
+    lines = [record.getMessage() for record in caplog.records if record.name == "gymtracker.errors"]
+    return [line for line in lines if line.startswith("Refused: ")]

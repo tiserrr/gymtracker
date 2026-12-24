@@ -109,3 +109,17 @@ test("a remembered Me without a CSRF token is fetched again before a write", asy
   const init = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
   expect((init[1].headers as Headers).get("X-CSRF-Token")).toBe("csrf-test-token");
 });
+
+test.each([
+  ["40", 40_000],
+  ["Wed, 21 Oct 2026 07:28:00 GMT", null], // the date form: our API never sends it
+  [null, null],
+])("Retry-After %s is kept on the error", async (header, expected) => {
+  const headers = new Headers(header === null ? {} : { "Retry-After": header });
+  const body = JSON.stringify({ error: { code: "rate_limited", detail: null } });
+  stubResponse(new Response(body, { status: 429, headers }));
+
+  const error = await api("/api/v1/today").catch((e: unknown) => e);
+
+  expect(error).toMatchObject({ code: "rate_limited", status: 429, retryAfterMs: expected });
+});

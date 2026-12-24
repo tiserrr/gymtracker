@@ -8,7 +8,7 @@ import math
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
 from fastapi import HTTPException
 
@@ -96,17 +96,25 @@ def enforce(*checks: tuple[RateLimiter, str]) -> None:
         limiter.hit(key)
 
 
+ONE_MINUTE = 60
 FIFTEEN_MINUTES = 15 * 60
 ONE_HOUR = 60 * 60
 DEMO_PER_IP_LIMIT = 5
 EMAIL_PER_IP_LIMIT = 20
 # Google sign-in, start and callback together, per address: a real sign-in uses two.
 GOOGLE_LIMIT = 30
+# Per user, over all signed-in routes together. The app itself stays far below this: opening the
+# plan asks for about 20 things at once, and a workout sends a request per set.
+SIGNED_IN_LIMIT = 600
 
 
 @dataclass
 class RateLimits:
-    """Every limit the API applies, one set per app instance."""
+    """Every limit the API applies, one set per app instance.
+
+    Every field is a `RateLimiter`, and `sweep` goes over all of them, so a limiter added here is
+    swept too. A test fails if one is made anywhere else.
+    """
 
     email_start_per_email: RateLimiter = field(
         default_factory=lambda: RateLimiter(5, FIFTEEN_MINUTES)
@@ -123,3 +131,13 @@ class RateLimits:
     google_per_ip: RateLimiter = field(
         default_factory=lambda: RateLimiter(GOOGLE_LIMIT, FIFTEEN_MINUTES)
     )
+    signed_in_per_user: RateLimiter = field(
+        default_factory=lambda: RateLimiter(SIGNED_IN_LIMIT, ONE_MINUTE)
+    )
+
+    def sweep(self) -> None:
+        """Forget every address and user id whose window has passed. Run by the maintenance loop:
+        otherwise a key that never comes back would stay until the next restart."""
+        for each in fields(self):
+            limiter: RateLimiter = getattr(self, each.name)
+            limiter.sweep()

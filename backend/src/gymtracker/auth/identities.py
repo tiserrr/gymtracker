@@ -4,7 +4,6 @@
 Google. The table has no row-level security (ruling R1), so it is only reached from `auth/`.
 """
 
-import logging
 from uuid import UUID
 
 from sqlalchemy import select
@@ -14,8 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from gymtracker.auth.models import AuthIdentity
 from gymtracker.errors import ApiError
 from gymtracker.users.models import User
-
-logger = logging.getLogger(__name__)
 
 
 class IdentityConflict(ApiError):
@@ -44,7 +41,7 @@ async def link_identity(db: AsyncSession, user_id: UUID, provider: str, subject:
 
     A request racing ours may link the identity first: `ON CONFLICT DO NOTHING` waits for its
     commit instead of failing. If it linked a different user, raise `IdentityConflict` (409),
-    which rolls the caller's transaction back. Nothing personal is logged.
+    which rolls the caller's transaction back.
     """
     await db.execute(
         insert(AuthIdentity)
@@ -57,5 +54,4 @@ async def link_identity(db: AsyncSession, user_id: UUID, provider: str, subject:
         )
     )
     if linked_to != user_id:
-        logger.warning("A %s sign-in identity is already linked to another account", provider)
         raise IdentityConflict

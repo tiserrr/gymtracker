@@ -85,8 +85,8 @@ Closes stage 1 follow-ups F-S1, F-S2, F-P2, O4 and O5.
 - One log line per refusal, with a code and the route pattern, no address, id or token: failed sign-in, CSRF, rate limit, not found on an owned object.
 - `Settings.agents_enabled: bool = False` and `Settings.mcp_resource_url` (a property, `public_url + "/mcp"`).
 
-- [ ] **Step 1: Failing tests** for each line above, including a sync that meets a 429 and keeps its sets.
-- [ ] **Steps 2 to 4:** FAIL, implement, PASS. **Step 5:** Commit `feat(api): limits, error shape and refusal log for outside callers`.
+- [x] **Step 1: Failing tests** for each line above, including a sync that meets a 429 and keeps its sets.
+- [x] **Steps 2 to 4:** FAIL, implement, PASS. **Step 5:** Commit `feat(api): limits, error shape and refusal log for outside callers`.
 
 ---
 

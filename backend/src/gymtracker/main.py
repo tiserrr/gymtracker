@@ -19,7 +19,7 @@ from gymtracker.db.engine import dispose_engine, init_engine
 from gymtracker.demo import routes as demo_routes
 from gymtracker.demo.service import MAINTENANCE_INTERVAL_S, maintenance_loop
 from gymtracker.email.sender import get_email_sender
-from gymtracker.errors import install_error_handlers
+from gymtracker.errors import UnexpectedErrors, install_error_handlers
 from gymtracker.exercises import routes as exercise_routes
 from gymtracker.plans import routes as plan_routes
 from gymtracker.progress import routes as progress_routes
@@ -39,8 +39,8 @@ def create_app(
 ) -> FastAPI:
     """Build the app. Tests pass a settable clock `now` and a fake Google as `google_transport`.
 
-    `maintenance_interval_s` is how often the background housekeeping (expired demos, sessions
-    and sign-in links) runs; None turns it off, which most tests want.
+    `maintenance_interval_s` is how often the background housekeeping (rate limits, expired
+    demos, sessions and sign-in links) runs; None turns it off, which most tests want.
     """
     settings = settings or get_settings()
 
@@ -50,7 +50,9 @@ def create_app(
         maintenance = None
         if maintenance_interval_s is not None:
             # The first round runs at startup, then one every interval.
-            maintenance = asyncio.create_task(maintenance_loop(maintenance_interval_s, now))
+            maintenance = asyncio.create_task(
+                maintenance_loop(maintenance_interval_s, now, app.state.rate_limits)
+            )
             app.state.maintenance_task = maintenance
         try:
             yield
@@ -80,11 +82,12 @@ def create_app(
     )
     app.state.oauth = build_oauth(settings, google_transport)
     install_error_handlers(app)
-    # Middleware added later runs first: the no-store header is put on every answer, including
-    # the CSRF and body-size refusals.
-    app.add_middleware(BodySizeLimit)
+    # Middleware added later runs first. The no-store header is put on every answer, including
+    # the CSRF and body-size refusals, and an oversized body is refused before the CSRF check
+    # asks the database about its session.
     install_cookie_renewal(app)
     install_csrf(app)
+    app.add_middleware(BodySizeLimit)
     _install_no_store(app)
     # Only Google sign-in uses a session, for its `state` and `nonce`: a signed cookie that
     # lives 10 minutes and is sent to the Google routes only.
@@ -97,6 +100,7 @@ def create_app(
         same_site="lax",
         https_only=True,
     )
+    app.add_middleware(UnexpectedErrors)  # last, so nothing can fail outside it
 
     api = APIRouter(prefix=API_PREFIX)
 

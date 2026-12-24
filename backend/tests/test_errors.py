@@ -1,12 +1,19 @@
+import logging
 from collections.abc import Iterator
+from typing import Any
 
+import httpx2
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
+from starlette.types import Message, Receive, Scope, Send
 
+from conftest import SignIn
+from gymtracker.auth.sessions import find_live_session
 from gymtracker.body_limit import MAX_BODY_BYTES
 from gymtracker.config import Settings
-from gymtracker.errors import ApiError
+from gymtracker.errors import ApiError, UnexpectedErrors
 from gymtracker.main import create_app
 
 
@@ -88,6 +95,7 @@ def test_oversized_body_without_length_is_413(settings: Settings) -> None:
 
     assert response.status_code == 413
     assert response.json()["error"]["code"] == "body_too_large"
+    assert response.headers["Cache-Control"] == "no-store"
 
 
 def test_body_at_the_limit_is_read(settings: Settings) -> None:
@@ -99,3 +107,85 @@ def test_body_at_the_limit_is_read(settings: Settings) -> None:
     )
 
     assert response.status_code == 422  # read and validated, not refused for its size
+
+
+async def test_a_large_body_never_reaches_the_csrf_lookup(
+    api: httpx2.AsyncClient, sign_in: SignIn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The body limit runs first: refusing an oversized upload must not cost a database query."""
+    await sign_in(api, "ada@example.org")
+    lookups = 0
+
+    async def counted_lookup(*args: Any) -> Any:
+        nonlocal lookups
+        lookups += 1
+        return await find_live_session(*args)
+
+    monkeypatch.setattr("gymtracker.auth.csrf.find_live_session", counted_lookup)
+
+    refused = await api.post("/api/v1/sync", content=b"x" * (MAX_BODY_BYTES + 1))
+
+    assert refused.status_code == 413
+    assert refused.json() == {"error": {"code": "body_too_large", "detail": None}}
+    assert refused.headers["Cache-Control"] == "no-store"
+    assert lookups == 0
+    # The counter does count: a small body gets as far as the lookup, and has no CSRF token.
+    assert (await api.post("/api/v1/sync", content=b"{}")).status_code == 403
+    assert lookups == 1
+
+
+SECRET_VALUE = "ada@example.org weighs 61.2"
+
+
+def test_unexpected_error_uses_the_envelope_and_logs_type_and_route_only(
+    settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = create_app(settings)
+
+    @app.get("/api/v1/_probe/broken/{item_id}")
+    def broken(item_id: str) -> None:
+        raise RuntimeError(SECRET_VALUE)
+
+    # `TestClient` raises whatever leaves the app, so an answer here also proves that nothing
+    # reaches uvicorn, which would log the message and the traceback.
+    with caplog.at_level(logging.DEBUG):
+        response = TestClient(app, base_url="https://testserver").get(
+            "/api/v1/_probe/broken/id-4711?token=abc"
+        )
+
+    assert response.status_code == 500
+    assert response.json() == {"error": {"code": "internal_error", "detail": None}}
+    assert response.headers["Cache-Control"] == "no-store"
+    ours = [record for record in caplog.records if record.name.startswith("gymtracker")]
+    assert [record.getMessage() for record in ours] == [
+        "Unexpected RuntimeError at /api/v1/_probe/broken/{item_id}"
+    ]
+    assert ours[0].levelno == logging.ERROR
+    assert ours[0].exc_info is None
+    assert SECRET_VALUE not in caplog.text  # nor through any other logger
+
+
+async def test_an_error_after_the_answer_began_is_logged_and_goes_no_further(
+    app: FastAPI, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Too late for a 500. The answer stays unfinished, so the server closes the connection and
+    the caller can tell; what must not happen is the exception reaching uvicorn's log."""
+
+    async def fails_midway(_: Scope, __: Receive, send: Send) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        raise ValueError(SECRET_VALUE)
+
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    async def receive() -> Message:  # pragma: no cover - nothing reads the body
+        return {"type": "http.disconnect"}
+
+    scope = {"type": "http", "method": "GET", "path": "/api/v1/health", "app": app}
+    await UnexpectedErrors(fails_midway)(scope, receive, send)
+
+    assert [message["type"] for message in sent] == ["http.response.start"]
+    assert "Unexpected ValueError at /api/v1/health" in caplog.text
+    assert SECRET_VALUE not in caplog.text

@@ -21,13 +21,21 @@ export class ApiErrorClass extends Error {
   readonly code: string;
   readonly status: number;
   readonly detail: unknown;
+  /** How long the server asks to wait before trying again (a 429), if it said. */
+  readonly retryAfterMs: number | null;
 
-  constructor(code: string, status: number, detail: unknown = null) {
+  constructor(
+    code: string,
+    status: number,
+    detail: unknown = null,
+    retryAfterMs: number | null = null,
+  ) {
     super(code);
     this.name = "ApiError";
     this.code = code;
     this.status = status;
     this.detail = detail;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -36,6 +44,13 @@ export const NETWORK_ERROR = "network";
 
 export const isNetworkError = (error: unknown) =>
   error instanceof ApiErrorClass && error.code === NETWORK_ERROR;
+
+/**
+ * The server did not say: no connection, or too many requests just now (429). A read then answers
+ * with what this phone has, so a workout goes on.
+ */
+export const isNoAnswer = (error: unknown) =>
+  isNetworkError(error) || (error instanceof ApiErrorClass && error.status === 429);
 
 const PUBLIC_PATHS = ["/sign-in", "/auth/verify", "/privacy"];
 
@@ -108,16 +123,23 @@ function redirectToSignIn(): void {
   }
 }
 
+/** `Retry-After` in ms. Our API sends whole seconds; the header's date form is left out. */
+function retryAfterMs(response: Response): number | null {
+  const seconds = response.headers.get("Retry-After");
+  return seconds !== null && /^\d+$/.test(seconds) ? Number(seconds) * 1000 : null;
+}
+
 async function readError(response: Response): Promise<ApiErrorClass> {
+  const wait = retryAfterMs(response);
   try {
     const body = (await response.json()) as { error?: { code?: string; detail?: unknown } };
     if (body.error?.code) {
-      return new ApiErrorClass(body.error.code, response.status, body.error.detail ?? null);
+      return new ApiErrorClass(body.error.code, response.status, body.error.detail ?? null, wait);
     }
   } catch {
     // Not our JSON envelope (a proxy error page, say): fall through.
   }
-  return new ApiErrorClass("http_error", response.status);
+  return new ApiErrorClass("http_error", response.status, null, wait);
 }
 
 /**

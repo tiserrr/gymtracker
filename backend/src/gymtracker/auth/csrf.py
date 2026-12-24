@@ -17,7 +17,7 @@ from fastapi import FastAPI, Request, Response
 
 from gymtracker.auth.sessions import COOKIE_NAME, find_live_session
 from gymtracker.db.engine import system_db
-from gymtracker.errors import error_response
+from gymtracker.errors import error_response, log_refusal
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 PROTECTED_PREFIX = "/api/v1/"
@@ -57,6 +57,12 @@ def from_another_site(request: Request) -> bool:
     return origin is not None and origin != _origin(request.app.state.settings.public_url)
 
 
+def _refuse(request: Request) -> Response:
+    # Answered here, before any error handler could log it.
+    log_refusal(request, "csrf_failed")
+    return error_response("csrf_failed", 403, None)
+
+
 async def _csrf_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
@@ -64,7 +70,7 @@ async def _csrf_middleware(
         return await call_next(request)
     if _is_exempt(request):
         if from_another_site(request):
-            return error_response("csrf_failed", 403, None)
+            return _refuse(request)
         return await call_next(request)
     token = request.cookies.get(COOKIE_NAME)
     # With no session cookie (or one that matches no live session) there is no session to
@@ -75,7 +81,7 @@ async def _csrf_middleware(
         if found is not None:
             sent = request.headers.get(HEADER, "")
             if not secrets.compare_digest(sent.encode(), found[0].csrf_token.encode()):
-                return error_response("csrf_failed", 403, None)
+                return _refuse(request)
     return await call_next(request)
 
 

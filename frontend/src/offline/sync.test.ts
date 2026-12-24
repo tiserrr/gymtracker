@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 
-import { ApiErrorClass, setQueryClient } from "../api/client";
+import { api, ApiErrorClass, setQueryClient } from "../api/client";
 import type { components } from "../api/schema";
 import {
   createWorkout,
@@ -209,6 +209,76 @@ test("failed network keeps items pending and backs off", async () => {
   await vi.waitFor(async () => expect((await counts()).pending).toBe(0));
   expect(syncer.status()).toMatchObject({ pending: 0, stalled: false });
   expect(timers.waiting()).toBeUndefined();
+});
+
+describe("too many requests (429)", () => {
+  /** A syncer on the real `api()`, with a server that refuses until `open` is set. */
+  function limited(retryAfter: string | null) {
+    const server = { open: false, accepts: fakeServer() };
+    const refusal = () =>
+      new Response(JSON.stringify({ error: { code: "rate_limited", detail: null } }), {
+        status: 429,
+        headers: retryAfter === null ? {} : { "Retry-After": retryAfter },
+      });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_path: string, init: RequestInit) =>
+        server.open
+          ? json(await server.accepts.send(JSON.parse(init.body as string) as SyncIn))
+          : refusal(),
+      ),
+    );
+    const timers = fakeTimers();
+    const syncer = createSyncer({
+      send: (body) => api("/api/v1/sync", { method: "POST", json: body }),
+      remove: async () => undefined,
+      ready: async () => fakeMe.id,
+      setTimer: timers.set,
+      clearTimer: timers.clear,
+      random: () => 0.5,
+      newId: () => "new",
+    });
+    return { server, syncer, timers };
+  }
+
+  test("keeps every set, waits as long as the server asks, then sends them all", async () => {
+    const { server, syncer, timers } = limited("40");
+    await queueWorkout(workout(3));
+
+    expect(await syncer.syncNow()).toEqual({ reached: false, pending: 4, failed: 0 });
+
+    // Not split in halves to look for a bad item, as a refused batch would be.
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect((await pending()).sets.map((s) => s.id).sort()).toEqual(["set-1", "set-2", "set-3"]);
+    expect(timers.waiting()).toBe(40_000);
+
+    server.open = true;
+    timers.fire();
+    await vi.waitFor(async () => expect(await counts()).toEqual({ pending: 0, failed: 0 }));
+    expect([...server.accepts.sets.keys()].sort()).toEqual(["set-1", "set-2", "set-3"]);
+  });
+
+  test("without Retry-After it backs off like a failed network", async () => {
+    const { syncer, timers } = limited(null);
+    await queueWorkout(workout(1));
+
+    await syncer.syncNow();
+
+    expect(timers.waiting()).toBe(2_000);
+  });
+
+  test("a short Retry-After does not shorten the back-off, a huge one is capped", async () => {
+    const short = limited("1");
+    await queueWorkout(workout(1));
+    await short.syncer.syncNow();
+    await short.syncer.syncNow();
+    expect(short.timers.waiting()).toBe(4_000);
+
+    const huge = limited("86400");
+    await huge.syncer.syncNow();
+    expect(huge.timers.waiting()).toBe(BACKOFF_MAX_MS);
+    expect(await counts()).toEqual({ pending: 2, failed: 0 });
+  });
 });
 
 test("while something waits and the server is fine, it polls every 30 s", async () => {
@@ -590,6 +660,16 @@ describe("a delete", () => {
     }
     expect(delays).toEqual([2_000, 4_000, 8_000, 16_000]);
     expect(asked).toHaveLength(4);
+  });
+
+  test("the server has no time for waits as long as it asks", async () => {
+    const { syncer, timers } = await deleting(async () => {
+      throw new ApiErrorClass("rate_limited", 429, null, 40_000);
+    });
+
+    expect(await syncer.syncNow()).toEqual({ reached: false, pending: 1, failed: 0 });
+
+    expect(timers.waiting()).toBe(40_000);
   });
 
   test("of something unsent is sent once more after a minute, without being asked", async () => {

@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from conftest import TEST_APP_URL, TEST_OWNER_URL
-from gymtracker.auth.deps import current_user
+from gymtracker.auth.deps import current_user, session_user
 from gymtracker.config import Settings
 from gymtracker.main import API_PREFIX, create_app
 
@@ -52,9 +52,9 @@ class ApiRoute:
         return f"{self.method} {self.path}"
 
 
-def _depends_on_current_user(dependant: Dependant) -> bool:
+def _depends_on_a_session(dependant: Dependant) -> bool:
     return any(
-        sub.call is current_user or _depends_on_current_user(sub) for sub in dependant.dependencies
+        sub.call is session_user or _depends_on_a_session(sub) for sub in dependant.dependencies
     )
 
 
@@ -76,7 +76,7 @@ def api_routes(app: FastAPI) -> list[ApiRoute]:
                 ApiRoute(
                     method=method,
                     path=path,
-                    needs_sign_in=_depends_on_current_user(context.dependant),
+                    needs_sign_in=_depends_on_a_session(context.dependant),
                     has_body=context.body_field is not None,
                 )
             )
@@ -123,6 +123,23 @@ def test_every_route_is_public_by_choice_or_needs_sign_in() -> None:
     ]
 
     assert unlisted == [], "public without being listed in PUBLIC_ROUTES"
+
+
+def test_every_signed_in_route_but_signing_out_is_limited() -> None:
+    """`session_user` alone would leave a route without the per-user limit."""
+
+    def limited(dependant: Dependant) -> bool:
+        return any(sub.call is current_user or limited(sub) for sub in dependant.dependencies)
+
+    unlimited = {
+        (method, context.path_format)
+        for context in iter_route_contexts(_inventory_app().routes)
+        if getattr(context, "dependant", None) and _depends_on_a_session(context.dependant)
+        for method in context.methods or ()
+        if not limited(context.dependant)
+    }
+
+    assert unlimited == {("POST", "/api/v1/auth/logout")}
 
 
 def test_public_list_has_no_stale_or_protected_entries() -> None:

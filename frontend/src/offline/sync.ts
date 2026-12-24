@@ -16,7 +16,8 @@
 //
 // A whole request refused as invalid (a 4xx other than 401/403/408/429, e.g. 422) is split in
 // halves and sent again, down to the single item at fault, which is marked failed "invalid";
-// everything else still goes. Only a network failure or a 5xx makes the syncer back off.
+// everything else still goes. A network failure, a 5xx or one of those four makes the syncer back
+// off and keep everything. After a 429 its next try on its own waits as long as the server asks.
 //
 // Workouts the user deleted (marks.ts) go first in a run, each with its own DELETE, and never in a
 // sync. A run does one request at a time, so the DELETE leaves only once a sync that was under way
@@ -238,6 +239,8 @@ export function createSyncer(deps: SyncDeps) {
   let figuresChanged = false;
   /** Everything went but a delete: a sync asked for meanwhile need not wait for the back-off. */
   let onlyDeletesLeft = false;
+  /** The longest wait (ms) the server asked for in this pass, with a 429. */
+  let askedToWait = 0;
   /** Deletes that got no answer, the latest last. */
   const unanswered = new Set<string>();
   let current: SyncStatus = { pending: 0, failed: 0, stalled: false, unsaved: false };
@@ -259,6 +262,10 @@ export function createSyncer(deps: SyncDeps) {
   function cancelTimer() {
     if (timer !== null) deps.clearTimer(timer);
     timer = null;
+  }
+
+  function noteWait(error: unknown) {
+    if (error instanceof ApiErrorClass) askedToWait = Math.max(askedToWait, error.retryAfterMs ?? 0);
   }
 
   function wakeIn(ms: number) {
@@ -353,6 +360,7 @@ export function createSyncer(deps: SyncDeps) {
         const gone = error instanceof ApiErrorClass && error.status === 404;
         if (!gone && !isRefusal(error)) {
           settled = false;
+          noteWait(error);
           unanswered.add(id);
           if (error instanceof ApiErrorClass && error.status > 0) continue; // busy, broken
           return false;
@@ -466,6 +474,7 @@ export function createSyncer(deps: SyncDeps) {
   /** One pass: send what waits, then settle the counts, the badge and the next wake-up. */
   async function pass(): Promise<SyncOutcome> {
     let reached: boolean;
+    askedToWait = 0;
     // This is the try it was waiting for; the next one is set at the end. Going off during a slow
     // pass, it would ask for one more.
     cancelTimer();
@@ -478,6 +487,7 @@ export function createSyncer(deps: SyncDeps) {
       // The person changed: nothing more goes for the one before, and that is no failure.
       reached = error instanceof ClearedMeanwhile;
       failures = reached ? 0 : failures + 1;
+      noteWait(error);
     }
     if (figuresChanged) {
       figuresChanged = false;
@@ -485,8 +495,9 @@ export function createSyncer(deps: SyncDeps) {
     }
     const left = await counts();
     publish({ ...left, stalled: !reached, unsaved: current.unsaved });
-    if (!reached) wakeIn(backoffMs(failures, deps.random()));
-    else if (left.pending > 0 || (await beingDeleted()).size > 0) wakeIn(POLL_MS);
+    if (!reached) {
+      wakeIn(Math.max(backoffMs(failures, deps.random()), Math.min(askedToWait, BACKOFF_MAX_MS)));
+    } else if (left.pending > 0 || (await beingDeleted()).size > 0) wakeIn(POLL_MS);
     return { reached, ...left };
   }
 

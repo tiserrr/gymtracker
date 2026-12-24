@@ -36,3 +36,17 @@ def test_empty_required_setting_is_refused(monkeypatch: pytest.MonkeyPatch) -> N
 
     with pytest.raises(ValueError, match="secret_key"):
         Settings()
+
+
+def test_agents_are_off_until_switched_on(settings: Settings) -> None:
+    assert settings.agents_enabled is False
+
+
+@pytest.mark.parametrize(
+    "public_url", ["https://gymtracker.example.org", "https://gymtracker.example.org/"]
+)
+def test_mcp_address_is_exact(settings: Settings, public_url: str) -> None:
+    """The token audience is compared as a string, so there is one spelling of it."""
+    configured = settings.model_copy(update={"public_url": public_url})
+
+    assert configured.mcp_resource_url == "https://gymtracker.example.org/mcp"

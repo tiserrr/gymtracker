@@ -1,7 +1,6 @@
 """Creating users: the first sign-in must be safe when two requests race."""
 
 import asyncio
-import logging
 
 import pytest
 from sqlalchemy import func, select
@@ -35,20 +34,15 @@ async def test_concurrent_first_sign_ins_make_one_user(provider: str, subject: s
 
 
 async def test_linking_an_identity_that_belongs_to_someone_else_is_refused(
-    make_user: MakeUser, caplog: pytest.LogCaptureFixture
+    make_user: MakeUser,
 ) -> None:
     owner, other = await make_user("ada@example.org"), await make_user("bo@example.org")
     async with system_db() as db:
         await link_identity(db, owner.id, "google", "google-sub-1")
 
-    with pytest.raises(IdentityConflict), caplog.at_level(logging.WARNING):
+    with pytest.raises(IdentityConflict):
         async with system_db() as db:
             await link_identity(db, other.id, "google", "google-sub-1")
-
-    assert "already linked to another account" in caplog.text
-    # Neither the address nor Google's account id is logged.
-    assert "google-sub-1" not in caplog.text
-    assert "@example.org" not in caplog.text
 
 
 async def test_linking_the_same_identity_again_is_harmless(make_user: MakeUser) -> None:

@@ -14,7 +14,7 @@ from gymtracker.config import Settings
 from gymtracker.db.engine import system_db, user_db
 from gymtracker.email.sender import EmailSender
 from gymtracker.errors import ApiError
-from gymtracker.ratelimit import RateLimits
+from gymtracker.ratelimit import RateLimits, enforce
 
 
 def app_settings(request: Request) -> Settings:
@@ -51,8 +51,13 @@ class CurrentUser:
     csrf_token: str
 
 
-async def current_user(request: Request, at: NowDep) -> CurrentUser:
-    """The signed-in user, or 401 `not_signed_in`. Also keeps the session sliding."""
+async def session_user(request: Request, at: NowDep) -> CurrentUser:
+    """The signed-in user, or 401 `not_signed_in`. Also keeps the session sliding.
+
+    Use `current_user`, which has the limit too. Only signing out depends on this directly: it
+    must never be refused, because the app forgets the user either way and the session would live
+    on unseen.
+    """
     token = request.cookies.get(COOKIE_NAME)
     if token is None:
         raise ApiError("not_signed_in", 401)
@@ -66,6 +71,15 @@ async def current_user(request: Request, at: NowDep) -> CurrentUser:
         return CurrentUser(
             id=user.id, email=user.email, is_demo=user.is_demo, csrf_token=session.csrf_token
         )
+
+
+SessionUserDep = Annotated[CurrentUser, Depends(session_user)]
+
+
+async def current_user(user: SessionUserDep, limits: LimitsDep) -> CurrentUser:
+    """The signed-in user, with the request counted against their own limit (429)."""
+    enforce((limits.signed_in_per_user, str(user.id)))
+    return user
 
 
 CurrentUserDep = Annotated[CurrentUser, Depends(current_user)]

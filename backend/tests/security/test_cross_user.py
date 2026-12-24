@@ -20,7 +20,7 @@ import httpx2
 import pytest
 from test_route_inventory import AUTHENTICATED, ApiRoute
 
-from conftest import SignedInClient
+from conftest import SignedInClient, refusals
 from workouts_support import (
     MONDAY,
     create_plan,
@@ -165,7 +165,10 @@ def url_for(route: ApiRoute, ids: dict[str, str]) -> str:
 
 @pytest.mark.parametrize("route", WITH_PATH_ID, ids=str)
 async def test_other_users_ids_are_not_found(
-    owner: Owner, intruder: httpx2.AsyncClient, route: ApiRoute
+    owner: Owner,
+    intruder: httpx2.AsyncClient,
+    route: ApiRoute,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     body = None
     if route.has_body:
@@ -173,10 +176,15 @@ async def test_other_users_ids_are_not_found(
         assert (route.method, route.path) in known, f"{route}: add a well-formed body to bodies()"
         body = known[(route.method, route.path)]
     before = await owner.snapshot()
+    caplog.clear()
 
     response = await intruder.request(route.method, url_for(route, owner.ids), json=body)
 
     assert response.status_code == 404, response.text
+    code = response.json()["error"]["code"]
+    # A month is a date, not something a person owns: asking for an empty one is no refusal.
+    expected = [] if code == "month_not_found" else [f"Refused: {code} at {route.path}"]
+    assert refusals(caplog) == expected
     assert await owner.snapshot() == before
 
 
@@ -226,7 +234,7 @@ async def test_prepare_with_another_users_plan_is_not_found(
 
 
 async def test_a_revision_id_of_another_user_gives_nothing_and_changes_nothing(
-    owner: Owner, intruder: httpx2.AsyncClient
+    owner: Owner, intruder: httpx2.AsyncClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The id a change gets is chosen by the app and comes in the body. On B's own plan, A's id is
     refused; it must not be answered as B's own change sent again."""
@@ -244,6 +252,7 @@ async def test_a_revision_id_of_another_user_gives_nothing_and_changes_nothing(
 
     assert response.status_code == 409
     assert response.json() == {"error": {"code": "revision_id_taken", "detail": None}}
+    assert refusals(caplog) == ["Refused: revision_id_taken at /api/v1/plans/{plan_id}"]
     assert await owner.snapshot() == before
     assert (await intruder.get(f"/api/v1/plans/{plan['id']}")).json() == plan
 
@@ -295,7 +304,10 @@ async def test_plates_with_another_users_exercise_is_not_found(
     ids=["finished", "finished-says-so", "reopened"],
 )
 async def test_sync_cannot_touch_another_users_session_or_plan(
-    owner: Owner, intruder: httpx2.AsyncClient, change: dict[str, Any]
+    owner: Owner,
+    intruder: httpx2.AsyncClient,
+    change: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     before = await owner.snapshot()
     # B reuses A's session id (with a newer edit time), names A's plan, and logs a set into
@@ -319,6 +331,12 @@ async def test_sync_cannot_touch_another_users_session_or_plan(
         foreign_plan["id"]: "unknown_plan",
         stray_set["id"]: "unknown_session",
     }
+    # Sync answers 200 and refuses item by item: one line per code, however many items.
+    assert refusals(caplog) == [
+        "Refused: id_conflict at /api/v1/sync",
+        "Refused: unknown_plan at /api/v1/sync",
+        "Refused: unknown_session at /api/v1/sync",
+    ]
     assert await owner.snapshot() == before
 
 

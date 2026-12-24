@@ -1,6 +1,6 @@
 # 0002. In-memory rate limits in a single process
 
-Date: 2026-12-10 (proposed in stage 1 Task 3), finalised 2026-12-11 (Task 21)
+Date: 2026-12-10 (proposed in stage 1 Task 3), finalised 2026-12-11 (Task 21), updated 2026-12-24 (stage 2 Task 1)
 Status: Accepted
 
 ## Context
@@ -49,13 +49,19 @@ How stage 1 ships it:
 - Running more than one worker (or replica) multiplies every limit by the worker count.
   `--workers 1` and a single `api` service are part of this decision, not a tuning choice.
 - Memory is bounded: a key with no hits inside the window is dropped when it is next checked,
-  and a sweep of all keys runs when more than 10,000 are tracked. A key that never returns is
-  therefore held until a sweep or a restart: IP addresses stay in memory (never on disk) until
-  the next deploy in practice (DPIA, follow-up F-P2).
+  and a sweep of all keys runs when more than 10,000 are tracked. The maintenance loop also
+  sweeps every limiter about every 10 minutes, so no address outlives its window by more than
+  15 minutes. A limiter must be a field of `RateLimits` to be swept; a test fails for one that
+  is not (`test_every_limiter_belongs_to_rate_limits`).
 - If the edge Caddy restarts with a new address, our Caddy stops believing its forwarded
   addresses until the next deploy writes the new one: every visitor then shares one key and
   limits bite sooner. Nothing can be spoofed. `deploy/README.md` says to re-run the last deploy.
-- Signed-in data routes have no per-user limit yet (ASVS 2.4.1, a follow-up for stage 2).
+- Signed-in routes share one limit per user, 600 requests a minute, counted once the session is
+  known (`auth/deps.current_user`). It saves the work of a route, not the session lookup, and a
+  write refused for its CSRF token is not counted. Signing out is never refused: the app forgets
+  the user either way, and the session would live on unseen.
+- A phone that reaches the limit keeps its unsent sets and tries again after `Retry-After`
+  (`frontend/src/offline/sync.ts`), and opens from what it holds, as it does offline.
 
 ## When to change
 

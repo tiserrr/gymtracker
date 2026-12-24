@@ -26,6 +26,7 @@ import {
   fetchMe,
   getQueryClient,
   isNetworkError,
+  isNoAnswer,
   ME_KEY,
   type Me,
   showTo,
@@ -52,7 +53,7 @@ export const meQuery = queryOptions({
       return await fetchMe();
     } catch (error) {
       if (error instanceof ApiErrorClass && error.status === 401) return null;
-      const remembered = isNetworkError(error) ? await rememberedUser() : undefined;
+      const remembered = isNoAnswer(error) ? await rememberedUser() : undefined;
       if (remembered) {
         showTo(remembered);
         return remembered;
@@ -193,7 +194,7 @@ export const todayQuery = queryOptions({
       noteSource(["today"], false);
       return today;
     } catch (error) {
-      const kept = isNetworkError(error) ? await keptToday(date) : null;
+      const kept = isNoAnswer(error) ? await keptToday(date) : null;
       if (kept) {
         noteSource(["today"], true);
         return kept;
@@ -223,7 +224,7 @@ export const boardQuery = (chosen: Chosen | null) =>
         noteSource(queryKey, false);
         return shown;
       } catch (error) {
-        const kept = isNetworkError(error) ? await keptBoard(chosen) : null;
+        const kept = isNoAnswer(error) ? await keptBoard(chosen) : null;
         if (kept) {
           noteSource(queryKey, true);
           return kept;

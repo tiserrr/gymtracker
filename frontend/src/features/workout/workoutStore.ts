@@ -5,7 +5,7 @@
 //    moves, added sets and the rest timer. The queue also sends it to the server.
 // 2. Another device, or cleared storage: the session is read back from the server
 //    (GET /sessions/{id}), its workout prepared again, and the logged sets matched onto it.
-import { api, ApiErrorClass, getQueryClient, isNetworkError, ME_KEY, type Me } from "../../api/client";
+import { api, ApiErrorClass, getQueryClient, isNoAnswer, ME_KEY, type Me } from "../../api/client";
 import { askedFor, prepareQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { ClearedMeanwhile, clearings } from "../../offline/clearings";
@@ -227,7 +227,7 @@ export async function preparedWorkout(
       ),
     );
   } catch (error) {
-    const kept = isNetworkError(error) ? await cachedPrepared(planId, workoutId) : null;
+    const kept = isNoAnswer(error) ? await cachedPrepared(planId, workoutId) : null;
     if (kept) return kept;
     throw error;
   }

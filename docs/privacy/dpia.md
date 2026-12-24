@@ -31,7 +31,9 @@ invented data instead.
 | Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
 | Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
-| IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten when it next calls a limited route after its window (15 minutes, or an hour for demos) has passed, when more than 10,000 addresses are held, or when the API restarts (every deploy); so in practice until the next deploy (follow-up F-P2). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
+| IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten at the latest 15 minutes after its window (15 minutes, or an hour for demos) has passed: housekeeping sweeps every limit, about every 10 minutes (`test_maintenance_sweeps_every_limiter`). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
+| Account id with the times of the last minute's requests | A limit of 600 requests a minute per signed-in user | The API's memory only, swept as the row above |
+| Refusal lines: that a sign-in failed, a request lacked its CSRF token, a limit was reached, or something was asked for that is not the caller's | Noticing abuse | Container logs on the server. A code and the route's pattern only, never an address, id or token (`test_nothing_about_the_caller_is_logged`). The request line beside it in the same log does hold the IP address (risk R6) |
 | Unsynced workouts, pain scores included, on the person's own device | Logging with no signal (spec §9.3) | The browser's IndexedDB, until the server has them; cleared on sign-out and account deletion. Withdrawing consent removes the pain scores |
 | The last answers for Today and the workouts prepared from the plan, on the person's own device. With consent they say the highest pain of an exercise's last session and that a lift is held because of pain | Starting a workout and seeing Today with no signal (spec §9.3) | The browser's IndexedDB, replaced by each newer answer; cleared and stripped as the row above |
 | The account as last seen on this device: email address and settings, with the account id, without the sign-in token | Knowing whose the data on the device is, and using the app with no signal | The browser's IndexedDB; cleared on sign-out and account deletion, and replaced when someone else signs in |
@@ -170,6 +172,10 @@ read a person's history, including pain scores, or change their plan.
   the API never logs sign-in links or tokens (`test_token_not_in_logs`); a semgrep rule fails CI
   on a log call that mentions secrets or health fields (`.semgrep.yml`,
   `gymtracker-no-secrets-or-health-in-logs`).
+- An unexpected error in a request is logged by its type and the route's pattern, without its
+  message and traceback, which could quote a row or an address
+  (`test_unexpected_error_uses_the_envelope_and_logs_type_and_route_only`). Libraries still log
+  their own trouble: the database pool, for one, a connection it could not close.
 - The audit log cannot be changed or deleted by the API's database role
   (`test_app_role_cannot_change_entries`, `backend/tests/test_audit.py`).
 
@@ -224,7 +230,7 @@ lift is held because of pain.
 | Account, plans, workouts, sets, settings | While the account exists; deleted at once when the person deletes the account (`test_delete_account_removes_everything`) |
 | Pain scores | Until consent is withdrawn or the account is deleted |
 | Pending sign-in links | 15 minutes, then pruned |
-| IP addresses in rate limits | API memory only; in practice until the next restart or deploy (see the data table, follow-up F-P2) |
+| IP and email addresses, and account ids, in rate limits | API memory only; at most 15 minutes longer than the limit's window (1 minute to 1 hour) |
 | Sessions | 30 days after last use, or until sign-out |
 | Demo accounts and their data | 24 hours (`test_demo_expires_and_is_deleted`) |
 | Security log | Kept; on account deletion its entries lose the link to the person (`actor` set to null, a random target id) |

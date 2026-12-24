@@ -9,14 +9,14 @@ from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.auth.deps import CurrentUserDep, DbDep, NowDep
 from gymtracker.db.engine import user_db
-from gymtracker.errors import ApiError
+from gymtracker.errors import ApiError, log_refusal
 from gymtracker.users.consent import on_health_consent_withdrawn
 from gymtracker.users.export import register_exporter
 from gymtracker.workouts import today as today_module
@@ -26,6 +26,10 @@ from gymtracker.workouts.prepare import PreparedWorkout, PrepareIn, prepare_work
 from gymtracker.workouts.sync import MAX_SETS, SyncIn, SyncResult, sync
 
 router = APIRouter(tags=["workouts"])
+
+# Sync answers 200 and refuses item by item, so these are logged here, once per code. Not
+# `health_consent_required`: that set is stored, without its pain score.
+NOT_THE_CALLERS = frozenset({"id_conflict", "unknown_session", "unknown_plan"})
 
 
 class SessionOut(BaseModel):
@@ -79,7 +83,9 @@ async def prepare(body: PrepareIn, db: DbDep, at: NowDep) -> PreparedWorkout:
 
 
 @router.post("/sync")
-async def sync_from_device(body: SyncIn, current: CurrentUserDep, at: NowDep) -> SyncResult:
+async def sync_from_device(
+    body: SyncIn, request: Request, current: CurrentUserDep, at: NowDep
+) -> SyncResult:
     """Store sessions and sets made on the phone, possibly offline and possibly twice.
 
     Answers which ids are safely stored (`accepted_ids`, the phone marks them synced) and which
@@ -102,7 +108,10 @@ async def sync_from_device(body: SyncIn, current: CurrentUserDep, at: NowDep) ->
         raise ApiError("too_many_sets", 422, {"max": MAX_SETS})
     # An explicit transaction, so everything is committed before the phone hears "accepted".
     async with user_db(current.id) as db:
-        return await sync(db, current.id, body, at)
+        result = await sync(db, current.id, body, at)
+    for code in sorted({item.code for item in result.rejected} & NOT_THE_CALLERS):
+        log_refusal(request, code)
+    return result
 
 
 @router.get("/today")
