@@ -67,6 +67,7 @@ The slug, which plans and logs refer to, never changes. The imported name become
 | Bent Over Two-Arm Long Bar Row | Landmine Row | T-bar row |
 | Bent Over One-Arm Long Bar Row | Single-Arm Landmine Row | |
 | Landmine 180's | Landmine Rotation | |
+| Single-Arm Linear Jammer | Landmine Push Press | |
 | Dumbbell Incline Row | Chest-Supported Dumbbell Row | |
 | Lying T-Bar Row | Chest-Supported T-Bar Row | |
 | Lying Cambered Barbell Row | Seal Row | |

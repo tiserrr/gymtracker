@@ -321,6 +321,34 @@ def test_every_override_names_an_imported_slug() -> None:
     assert sorted(set(overrides) - set(imported_names())) == []
 
 
+# The new names the exercise library design (§6) gives, by slug.
+COMMON_NAMES = {
+    "split_squat_with_dumbbells": "Bulgarian Split Squat",
+    "bent_over_two-arm_long_bar_row": "Landmine Row",
+    "bent_over_one-arm_long_bar_row": "Single-Arm Landmine Row",
+    "landmine_180s": "Landmine Rotation",
+    "single-arm_linear_jammer": "Landmine Push Press",
+    "dumbbell_incline_row": "Chest-Supported Dumbbell Row",
+    "lying_t-bar_row": "Chest-Supported T-Bar Row",
+    "lying_cambered_barbell_row": "Seal Row",
+    "leverage_iso_row": "Machine Row",
+    "leverage_chest_press": "Machine Chest Press",
+    "butterfly": "Machine Chest Fly",
+    "reverse_machine_flyes": "Machine Reverse Fly",
+    "standing_low-pulley_deltoid_raise": "Cable Lateral Raise",
+    "thigh_abductor": "Hip Abduction Machine",
+    "thigh_adductor": "Hip Adduction Machine",
+    "floor_glute-ham_raise": "Nordic Hamstring Curl",
+    "dumbbell_rear_lunge": "Dumbbell Reverse Lunge",
+    "air_bike": "Bicycle Crunch",
+}
+
+
+def test_every_agreed_rename_is_there() -> None:
+    overrides = load_name_overrides()
+    assert {slug: o.name for slug, o in overrides.items() if o.name} == COMMON_NAMES
+
+
 def test_no_slug_is_overridden_twice() -> None:
     entries = yaml.safe_load(seed._data_text("dataset-names.yaml"))
     assert len(entries) == len(load_name_overrides())

@@ -11,6 +11,8 @@
   name: Single-Arm Landmine Row
 - slug: landmine_180s
   name: Landmine Rotation
+- slug: single-arm_linear_jammer
+  name: Landmine Push Press
 - slug: dumbbell_incline_row
   name: Chest-Supported Dumbbell Row
 - slug: lying_t-bar_row
