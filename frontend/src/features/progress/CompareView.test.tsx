@@ -93,6 +93,22 @@ test("in pounds the table has pounds, and the tiles add up in them", async () =>
   expect(figure("Tons")).toHaveTextContent("37.1November 35.2, 1.9 more now");
 });
 
+test("what reads as the same weight in pounds is counted, said and drawn as the same", async () => {
+  wide();
+  // 100 kg, then 220.5 lb: 17 g more. The server compares them as they are shown.
+  const heavier = figures(100.017, null);
+  server(() => ({
+    ...full,
+    lifts: [lifts[0]!, change("squat", "Squat", figures(100, null), heavier, "same")],
+  }));
+  open(undefined, lb);
+  await headline("1 of 2 lifts went up");
+  const [, , squat] = within(screen.getByRole("table", { name: "Heaviest set of each lift" })).getAllByRole("row");
+  expect(squat!.textContent).toBe("Squat220.5 lb220.5 lbSame");
+  const [before, now] = [...squat!.querySelectorAll("circle")].map((dot) => dot.getAttribute("cx"));
+  expect(before).toBe(now);
+});
+
 test("in pounds the phone's row runs from pounds to pounds", async () => {
   server();
   open(undefined, lb);

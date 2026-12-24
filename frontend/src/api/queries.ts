@@ -435,8 +435,9 @@ export function revisionConflicts(planId: string, revisionId: string): Promise<s
 }
 
 /**
- * How long a change of a plan, or an undo, waits for its answer. Giving up is safe for these only:
- * asked for again, they are done once.
+ * How long the plan's queue waits for one answer: to a change or an undo, with the CSRF token it may
+ * need first, and to what it reads. Of all that is written only these have a limit: asked for again,
+ * they are done once.
  */
 export const planTimeLimit = () => AbortSignal.timeout(20_000);
 

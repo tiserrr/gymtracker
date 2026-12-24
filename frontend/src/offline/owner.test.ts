@@ -702,6 +702,59 @@ describe("after an update from a version that did not note whose a workout is", 
   }
 });
 
+describe("the month card of Today, closed by one person", () => {
+  const seen = async (person: Person) =>
+    (await import("../features/progress/monthSeen")).isMonthSeen(person.id, "2026-11");
+  const close = async (person: Person) =>
+    (await import("../features/progress/monthSeen")).markMonthSeen(person.id, "2026-11");
+
+  test("signing out leaves nothing of it on the device", async () => {
+    const tab = await openTab();
+    await close(A);
+    expect(await seen(A)).toBe(true);
+    await tab.signOut();
+    expect(localStorage).toHaveLength(0);
+    expect(await seen(A)).toBe(false);
+    await tab.startDemo();
+    expect(await seen(B)).toBe(false);
+  });
+
+  test("another person signing in without a sign-out does not find it closed", async () => {
+    await openTab();
+    await close(A);
+    server.cookie = B; // the session of the first one ended
+    await openTab();
+    expect(localStorage).toHaveLength(0);
+    expect(await seen(B)).toBe(false);
+  });
+
+  test("a tab still showing the first person does not close it for the second", async () => {
+    const [, two] = [await openTab(), await openTab()];
+    await two.signOut();
+    await two.startDemo();
+    await close(A); // pressed in the first tab, which has not heard of it
+    expect(await seen(B)).toBe(false);
+    await close(B);
+    expect(await seen(B)).toBe(true);
+  });
+
+  test("where the device refuses to store it, it is forgotten all the same", async () => {
+    const tab = await openTab();
+    const refuse = () => {
+      throw new Error("refused");
+    };
+    const spies = (["getItem", "setItem", "removeItem"] as const).map((name) =>
+      vi.spyOn(Storage.prototype, name).mockImplementation(refuse),
+    );
+    await close(A);
+    expect(await seen(A)).toBe(true);
+    expect(await seen(B)).toBe(false);
+    await tab.signOut();
+    expect(await seen(A)).toBe(false);
+    for (const spy of spies) spy.mockRestore();
+  });
+});
+
 test("someone found to be signed in is asked Today for their own date", async () => {
   const inZone = (person: Person, timezone: string) =>
     ({ ...person, settings: { ...person.settings, timezone } }) as Person;
@@ -714,7 +767,7 @@ test("someone found to be signed in is asked Today for their own date", async ()
   await settled();
   onScreen();
 
-  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Kiritimati" }).format();
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Kiritimati" }).format(Date.now());
   expect(await tab.getMeta("today")).toMatchObject({ date });
 });
 

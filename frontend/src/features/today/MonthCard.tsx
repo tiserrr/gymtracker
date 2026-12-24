@@ -3,10 +3,11 @@
 // from the server there is simply no line.
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useReducer, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { recordsQuery } from "../../api/progress";
+import { meQuery } from "../../api/queries";
 import { monthName, monthTotals } from "../progress/format";
 import { isMonthSeen, lastMonth, markMonthSeen } from "../progress/monthSeen";
 import { useUnits } from "../../lib/useUnits";
@@ -20,8 +21,9 @@ export function MonthCard() {
   const units = useUnits();
   const date = useUserDate();
   const month = lastMonth(date);
-  const [closed, setClosed] = useState<string | null>(null);
-  const due = Number(date.slice(8)) <= DAYS && closed !== month && !isMonthSeen(month);
+  const user = useQuery(meQuery).data?.id;
+  const [, lookAgain] = useReducer((times: number) => times + 1, 0);
+  const due = Number(date.slice(8)) <= DAYS && !!user && !isMonthSeen(user, month);
   const records = useQuery({ ...recordsQuery, enabled: due });
   const card = useRef<HTMLDivElement>(null);
   const line = records.data?.months.find((found) => found.month === month);
@@ -34,8 +36,8 @@ export function MonthCard() {
     const target = beside.querySelector<HTMLElement>("h2") ?? beside;
     target.tabIndex = -1;
     target.focus({ preventScroll: true });
-    markMonthSeen(month);
-    setClosed(month);
+    markMonthSeen(user, month);
+    lookAgain();
   };
   return (
     <div ref={card} className="today__month">
@@ -46,7 +48,7 @@ export function MonthCard() {
         to="/progress/months/$month"
         params={{ month }}
         className="today__month-action"
-        onClick={() => markMonthSeen(month)}
+        onClick={() => markMonthSeen(user, month)}
       >
         {t("today.month.open")}
       </Link>

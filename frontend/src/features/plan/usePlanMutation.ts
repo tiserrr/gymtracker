@@ -22,9 +22,11 @@
 //   the queue's own work: no screen of the plan has to be open. It is kept in memory only.
 // - Certain without an answer: a change that never left this device (the browser is offline). And
 //   when the server answers but goes on refusing to look (403, 500), its history says whether the
-//   change is there, so that one change cannot hold the others for ever.
-// - Rollback: on any failure the cache goes back to the newest plan the server confirmed, with
-//   the changes still waiting in the queue on top.
+//   change is there, so that one change cannot hold the others for ever. Not in the first 30 s after
+//   the last lost answer: that copy may still be on its way.
+// - No request holds the queue, and Start with it, for ever: each has a time limit.
+// - Rollback: on any failure the cache goes back to the newest plan the server gave, confirmed or
+//   read by a screen since, with the changes still waiting in the queue on top.
 // - Undo (a revision, from History or the "Removed …" note) joins the same queue: it waits for
 //   the changes before it, and its answer becomes the confirmed plan the next change builds on.
 // - One queue per plan (and query client), shared by every screen that edits it, so leaving the
@@ -57,8 +59,8 @@ export const ANSWER_LOST = "answer_lost";
 /** While something is not known it is asked again after 5 s, then after twice as long, up to 60 s. */
 const FIRST_PAUSE_MS = 5_000;
 const LONGEST_PAUSE_MS = 60_000;
-/** A new CSRF token is waited for so long: the next try needs it, but the queue must go on. */
-const TOKEN_WAIT_MS = 20_000;
+/** After a lost answer the request itself may arrive so much later. */
+const STILL_ON_ITS_WAY_MS = 30_000;
 /** So many refusals in a row to look at a change whose answer was lost, and the history is asked. */
 const LASTING_REFUSALS = 3;
 
@@ -73,6 +75,8 @@ interface Waiting {
   revisionId: string;
   /** It was sent and the answer was lost: the server may have it. */
   maybeSaved: boolean;
+  /** When the last answer was lost, by `performance.now()`, which nobody sets back. */
+  lostAt: number;
   /** Since then the server answered so many times without looking whether it has it. */
   refusals: number;
   /** Says what became of it: the server's plan, or null when it was not saved. */
@@ -89,10 +93,7 @@ function workOut({ intent, ids }: Pick<Waiting, "intent" | "ids">, doc: PlanDocu
   }
 }
 
-/**
- * The queue: the tail of the promise chain, the changes not yet confirmed (in order), and the
- * newest plan the server confirmed (what a rollback returns to).
- */
+/** The queue: the tail of the promise chain, and the changes not yet confirmed (in order). */
 interface Queue {
   client: QueryClient;
   planId: string;
@@ -100,7 +101,13 @@ interface Queue {
   waiting: Waiting[];
   /** The first of `waiting`: those whose turn has come. More than one only behind a lost answer. */
   due: Waiting[];
+  /** The newest plan the server confirmed: what the next change is made on. */
   confirmed: PlanOut | null;
+  /**
+   * One read by a screen since then: what a rollback shows. Changes are not made on it: it may have
+   * the one that is sent again, which would then be worked out twice.
+   */
+  read: PlanOut | null;
   /** Something was saved since the figures worked out from the plan were last asked for. */
   saved: boolean;
   /** It is not known whether the first change was saved. */
@@ -129,6 +136,7 @@ function queueFor(client: QueryClient, planId: string): Queue {
       waiting: [],
       due: [],
       confirmed: null,
+      read: null,
       saved: false,
       unsure: false,
       failure: null,
@@ -192,7 +200,8 @@ function watch(queue: Queue) {
       !event.action.manual &&
       event.query.queryHash === hash
     ) {
-      showWithWaiting(queue, event.action.data as PlanOut);
+      queue.read = event.action.data as PlanOut;
+      showWithWaiting(queue, queue.read);
       if (queue.unsure) again();
     }
   });
@@ -255,12 +264,18 @@ function showWithWaiting(queue: Queue, server: PlanOut) {
   queue.client.setQueryData(planQuery(queue.planId).queryKey, { ...server, document });
 }
 
-/** The server's newest plan is `plan`: one still being read is older, and must not follow it. */
+/** The next change is made on `plan`, the newest: one still being read is older, and must not follow. */
+function buildOn(queue: Queue, plan: PlanOut) {
+  queue.confirmed = plan;
+  queue.read = null;
+  void queue.client.cancelQueries({ queryKey: planQuery(queue.planId).queryKey, exact: true });
+}
+
+/** The server saved something, and `plan` is what came of it. */
 function confirm(queue: Queue, plan: PlanOut) {
   if (forgotten(queue)) return;
-  queue.confirmed = plan;
+  buildOn(queue, plan);
   queue.saved = true;
-  void queue.client.cancelQueries({ queryKey: planQuery(queue.planId).queryKey, exact: true });
   showWithWaiting(queue, plan);
   void queue.client.invalidateQueries({ queryKey: revisionsQuery(queue.planId).queryKey });
 }
@@ -287,21 +302,9 @@ const refusedForGood = (error: unknown) =>
  */
 async function savedBefore(queue: Queue, change: Waiting): Promise<PlanOut | null> {
   const url = `/api/v1/plans/${queue.planId}`;
-  const revisions = await api<RevisionSummary[]>(`${url}/revisions`);
-  return revisions.some(({ id }) => id === change.revisionId) ? api<PlanOut>(url) : null;
-}
-
-/**
- * Ask for `Me` again, which has the CSRF token. Over when it is here, failed or takes too long. An
- * answer after that is still taken, but not after a sign-out (`fetchMe`).
- */
-async function renewToken(): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const tooLong = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, TOKEN_WAIT_MS);
-  });
-  await Promise.race([fetchMe().catch(() => undefined), tooLong]);
-  clearTimeout(timer);
+  const revisions = await api<RevisionSummary[]>(`${url}/revisions`, { signal: planTimeLimit() });
+  const made = revisions.some(({ id }) => id === change.revisionId);
+  return made ? api<PlanOut>(url, { signal: planTimeLimit() }) : null;
 }
 
 /** Send one change until it is known what became of it. False when that cannot be known now. */
@@ -322,7 +325,7 @@ async function deliver(queue: Queue, change: Waiting): Promise<boolean> {
     leave();
     // Not a plan deleted meanwhile: it would be back.
     if (queue.client.getQueryData(planQuery(queue.planId).queryKey))
-      showWithWaiting(queue, queue.confirmed!);
+      showWithWaiting(queue, queue.read ?? queue.confirmed!);
     // The first thing that went wrong is why the ones behind it did.
     queue.failure ??= failure;
     tell();
@@ -353,17 +356,20 @@ async function deliver(queue: Queue, change: Waiting): Promise<boolean> {
       if (!answered(error)) {
         if (!change.maybeSaved && offline && !navigator.onLine) return fail("plan.save_offline");
         change.maybeSaved = true;
+        change.lostAt = performance.now();
         change.refusals = 0;
         if (sentAgain) return false;
         sentAgain = true;
         continue;
       }
       if (change.maybeSaved && !refusedForGood(error)) {
-        // The token may be an old one: the pause before the next try begins once the new one is here.
-        if (error.code === "csrf_failed") await renewToken();
+        // The token may be an old one: the pause before the next try begins once the new one is
+        // here, or did not come in time.
+        if (error.code === "csrf_failed") await fetchMe(planTimeLimit()).catch(() => undefined);
         if (forgotten(queue)) break;
         change.refusals += 1;
         if (change.refusals < LASTING_REFUSALS) return false;
+        if (performance.now() - change.lostAt < STILL_ON_ITS_WAY_MS) return false;
         try {
           const plan = await savedBefore(queue, change);
           if (forgotten(queue)) break;
@@ -381,7 +387,9 @@ async function deliver(queue: Queue, change: Waiting): Promise<boolean> {
     }
     if (forgotten(queue)) break;
     try {
-      queue.confirmed = await api<PlanOut>(url);
+      const plan = await api<PlanOut>(url, { signal: planTimeLimit() });
+      if (forgotten(queue)) break;
+      buildOn(queue, plan);
     } catch (error) {
       return fail(answered(error) ? "plan.save_failed" : "plan.save_offline");
     }
@@ -440,13 +448,21 @@ export function usePlanMutation(planId: string) {
       const ids: string[] = [];
       const worked = current && workOut({ intent, ids }, current.document);
       if (!worked) return null;
-      if (queue.waiting.length === 0) queue.confirmed = current;
-      void client.cancelQueries({ queryKey: key, exact: true });
+      if (queue.waiting.length === 0) buildOn(queue, current);
+      else void client.cancelQueries({ queryKey: key, exact: true });
       queue.failure = null;
       tell();
       return new Promise((settle) => {
         const revisionId = crypto.randomUUID();
-        const entry: Waiting = { intent, ids, revisionId, maybeSaved: false, refusals: 0, settle };
+        const entry: Waiting = {
+          intent,
+          ids,
+          revisionId,
+          maybeSaved: false,
+          lostAt: 0,
+          refusals: 0,
+          settle,
+        };
         queue.waiting.push(entry);
         if (!queue.stopWatching) watch(queue);
         client.setQueryData(key, { ...current, document: worked.document });

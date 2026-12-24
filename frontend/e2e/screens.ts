@@ -58,13 +58,21 @@ type Cookies = Awaited<ReturnType<BrowserContext["storageState"]>>;
 /**
  * A page at the picture's size, or at `size`; with `from`, signed in as that account. It draws
  * with Arial, so lines wrap the same on every machine; a run for pictures keeps the device's own
- * font, the one the approved pictures are drawn with.
+ * font, the one the approved pictures are drawn with. `timezoneId`: where it is, if that matters; an
+ * account made in it lives there.
  */
-export async function open(browser: Browser, name: string, from?: BrowserContext | Cookies, size?: Size) {
+export async function open(
+  browser: Browser,
+  name: string,
+  from?: BrowserContext | Cookies,
+  size?: Size,
+  timezoneId?: string,
+) {
   const phone = name.endsWith("-phone");
   const context = await browser.newContext({
     viewport: size ?? pictureSize(name),
     deviceScaleFactor: phone ? 1.5 : 1,
+    timezoneId,
     baseURL: test.info().project.use.baseURL,
     storageState: from && "storageState" in from ? await from.storageState() : from,
   });

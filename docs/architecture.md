@@ -63,7 +63,7 @@ and publish no ports (spec §16). TLS ends at the edge Caddy. Details and comman
 | `plans/` | The plan document, id-addressed operations, revisions and undo ([ADR 0003](adr/0003-plans-as-documents.md)), time prediction for a plan |
 | `training/` | Pure rules with no database: rounding to increments, warm-ups, estimated one-rep max, double progression, time prediction, weekly sets |
 | `workouts/` | Preparing today's workout, offline sync (idempotent, newest edit wins; a finished workout stays finished, [ADR 0007](adr/0007-finished-stays-finished.md)), finishing and the summary |
-| `progress/` | Strength, Wall, Plates and Today's figures from one training log; per-exercise series and records; held lifts; plates and personal bests as pure rules (`plates.py`, `bests.py`) |
+| `progress/` | Strength, Wall, Plates, Compare, Time, Records with a page for each past month, and Today's figures, all from one training log; per-exercise series and records; held lifts; plates and personal bests as pure rules (`plates.py`, `bests.py`) |
 | `demo/` | Private demo copies with invented history, expiring after 24 hours |
 | `audit/` | The append-only security log |
 | `db/` | Engine, the per-request transaction that sets the user for row-level security, database roles |
@@ -134,8 +134,9 @@ Added with the workout's redesign (spec redesign §4, §5; [ADR 0005](adr/0005-a
 - **Sounds made in the app.** The workout's sounds are synthesised with Web Audio from small
   recipes (`lib/sound/recipes.ts`, played by `lib/sound/player.ts`): no audio files. The
   choices (style, volume, which moments, mute, vibration) belong to the device and live in
-  `localStorage` under `gt.sounds`. A sound is scheduled and never waits, so it cannot delay a
-  tap.
+  `localStorage` under `gt.sounds`, and stay when someone signs out. A sound is scheduled and
+  never waits, so it cannot delay a tap. (What else the browser keeps, and whose it is:
+  [how workouts are saved](how-workouts-are-saved.md#what-else-the-browser-keeps).)
 
 ## Connections
 

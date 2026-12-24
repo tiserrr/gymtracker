@@ -168,7 +168,7 @@ test("Close keeps it closed on this device, sends nothing, and it is back next m
   await settled();
   await user.click(screen.getByRole("button", { name: "Close, your November" }));
   noCard();
-  expect(localStorage.getItem("gt.month-seen")).toBe("2026-11");
+  expect(localStorage.getItem("gt.month-seen")).toBe(`${fakeMe.id} 2026-11`);
   const sent = first.fetchMock.mock.calls.filter(
     ([input, init]) => init?.method && init.method !== "GET" && !String(input).includes("prepare"),
   );
@@ -193,7 +193,7 @@ test("Open counts as seen", async () => {
   render();
   await card();
   await user.click(screen.getByRole("link", { name: "Open" }));
-  expect(localStorage.getItem("gt.month-seen")).toBe("2026-11");
+  expect(localStorage.getItem("gt.month-seen")).toBe(`${fakeMe.id} 2026-11`);
 });
 
 test("storage that refuses: the card still goes until the app is opened again", async () => {

@@ -41,12 +41,18 @@ const sideways = (page: Page) =>
 /** Compare, Time and Records as the demo's history fills them. */
 async function restOfTheViews(page: Page) {
   const says = {
-    Compare: /^(\d+ of \d+ lifts? went up|No lift to compare yet)$/,
+    Compare: /^\d+ of \d+ lifts went up$/,
     Time: /within 5 minutes of the plan$/,
     Records: / × \d+$|, /,
   };
   for (const view of REST) {
     await openView(page, view);
+    if (view === "Compare") {
+      // "This month" has nothing to compare on the first days of one: the demo ends yesterday.
+      await page.getByRole("button", { name: /^Period: / }).click();
+      await page.getByRole("menuitemradio", { name: "4 weeks", exact: true }).click();
+      await expect(page).toHaveURL(/[?&]span=4w(&|$)/);
+    }
     await expect(headline(page)).toHaveText(says[view]);
     await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
     await expectStillAndAccessible(page);

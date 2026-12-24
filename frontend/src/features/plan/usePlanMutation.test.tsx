@@ -908,20 +908,44 @@ test("an undo without any answer says that it is not known; one never sent says 
 
 // ---- Asking again by itself, and whoever reads the plan --------------------------------------
 
+/** The machine's own, also where a test holds the clock. */
+const machine = performance;
+
 /**
  * Waits for what real promises (requests, IndexedDB) lead to. Not `waitFor`, which waits by
  * `setTimeout`: the clock of the tests below stands still. The clock is not moved here.
  */
 async function until(check: () => void) {
-  const end = performance.now() + 4000;
+  const end = machine.now() + 4000;
   for (;;) {
     try {
       return check();
     } catch (error) {
-      if (performance.now() > end) throw error;
+      if (machine.now() > end) throw error;
     }
     await act(async () => new Promise((resolve) => setImmediate(resolve)));
   }
+}
+
+/** An answer that never comes, given up as the browser does: when the request's time is over. */
+const noAnswer = (init?: RequestInit) =>
+  new Promise<Response>((_, reject) => {
+    const over = () => reject(new DOMException("", "TimeoutError"));
+    if (init?.signal?.aborted) over();
+    init?.signal?.addEventListener("abort", over);
+  });
+
+/** From now on requests `which` picks get no answer; `asked` counts them. */
+function hang(which: (path: string, method: string) => boolean) {
+  const real = fetch;
+  const hung = { asked: 0, letGo: () => void vi.stubGlobal("fetch", real) };
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const picked = which(String(input), init?.method ?? "GET");
+    if (picked) hung.asked += 1;
+    else if (!init?.signal?.aborted) return real(input, init); // one out of time is not sent
+    return noAnswer(init);
+  });
+  return hung;
 }
 
 /** A set added to "a" on a phone whose first two tries came to nothing. */
@@ -934,6 +958,11 @@ async function unknownChange(first: Signal = "never arrives") {
   await act(async () => planSettled(shown.client, PLAN_ID)); // the pause begins now
   await until(() => expect(shown.hook.result.current.error).toMatch(UNKNOWN));
   return { ...shown, add, became };
+}
+/** What an answer goes through has a turn of its own for each step. */
+async function turns(count: number) {
+  for (let turn = 0; turn < count; turn++)
+    await act(async () => new Promise((resolve) => setImmediate(resolve)));
 }
 const readPlan = (client: QueryClient) =>
   act(async () => void (await client.fetchQuery({ ...planQuery(PLAN_ID), staleTime: 0 })));
@@ -953,10 +982,20 @@ test("the plan read with no screen of it open shows the change, and sends it", a
 });
 
 describe("with a clock", () => {
-  // Only `setTimeout` stands still, and moves by hand: requests and IndexedDB take the real time they
-  // take, which must not decide anything.
-  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
-  afterEach(() => void vi.useRealTimers());
+  // Only `setTimeout`, the time limits and the time passed (`performance.now`) stand still, and move
+  // by hand: requests and IndexedDB take the real time they take, which must not decide anything.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const limit = new AbortController();
+      setTimeout(() => limit.abort(), ms);
+      return limit.signal;
+    });
+  });
+  afterEach(() => {
+    vi.mocked(AbortSignal.timeout).mockRestore();
+    vi.useRealTimers();
+  });
   /** Move the clock, without waiting for what that starts. */
   const tick = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
   /** Move the clock second by second; a try that starts is over before the clock moves on. */
@@ -1018,7 +1057,7 @@ describe("with a clock", () => {
     [500, "internal"],
   ])("a server that goes on refusing (%i) does not hold what comes after", async (status, code) => {
     const { store, hook, add, instead, became, client } = await unknownChange();
-    instead.push(refused(code, status), refused(code, status), refused(code, status));
+    instead.push(...[1, 2, 3].map(() => refused(code, status)));
     let after: unknown;
     await act(async () => void add()!.then((plan) => (after = plan)));
     expect(became.saved).toBeUndefined(); // one refusal says nothing about the one before it
@@ -1039,7 +1078,7 @@ describe("with a clock", () => {
     const tokens: (string | null)[] = [];
     const real = fetch;
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith("/auth/me")) return me.answer();
+      if (String(input).endsWith("/auth/me")) return Promise.race([me.answer(), noAnswer(init)]);
       if (init?.method === "PATCH") {
         tokens.push(new Headers(init.headers).get("X-CSRF-Token"));
         if (tokens.at(-1) !== "new-token") return refused("csrf_failed", 403);
@@ -1083,9 +1122,7 @@ describe("with a clock", () => {
     await act(async () => signOut());
     const renewed = vi.spyOn(client, "setQueryData");
     me.arrive();
-    // What the answer goes through has a turn of its own for each step.
-    for (let turn = 0; turn < 50; turn++)
-      await act(async () => new Promise((resolve) => setImmediate(resolve)));
+    await turns(50);
     await tick(200_000);
     expect(renewed.mock.calls.filter(([key]) => key === ME_KEY)).toEqual([]);
     expect(client.getQueryData(ME_KEY) ?? null).toBeNull();
@@ -1099,6 +1136,84 @@ describe("with a clock", () => {
     expect(became.saved).toMatchObject({ revision_id: store.revisionId });
     expect(hook.result.current.error).toBeNull();
     expect(store.revision).toBe(2);
+  });
+
+  test("quick presses on Check now do not ask the history while the first copy may be on its way", async () => {
+    const { store, hook, instead, became, client } = await unknownChange();
+    const refusals = () => instead.push(...Array.from({ length: 6 }, () => refused("internal", 500)));
+    let id = "";
+    const real = fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "PATCH") id = (JSON.parse(String(init.body)) as { revision_id: string }).revision_id;
+      return real(input, init);
+    });
+    refusals();
+    const press = () => act(async () => hook.result.current.checkNow());
+    for (let n = 0; n < 5; n++) await press();
+    await tick(29_000);
+    await act(async () => planSettled(client, PLAN_ID));
+    expect(became.saved).toBeUndefined();
+    // The first copy arrives after all: it was not called unsaved, so it is not made again.
+    store.change([addSet(store.document, "a")], id);
+    refusals();
+    await wait(client, 61_000);
+    expect(became.saved).toMatchObject({ revision_id: store.revisionId });
+    expect(hook.result.current.error).toBeNull();
+    expect(setsOf(store.document, "a")).toHaveLength(2);
+  });
+
+  test("a history that gives no answer is given up after 20 seconds", async () => {
+    const { hook, instead, client, became } = await unknownChange();
+    instead.push(...Array.from({ length: 5 }, () => refused("internal", 500)));
+    const hung = hang((path) => path.endsWith("/revisions"));
+    for (let s = 0; s < 60 && hung.asked === 0; s++) {
+      await tick(1000);
+      await turns(20);
+    }
+    expect(hung.asked).toBe(1);
+    let over = false;
+    void planSettled(client, PLAN_ID).then(() => (over = true));
+    await tick(19_000);
+    await turns(20);
+    expect(over).toBe(false);
+    await tick(1000);
+    await until(() => expect(over).toBe(true));
+    expect(became.saved).toBeUndefined();
+    expect(hook.result.current.error).toMatch(UNKNOWN);
+  });
+
+  test("the plan read again after a conflict is given up after 20 seconds: not saved", async () => {
+    const { store, hook, client } = withStore([lift("a"), lift("b")]);
+    store.change([updateSet("b-1", { weight_kg: "99.000" })]);
+    const hung = hang((path, method) => method === "GET" && path.endsWith(PLAN_ID));
+    let saved: unknown = "not known";
+    act(() => void hook.result.current.change((doc) => [addSet(doc, "a")])!.then((plan) => (saved = plan)));
+    await until(() => expect(hung.asked).toBe(1));
+    await tick(20_000);
+    await act(async () => planSettled(client, PLAN_ID));
+    expect(saved).toBeNull();
+    expect(hook.result.current.error).toMatch(/^That change was not saved: no connection/);
+    expect(setsOf(store.document, "a")).toHaveLength(1);
+  });
+
+  test("opened without signal, a token that never comes does not hold a change, nor Start", async () => {
+    const { store, hook, client } = withStore([lift("a")]);
+    client.setQueryData(ME_KEY, { ...fakeMe, csrf_token: "" }); // as remembered on the phone
+    const hung = hang((path) => path.endsWith("/auth/me"));
+    act(() => void hook.result.current.change((doc) => [addSet(doc, "a")]));
+    let started = false;
+    void planSettled(client, PLAN_ID).then(() => (started = true));
+    for (const n of [1, 2]) {
+      await until(() => expect(hung.asked).toBe(n));
+      await tick(20_000);
+    }
+    await until(() => expect(started).toBe(true));
+    expect(hook.result.current.error).toMatch(UNKNOWN);
+    expect(store.sent).toHaveLength(0);
+    hung.letGo();
+    await wait(client, 5000);
+    expect(hook.result.current.error).toBeNull();
+    expect(setsOf(store.document, "a")).toHaveLength(2);
   });
 });
 
@@ -1158,6 +1273,37 @@ test("a request without any answer is given up after 20 seconds, as a lost answe
   } finally {
     timeout.mockRestore();
   }
+});
+
+test("a refused change does not bring back a plan older than the one read meanwhile", async () => {
+  const { store, hook, instead, client, cached } = withStore([lift("a"), lift("b")]);
+  let refuse!: (answer: Response) => void;
+  const real = fetch;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    init?.method === "PATCH" ? new Promise<Response>((r) => (refuse = r)) : real(input, init),
+  );
+  let done: Promise<unknown> | null;
+  act(() => {
+    done = hook.result.current.change((doc) => [addSet(doc, "a")]);
+  });
+  store.change([updateSet("b-1", { weight_kg: "99.000" })]);
+  await readPlan(client);
+  await waitFor(() => expect(refuse).toBeDefined());
+  await act(async () => {
+    refuse(refused("internal", 500));
+    await done;
+  });
+  expect(setsOf(cached(), "a")).toHaveLength(1);
+  expect(setsOf(cached(), "b")[0]).toMatchObject({ weight_kg: "99.000" });
+  expect(client.getQueryData(planQuery(PLAN_ID).queryKey)).toMatchObject({ revision_id: store.revisionId });
+
+  // The next change is made on it at once, and one refused after that goes back to it too.
+  vi.stubGlobal("fetch", real);
+  await act(async () => void (await hook.result.current.change((doc) => [addSet(doc, "a")])));
+  expect(store.sent).toHaveLength(1);
+  instead.push(refused("internal", 500));
+  await act(async () => void (await hook.result.current.change((doc) => [addSet(doc, "a")])));
+  expect(setsOf(cached(), "a")).toHaveLength(2);
 });
 
 test("a change not saved because the plan was deleted does not bring the plan back", async () => {

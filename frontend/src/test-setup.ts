@@ -1,3 +1,5 @@
+// First, so that whatever is loaded after it has the tests' day.
+import "./test/clock";
 import "@testing-library/jest-dom/vitest";
 // An in-memory IndexedDB, so the offline queue runs in tests exactly as in the browser.
 import "fake-indexeddb/auto";

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 import httpx2
 import pytest
@@ -128,6 +128,26 @@ def test_the_heaviest_set_is_the_figure_and_the_biggest_change_comes_first() -> 
     squat = view.lifts[1]
     assert (squat.before, squat.now) == (figures(kg="100"), figures(kg="110"))
     assert view.went_up == 2
+
+
+@pytest.mark.parametrize(
+    ("units", "results", "went_up"),
+    [
+        ("kg", [("bench", "better"), ("squat", "better"), ("row", "same"), ("curl", "less")], 2),
+        # 100 kg and 220.5 lb logged as such (100.017 kg) both show as 220.5 lb.
+        ("lb", [("bench", "better"), ("curl", "same"), ("row", "same"), ("squat", "same")], 1),
+    ],
+)
+def test_what_shows_as_the_same_weight_is_the_same(
+    units: Literal["kg", "lb"], results: list[tuple[str, str]], went_up: int
+) -> None:
+    before = [done("squat", "100"), done("curl", "100.017"), done("row", "0.02"), done("bench")]
+    now = [done("squat", "100.017"), done("curl", "100"), done("row", "0.02"), done("bench", "120")]
+
+    view = compare_view(replace(month_log(before, now), units=units), "month")
+
+    assert [(x.slug, x.result) for x in view.lifts] == results
+    assert view.went_up == went_up
 
 
 def test_equal_changes_go_by_slug() -> None:

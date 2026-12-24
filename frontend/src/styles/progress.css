@@ -648,6 +648,8 @@
 }
 
 .progress-names .progress-table .chart-table tbody th:first-child {
+  /* As in Most improved: several lines stand clear of the rules, and one keeps the row at 44. */
+  padding-block: 8px;
   white-space: normal;
   overflow-wrap: anywhere;
   hyphens: auto;

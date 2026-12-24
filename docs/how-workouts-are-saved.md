@@ -26,6 +26,16 @@ A workout carries its owner from the moment it starts. Only what belongs to who 
 phone is shown, counted, saved or sent, and a save checks that in the transaction that writes.
 Signing out empties the phone; if something was not sent yet, the app asks first.
 
+### What else the browser keeps
+
+Outside IndexedDB there are three things, none of them a workout:
+
+| Where | What | Whose, and when it goes |
+|---|---|---|
+| `localStorage`, `gt.month-seen` | The last month whose card on Today was opened or closed, with the id of the person who did | The person's: at sign-out, and when someone else signs in (`features/progress/monthSeen.ts`) |
+| `localStorage`, `gt.sounds` | The sound choices (`gt.rest-sound-off` in older versions, read once) | The device's, on purpose: it stays (`lib/sound/settings.ts`) |
+| `sessionStorage`, `tsr-scroll-restoration-v1_3` | How far each page was scrolled, kept by the router | The tab's: it goes when the tab is closed |
+
 ## What happens when
 
 **Saved.** Each tap gives a new state. Saves run one after another. One transaction writes the

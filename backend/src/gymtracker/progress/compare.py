@@ -15,6 +15,7 @@ from gymtracker.progress.bests import LoggedFact, marks
 from gymtracker.progress.facts import SetFigures, Totals, logged_by_lift, totals_of
 from gymtracker.progress.log import TrainingLog
 from gymtracker.progress.periods import Period
+from gymtracker.progress.plates import Units, in_units
 from gymtracker.progress.trend import Result
 
 Span = Literal["month", "4w", "12w", "1y"]
@@ -101,6 +102,16 @@ def as_figures(figure: Figure) -> SetFigures:
     )
 
 
+def _change(old: Figure, new: Figure, units: Units) -> Decimal:
+    """How much a lift's figure grew, as a share of the old one; 0 when the app shows both as the
+    same. 100 kg and 220.5 lb are 17 g apart, and read 220.5 lb both."""
+    kind, before = old
+    now = new[1]
+    if kind == "kg" and in_units(before, units) == in_units(now, units):
+        return Decimal(0)
+    return (now - before) / before  # a figure is above 0 (`marks`)
+
+
 def _lift_changes(
     log: TrainingLog, before: list[LoggedFact], now: list[LoggedFact]
 ) -> list[LiftChange]:
@@ -111,7 +122,7 @@ def _lift_changes(
         # Ten reps against ten kilograms cannot be compared.
         if old is None or new is None or old[0] != new[0]:
             continue
-        change = (new[1] - old[1]) / old[1]  # a figure is above 0 (`marks`)
+        change = _change(old, new, log.units)
         lift = LiftChange(
             slug=slug,
             name=log.lifts[slug].name,

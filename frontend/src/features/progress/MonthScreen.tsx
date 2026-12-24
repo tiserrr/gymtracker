@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { monthQuery, noSuchMonth } from "../../api/progress";
+import { meQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { buttonClass } from "../../components/Button";
 import { WIDE } from "../../components/Dialog";
@@ -30,6 +31,7 @@ export function MonthScreen() {
   const { t, i18n } = useTranslation();
   const { month = "" } = useParams({ strict: false });
   const units = useUnits();
+  const user = useQuery(meQuery).data?.id;
   const page = useQuery(monthQuery(month));
   // A month deleted down to nothing has no page any more, whatever was shown before.
   const gone = noSuchMonth(page.error);
@@ -37,8 +39,8 @@ export function MonthScreen() {
 
   // Opened from anywhere, last month's page need not be announced on Today.
   useEffect(() => {
-    if (data && data.month === lastMonth(userDate())) markMonthSeen(data.month);
-  }, [data]);
+    if (user && data && data.month === lastMonth(userDate())) markMonthSeen(user, data.month);
+  }, [user, data]);
 
   const back = (
     <Link

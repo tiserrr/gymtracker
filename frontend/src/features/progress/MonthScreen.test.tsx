@@ -198,13 +198,13 @@ test("opening last month's page counts as seen; an older one does not", async ()
   server();
   open();
   await title("November");
-  expect(localStorage.getItem("gt.month-seen")).toBe("2026-11");
+  expect(localStorage.getItem("gt.month-seen")).toBe(`${fakeMe.id} 2026-11`);
 });
 
 test("an older month's page leaves the memory as it was", async () => {
-  localStorage.setItem("gt.month-seen", "2026-11");
+  localStorage.setItem("gt.month-seen", `${fakeMe.id} 2026-11`);
   server(() => ({ ...full, month: "2026-10" }));
   open("2026-10");
   await title("October");
-  expect(localStorage.getItem("gt.month-seen")).toBe("2026-11");
+  expect(localStorage.getItem("gt.month-seen")).toBe(`${fakeMe.id} 2026-11`);
 });

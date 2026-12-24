@@ -74,7 +74,6 @@ interface Group {
   run: (show: Show, browser: Browser) => Promise<void>;
 }
 
-/** Still, accessible, no wider than its window; its picture goes with the test. */
 /** In the page: what is cut off inside its own box, or lies on or against its neighbour. */
 function crowded(): string[] {
   const faults: string[] = [];
@@ -98,10 +97,20 @@ function crowded(): string[] {
     if (name.top - box(row).top < 6 || box(row).bottom - name.bottom < 6) faults.push(`tight row: ${row.textContent}`);
   }
   // The words themselves, not their boxes, which may stand side by side with nothing between.
-  const words = [...document.querySelectorAll(".collection__caption")].map((caption) => {
+  const linesOf = (el: Element) => {
     const range = document.createRange();
-    range.selectNodeContents(caption);
-    const lines = [...range.getClientRects()].filter((line) => line.width > 0);
+    range.selectNodeContents(el);
+    return [...range.getClientRects()].filter((line) => line.width > 0);
+  };
+  for (const name of document.querySelectorAll(".progress-names tbody th:first-child")) {
+    const row = box(name.parentElement!);
+    const lines = linesOf(name);
+    const top = Math.min(...lines.map((line) => line.top)) - row.top;
+    const bottom = row.bottom - Math.max(...lines.map((line) => line.bottom));
+    if (top < 6 || bottom < 6) faults.push(`tight row: ${name.textContent}`);
+  }
+  const words = [...document.querySelectorAll(".collection__caption")].map((caption) => {
+    const lines = linesOf(caption);
     return {
       text: caption.textContent,
       top: box(caption).top,
@@ -118,6 +127,7 @@ function crowded(): string[] {
   return faults;
 }
 
+/** Still, accessible, no wider than its window; its picture goes with the test. */
 async function check(page: Page, name: string) {
   await still(page);
   await expectNoAxeViolations(page);
@@ -506,15 +516,15 @@ const liftsAndMonth: Group = {
       return page;
     });
 
-    // Last month, which the demo's twelve weeks always cover.
+    // Last month, which the demo's twelve weeks always cover: by UTC, the demo's own time zone.
     const last = new Date();
-    last.setDate(0);
-    const month = last.toLocaleDateString("en-CA").slice(0, 7);
+    last.setUTCDate(0);
+    const month = last.toISOString().slice(0, 7);
     for (const name of ["month-desktop", "month-phone"]) {
       await show(name, async () => {
         const page = await openDemo(browser, name);
         await page.goto(`/progress/months/${month}`);
-        await expect(h1(page, new RegExp(`^${last.toLocaleDateString("en", { month: "long" })}`))).toBeVisible();
+        await expect(h1(page, new RegExp(`^${last.toLocaleDateString("en", { month: "long", timeZone: "UTC" })}`))).toBeVisible();
         await expect(section(page, "The wall")).toBeVisible();
         await photosDrawn(page);
         return page;
@@ -586,9 +596,15 @@ const FIRST_WEEKS: [string, [string, number, number][]][] = [
   ],
 ];
 
-/** A new account that has done the week's days in turn, `count` times, the last one today. */
+/** A time zone where it is at least nine in the morning now, and not yet midnight. */
+const wellIntoTheDay = () => (new Date().getUTCHours() < 12 ? "Asia/Tokyo" : "UTC");
+
+/**
+ * A new account that has done the week's days in turn, `count` times, the last one today: two hours
+ * ago is today, and so in this month, only where the day is that old.
+ */
 async function afterWorkouts(browser: Browser, count: number) {
-  const page = await open(browser, "today-phone");
+  const page = await open(browser, "today-phone", undefined, undefined, wellIntoTheDay());
   await signUp(page, `screens-first-${count}`);
   await syncDone(
     page,
@@ -601,7 +617,7 @@ async function afterWorkouts(browser: Browser, count: number) {
         kg: String(kg + 2.5 * Math.floor(n / 3)),
         rest: 90,
       }));
-      // Two days apart; the newest two hours ago, so it is in this month.
+      // Two days apart; the newest two hours ago.
       return { ago: (count - 1 - n) * 2 + 0.1, plan: planOf(day, items).workouts[0]! };
     }),
   );
@@ -637,7 +653,10 @@ const FIRST: Record<1 | 3 | 8, FirstScreen[]> = {
     ["first-weeks-1-records-phone", "view=records", early("Your first record is close")],
   ],
   3: [
-    ...atBothSizes(3, "strength", early("These are your numbers to beat")),
+    ...atBothSizes(3, "strength", async (page) => {
+      await early("These are your numbers to beat")(page);
+      await expect(page.getByRole("main")).toContainText("Leg Press"); // of Day C, the third
+    }),
     ...atBothSizes(3, "wall", async (page) => {
       await expect(h2(page, /^\d+ sets and /)).toBeVisible();
       await expect(page.getByText("Each block is a set.")).toBeVisible();
@@ -756,6 +775,7 @@ const liftToSwap: Group = {
       await expect(sets.getByRole("button", { name: "Finish workout now" })).toBeVisible();
       await atSize(page, "allsets-end-phone");
       await scrollToEnd(page, "[role=dialog]");
+      await expect(sets.getByRole("button", { name: "Finish workout now" })).toBeInViewport({ ratio: 1 });
       return page;
     });
     await show("swap-phone", async () => {
@@ -787,6 +807,7 @@ const supersetToFinish: Group = {
         if (name === "Side Lateral Raise" && line.startsWith("Set 1 of 2")) {
           await show("lift-superset-phone", async () => {
             await expect(page.getByText("Not synced yet")).toBeVisible();
+            await expect(page.locator(".lift__set")).toContainText("superset with Face Pull");
             return sized(page, "lift-superset-phone");
           });
           await page.unroute("**/api/v1/sync");
@@ -804,7 +825,11 @@ const supersetToFinish: Group = {
           await expect(sets).toHaveCount(0);
         }
         if (name === "Plank" && line.includes("left side")) {
-          await show("lift-timed-phone", () => sized(page, "lift-timed-phone"));
+          await show("lift-timed-phone", async () => {
+            await expect(page.locator(".lift__set")).toContainText("left side");
+            await expect(page.locator(".stepper__unit").filter({ hasText: "seconds" })).toBeVisible();
+            return sized(page, "lift-timed-phone");
+          });
         }
       },
     });
@@ -815,7 +840,8 @@ const supersetToFinish: Group = {
     await show("finish-end-phone", async () => {
       await atSize(page, "finish-end-phone");
       await scrollToEnd(page, "main");
-      await expect(page.getByRole("button", { name: "Done", exact: true })).toBeInViewport();
+      // Done stays in view all the way down; what stands at the end does not.
+      await expect(page.getByRole("button", { name: "Save to plan" })).toBeInViewport({ ratio: 1 });
       return page;
     });
   },
@@ -1033,6 +1059,9 @@ test("long names: Lift, Rest, All sets and Finish", async ({ browser }) => {
   await fits(page, "long-rest-desktop", "body");
   await page.setViewportSize(pictureSize("rest-phone"));
   await fits(page, "long-rest-phone", "body");
+  await page.setViewportSize(pictureSize("lift-small-phone"));
+  await fits(page, "long-rest-small-phone", "body");
+  await page.setViewportSize(pictureSize("rest-phone"));
   await skipRest(page).click();
 
   await page.getByRole("button", { name: "All sets" }).click();
