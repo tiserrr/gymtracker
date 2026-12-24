@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ME_KEY } from "../../api/client";
-import { DELETED_KEY } from "../../api/progress";
+import { DELETED_KEY, PROGRESS_KEY } from "../../api/progress";
 import { strength, stubProgress, type TimeAnswer, timeView } from "../../test/progressServer";
 import { fakeMe, json, onItsWay, renderScreen } from "../../test/render";
 import { ProgressScreen } from "./ProgressScreen";
@@ -32,9 +32,10 @@ const workout = (n: number, name = "Day A", minutes = 65, plan: number | null = 
 });
 
 const usual = [
-  { workout_name: "Day A", predicted_s: 3720, actual_s: 3900, count: 2 },
-  { workout_name: "Day B", predicted_s: null, actual_s: 3540, count: 1 },
+  { workout_name: "Day A", session_id: "like-a", predicted_s: 3720, actual_s: 3900, count: 2 },
+  { workout_name: "Day B", session_id: "like-b", predicted_s: null, actual_s: 3540, count: 1 },
 ];
+const dayC = { ...usual[1]!, workout_name: "Day C", session_id: "like-c" };
 
 const full = timeView({
   workouts: [workout(1), workout(2, "Day B", 59, null), workout(3, "Day A", 68)],
@@ -49,7 +50,7 @@ const full = timeView({
   total: 32,
 });
 
-const server = (answer: (period: string, workout: string | null) => TimeAnswer = () => full) =>
+const server = (answer: (period: string, like: string | null) => TimeAnswer = () => full) =>
   stubProgress({ strength: () => strength(), time: answer });
 
 const headline = (name: string) => screen.findByRole("heading", { level: 2, name });
@@ -132,8 +133,8 @@ test("a computer draws the newest 60", async () => {
 test("a computer filters by workout; the usual lengths stay", async () => {
   wide();
   const user = userEvent.setup();
-  const asked = server((_, name) =>
-    name === "Day B"
+  const asked = server((_, like) =>
+    like === "like-b"
       ? { ...full, workouts: [workout(2, "Day B", 59, null)], within: 0, predicted: 0 }
       : full,
   );
@@ -144,15 +145,17 @@ test("a computer filters by workout; the usual lengths stay", async () => {
   expect(await headline("Day B usually takes 59 min")).toBeInTheDocument();
   expect(columns()).toHaveLength(1);
   expect(rows("Usual length")).toHaveLength(3);
-  expect(asked.mock.calls.map(([url]) => String(url))).toContain(
-    "/api/v1/progress/time?period=12w&workout=Day+B",
+  // By the id of one of them: a name is free text, and addresses are logged.
+  expect(asked.mock.calls.map(([url]) => String(url))).toEqual(
+    expect.arrayContaining(["/api/v1/progress/time?period=12w&like=like-b"]),
   );
+  expect(asked.mock.calls.filter(([url]) => /Day/.test(String(url)))).toEqual([]);
 });
 
 test("a workout the period no longer has counts as All", async () => {
   wide();
   const user = userEvent.setup();
-  const short = { ...full, usual: [usual[0]!, { ...usual[1]!, workout_name: "Day C" }] };
+  const short = { ...full, usual: [usual[0]!, dayC] };
   const asked = server((period) => (period === "4w" ? short : full));
   open();
   await user.click(await screen.findByRole("radio", { name: "Day B" }));
@@ -181,7 +184,7 @@ function windowOf(width: number) {
 }
 
 const dayB = { ...full, workouts: [workout(2, "Day B", 59, null)], within: 0, predicted: 0 };
-const filtering = () => server((_, name) => (name === "Day B" ? dayB : full));
+const filtering = () => server((_, like) => (like === "like-b" ? dayB : full));
 
 test("turned narrow, where the filter is gone, everything is All again", async () => {
   const resize = windowOf(1024);
@@ -201,7 +204,7 @@ test("a failed filtered request leaves the filter, to go back with", async () =>
   const user = userEvent.setup();
   stubProgress({
     strength: () => strength(),
-    time: (_, name) => (name ? json({ error: { code: "internal" } }, 500) : full),
+    time: (_, like) => (like ? json({ error: { code: "internal" } }, 500) : full),
   });
   const { queryClient } = open();
   // The query asks again itself; without the waits between.
@@ -218,8 +221,8 @@ test("the choice moves at once, arrows go on, and old figures do not stand under
   wide();
   const user = userEvent.setup();
   const b = onItsWay(dayB);
-  const names = { ...full, usual: [...usual, { ...usual[1]!, workout_name: "Day C" }] };
-  server((_, name) => (name === "Day B" ? (b.answer() as never) : name ? { ...dayB, workout: name } : names));
+  const names = { ...full, usual: [...usual, dayC] };
+  server((_, like) => (like === "like-b" ? (b.answer() as never) : like ? dayB : names));
   open();
   const all = await screen.findByRole("radio", { name: "All" });
   all.focus();
@@ -235,11 +238,11 @@ test("the choice moves at once, arrows go on, and old figures do not stand under
 test("a period without the picked workout never shows it over an empty chart", async () => {
   wide();
   const user = userEvent.setup();
-  const short = { ...full, usual: [usual[0]!, { ...usual[1]!, workout_name: "Day C" }] };
+  const short = { ...full, usual: [usual[0]!, dayC] };
   const all = onItsWay(short);
-  const asked = server((period, name) => {
-    if (period !== "4w") return name ? dayB : full;
-    return name ? timeView({ total: 32, usual: short.usual }) : (all.answer() as never);
+  const asked = server((period, like) => {
+    if (period !== "4w") return like ? dayB : full;
+    return like ? timeView({ total: 32, usual: short.usual }) : (all.answer() as never);
   });
   open();
   await user.click(await screen.findByRole("radio", { name: "Day B" }));
@@ -251,7 +254,7 @@ test("a period without the picked workout never shows it over an empty chart", a
   expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Day B usually takes 59 min");
   expect(columns()).toHaveLength(1);
   expect(asked.mock.calls.map(([url]) => String(url))).not.toContain(
-    "/api/v1/progress/time?period=4w&workout=Day+B",
+    "/api/v1/progress/time?period=4w&like=like-b",
   );
   await act(async () => all.arrive());
   await waitFor(() => expect(screen.getByRole("radio", { name: "All" })).toBeChecked());
@@ -313,6 +316,28 @@ test("a workout deleted here has no column", async () => {
   await waitFor(() => expect(columns()).toHaveLength(2));
 });
 
+test("the picked workout deleted: its name's next one is asked for, and with none, All", async () => {
+  wide();
+  const user = userEvent.setup();
+  let now = full;
+  const asked = server((_, like) => (like ? dayB : now));
+  const { queryClient } = open();
+  await user.click(await screen.findByRole("radio", { name: "Day B" }));
+  await headline("Day B usually takes 59 min");
+
+  now = { ...full, usual: [usual[0]!, { ...usual[1]!, session_id: "like-b2" }] };
+  await act(() => queryClient.invalidateQueries({ queryKey: PROGRESS_KEY }));
+  await waitFor(() =>
+    expect(asked.mock.calls.map(([url]) => String(url))).toContain("/api/v1/progress/time?period=12w&like=like-b2"),
+  );
+  expect(screen.getByRole("radio", { name: "Day B" })).toBeChecked();
+
+  now = { ...full, usual: [usual[0]!, dayC] };
+  await act(() => queryClient.invalidateQueries({ queryKey: PROGRESS_KEY }));
+  await waitFor(() => expect(screen.getByRole("radio", { name: "All" })).toBeChecked());
+  expect(columns()).toHaveLength(3);
+});
+
 afterEach(() => onlineManager.setOnline(true));
 
 test("without signal, a workout picked after a change of period says offline", async () => {
@@ -332,7 +357,7 @@ test("the headline keeps its room while a picked workout loads", async () => {
   wide();
   const user = userEvent.setup();
   const later = onItsWay(full);
-  server((_, name) => (name ? (later.answer() as unknown as TimeAnswer) : full));
+  server((_, like) => (like ? (later.answer() as unknown as TimeAnswer) : full));
   open();
   await headline("1 of 2 within 5 minutes of the plan");
   await user.click(screen.getByRole("radio", { name: "Day B" }));
@@ -349,7 +374,7 @@ test.each([
 ])("a picked workout that %s leaves no gap above the filter", async (_, answer) => {
   wide();
   const user = userEvent.setup();
-  server((_period, name) => (name ? (answer() as unknown as TimeAnswer) : full));
+  server((_period, like) => (like ? (answer() as unknown as TimeAnswer) : full));
   open();
   await headline("1 of 2 within 5 minutes of the plan");
   await user.click(screen.getByRole("radio", { name: "Day B" }));

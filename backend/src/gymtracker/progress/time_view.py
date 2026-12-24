@@ -34,6 +34,7 @@ class TimedWorkout(BaseModel):
 
 class UsualLength(BaseModel):
     workout_name: str
+    session_id: UUID  # the newest done under the name: how the screen asks for only these
     predicted_s: int | None
     actual_s: int
     count: int
@@ -95,6 +96,7 @@ def _usual(workouts: Sequence[TimedWorkout]) -> list[UsualLength]:
     rows = [
         UsualLength(
             workout_name=name,
+            session_id=done[-1].session_id,
             predicted_s=next(
                 (w.predicted_s for w in reversed(done) if w.predicted_s is not None), None
             ),
@@ -161,12 +163,15 @@ def time_view(
     log: TrainingLog,
     sections: Mapping[UUID, Sequence[LoggedSection]],
     p: Period,
-    workout: str | None,
+    like: UUID | None,
 ) -> TimeView:
-    """`workout`, a workout's name, narrows everything but `usual`, which offers the names, and
-    `total`, which is of the whole history."""
+    """`like`, a workout of the log, narrows everything to the workouts of its name, but not
+    `usual`, which offers the names, or `total`, which is of the whole history. An id and not the
+    name, as an address is logged and a name is free text. It may be outside the period; one that
+    is not in the log leaves nothing."""
     in_period = _timed(log.within(p))
-    chosen = [(s, timed) for s, timed in in_period if workout in (None, timed.workout_name)]
+    name = next((s.workout_name for s in log.sessions if s.id == like), None)
+    chosen = [(s, timed) for s, timed in in_period if like is None or timed.workout_name == name]
     workouts = [timed for _, timed in chosen]
     sessions = [session for session, _ in chosen]
     off = [w.actual_s - w.predicted_s for w in workouts if w.predicted_s is not None]

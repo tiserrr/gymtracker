@@ -89,14 +89,15 @@ async def compare_periods(db: DbDep, at: NowDep, span: Span = "month") -> Compar
 
 @router.get("/time")
 async def time_spent(
-    db: DbDep, at: NowDep, period: PeriodKey = "12w", workout: str | None = None
+    db: DbDep, at: NowDep, period: PeriodKey = "12w", like: UUID | None = None
 ) -> TimeView:
     """How long workouts take against their prediction, the usual length of each, the gaps
-    between sets and where the minutes go. `workout` (a workout's name) narrows all but `usual`
-    and `total`; a name the period does not have is 200 with nothing else in it."""
+    between sets and where the minutes go. `like` (a workout's id) narrows all but `usual` and
+    `total` to workouts of the same name; an id that is not the caller's workout is 200 with
+    nothing else in it."""
     log = await load_log(db, at)
     sections = await load_section_times(db)
-    return time_view.time_view(log, sections, period_of(period, log.today), workout)
+    return time_view.time_view(log, sections, period_of(period, log.today), like)
 
 
 @router.get("/records")

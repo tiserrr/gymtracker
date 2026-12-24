@@ -36,17 +36,17 @@ export function TimeView({ period }: ViewProps) {
   const wide = useMediaQuery(WIDE);
   const [picked, setPicked] = useState("");
   const all = useQuery(timeQuery(period));
-  const names =
-    all.data && all.data.total >= OPENS_AT
-      ? byName(all.data.usual, i18n.language).map((row) => row.workout_name)
-      : [];
+  const rows = all.data && all.data.total >= OPENS_AT ? byName(all.data.usual, i18n.language) : [];
+  const names = rows.map((row) => row.workout_name);
   // A pick counts only where its control is shown, and only for a name the period has.
   const filtered = wide && names.length > 1;
-  const workout = filtered && names.includes(picked) ? picked : undefined;
+  // The id comes from the latest answer, so a deleted workout is followed by the name's next one.
+  const row = filtered ? rows.find((row) => row.workout_name === picked) : undefined;
+  const workout = row?.workout_name;
   // Whether a new period has the picked name is known once its own answer is here; until then
   // the old one stands.
   const chosen = useQuery({
-    ...timeQuery(period, workout),
+    ...timeQuery(period, row && { name: row.workout_name, like: row.session_id }),
     // Without signal it never comes: ask all the same, so that offline is said.
     enabled: workout === undefined || !all.isPlaceholderData || all.fetchStatus === "paused",
   });

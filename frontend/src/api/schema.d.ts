@@ -641,8 +641,9 @@ export interface paths {
         /**
          * Time Spent
          * @description How long workouts take against their prediction, the usual length of each, the gaps
-         *     between sets and where the minutes go. `workout` (a workout's name) narrows all but `usual`
-         *     and `total`; a name the period does not have is 200 with nothing else in it.
+         *     between sets and where the minutes go. `like` (a workout's id) narrows all but `usual` and
+         *     `total` to workouts of the same name; an id that is not the caller's workout is 200 with
+         *     nothing else in it.
          */
         get: operations["time_spent_api_v1_progress_time_get"];
         put?: never;
@@ -2733,6 +2734,11 @@ export interface components {
             count: number;
             /** Predicted S */
             predicted_s: number | null;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
             /** Workout Name */
             workout_name: string;
         };
@@ -4039,7 +4045,7 @@ export interface operations {
         parameters: {
             query?: {
                 period?: "4w" | "12w" | "1y" | "all";
-                workout?: string | null;
+                like?: string | null;
             };
             header?: never;
             path?: never;

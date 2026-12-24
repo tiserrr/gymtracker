@@ -107,10 +107,15 @@ export const compareQuery = (span: Span) =>
     placeholderData: keepPreviousData,
   });
 
-export const timeQuery = (period: PeriodKey, workout?: string) => {
-  const params = new URLSearchParams({ period, ...(workout ? { workout } : {}) });
+/** A workout name to narrow Time to, and the id of a workout done under it. Only the id goes in
+ * the address: addresses are logged, and a name is free text. */
+export type PickedWorkout = { name: string; like: string };
+
+export const timeQuery = (period: PeriodKey, picked?: PickedWorkout) => {
+  const params = new URLSearchParams({ period, ...(picked ? { like: picked.like } : {}) });
+  const workout = picked?.name;
   return queryOptions({
-    queryKey: [...PROGRESS_KEY, "time", period, workout ?? null],
+    queryKey: [...PROGRESS_KEY, "time", period, workout ?? null, picked?.like ?? null],
     queryFn: async (): Promise<TimeAnswer> => ({
       ...(await askWorkouts<Schemas["TimeView"]>(`/api/v1/progress/time?${params}`, ({ workouts }) =>
         workouts.map((row) => row.session_id),

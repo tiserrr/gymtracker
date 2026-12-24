@@ -218,7 +218,7 @@ interface Answers {
   wall?: (period: string, slug: string | null) => Partial<WallAnswer> | Response;
   plates?: (period: string, slug: string | null) => PlatesAnswer | Response;
   compare?: (span: string) => CompareAnswer | Response;
-  time?: (period: string, workout: string | null) => TimeAnswer | Response;
+  time?: (period: string, like: string | null) => TimeAnswer | Response;
   records?: () => RecordsAnswer | Response;
   month?: (month: string) => MonthAnswer | Response;
 }
@@ -239,7 +239,7 @@ export function stubProgress({ strength, lift, wall, plates, compare, time, reco
       return answer(compare(url.searchParams.get("span")!));
     }
     if (url.pathname === "/api/v1/progress/time" && time) {
-      return answer(time(period!, url.searchParams.get("workout")));
+      return answer(time(period!, url.searchParams.get("like")));
     }
     if (url.pathname === "/api/v1/progress/records" && records) return answer(records());
     const slug = url.pathname.split("/").at(-1)!;

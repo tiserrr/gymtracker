@@ -252,7 +252,7 @@ const less = comparison({
 const over = timeView({
   workouts: [{ session_id: "t", day: `${YEAR}-10-02`, workout_name: "Day A", actual_s: 5400, predicted_s: 3600 }],
   predicted: 1,
-  usual: [{ workout_name: "Day A", predicted_s: 3600, actual_s: 5400, count: 1 }],
+  usual: [{ workout_name: "Day A", session_id: "t", predicted_s: 3600, actual_s: 5400, count: 1 }],
   total: 3,
 });
 

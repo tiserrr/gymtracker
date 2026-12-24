@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx2
 import pytest
@@ -82,8 +82,8 @@ def log_with(*workouts: Workout) -> TrainingLog:
     return replace(log, sessions=sessions, today=TODAY)
 
 
-def view_of(*workouts: Workout, p: Period = ALL, workout: str | None = None) -> TimeView:
-    return time_view(log_with(*workouts), {}, p, workout)
+def view_of(*workouts: Workout, p: Period = ALL) -> TimeView:
+    return time_view(log_with(*workouts), {}, p, None)
 
 
 def sections_view(*workouts: Sequence[tuple[str | None, float]]) -> list[SectionTime]:
@@ -199,7 +199,7 @@ def test_the_period_and_the_total_of_the_whole_history() -> None:
 
 
 def test_usual_is_the_median_per_name_with_the_newest_prediction() -> None:
-    view = view_of(
+    log = log_with(
         Workout(actual=3000, predicted=2000, name="Day B"),
         Workout(actual=3600, predicted=3500),
         Workout(actual=3200, predicted=2500, name="Day B"),
@@ -207,11 +207,18 @@ def test_usual_is_the_median_per_name_with_the_newest_prediction() -> None:
         Workout(actual=3000, predicted=None, name="Day C"),
         Workout(actual=3101, predicted=None, name="Day C"),  # median 3050.5 of two
     )
+    ids = [session.id for session in log.sessions]
 
-    assert view.usual == [
-        UsualLength(workout_name="Day B", predicted_s=2500, actual_s=3101, count=3),
-        UsualLength(workout_name="Day C", predicted_s=None, actual_s=3050, count=2),
-        UsualLength(workout_name="Day A", predicted_s=3500, actual_s=3600, count=1),
+    assert time_view(log, {}, ALL, None).usual == [
+        UsualLength(
+            workout_name="Day B", session_id=ids[3], predicted_s=2500, actual_s=3101, count=3
+        ),
+        UsualLength(
+            workout_name="Day C", session_id=ids[5], predicted_s=None, actual_s=3050, count=2
+        ),
+        UsualLength(
+            workout_name="Day A", session_id=ids[1], predicted_s=3500, actual_s=3600, count=1
+        ),
     ]
 
 
@@ -221,27 +228,40 @@ def test_usual_of_equal_counts_is_by_name() -> None:
     assert [u.workout_name for u in view.usual] == ["Legs", "Pull"]
 
 
-def test_a_workout_name_filters_everything_but_usual_and_total() -> None:
+def test_a_workout_like_another_filters_everything_but_usual_and_total() -> None:
     log = log_with(
         Workout(sets=every("squat", 100), actual=3000),
         Workout(sets=every("row", 200), actual=5000, name="Day B"),
+        Workout(sets=every("row", 200), actual=5200, name="Day B"),
     )
     times = {
         log.sessions[0].id: [LoggedSection("Legs", 100)],
         log.sessions[1].id: [LoggedSection("Back", 200)],
     }
 
-    view = time_view(log, times, ALL, "Day B")
+    view = time_view(log, times, ALL, log.sessions[1].id)
 
-    assert lengths(view) == [5000]
-    assert (view.within, view.predicted, view.total) == (0, 1, 2)
-    assert [u.workout_name for u in view.usual] == ["Day A", "Day B"]
+    assert lengths(view) == [5000, 5200]
+    assert (view.within, view.predicted, view.total) == (0, 2, 3)
+    assert [u.workout_name for u in view.usual] == ["Day B", "Day A"]
     assert [g.slug for g in view.gaps] == ["row"]
     assert [s.name for s in view.sections] == ["Back"]
 
 
-def test_an_unknown_name_keeps_usual_and_total() -> None:
-    view = view_of(Workout(), workout="Day Z")
+def test_the_workout_to_be_like_may_be_outside_the_period() -> None:
+    log = log_with(
+        Workout(name="Day B", day=date(2026, 1, 5)),
+        Workout(actual=3000),
+        Workout(actual=3100, name="Day B"),
+    )
+
+    view = time_view(log, {}, period("4w", TODAY), log.sessions[0].id)
+
+    assert lengths(view) == [3100]
+
+
+def test_an_unknown_workout_keeps_usual_and_total() -> None:
+    view = time_view(log_with(Workout()), {}, ALL, uuid4())
 
     assert (view.workouts, view.within, view.predicted) == ([], 0, 0)
     assert (len(view.usual), view.total) == (1, 1)
@@ -492,11 +512,13 @@ async def test_the_route_over_twelve_weeks_by_default(
     assert view.gaps == [SetGap(slug=SQUAT, name="Barbell Squat", seconds=130)]
     assert view.sections == [SectionTime(name="Main", seconds=680)]
     assert [u.workout_name for u in view.usual] == ["Day A"]
-    assert len((await read(http, period="all")).workouts) == 2
-    unknown = await read(http, workout="No such day")
+    every_one = await read(http, period="all")
+    assert len(every_one.workouts) == 2
+    unknown = await read(http, like=str(uuid4()))
     assert (unknown.workouts, unknown.sections, unknown.total) == ([], [], 2)
     assert unknown.usual == view.usual
-    assert await read(http, workout="Day A") == view
+    # The older workout is outside the twelve weeks and still names the same ones.
+    assert await read(http, like=str(every_one.workouts[0].session_id)) == view
 
 
 async def test_the_route_refuses_other_periods_and_strangers(
@@ -506,10 +528,11 @@ async def test_the_route_refuses_other_periods_and_strangers(
     assert (signed_out.status_code, signed_out.json()["error"]["code"]) == (401, "not_signed_in")
     http = await signed_in_client("ada@example.org")
 
-    response = await http.get(URL, params={"period": "month"})
+    for params in ({"period": "month"}, {"like": "Day A"}):
+        response = await http.get(URL, params=params)
 
-    assert response.status_code == 422
-    assert response.json()["error"]["code"] == "invalid_input"
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "invalid_input"
 
 
 @pytest.mark.usefixtures("seeded_library")
@@ -520,8 +543,13 @@ async def test_the_route_holds_only_the_callers_workouts(
     plan = await create_plan(owner, plan_document())
     await train(owner, plan, MONDAY, [("a-main", 0, {})])
     other = await signed_in_client("other@example.org")
+    await train(other, await create_plan(other, plan_document()), MONDAY, [("a-main", 0, {})])
+    theirs = (await read(owner, period="all")).workouts[0].session_id
 
-    view = await read(other, period="all")
+    view = await read(other, period="all", like=str(theirs))
 
-    assert (view.workouts, view.usual, view.sections, view.total) == ([], [], [], 0)
-    assert (await read(owner, period="all")).total == 1
+    # The same names on both sides, so the owner's id must not stand for one.
+    assert view == await read(other, period="all", like=str(uuid4()))
+    assert (view.workouts, view.sections, view.total) == ([], [], 1)
+    assert [u.session_id for u in view.usual] != [theirs]
+    assert (await read(owner, period="all", like=str(theirs))).total == 1
