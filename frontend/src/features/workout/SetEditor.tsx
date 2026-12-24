@@ -4,7 +4,7 @@
 //
 // Each figure the set has gets a stepper: weight for a weighted lift (also one logged at 0),
 // reps, metres, seconds. A set with both reps and seconds shows both.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
@@ -43,6 +43,13 @@ export function SetEditor({ set, units, stepKg, typed = {}, onSave, onRemove }: 
   };
   const change = (edit: Partial<SetValues>) => setChanged((now) => ({ ...now, ...edit }));
   const whole = (value: number | null) => (value === null ? null : Math.round(value));
+  // It opens under its row, which may be at the foot of the screen: brought into view, Save and
+  // all, moving no more than that takes, and at once (nothing here scrolls smoothly).
+  const editor = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Braces on purpose: a newer browser answers with a promise, which an effect must not return.
+    editor.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   // One answer per editor: a second tap before it closes must not save or remove again (two
   // removals would show two toasts).
   const answered = useRef(false);
@@ -53,7 +60,7 @@ export function SetEditor({ set, units, stepKg, typed = {}, onSave, onRemove }: 
   };
 
   return (
-    <div className="set-editor">
+    <div ref={editor} className="set-editor">
       <div className="set-editor__figures">
         {(set.kg !== null || set.measure === "weight_reps") && (
           <Stepper

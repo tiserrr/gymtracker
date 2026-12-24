@@ -42,7 +42,7 @@
   stroke: var(--plate-cast);
 }
 
-/* The ring: brass once earned; white on the plate being worked towards. */
+/* The ring: brass; white on the plate that counts the sets done. */
 .plate__ring {
   stroke: var(--brass);
 }

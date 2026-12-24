@@ -97,6 +97,8 @@ def enforce(*checks: tuple[RateLimiter, str]) -> None:
 
 
 FIFTEEN_MINUTES = 15 * 60
+ONE_HOUR = 60 * 60
+DEMO_PER_IP_LIMIT = 5
 EMAIL_PER_IP_LIMIT = 20
 # Google sign-in, start and callback together, per address: a real sign-in uses two.
 GOOGLE_LIMIT = 30
@@ -115,7 +117,9 @@ class RateLimits:
     email_verify_per_ip: RateLimiter = field(
         default_factory=lambda: RateLimiter(EMAIL_PER_IP_LIMIT, FIFTEEN_MINUTES)
     )
-    demo_per_ip: RateLimiter = field(default_factory=lambda: RateLimiter(5, 60 * 60))
+    demo_per_ip: RateLimiter = field(
+        default_factory=lambda: RateLimiter(DEMO_PER_IP_LIMIT, ONE_HOUR)
+    )
     google_per_ip: RateLimiter = field(
         default_factory=lambda: RateLimiter(GOOGLE_LIMIT, FIFTEEN_MINUTES)
     )

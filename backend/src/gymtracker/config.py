@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     # Email sign-in requests (start, and verify) allowed per IP in 15 minutes. Only the e2e API
     # raises it, so retried runs of many sign-ups do not meet a 429.
     email_per_ip_limit: int = 20
+    # Demos one IP may start in an hour. Only the e2e API raises it: the run starts more than five.
+    demo_per_ip_limit: int = 5
     trusted_proxy_cidr: str = "172.30.77.0/24"
 
 

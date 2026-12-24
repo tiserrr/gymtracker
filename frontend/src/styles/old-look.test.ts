@@ -60,6 +60,8 @@ test("Golos is the plate lettering's font and nothing else's", () => {
   // tokens.css names the family, main.tsx loads it and materials.css letters the plate.
   const golos = found(/.*golos.*/gi, files).map((line) => line.split(": ")[0]);
   expect([...new Set(golos)].sort()).toEqual(["src/main.tsx", "src/styles/tokens.css"]);
+  // Once: a second use beside the token would not show in the file names.
+  expect(golos.filter((path) => path === "src/styles/tokens.css")).toHaveLength(1);
   expect(found(/var\(--font-plate\)/g, files)).toEqual(["src/styles/materials.css: var(--font-plate)"]);
 });
 
@@ -90,6 +92,8 @@ function classes(): Set<string> {
   return names;
 }
 
+// It reads words, not markup: a class passes if its name is a word of any string in any component,
+// so an unused ".next" would pass. It catches the names that nothing says at all.
 test("every class in a stylesheet is one a component uses", () => {
   // The words of every string in a component; a class is one of them...
   const strings = scripts

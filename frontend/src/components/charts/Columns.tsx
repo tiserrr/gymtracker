@@ -6,7 +6,7 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ChartFrame } from "./ChartFrame";
-import { columnLabels, columnWidths, lineHeight, liftOver, overlap, printedValues, textWidth } from "./layout";
+import { columnLabels, columnWidths, lineHeight, liftOver, printedValues, textWidth } from "./layout";
 import { Reading } from "./Reading";
 import { niceTicks, steppedTicks } from "./useChartScale";
 import { useChartSize } from "./useChartSize";
@@ -37,8 +37,10 @@ export interface ColumnsProps {
 }
 
 const RADIUS = 3;
-/** So many px of a printed value may touch the column beside it: its outline keeps it readable. */
-const TOUCH = 4;
+/** Between the last value and a column beside it. */
+const CLEAR = 2;
+/** How much narrower the columns' places may get to leave the last value room on the right. */
+const SQUEEZE = 0.8;
 /** A place narrower than this is too thin for a band behind it; a line marks it instead. */
 const THIN = 8;
 
@@ -73,33 +75,49 @@ function Plot({ title, items, format, planned, steps }: Omit<ColumnsProps, "head
   const ticks = !planned ? [] : steps ? steppedTicks(reach, steps) : niceTicks(0, reach);
   const top = !planned ? highest : steps ? reach : ticks.at(-1)!;
   const left = planned ? Math.max(34, ...ticks.map((tick) => textWidth(format(tick), em) + 10)) : 0;
-  const slot = (width - left) / items.length;
+  const widest = planned ? 16 : 24;
+  const last = items.length - 1;
+  const baseHeight = 112; // of the highest column, as drawn
+  const valueWidth = (i: number) => textWidth(format(values[i]!), em);
+
+  let slot = (width - left) / items.length;
+  // The last value never lies on a column before it (the highest is above them all): where one
+  // is tall enough to reach it, it starts clear of that column, and if it then runs off the chart
+  // the columns close up a little. With no room for that it is left to the reading and the table.
+  const reaches = planned ? -1 : values.findLastIndex(
+    (value, i) => i < last && ((value - values[last]!) / highest) * baseHeight > 6 - em * 0.2,
+  );
+  // Where the column that reaches it ends, from the start of the first place.
+  const edge = () => (reaches + 0.5) * slot + columnWidths(slot, widest).column / 2 + CLEAR;
+  let lastFits = true;
+  if (reaches >= 0) {
+    const w = valueWidth(last);
+    const free = width - left - w - CLEAR - columnWidths(slot, widest).column / 2;
+    const squeezed = free / (reaches + 0.5);
+    if (left + edge() + w > width && squeezed >= slot * SQUEEZE) slot = squeezed;
+    lastFits = left + edge() + w <= width + 0.01 && edge() <= (last + 0.5) * slot;
+  }
   const centre = (i: number) => left + (i + 0.5) * slot;
-  const widths = columnWidths(slot, planned ? 16 : 24);
+  const widths = columnWidths(slot, widest);
   // Around the middle of its place, but inside the chart when it is wider than its place.
   const across = (i: number, w: number) => ({
     x: Math.max(left, Math.min(width - w, centre(i) - w / 2)),
     width: w,
   });
 
-  const last = items.length - 1;
   // A printed value stands over its column's middle, but inside the chart.
-  const valueWidth = (i: number) => textWidth(format(values[i]!), em);
-  const valueX = (i: number) => Math.max(valueWidth(i) / 2, Math.min(width - valueWidth(i) / 2, centre(i)));
-  // In large text the last value can reach over a taller column before it; then it is left to
-  // the reading and the table.
-  const covered = (i: number) =>
-    i > 0 &&
-    values[i - 1]! > values[i]! &&
-    overlap({ x: valueX(i), width: valueWidth(i), before: centre(i - 1) + widths.column / 2 }) > TOUCH;
+  const valueX = (i: number) => {
+    const half = valueWidth(i) / 2;
+    const from = i === last && reaches >= 0 ? left + edge() + half : half;
+    return Math.max(from, Math.min(width - half, centre(i)));
+  };
   // The highest and the last value are printed; side by side, the highest moves up a line.
-  const printed = planned ? [] : printedValues(values).filter((i) => !covered(i));
-  const baseHeight = 112; // of the highest column, as drawn
+  const printed = planned ? [] : printedValues(values).filter((i) => i !== last || lastFits);
   const lift =
     printed.length < 2
       ? 0
       : liftOver({
-          gap: centre(last) - centre(printed[0]!),
+          gap: valueX(last) - valueX(printed[0]!),
           drop: (1 - values[last]! / highest) * baseHeight,
           widths: [valueWidth(printed[0]!), valueWidth(last)],
           em,
@@ -205,7 +223,8 @@ function Plot({ title, items, format, planned, steps }: Omit<ColumnsProps, "head
         ))}
         {columnLabels(
           items.map((item) => item.label),
-          { left, width, em },
+          // The places end before the chart does where the last value took room on the right.
+          { left, width: left + slot * items.length, em },
         ).map(({ text, x, anchor }) => (
           <text key={x} className="chart__date" x={x} y={height - 6} textAnchor={anchor}>
             {text}

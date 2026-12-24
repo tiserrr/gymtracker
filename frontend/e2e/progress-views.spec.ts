@@ -7,11 +7,11 @@ import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import {
-  apiPost,
   expectStillAndAccessible,
   overlappingText,
   planOf,
   signUp,
+  syncDone,
   textSize,
   typeWeight,
   usualFont,
@@ -354,52 +354,26 @@ test("a month of twelve workouts: eleven stacks to a row on a computer, as pictu
 // ---- Workouts made through sync, as a phone would send them
 
 const DAYS = ["Day A", "Day B", "Day C"];
-const DAY_MS = 86_400_000;
 
 /** Finished workouts `ago` days back, each with three sets of the lifts it is given. */
 async function syncWorkouts(page: Page, workouts: { ago: number; lifts: string[]; kg: number }[]) {
-  const sessions = [];
-  const sets = [];
-  for (const [n, workout] of workouts.entries()) {
-    const id = randomUUID();
-    const at = Date.now() - workout.ago * DAY_MS;
-    const name = DAYS[n % 3]!;
-    const snapshot = planOf(
-      name,
-      workout.lifts.map((exercise) => ({ exercise, sets: 3, reps: [5, 8], rest: 60 })),
-    ).workouts[0]!;
-    const iso = (after: number) => new Date(at + after * 1000).toISOString();
-    sessions.push({
-      id,
-      workout_id: snapshot.id,
-      workout_name: name,
-      snapshot,
-      status: "finished",
-      started_at: iso(0),
-      ended_at: iso(3600),
-      client_updated_at: iso(3600),
-    });
-    for (const [item, exercise] of workout.lifts.entries()) {
-      for (let set = 0; set < 3; set++) {
-        const done = item * 300 + set * 90;
-        sets.push({
-          id: randomUUID(),
-          session_id: id,
-          item_id: `item-${item}`,
-          exercise_slug: exercise,
-          set_index: set,
-          kind: "working",
-          weight_kg: String(workout.kg),
-          reps: 6 + set,
-          started_at: iso(done),
-          completed_at: iso(done + 40),
-          client_updated_at: iso(done + 40),
-        });
-      }
-    }
-  }
-  const result = await apiPost<{ rejected: unknown[] }>(page, "/api/v1/sync", { sessions, sets });
-  expect(result.rejected).toEqual([]);
+  await syncDone(
+    page,
+    workouts.map((workout, n) => ({
+      ago: workout.ago,
+      reps: (set: number) => 6 + set,
+      plan: planOf(
+        DAYS[n % 3]!,
+        workout.lifts.map((exercise) => ({
+          exercise,
+          sets: 3,
+          reps: [5, 8],
+          kg: String(workout.kg),
+          rest: 60,
+        })),
+      ).workouts[0]!,
+    })),
+  );
 }
 
 async function removeAccount(page: Page, email: string) {

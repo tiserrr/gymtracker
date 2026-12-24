@@ -23,7 +23,7 @@ from gymtracker.errors import install_error_handlers
 from gymtracker.exercises import routes as exercise_routes
 from gymtracker.plans import routes as plan_routes
 from gymtracker.progress import routes as progress_routes
-from gymtracker.ratelimit import FIFTEEN_MINUTES, RateLimiter, RateLimits
+from gymtracker.ratelimit import FIFTEEN_MINUTES, ONE_HOUR, RateLimiter, RateLimits
 from gymtracker.users import consent, delete, export, settings_routes
 from gymtracker.workouts import routes as workout_routes
 
@@ -76,6 +76,7 @@ def create_app(
     app.state.rate_limits = RateLimits(
         email_start_per_ip=RateLimiter(settings.email_per_ip_limit, FIFTEEN_MINUTES),
         email_verify_per_ip=RateLimiter(settings.email_per_ip_limit, FIFTEEN_MINUTES),
+        demo_per_ip=RateLimiter(settings.demo_per_ip_limit, ONE_HOUR),
     )
     app.state.oauth = build_oauth(settings, google_transport)
     install_error_handlers(app)

@@ -199,6 +199,79 @@ export function planOf(workout: string, items: (PlanExercise | PlanSuperset)[]) 
   };
 }
 
+// ---- Finished workouts made through sync, as a phone would send them
+
+export interface DoneWorkout {
+  /** Days back from now. */
+  ago: number;
+  /** Done as planned: every set at the top of its range and at the planned weight. */
+  plan: ReturnType<typeof planOf>["workouts"][number];
+  /** Other reps for a set, by its place among its exercise's sets. */
+  reps?: (set: number) => number;
+  /** Pain noted after an exercise's first set, by its slug. Needs the consent. */
+  pain?: Record<string, number>;
+  predicted_s?: number;
+}
+
+/** Each workout took an hour; a set starts every 90 s. */
+export async function syncDone(page: Page, workouts: DoneWorkout[]) {
+  const sessions = [];
+  const sets = [];
+  for (const { ago, plan, reps, pain, predicted_s } of workouts) {
+    const id = randomUUID();
+    const at = Date.now() - ago * 86_400_000;
+    const iso = (after: number) => new Date(at + after * 1000).toISOString();
+    sessions.push({
+      id,
+      workout_id: plan.id,
+      workout_name: plan.name,
+      snapshot: plan,
+      status: "finished",
+      started_at: iso(0),
+      ended_at: iso(3600),
+      predicted_s: predicted_s ?? null,
+      client_updated_at: iso(3600),
+    });
+    let done = 0;
+    for (const item of plan.sections.flatMap((section) => section.items)) {
+      const exercises =
+        item.type === "group"
+          ? item.members!.map((m) => ({ ...m, sets: Array.from({ length: item.rounds! }, () => m) }))
+          : [item as Required<Pick<typeof item, "id" | "exercise">> & { sets: typeof item.sets }];
+      for (const { id: itemId, exercise, sets: planned } of exercises) {
+        for (const [n, set] of planned!.entries()) {
+          const { target, weight_kg, side } = set as {
+            target: { max?: number; max_s?: number };
+            weight_kg: string | null;
+            side: string | null;
+          };
+          for (const one of side === "each" ? ["right", "left"] : [null]) {
+            sets.push({
+              id: randomUUID(),
+              session_id: id,
+              item_id: itemId,
+              exercise_slug: exercise,
+              set_index: n,
+              kind: "working",
+              side: one,
+              weight_kg,
+              reps: target.max === undefined ? null : (reps?.(n) ?? target.max),
+              duration_s: target.max_s ?? null,
+              pain: n === 0 ? (pain?.[exercise!] ?? null) : null,
+              started_at: iso(done * 90),
+              completed_at: iso(done * 90 + 40),
+              client_updated_at: iso(done * 90 + 40),
+            });
+            done += 1;
+          }
+        }
+      }
+    }
+  }
+  const result = await apiPost<{ rejected: unknown[] }>(page, "/api/v1/sync", { sessions, sets });
+  expect(result.rejected).toEqual([]);
+}
+
 /** Make the plan the active one and open Today, which offers its workout. */
 export async function followPlan(page: Page, plan: ReturnType<typeof planOf>) {
   const created = await apiPost<{ id: string }>(page, "/api/v1/plans/import", { document: plan });
