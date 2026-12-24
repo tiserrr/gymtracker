@@ -338,6 +338,21 @@ test("the picked workout deleted: its name's next one is asked for, and with non
   expect(columns()).toHaveLength(3);
 });
 
+test("the workout asked by was deleted elsewhere: its name's figures come all the same", async () => {
+  wide();
+  const user = userEvent.setup();
+  const usualNow = [usual[0]!, { ...usual[1]!, session_id: "like-b2" }];
+  // The list on screen still has the deleted one; as the server, only a workout that is there counts.
+  const asked = server((_, like) =>
+    like === null ? full : like === "like-b2" ? { ...dayB, usual: usualNow } : timeView({ total: 31, usual: usualNow }),
+  );
+  open();
+  await user.click(await screen.findByRole("radio", { name: "Day B" }));
+  expect(await headline("Day B usually takes 59 min")).toBeInTheDocument();
+  await waitFor(() => expect(columns()).toHaveLength(1));
+  expect(asked.mock.calls.filter(([url]) => String(url).includes("like="))).toHaveLength(2);
+});
+
 afterEach(() => onlineManager.setOnline(true));
 
 test("without signal, a workout picked after a change of period says offline", async () => {

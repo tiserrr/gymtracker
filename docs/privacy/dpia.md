@@ -181,7 +181,9 @@ uvicorn writes one line per request (client IP, method, path with its query, sta
 container's standard output, which Docker keeps on the server. Paths contain ids, and a query can
 name the period, span or month, the exercise looked at in Progress and, by id, the workout Time is
 filtered to; none of this holds health data or tokens. No workout name is sent in an address. The
-exercise library's search is the one query that holds what a person typed: the words searched for. Docker's default log driver does not rotate, so these lines (with IP addresses) are
+exercise library's search is the one query that holds what a person typed: the words searched for.
+Google's answer to a sign-in arrives as a query too, with a code that works once and the `state` of
+that sign-in. Docker's default log driver does not rotate, so these lines (with IP addresses) are
 kept until the container is recreated, which happens on every deploy but has no fixed limit.
 
 - Action before public launch: cap the container logs (Docker `json-file` with `max-size` and

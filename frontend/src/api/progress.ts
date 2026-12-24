@@ -112,17 +112,21 @@ export const compareQuery = (span: Span) =>
 export type PickedWorkout = { name: string; like: string };
 
 export const timeQuery = (period: PeriodKey, picked?: PickedWorkout) => {
-  const params = new URLSearchParams({ period, ...(picked ? { like: picked.like } : {}) });
   const workout = picked?.name;
+  const ask = (like?: string) =>
+    askWorkouts<Schemas["TimeView"]>(
+      `/api/v1/progress/time?${new URLSearchParams({ period, ...(like ? { like } : {}) })}`,
+      ({ workouts }) => workouts.map((row) => row.session_id),
+    );
   return queryOptions({
     queryKey: [...PROGRESS_KEY, "time", period, workout ?? null, picked?.like ?? null],
-    queryFn: async (): Promise<TimeAnswer> => ({
-      ...(await askWorkouts<Schemas["TimeView"]>(`/api/v1/progress/time?${params}`, ({ workouts }) =>
-        workouts.map((row) => row.session_id),
-      )),
-      period,
-      workout,
-    }),
+    queryFn: async (): Promise<TimeAnswer> => {
+      let answer = await ask(picked?.like);
+      // Nothing under a name the answer still offers: the workout asked by was deleted meanwhile.
+      const next = answer.usual.find((row) => row.workout_name === workout)?.session_id;
+      if (!answer.workouts.length && next && next !== picked?.like) answer = await ask(next);
+      return { ...answer, period, workout };
+    },
     staleTime: STALE_MS,
     retry: unlessMissing,
     // As with a lift: never another workout's figures under a new choice.
