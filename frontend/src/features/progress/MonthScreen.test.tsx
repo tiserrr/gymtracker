@@ -98,6 +98,20 @@ test("most improved says the weight only when it rose, and never +0%", async () 
   ]);
 });
 
+test("the smallest gain still reads as one", async () => {
+  server(() => ({ ...full, improved: [gain("press", "Leg press", 0.03)] }));
+  open();
+  await title("November");
+  expect(improved()).toEqual(["Leg press+5 kg+0.1%"]);
+});
+
+test("an address is asked as written, never as part of another one", async () => {
+  const fetchMock = server(() => json({ error: { code: "no", message: "" } }, 422));
+  open("2026-11%3Fx");
+  await noPage();
+  expect(String(fetchMock.mock.calls[0]![0])).toBe("/api/v1/progress/months/2026-11%3Fx");
+});
+
 test("in pounds the sentence, the gains and the heaviest day say pounds", async () => {
   server();
   open("2026-11", lb);
@@ -169,6 +183,9 @@ test("a month deleted down to nothing loses its page when it is asked again", as
   gone = true;
   await (await outdateProgress(queryClient)).asked;
   await noPage();
+  // Nothing of the old page stays above it.
+  expect(screen.queryByText(/grew the most/)).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: "Progress" })).toBeInTheDocument();
 });
 
 test("without signal it says so", async () => {

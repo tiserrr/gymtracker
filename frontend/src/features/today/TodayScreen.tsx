@@ -45,7 +45,7 @@ import { offlineToday } from "./offlineToday";
 import { OtherDaySheet, WorkoutChoices } from "./OtherDaySheet";
 import { PlatesWon } from "./PlatesWon";
 import { StartFailed, type StartWorkout, useLocalWorkout, useStartWorkout } from "./startWorkout";
-import { useUnits } from "./useUnits";
+import { useUnits } from "../../lib/useUnits";
 import { useUserDate } from "./useUserDate";
 import { dayName, weekLine } from "./weekLine";
 import { shortLine, workoutRows } from "./workoutList";

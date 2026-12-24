@@ -9,12 +9,12 @@ import { useTranslation } from "react-i18next";
 
 import { recordsQuery } from "../../api/progress";
 import type { components } from "../../api/schema";
-import { meQuery } from "../../api/queries";
 import { WIDE } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { Plate } from "../../components/Plate";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import type { Units } from "../../lib/units";
+import { useUnits } from "../../lib/useUnits";
 import { formatWeight } from "../workout/format";
 import { fullSet, liftedAmount, liftedWords, monthName, shortDay } from "./format";
 import { MonthRecap } from "./MonthRecap";
@@ -36,10 +36,6 @@ const A_MONDAY = Date.UTC(2024, 0, 1);
 export function RecordsView() {
   const records = useQuery(recordsQuery);
   return <Answer query={records}>{(data) => <Records data={data} />}</Answer>;
-}
-
-function useUnits(): Units {
-  return useQuery(meQuery).data?.settings.units === "lb" ? "lb" : "kg";
 }
 
 function Records({ data }: { data: Schemas["RecordsView"] }) {

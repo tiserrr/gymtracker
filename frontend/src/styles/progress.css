@@ -846,6 +846,20 @@
   list-style: none;
 }
 
+/* As "See all" on Today: underlined only under the pointer. */
+.month-open {
+  text-decoration: none;
+}
+
+.month-open:hover {
+  text-decoration: underline;
+}
+
+/* Alone on a computer, before the first record, it is no wider than the month page. */
+.progress-section:has(.earlier-months) {
+  max-width: 720px;
+}
+
 .earlier-months {
   margin: 0;
   padding: 0;
@@ -883,7 +897,8 @@
   border-top: 1px solid var(--separator);
 }
 
-/* ---- The month page (pictures month-*): 720 wide, the way back above the title. */
+/* ---- The month page (pictures month-*): 720 wide, the way back above the title. The wall alone is
+   wider on a computer: eleven stacks of 57 with 16 between, as drawn. */
 
 .frame:has(.month-page) .frame__subtitle {
   color: var(--ink);
@@ -893,7 +908,16 @@
 
 @media (min-width: 900px) {
   .frame:has(.month-page) {
-    max-width: calc(720px + 80px);
+    max-width: calc(787px + 80px);
+  }
+
+  .frame:has(.month-page) .frame__head,
+  .month-page .progress-section {
+    max-width: 720px;
+  }
+
+  .month-page .progress-section:has(.month-wall) {
+    max-width: 787px;
   }
 
   /* The way back stands where the toolbar would, so the page starts higher than others. */
@@ -915,6 +939,12 @@
 /* The head has its own room under it. */
 .month-page .progress-section:first-of-type {
   margin-top: var(--space-3);
+}
+
+/* The drawn size (17 px), a step over Compare's rows. */
+.month-improved li {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
 }
 
 .month-wall .wall {

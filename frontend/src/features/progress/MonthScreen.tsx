@@ -8,14 +8,13 @@ import { useTranslation } from "react-i18next";
 
 import { monthQuery, noSuchMonth } from "../../api/progress";
 import type { components } from "../../api/schema";
-import { meQuery } from "../../api/queries";
 import { buttonClass } from "../../components/Button";
 import { WIDE } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { Wall } from "../../components/Wall";
 import { useMediaQuery } from "../../lib/useMediaQuery";
-import type { Units } from "../../lib/units";
 import { userDate } from "../../offline/today";
+import { useUnits } from "../../lib/useUnits";
 import { Page } from "../placeholders/Page";
 import { gainWords, liftedAmount, liftedWords, monthName, monthTotals, shortDay } from "./format";
 import { lastMonth, markMonthSeen } from "./monthSeen";
@@ -26,10 +25,6 @@ import { Collection } from "./PlatesView";
 type MonthPage = components["schemas"]["MonthPage"];
 
 const A_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-
-function useUnits(): Units {
-  return useQuery(meQuery).data?.settings.units === "lb" ? "lb" : "kg";
-}
 
 export function MonthScreen() {
   const { t, i18n } = useTranslation();
@@ -137,13 +132,16 @@ function Improved({ lifts }: { lifts: MonthPage["improved"] }) {
   const units = useUnits();
   if (lifts.length === 0) return null;
   const title = t("progress.most_improved");
-  // Whole percents; under a half, one decimal, so that a lift that went up never reads "+0%".
+  // Whole percents; under a half, one decimal and 0.1 at least, so that a lift that went up never
+  // reads "+0%".
   const percent = (value: number) =>
-    new Intl.NumberFormat(i18n.language, { maximumFractionDigits: value < 0.5 ? 1 : 0 }).format(value);
+    new Intl.NumberFormat(i18n.language, { maximumFractionDigits: value < 0.5 ? 1 : 0 }).format(
+      Math.max(value, 0.1),
+    );
   return (
     <Section level={2} title={title}>
       {/* eslint-disable-next-line jsx-a11y/no-redundant-roles */}
-      <ul className="compare-lifts" role="list" aria-label={title}>
+      <ul className="compare-lifts month-improved" role="list" aria-label={title}>
         {lifts.map((lift) => (
           <li key={lift.slug}>
             <span className="compare-lifts__name">{rowName(lift)}</span>

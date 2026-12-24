@@ -98,6 +98,18 @@ test.each(["2026-12-08", "2026-12-31"])("on %s there is no card and nothing is a
   expect(asked("/progress/records")).toBe(0);
 });
 
+// The UTC date of both instants is the other side of the month's first day.
+test.each([
+  ["already December where the user is", "2026-11-30T20:00:00Z", "Pacific/Auckland", 1],
+  ["still November where the user is", "2026-12-01T02:00:00Z", "America/New_York", 0],
+])("the card goes by the user's own zone: %s", async (_, instant, timezone, shown) => {
+  vi.setSystemTime(Date.parse(instant));
+  render({ me: { ...fakeMe, settings: { ...fakeMe.settings, timezone } } });
+  await settled();
+  if (shown) expect(await card()).toHaveTextContent("Your November is ready.");
+  else noCard();
+});
+
 test("on New Year's Day it is December, with its year, in pounds", async () => {
   on("2027-01-01");
   render({

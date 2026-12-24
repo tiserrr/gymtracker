@@ -309,6 +309,48 @@ test("a demo's month page: from Records and back, a stack opened, large text", a
   await expectStillAndAccessible(page);
 });
 
+test("a month of twelve workouts: eleven stacks to a row on a computer, as pictured", async ({ page }) => {
+  await usualFont(page);
+  await page.setViewportSize(COMPUTER);
+  const stacks = Array.from({ length: 12 }, (_, n) => ({
+    session_id: randomUUID(),
+    date: `2026-11-${String(n + 1).padStart(2, "0")}`,
+    workout_name: "Day A",
+    blocks: [false, false, false, false, false],
+    lifts: ["row", "row", "row", "row", "row"],
+  }));
+  await page.route("**/api/v1/progress/months/*", (route) =>
+    route.fulfill({
+      json: {
+        month: "2026-11",
+        workouts: 12,
+        sets: 60,
+        volume_kg: "1000",
+        plates: [],
+        stacks,
+        improved: [],
+        heaviest: null,
+      },
+    }),
+  );
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
+  await page.goto("/progress/months/2026-11");
+  const drawn = page.locator(".month-wall .wall__open");
+  await expect(drawn).toHaveCount(12);
+  const rows = () => drawn.evaluateAll((all) => all.map((stack) => Math.round(stack.getBoundingClientRect().top)));
+  const inFirstRow = async () => {
+    const tops = await rows();
+    return tops.filter((top) => top === tops[0]).length;
+  };
+  expect(await inFirstRow()).toBe(11);
+  // A narrower window wraps sooner, without scrolling sideways.
+  await page.setViewportSize({ width: 960, height: 800 });
+  expect(await inFirstRow()).toBeLessThan(11);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+});
+
 // ---- Workouts made through sync, as a phone would send them
 
 const DAYS = ["Day A", "Day B", "Day C"];

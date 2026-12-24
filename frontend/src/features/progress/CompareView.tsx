@@ -7,12 +7,12 @@ import { useTranslation } from "react-i18next";
 
 import { type Comparison, compareQuery } from "../../api/progress";
 import type { components } from "../../api/schema";
-import { meQuery } from "../../api/queries";
 import { calendarDay, formatDayMonth, notThisYear } from "../../components/charts/dates";
 import { WIDE } from "../../components/Dialog";
 import { lifted } from "../../lib/plates";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { toDisplay, type Units } from "../../lib/units";
+import { useUnits } from "../../lib/useUnits";
 import { changeWords, fullSet } from "./format";
 import { Answer, DataTable, Headline, rowName, Section } from "./parts";
 import { useProgressSearch } from "./search";
@@ -123,10 +123,6 @@ function Numbers({ data }: { data: Comparison }) {
       })}
     </dl>
   );
-}
-
-function useUnits(): Units {
-  return useQuery(meQuery).data?.settings.units === "lb" ? "lb" : "kg";
 }
 
 /** A lift's figure as a number: the one of the four that is set. */

@@ -140,7 +140,7 @@ export const monthQuery = (month: string) =>
   queryOptions({
     queryKey: [...PROGRESS_KEY, "month", month],
     queryFn: () =>
-      askWorkouts<Schemas["MonthPage"]>(`/api/v1/progress/months/${month}`, ({ stacks }) =>
+      askWorkouts<Schemas["MonthPage"]>(`/api/v1/progress/months/${encodeURIComponent(month)}`, ({ stacks }) =>
         stacks.map((stack) => stack.session_id),
       ),
     staleTime: STALE_MS,

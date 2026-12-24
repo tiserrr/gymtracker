@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { recordsQuery } from "../../api/progress";
 import { monthName, monthTotals } from "../progress/format";
 import { isMonthSeen, lastMonth, markMonthSeen } from "../progress/monthSeen";
-import { useUnits } from "./useUnits";
+import { useUnits } from "../../lib/useUnits";
 import { useUserDate } from "./useUserDate";
 
 /** The days of a month it is said on. */

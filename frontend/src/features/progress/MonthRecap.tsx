@@ -6,10 +6,9 @@ import { useTranslation } from "react-i18next";
 
 import { monthQuery } from "../../api/progress";
 import type { components } from "../../api/schema";
-import { meQuery } from "../../api/queries";
 import { Icon } from "../../components/Icon";
 import { Plate } from "../../components/Plate";
-import type { Units } from "../../lib/units";
+import { useUnits } from "../../lib/useUnits";
 import { monthName, monthTotals, plateNumber } from "./format";
 import { Section, wonPlateSaid } from "./parts";
 
@@ -18,7 +17,7 @@ const PLATES = 4;
 export function MonthRecap({ month }: { month: components["schemas"]["MonthLine"] }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
-  const units: Units = useQuery(meQuery).data?.settings.units === "lb" ? "lb" : "kg";
+  const units = useUnits();
   const page = useQuery({ ...monthQuery(month.month), enabled: month.plates > 0 });
 
   const name = monthName(month.month, locale);
@@ -42,7 +41,7 @@ export function MonthRecap({ month }: { month: components["schemas"]["MonthLine"
           ))}
         </ul>
       )}
-      <Link to="/progress/months/$month" params={{ month: month.month }} className="chart__toggle">
+      <Link to="/progress/months/$month" params={{ month: month.month }} className="chart__toggle month-open">
         {t("progress.open_month", { month: name })}
         <Icon name="chevron-right" />
       </Link>

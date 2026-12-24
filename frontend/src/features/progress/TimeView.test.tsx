@@ -342,3 +342,17 @@ test("the headline keeps its room while a picked workout loads", async () => {
   act(() => later.arrive());
   await waitFor(() => expect(document.querySelector(".progress-lead")).toBeVisible());
 });
+
+test.each([
+  ["failed", () => json({ error: { code: "no", message: "" } }, 500)],
+  ["has no signal", () => Promise.reject(new TypeError("Failed to fetch"))],
+])("a picked workout that %s leaves no gap above the filter", async (_, answer) => {
+  wide();
+  const user = userEvent.setup();
+  server((_period, name) => (name ? (answer() as unknown as TimeAnswer) : full));
+  open();
+  await headline("1 of 2 within 5 minutes of the plan");
+  await user.click(screen.getByRole("radio", { name: "Day B" }));
+  await screen.findByRole("button", { name: "Try again" }, { timeout: 10_000 });
+  expect(document.querySelector(".progress-lead")).toBeNull();
+}, 20_000);

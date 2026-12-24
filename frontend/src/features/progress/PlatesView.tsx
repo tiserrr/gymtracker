@@ -14,6 +14,7 @@ import { WIDE } from "../../components/Dialog";
 import { Plate } from "../../components/Plate";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { toDisplay, type Units } from "../../lib/units";
+import { useUnits } from "../../lib/useUnits";
 import { slugWords } from "../plan/format";
 import { liftName } from "../today/GoalPlate";
 import { formatPlateWeight } from "../workout/format";
@@ -55,7 +56,7 @@ export function PlatesView({ period, lift }: ViewProps) {
 
 function Plates({ data, overall, lift }: { data: PlatesData; overall: Strength & { period: PeriodKey }; lift?: string }) {
   const { t, i18n } = useTranslation();
-  const units: Units = useQuery(meQuery).data?.settings.units === "lb" ? "lb" : "kg";
+  const units = useUnits();
   const { road } = data;
   const months = overall.workouts >= MONTHS_FROM && data.months.length > 0;
   return (

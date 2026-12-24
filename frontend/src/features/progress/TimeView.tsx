@@ -15,7 +15,7 @@ import { shortLabel } from "../../components/Wall";
 import { formatClock } from "../../lib/time";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useDeletedWorkouts } from "./PastWorkoutSheet";
-import { Answer, DataTable, Headline, Nothing, rowName, Section, ShowAll, useInPeriod } from "./parts";
+import { Answer, DataTable, Headline, isOffline, Nothing, rowName, Section, ShowAll, useInPeriod } from "./parts";
 import type { ViewProps } from "./search";
 
 type Schemas = components["schemas"];
@@ -50,13 +50,16 @@ export function TimeView({ period }: ViewProps) {
     // Without signal it never comes: ask all the same, so that offline is said.
     enabled: workout === undefined || !all.isPlaceholderData || all.fetchStatus === "paused",
   });
+  // Not above an error or the offline words: there it would be a gap with nothing to wait for.
+  const loading = !chosen.data && chosen.isPending && !isOffline(chosen);
+  const lead = loading ? all.data : chosen.data;
   // Always these three places, so the filter stays, with its focus, whatever the other two hold.
   return (
     <>
       {/* While a picked workout loads, the headline before it holds its room, unseen. */}
-      {(chosen.data ?? all.data) && (
-        <div style={chosen.data ? undefined : { visibility: "hidden" }}>
-          <Lead data={(chosen.data ?? all.data)!} />
+      {lead && (
+        <div style={loading ? { visibility: "hidden" } : undefined}>
+          <Lead data={lead} />
         </div>
       )}
       {filtered && (

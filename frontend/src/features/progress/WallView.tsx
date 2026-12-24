@@ -7,7 +7,6 @@ import { useTranslation } from "react-i18next";
 
 import { type PeriodKey, strengthQuery, wallQuery } from "../../api/progress";
 import type { components } from "../../api/schema";
-import { meQuery } from "../../api/queries";
 import { Columns } from "../../components/charts/Columns";
 import { calendarDay, formatDayMonth, formatShortDay, notThisYear } from "../../components/charts/dates";
 import { HorizontalBars } from "../../components/charts/HorizontalBars";
@@ -18,6 +17,7 @@ import { Wall } from "../../components/Wall";
 import { lifted } from "../../lib/plates";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import type { Units } from "../../lib/units";
+import { useUnits } from "../../lib/useUnits";
 import { muscleName } from "../plan/format";
 import { liftedWords, roundLifted } from "./format";
 import { NotTrained } from "./LiftStrength";
@@ -112,10 +112,6 @@ function Body({ data, workouts, title, lift }: BodyProps) {
       </div>
     </>
   );
-}
-
-function useUnits(): Units {
-  return useQuery(meQuery).data?.settings.units === "lb" ? "lb" : "kg";
 }
 
 /** The newest workouts at once and, after the first paint, the older ones above them. */

@@ -19,7 +19,7 @@ import { Loading, Page } from "../placeholders/Page";
 import { GoalPlate } from "./GoalPlate";
 import { LastWorkouts } from "./LastWorkouts";
 import { PlatesWon } from "./PlatesWon";
-import { useUnits } from "./useUnits";
+import { useUnits } from "../../lib/useUnits";
 
 /** From this width the words and buttons stand left of the large plate. */
 const COLUMNS = "(min-width: 1100px)";
