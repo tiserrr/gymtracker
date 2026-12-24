@@ -1,0 +1,880 @@
+3_4_sit-up	3/4 Sit-Up
+90_90_hamstring	90/90 Hamstring
+ab_crunch_machine	Ab Crunch Machine
+ab_roller	Ab Roller
+adductor	Adductor
+adductor_groin	Adductor/Groin
+advanced_kettlebell_windmill	Advanced Kettlebell Windmill
+air_bike	Air Bike
+all_fours_quad_stretch	All Fours Quad Stretch
+alternate_hammer_curl	Alternate Hammer Curl
+alternate_heel_touchers	Alternate Heel Touchers
+alternate_incline_dumbbell_curl	Alternate Incline Dumbbell Curl
+alternate_leg_diagonal_bound	Alternate Leg Diagonal Bound
+alternating_cable_shoulder_press	Alternating Cable Shoulder Press
+alternating_deltoid_raise	Alternating Deltoid Raise
+alternating_floor_press	Alternating Floor Press
+alternating_hang_clean	Alternating Hang Clean
+alternating_kettlebell_press	Alternating Kettlebell Press
+alternating_kettlebell_row	Alternating Kettlebell Row
+alternating_renegade_row	Alternating Renegade Row
+ankle_circles	Ankle Circles
+ankle_on_the_knee	Ankle On The Knee
+anterior_tibialis-smr	Anterior Tibialis-SMR
+anti-gravity_press	Anti-Gravity Press
+arm_circles	Arm Circles
+arnold_dumbbell_press	Arnold Dumbbell Press
+around_the_worlds	Around The Worlds
+atlas_stone_trainer	Atlas Stone Trainer
+atlas_stones	Atlas Stones
+axle_deadlift	Axle Deadlift
+back_flyes_-_with_bands	Back Flyes - With Bands
+backward_drag	Backward Drag
+backward_medicine_ball_throw	Backward Medicine Ball Throw
+balance_board	Balance Board
+ball_leg_curl	Ball Leg Curl
+band_assisted_pull-up	Band Assisted Pull-Up
+band_good_morning	Band Good Morning
+band_good_morning_pull_through	Band Good Morning (Pull Through)
+band_hip_adductions	Band Hip Adductions
+band_pull_apart	Band Pull Apart
+band_skull_crusher	Band Skull Crusher
+barbell_ab_rollout	Barbell Ab Rollout
+barbell_ab_rollout_-_on_knees	Barbell Ab Rollout - On Knees
+barbell_bench_press_-_medium_grip	Barbell Bench Press - Medium Grip
+barbell_curl	Barbell Curl
+barbell_curls_lying_against_an_incline	Barbell Curls Lying Against An Incline
+barbell_deadlift	Barbell Deadlift
+barbell_full_squat	Barbell Full Squat
+barbell_glute_bridge	Barbell Glute Bridge
+barbell_guillotine_bench_press	Barbell Guillotine Bench Press
+barbell_hack_squat	Barbell Hack Squat
+barbell_hip_thrust	Barbell Hip Thrust
+barbell_incline_bench_press_-_medium_grip	Barbell Incline Bench Press - Medium Grip
+barbell_incline_shoulder_raise	Barbell Incline Shoulder Raise
+barbell_lunge	Barbell Lunge
+barbell_rear_delt_row	Barbell Rear Delt Row
+barbell_rollout_from_bench	Barbell Rollout from Bench
+barbell_seated_calf_raise	Barbell Seated Calf Raise
+barbell_shoulder_press	Barbell Shoulder Press
+barbell_shrug	Barbell Shrug
+barbell_shrug_behind_the_back	Barbell Shrug Behind The Back
+barbell_side_bend	Barbell Side Bend
+barbell_side_split_squat	Barbell Side Split Squat
+barbell_squat	Barbell Squat
+barbell_squat_to_a_bench	Barbell Squat To A Bench
+barbell_step_ups	Barbell Step Ups
+barbell_walking_lunge	Barbell Walking Lunge
+battling_ropes	Battling Ropes
+bear_crawl_sled_drags	Bear Crawl Sled Drags
+behind_head_chest_stretch	Behind Head Chest Stretch
+bench_dips	Bench Dips
+bench_jump	Bench Jump
+bench_press_-_powerlifting	Bench Press - Powerlifting
+bench_press_-_with_bands	Bench Press - With Bands
+bench_press_with_chains	Bench Press with Chains
+bench_sprint	Bench Sprint
+bent-arm_barbell_pullover	Bent-Arm Barbell Pullover
+bent-arm_dumbbell_pullover	Bent-Arm Dumbbell Pullover
+bent-knee_hip_raise	Bent-Knee Hip Raise
+bent_over_barbell_row	Bent Over Barbell Row
+bent_over_dumbbell_rear_delt_raise_with_head_on_bench	Bent Over Dumbbell Rear Delt Raise With Head On Bench
+bent_over_low-pulley_side_lateral	Bent Over Low-Pulley Side Lateral
+bent_over_one-arm_long_bar_row	Bent Over One-Arm Long Bar Row
+bent_over_two-arm_long_bar_row	Bent Over Two-Arm Long Bar Row
+bent_over_two-dumbbell_row	Bent Over Two-Dumbbell Row
+bent_over_two-dumbbell_row_with_palms_in	Bent Over Two-Dumbbell Row With Palms In
+bent_press	Bent Press
+bicycling	Bicycling
+bicycling_stationary	Bicycling, Stationary
+board_press	Board Press
+body-up	Body-Up
+body_tricep_press	Body Tricep Press
+bodyweight_flyes	Bodyweight Flyes
+bodyweight_mid_row	Bodyweight Mid Row
+bodyweight_squat	Bodyweight Squat
+bodyweight_walking_lunge	Bodyweight Walking Lunge
+bosu_ball_cable_crunch_with_side_bends	Bosu Ball Cable Crunch With Side Bends
+bottoms-up_clean_from_the_hang_position	Bottoms-Up Clean From The Hang Position
+bottoms_up	Bottoms Up
+box_jump_multiple_response	Box Jump (Multiple Response)
+box_skip	Box Skip
+box_squat	Box Squat
+box_squat_with_bands	Box Squat with Bands
+box_squat_with_chains	Box Squat with Chains
+brachialis-smr	Brachialis-SMR
+bradford_rocky_presses	Bradford/Rocky Presses
+burpees	Burpees
+butt-ups	Butt-Ups
+butt_lift_bridge	Butt Lift (Bridge)
+butterfly	Butterfly
+cable_chest_press	Cable Chest Press
+cable_crossover	Cable Crossover
+cable_crunch	Cable Crunch
+cable_deadlifts	Cable Deadlifts
+cable_hammer_curls_-_rope_attachment	Cable Hammer Curls - Rope Attachment
+cable_hip_adduction	Cable Hip Adduction
+cable_incline_pushdown	Cable Incline Pushdown
+cable_incline_triceps_extension	Cable Incline Triceps Extension
+cable_internal_rotation	Cable Internal Rotation
+cable_iron_cross	Cable Iron Cross
+cable_judo_flip	Cable Judo Flip
+cable_lying_triceps_extension	Cable Lying Triceps Extension
+cable_one_arm_tricep_extension	Cable One Arm Tricep Extension
+cable_preacher_curl	Cable Preacher Curl
+cable_rear_delt_fly	Cable Rear Delt Fly
+cable_reverse_crunch	Cable Reverse Crunch
+cable_rope_overhead_triceps_extension	Cable Rope Overhead Triceps Extension
+cable_rope_rear-delt_rows	Cable Rope Rear-Delt Rows
+cable_russian_twists	Cable Russian Twists
+cable_seated_crunch	Cable Seated Crunch
+cable_seated_lateral_raise	Cable Seated Lateral Raise
+cable_shoulder_press	Cable Shoulder Press
+cable_shrugs	Cable Shrugs
+cable_wrist_curl	Cable Wrist Curl
+calf-machine_shoulder_shrug	Calf-Machine Shoulder Shrug
+calf_press	Calf Press
+calf_press_on_the_leg_press_machine	Calf Press On The Leg Press Machine
+calf_raise_on_a_dumbbell	Calf Raise On A Dumbbell
+calf_raises_-_with_bands	Calf Raises - With Bands
+calf_stretch_elbows_against_wall	Calf Stretch Elbows Against Wall
+calf_stretch_hands_against_wall	Calf Stretch Hands Against Wall
+calves-smr	Calves-SMR
+car_deadlift	Car Deadlift
+car_drivers	Car Drivers
+carioca_quick_step	Carioca Quick Step
+cat_stretch	Cat Stretch
+catch_and_overhead_throw	Catch and Overhead Throw
+chain_handle_extension	Chain Handle Extension
+chain_press	Chain Press
+chair_leg_extended_stretch	Chair Leg Extended Stretch
+chair_lower_back_stretch	Chair Lower Back Stretch
+chair_squat	Chair Squat
+chair_upper_body_stretch	Chair Upper Body Stretch
+chest_and_front_of_shoulder_stretch	Chest And Front Of Shoulder Stretch
+chest_push_from_3_point_stance	Chest Push from 3 point stance
+chest_push_multiple_response	Chest Push (multiple response)
+chest_push_single_response	Chest Push (single response)
+chest_push_with_run_release	Chest Push with Run Release
+chest_stretch_on_stability_ball	Chest Stretch on Stability Ball
+childs_pose	Child's Pose
+chin-up	Chin-Up
+chin_to_chest_stretch	Chin To Chest Stretch
+circus_bell	Circus Bell
+clean	Clean
+clean_and_jerk	Clean and Jerk
+clean_and_press	Clean and Press
+clean_deadlift	Clean Deadlift
+clean_from_blocks	Clean from Blocks
+clean_pull	Clean Pull
+clean_shrug	Clean Shrug
+clock_push-up	Clock Push-Up
+close-grip_barbell_bench_press	Close-Grip Barbell Bench Press
+close-grip_dumbbell_press	Close-Grip Dumbbell Press
+close-grip_ez-bar_curl_with_band	Close-Grip EZ-Bar Curl with Band
+close-grip_ez-bar_press	Close-Grip EZ-Bar Press
+close-grip_ez_bar_curl	Close-Grip EZ Bar Curl
+close-grip_front_lat_pulldown	Close-Grip Front Lat Pulldown
+close-grip_push-up_off_of_a_dumbbell	Close-Grip Push-Up off of a Dumbbell
+close-grip_standing_barbell_curl	Close-Grip Standing Barbell Curl
+cocoons	Cocoons
+conans_wheel	Conan's Wheel
+concentration_curls	Concentration Curls
+cross-body_crunch	Cross-Body Crunch
+cross_body_hammer_curl	Cross Body Hammer Curl
+cross_over_-_with_bands	Cross Over - With Bands
+crossover_reverse_lunge	Crossover Reverse Lunge
+crucifix	Crucifix
+crunch_-_hands_overhead	Crunch - Hands Overhead
+crunch_-_legs_on_exercise_ball	Crunch - Legs On Exercise Ball
+crunches	Crunches
+cuban_press	Cuban Press
+dancers_stretch	Dancer's Stretch
+dead_bug	Dead Bug
+deadlift_with_bands	Deadlift with Bands
+deadlift_with_chains	Deadlift with Chains
+decline_barbell_bench_press	Decline Barbell Bench Press
+decline_close-grip_bench_to_skull_crusher	Decline Close-Grip Bench To Skull Crusher
+decline_crunch	Decline Crunch
+decline_dumbbell_bench_press	Decline Dumbbell Bench Press
+decline_dumbbell_flyes	Decline Dumbbell Flyes
+decline_dumbbell_triceps_extension	Decline Dumbbell Triceps Extension
+decline_ez_bar_triceps_extension	Decline EZ Bar Triceps Extension
+decline_oblique_crunch	Decline Oblique Crunch
+decline_push-up	Decline Push-Up
+decline_reverse_crunch	Decline Reverse Crunch
+decline_smith_press	Decline Smith Press
+deficit_deadlift	Deficit Deadlift
+depth_jump_leap	Depth Jump Leap
+dip_machine	Dip Machine
+dips_-_chest_version	Dips - Chest Version
+dips_-_triceps_version	Dips - Triceps Version
+donkey_calf_raises	Donkey Calf Raises
+double_kettlebell_alternating_hang_clean	Double Kettlebell Alternating Hang Clean
+double_kettlebell_jerk	Double Kettlebell Jerk
+double_kettlebell_push_press	Double Kettlebell Push Press
+double_kettlebell_snatch	Double Kettlebell Snatch
+double_kettlebell_windmill	Double Kettlebell Windmill
+double_leg_butt_kick	Double Leg Butt Kick
+downward_facing_balance	Downward Facing Balance
+drag_curl	Drag Curl
+drop_push	Drop Push
+dumbbell_alternate_bicep_curl	Dumbbell Alternate Bicep Curl
+dumbbell_bench_press	Dumbbell Bench Press
+dumbbell_bench_press_with_neutral_grip	Dumbbell Bench Press with Neutral Grip
+dumbbell_bicep_curl	Dumbbell Bicep Curl
+dumbbell_clean	Dumbbell Clean
+dumbbell_floor_press	Dumbbell Floor Press
+dumbbell_flyes	Dumbbell Flyes
+dumbbell_incline_row	Dumbbell Incline Row
+dumbbell_incline_shoulder_raise	Dumbbell Incline Shoulder Raise
+dumbbell_lunges	Dumbbell Lunges
+dumbbell_lying_one-arm_rear_lateral_raise	Dumbbell Lying One-Arm Rear Lateral Raise
+dumbbell_lying_pronation	Dumbbell Lying Pronation
+dumbbell_lying_rear_lateral_raise	Dumbbell Lying Rear Lateral Raise
+dumbbell_lying_supination	Dumbbell Lying Supination
+dumbbell_one-arm_shoulder_press	Dumbbell One-Arm Shoulder Press
+dumbbell_one-arm_triceps_extension	Dumbbell One-Arm Triceps Extension
+dumbbell_one-arm_upright_row	Dumbbell One-Arm Upright Row
+dumbbell_prone_incline_curl	Dumbbell Prone Incline Curl
+dumbbell_raise	Dumbbell Raise
+dumbbell_rear_lunge	Dumbbell Rear Lunge
+dumbbell_scaption	Dumbbell Scaption
+dumbbell_seated_box_jump	Dumbbell Seated Box Jump
+dumbbell_seated_one-leg_calf_raise	Dumbbell Seated One-Leg Calf Raise
+dumbbell_shoulder_press	Dumbbell Shoulder Press
+dumbbell_shrug	Dumbbell Shrug
+dumbbell_side_bend	Dumbbell Side Bend
+dumbbell_squat	Dumbbell Squat
+dumbbell_squat_to_a_bench	Dumbbell Squat To A Bench
+dumbbell_step_ups	Dumbbell Step Ups
+dumbbell_tricep_extension_-pronated_grip	Dumbbell Tricep Extension -Pronated Grip
+dynamic_back_stretch	Dynamic Back Stretch
+dynamic_chest_stretch	Dynamic Chest Stretch
+elbow_circles	Elbow Circles
+elbow_to_knee	Elbow to Knee
+elbows_back	Elbows Back
+elevated_back_lunge	Elevated Back Lunge
+elevated_cable_rows	Elevated Cable Rows
+elliptical_trainer	Elliptical Trainer
+exercise_ball_crunch	Exercise Ball Crunch
+exercise_ball_pull-in	Exercise Ball Pull-In
+extended_range_one-arm_kettlebell_floor_press	Extended Range One-Arm Kettlebell Floor Press
+external_rotation	External Rotation
+external_rotation_with_band	External Rotation with Band
+external_rotation_with_cable	External Rotation with Cable
+ez-bar_curl	EZ-Bar Curl
+ez-bar_skullcrusher	EZ-Bar Skullcrusher
+face_pull	Face Pull
+fan_bike	Fan Bike
+farmers_walk	Farmer's Walk
+fast_skipping	Fast Skipping
+finger_curls	Finger Curls
+flat_bench_cable_flyes	Flat Bench Cable Flyes
+flat_bench_leg_pull-in	Flat Bench Leg Pull-In
+flat_bench_lying_leg_raise	Flat Bench Lying Leg Raise
+flexor_incline_dumbbell_curls	Flexor Incline Dumbbell Curls
+floor_glute-ham_raise	Floor Glute-Ham Raise
+floor_press	Floor Press
+floor_press_with_chains	Floor Press with Chains
+flutter_kicks	Flutter Kicks
+foot-smr	Foot-SMR
+forward_drag_with_press	Forward Drag with Press
+frankenstein_squat	Frankenstein Squat
+freehand_jump_squat	Freehand Jump Squat
+frog_hops	Frog Hops
+frog_sit-ups	Frog Sit-Ups
+front_barbell_squat	Front Barbell Squat
+front_barbell_squat_to_a_bench	Front Barbell Squat To A Bench
+front_box_jump	Front Box Jump
+front_cable_raise	Front Cable Raise
+front_cone_hops_or_hurdle_hops	Front Cone Hops (or hurdle hops)
+front_dumbbell_raise	Front Dumbbell Raise
+front_incline_dumbbell_raise	Front Incline Dumbbell Raise
+front_leg_raises	Front Leg Raises
+front_plate_raise	Front Plate Raise
+front_raise_and_pullover	Front Raise And Pullover
+front_squat_clean_grip	Front Squat (Clean Grip)
+front_squats_with_two_kettlebells	Front Squats With Two Kettlebells
+front_two-dumbbell_raise	Front Two-Dumbbell Raise
+full_range-of-motion_lat_pulldown	Full Range-Of-Motion Lat Pulldown
+gironda_sternum_chins	Gironda Sternum Chins
+glute_ham_raise	Glute Ham Raise
+glute_kickback	Glute Kickback
+goblet_squat	Goblet Squat
+good_morning	Good Morning
+good_morning_off_pins	Good Morning off Pins
+gorilla_chin_crunch	Gorilla Chin/Crunch
+groin_and_back_stretch	Groin and Back Stretch
+groiners	Groiners
+hack_squat	Hack Squat
+hammer_curls	Hammer Curls
+hammer_grip_incline_db_bench_press	Hammer Grip Incline DB Bench Press
+hamstring-smr	Hamstring-SMR
+hamstring_stretch	Hamstring Stretch
+handstand_push-ups	Handstand Push-Ups
+hang_clean	Hang Clean
+hang_clean_-_below_the_knees	Hang Clean - Below the Knees
+hang_snatch	Hang Snatch
+hang_snatch_-_below_knees	Hang Snatch - Below Knees
+hanging_bar_good_morning	Hanging Bar Good Morning
+hanging_leg_raise	Hanging Leg Raise
+hanging_pike	Hanging Pike
+heaving_snatch_balance	Heaving Snatch Balance
+heavy_bag_thrust	Heavy Bag Thrust
+high_cable_curls	High Cable Curls
+hip_circles_prone	Hip Circles (prone)
+hip_extension_with_bands	Hip Extension with Bands
+hip_flexion_with_band	Hip Flexion with Band
+hip_lift_with_band	Hip Lift with Band
+hug_a_ball	Hug A Ball
+hug_knees_to_chest	Hug Knees To Chest
+hurdle_hops	Hurdle Hops
+hyperextensions_back_extensions	Hyperextensions (Back Extensions)
+hyperextensions_with_no_hyperextension_bench	Hyperextensions With No Hyperextension Bench
+iliotibial_tract-smr	Iliotibial Tract-SMR
+inchworm	Inchworm
+incline_barbell_triceps_extension	Incline Barbell Triceps Extension
+incline_bench_pull	Incline Bench Pull
+incline_cable_chest_press	Incline Cable Chest Press
+incline_cable_flye	Incline Cable Flye
+incline_dumbbell_bench_with_palms_facing_in	Incline Dumbbell Bench With Palms Facing In
+incline_dumbbell_curl	Incline Dumbbell Curl
+incline_dumbbell_flyes	Incline Dumbbell Flyes
+incline_dumbbell_flyes_-_with_a_twist	Incline Dumbbell Flyes - With A Twist
+incline_dumbbell_press	Incline Dumbbell Press
+incline_hammer_curls	Incline Hammer Curls
+incline_inner_biceps_curl	Incline Inner Biceps Curl
+incline_push-up	Incline Push-Up
+incline_push-up_close-grip	Incline Push-Up Close-Grip
+incline_push-up_depth_jump	Incline Push-Up Depth Jump
+incline_push-up_medium	Incline Push-Up Medium
+incline_push-up_reverse_grip	Incline Push-Up Reverse Grip
+incline_push-up_wide	Incline Push-Up Wide
+intermediate_groin_stretch	Intermediate Groin Stretch
+intermediate_hip_flexor_and_quad_stretch	Intermediate Hip Flexor and Quad Stretch
+internal_rotation_with_band	Internal Rotation with Band
+inverted_row	Inverted Row
+inverted_row_with_straps	Inverted Row with Straps
+iron_cross	Iron Cross
+iron_crosses_stretch	Iron Crosses (stretch)
+isometric_chest_squeezes	Isometric Chest Squeezes
+isometric_neck_exercise_-_front_and_back	Isometric Neck Exercise - Front And Back
+isometric_neck_exercise_-_sides	Isometric Neck Exercise - Sides
+isometric_wipers	Isometric Wipers
+it_band_and_glute_stretch	IT Band and Glute Stretch
+jackknife_sit-up	Jackknife Sit-Up
+janda_sit-up	Janda Sit-Up
+jefferson_squats	Jefferson Squats
+jerk_balance	Jerk Balance
+jerk_dip_squat	Jerk Dip Squat
+jm_press	JM Press
+jogging_treadmill	Jogging, Treadmill
+jumping_jacks	Jumping Jacks
+keg_load	Keg Load
+kettlebell_arnold_press	Kettlebell Arnold Press
+kettlebell_dead_clean	Kettlebell Dead Clean
+kettlebell_figure_8	Kettlebell Figure 8
+kettlebell_halo	Kettlebell Halo
+kettlebell_halo_with_overhead_extension	Kettlebell Halo with Overhead Extension
+kettlebell_hang_clean	Kettlebell Hang Clean
+kettlebell_one-legged_deadlift	Kettlebell One-Legged Deadlift
+kettlebell_overhead_triceps_extension	Kettlebell Overhead Triceps Extension
+kettlebell_pass_between_the_legs	Kettlebell Pass Between The Legs
+kettlebell_pirate_ships	Kettlebell Pirate Ships
+kettlebell_pistol_squat	Kettlebell Pistol Squat
+kettlebell_seated_press	Kettlebell Seated Press
+kettlebell_seesaw_press	Kettlebell Seesaw Press
+kettlebell_sumo_high_pull	Kettlebell Sumo High Pull
+kettlebell_thruster	Kettlebell Thruster
+kettlebell_turkish_get-up_lunge_style	Kettlebell Turkish Get-Up (Lunge style)
+kettlebell_turkish_get-up_squat_style	Kettlebell Turkish Get-Up (Squat style)
+kettlebell_windmill	Kettlebell Windmill
+kipping_muscle_up	Kipping Muscle Up
+knee_across_the_body	Knee Across The Body
+knee_circles	Knee Circles
+knee_hip_raise_on_parallel_bars	Knee/Hip Raise On Parallel Bars
+knee_tuck_jump	Knee Tuck Jump
+kneeling_arm_drill	Kneeling Arm Drill
+kneeling_cable_crunch_with_alternating_oblique_twists	Kneeling Cable Crunch With Alternating Oblique Twists
+kneeling_cable_triceps_extension	Kneeling Cable Triceps Extension
+kneeling_forearm_stretch	Kneeling Forearm Stretch
+kneeling_high_pulley_row	Kneeling High Pulley Row
+kneeling_hip_flexor	Kneeling Hip Flexor
+kneeling_jump_squat	Kneeling Jump Squat
+kneeling_single-arm_high_pulley_row	Kneeling Single-Arm High Pulley Row
+kneeling_squat	Kneeling Squat
+landmine_180s	Landmine 180's
+landmine_linear_jammer	Landmine Linear Jammer
+lateral_bound	Lateral Bound
+lateral_box_jump	Lateral Box Jump
+lateral_cone_hops	Lateral Cone Hops
+lateral_raise_-_with_bands	Lateral Raise - With Bands
+latissimus_dorsi-smr	Latissimus Dorsi-SMR
+leg-over_floor_press	Leg-Over Floor Press
+leg-up_hamstring_stretch	Leg-Up Hamstring Stretch
+leg_extensions	Leg Extensions
+leg_lift	Leg Lift
+leg_press	Leg Press
+leg_pull-in	Leg Pull-In
+leverage_chest_press	Leverage Chest Press
+leverage_deadlift	Leverage Deadlift
+leverage_decline_chest_press	Leverage Decline Chest Press
+leverage_high_row	Leverage High Row
+leverage_incline_chest_press	Leverage Incline Chest Press
+leverage_iso_row	Leverage Iso Row
+leverage_shoulder_press	Leverage Shoulder Press
+leverage_shrug	Leverage Shrug
+linear_3-part_start_technique	Linear 3-Part Start Technique
+linear_acceleration_wall_drill	Linear Acceleration Wall Drill
+linear_depth_jump	Linear Depth Jump
+log_lift	Log Lift
+london_bridges	London Bridges
+looking_at_ceiling	Looking At Ceiling
+low_cable_crossover	Low Cable Crossover
+low_cable_triceps_extension	Low Cable Triceps Extension
+low_pulley_row_to_neck	Low Pulley Row To Neck
+lower_back-smr	Lower Back-SMR
+lower_back_curl	Lower Back Curl
+lunge_pass_through	Lunge Pass Through
+lunge_sprint	Lunge Sprint
+lying_bent_leg_groin	Lying Bent Leg Groin
+lying_cable_curl	Lying Cable Curl
+lying_cambered_barbell_row	Lying Cambered Barbell Row
+lying_close-grip_bar_curl_on_high_pulley	Lying Close-Grip Bar Curl On High Pulley
+lying_close-grip_barbell_triceps_extension_behind_the_head	Lying Close-Grip Barbell Triceps Extension Behind The Head
+lying_close-grip_barbell_triceps_press_to_chin	Lying Close-Grip Barbell Triceps Press To Chin
+lying_crossover	Lying Crossover
+lying_dumbbell_tricep_extension	Lying Dumbbell Tricep Extension
+lying_face_down_plate_neck_resistance	Lying Face Down Plate Neck Resistance
+lying_face_up_plate_neck_resistance	Lying Face Up Plate Neck Resistance
+lying_glute	Lying Glute
+lying_hamstring	Lying Hamstring
+lying_high_bench_barbell_curl	Lying High Bench Barbell Curl
+lying_leg_curls	Lying Leg Curls
+lying_machine_squat	Lying Machine Squat
+lying_one-arm_lateral_raise	Lying One-Arm Lateral Raise
+lying_prone_quadriceps	Lying Prone Quadriceps
+lying_rear_delt_raise	Lying Rear Delt Raise
+lying_supine_dumbbell_curl	Lying Supine Dumbbell Curl
+lying_t-bar_row	Lying T-Bar Row
+lying_triceps_press	Lying Triceps Press
+machine_bench_press	Machine Bench Press
+machine_bicep_curl	Machine Bicep Curl
+machine_preacher_curls	Machine Preacher Curls
+machine_shoulder_military_press	Machine Shoulder (Military) Press
+machine_triceps_extension	Machine Triceps Extension
+medicine_ball_chest_pass	Medicine Ball Chest Pass
+medicine_ball_full_twist	Medicine Ball Full Twist
+medicine_ball_scoop_throw	Medicine Ball Scoop Throw
+middle_back_shrug	Middle Back Shrug
+middle_back_stretch	Middle Back Stretch
+mixed_grip_chin	Mixed Grip Chin
+monster_walk	Monster Walk
+mountain_climbers	Mountain Climbers
+moving_claw_series	Moving Claw Series
+muscle_snatch	Muscle Snatch
+muscle_up	Muscle Up
+narrow_stance_hack_squats	Narrow Stance Hack Squats
+narrow_stance_leg_press	Narrow Stance Leg Press
+narrow_stance_squats	Narrow Stance Squats
+natural_glute_ham_raise	Natural Glute Ham Raise
+neck-smr	Neck-SMR
+neck_press	Neck Press
+oblique_crunches	Oblique Crunches
+oblique_crunches_-_on_the_floor	Oblique Crunches - On The Floor
+olympic_squat	Olympic Squat
+on-your-back_quad_stretch	On-Your-Back Quad Stretch
+on_your_side_quad_stretch	On Your Side Quad Stretch
+one-arm_dumbbell_row	One-Arm Dumbbell Row
+one-arm_flat_bench_dumbbell_flye	One-Arm Flat Bench Dumbbell Flye
+one-arm_high-pulley_cable_side_bends	One-Arm High-Pulley Cable Side Bends
+one-arm_incline_lateral_raise	One-Arm Incline Lateral Raise
+one-arm_kettlebell_clean	One-Arm Kettlebell Clean
+one-arm_kettlebell_clean_and_jerk	One-Arm Kettlebell Clean and Jerk
+one-arm_kettlebell_floor_press	One-Arm Kettlebell Floor Press
+one-arm_kettlebell_jerk	One-Arm Kettlebell Jerk
+one-arm_kettlebell_military_press_to_the_side	One-Arm Kettlebell Military Press To The Side
+one-arm_kettlebell_para_press	One-Arm Kettlebell Para Press
+one-arm_kettlebell_push_press	One-Arm Kettlebell Push Press
+one-arm_kettlebell_row	One-Arm Kettlebell Row
+one-arm_kettlebell_snatch	One-Arm Kettlebell Snatch
+one-arm_kettlebell_split_jerk	One-Arm Kettlebell Split Jerk
+one-arm_kettlebell_split_snatch	One-Arm Kettlebell Split Snatch
+one-arm_kettlebell_swings	One-Arm Kettlebell Swings
+one-arm_long_bar_row	One-Arm Long Bar Row
+one-arm_medicine_ball_slam	One-Arm Medicine Ball Slam
+one-arm_open_palm_kettlebell_clean	One-Arm Open Palm Kettlebell Clean
+one-arm_overhead_kettlebell_squats	One-Arm Overhead Kettlebell Squats
+one-arm_side_deadlift	One-Arm Side Deadlift
+one-arm_side_laterals	One-Arm Side Laterals
+one-legged_cable_kickback	One-Legged Cable Kickback
+one_arm_against_wall	One Arm Against Wall
+one_arm_chin-up	One Arm Chin-Up
+one_arm_dumbbell_bench_press	One Arm Dumbbell Bench Press
+one_arm_dumbbell_preacher_curl	One Arm Dumbbell Preacher Curl
+one_arm_floor_press	One Arm Floor Press
+one_arm_lat_pulldown	One Arm Lat Pulldown
+one_arm_pronated_dumbbell_triceps_extension	One Arm Pronated Dumbbell Triceps Extension
+one_arm_supinated_dumbbell_triceps_extension	One Arm Supinated Dumbbell Triceps Extension
+one_half_locust	One Half Locust
+one_handed_hang	One Handed Hang
+one_knee_to_chest	One Knee To Chest
+one_leg_barbell_squat	One Leg Barbell Squat
+open_palm_kettlebell_clean	Open Palm Kettlebell Clean
+otis-up	Otis-Up
+overhead_cable_curl	Overhead Cable Curl
+overhead_lat	Overhead Lat
+overhead_slam	Overhead Slam
+overhead_squat	Overhead Squat
+overhead_stretch	Overhead Stretch
+overhead_triceps	Overhead Triceps
+pallof_press	Pallof Press
+pallof_press_with_rotation	Pallof Press With Rotation
+palms-down_dumbbell_wrist_curl_over_a_bench	Palms-Down Dumbbell Wrist Curl Over A Bench
+palms-down_wrist_curl_over_a_bench	Palms-Down Wrist Curl Over A Bench
+palms-up_barbell_wrist_curl_over_a_bench	Palms-Up Barbell Wrist Curl Over A Bench
+palms-up_dumbbell_wrist_curl_over_a_bench	Palms-Up Dumbbell Wrist Curl Over A Bench
+parallel_bar_dip	Parallel Bar Dip
+pelvic_tilt_into_bridge	Pelvic Tilt Into Bridge
+peroneals-smr	Peroneals-SMR
+peroneals_stretch	Peroneals Stretch
+physioball_hip_bridge	Physioball Hip Bridge
+pin_presses	Pin Presses
+piriformis-smr	Piriformis-SMR
+plank	Plank
+plate_pinch	Plate Pinch
+plate_twist	Plate Twist
+platform_hamstring_slides	Platform Hamstring Slides
+plie_dumbbell_squat	Plie Dumbbell Squat
+plyo_kettlebell_pushups	Plyo Kettlebell Pushups
+plyo_push-up	Plyo Push-up
+posterior_tibialis_stretch	Posterior Tibialis Stretch
+power_clean	Power Clean
+power_clean_from_blocks	Power Clean from Blocks
+power_jerk	Power Jerk
+power_partials	Power Partials
+power_snatch	Power Snatch
+power_snatch_from_blocks	Power Snatch from Blocks
+power_stairs	Power Stairs
+preacher_curl	Preacher Curl
+preacher_hammer_dumbbell_curl	Preacher Hammer Dumbbell Curl
+press_sit-up	Press Sit-Up
+prone_manual_hamstring	Prone Manual Hamstring
+prowler_sprint	Prowler Sprint
+pull_through	Pull Through
+pullups	Pullups
+push-up_wide	Push-Up Wide
+push-ups_-_close_triceps_position	Push-Ups - Close Triceps Position
+push-ups_with_feet_elevated	Push-Ups With Feet Elevated
+push-ups_with_feet_on_an_exercise_ball	Push-Ups With Feet On An Exercise Ball
+push_press	Push Press
+push_press_-_behind_the_neck	Push Press - Behind the Neck
+push_up_to_side_plank	Push Up to Side Plank
+pushups	Pushups
+pushups_close_and_wide_hand_positions	Pushups (Close and Wide Hand Positions)
+pyramid	Pyramid
+quad_stretch	Quad Stretch
+quadriceps-smr	Quadriceps-SMR
+quick_leap	Quick Leap
+rack_delivery	Rack Delivery
+rack_pull_with_bands	Rack Pull with Bands
+rack_pulls	Rack Pulls
+rear_leg_raises	Rear Leg Raises
+recumbent_bike	Recumbent Bike
+return_push_from_stance	Return Push from Stance
+reverse_band_bench_press	Reverse Band Bench Press
+reverse_band_box_squat	Reverse Band Box Squat
+reverse_band_deadlift	Reverse Band Deadlift
+reverse_band_power_squat	Reverse Band Power Squat
+reverse_band_sumo_deadlift	Reverse Band Sumo Deadlift
+reverse_barbell_curl	Reverse Barbell Curl
+reverse_barbell_preacher_curls	Reverse Barbell Preacher Curls
+reverse_cable_curl	Reverse Cable Curl
+reverse_crunch	Reverse Crunch
+reverse_flyes	Reverse Flyes
+reverse_flyes_with_external_rotation	Reverse Flyes With External Rotation
+reverse_grip_bent-over_rows	Reverse Grip Bent-Over Rows
+reverse_grip_triceps_pushdown	Reverse Grip Triceps Pushdown
+reverse_hyperextension	Reverse Hyperextension
+reverse_machine_flyes	Reverse Machine Flyes
+reverse_plate_curls	Reverse Plate Curls
+reverse_triceps_bench_press	Reverse Triceps Bench Press
+rhomboids-smr	Rhomboids-SMR
+rickshaw_carry	Rickshaw Carry
+rickshaw_deadlift	Rickshaw Deadlift
+ring_dips	Ring Dips
+rocket_jump	Rocket Jump
+rocking_standing_calf_raise	Rocking Standing Calf Raise
+rocky_pull-ups_pulldowns	Rocky Pull-Ups/Pulldowns
+romanian_deadlift	Romanian Deadlift
+romanian_deadlift_from_deficit	Romanian Deadlift from Deficit
+rope_climb	Rope Climb
+rope_crunch	Rope Crunch
+rope_jumping	Rope Jumping
+rope_straight-arm_pulldown	Rope Straight-Arm Pulldown
+round_the_world_shoulder_stretch	Round The World Shoulder Stretch
+rowing_stationary	Rowing, Stationary
+runners_stretch	Runner's Stretch
+running_treadmill	Running, Treadmill
+russian_twist	Russian Twist
+sandbag_load	Sandbag Load
+scapular_pull-up	Scapular Pull-Up
+scissor_kick	Scissor Kick
+scissors_jump	Scissors Jump
+seated_band_hamstring_curl	Seated Band Hamstring Curl
+seated_barbell_military_press	Seated Barbell Military Press
+seated_barbell_twist	Seated Barbell Twist
+seated_bent-over_one-arm_dumbbell_triceps_extension	Seated Bent-Over One-Arm Dumbbell Triceps Extension
+seated_bent-over_rear_delt_raise	Seated Bent-Over Rear Delt Raise
+seated_bent-over_two-arm_dumbbell_triceps_extension	Seated Bent-Over Two-Arm Dumbbell Triceps Extension
+seated_biceps	Seated Biceps
+seated_cable_rows	Seated Cable Rows
+seated_cable_shoulder_press	Seated Cable Shoulder Press
+seated_calf_raise	Seated Calf Raise
+seated_calf_stretch	Seated Calf Stretch
+seated_close-grip_concentration_barbell_curl	Seated Close-Grip Concentration Barbell Curl
+seated_dumbbell_curl	Seated Dumbbell Curl
+seated_dumbbell_inner_biceps_curl	Seated Dumbbell Inner Biceps Curl
+seated_dumbbell_palms-down_wrist_curl	Seated Dumbbell Palms-Down Wrist Curl
+seated_dumbbell_palms-up_wrist_curl	Seated Dumbbell Palms-Up Wrist Curl
+seated_dumbbell_press	Seated Dumbbell Press
+seated_flat_bench_leg_pull-in	Seated Flat Bench Leg Pull-In
+seated_floor_hamstring_stretch	Seated Floor Hamstring Stretch
+seated_front_deltoid	Seated Front Deltoid
+seated_glute	Seated Glute
+seated_good_mornings	Seated Good Mornings
+seated_hamstring	Seated Hamstring
+seated_hamstring_and_calf_stretch	Seated Hamstring and Calf Stretch
+seated_head_harness_neck_resistance	Seated Head Harness Neck Resistance
+seated_leg_curl	Seated Leg Curl
+seated_leg_tucks	Seated Leg Tucks
+seated_one-arm_cable_pulley_rows	Seated One-arm Cable Pulley Rows
+seated_one-arm_dumbbell_palms-down_wrist_curl	Seated One-Arm Dumbbell Palms-Down Wrist Curl
+seated_one-arm_dumbbell_palms-up_wrist_curl	Seated One-Arm Dumbbell Palms-Up Wrist Curl
+seated_overhead_stretch	Seated Overhead Stretch
+seated_palm-up_barbell_wrist_curl	Seated Palm-Up Barbell Wrist Curl
+seated_palms-down_barbell_wrist_curl	Seated Palms-Down Barbell Wrist Curl
+seated_side_lateral_raise	Seated Side Lateral Raise
+seated_triceps_press	Seated Triceps Press
+seated_two-arm_palms-up_low-pulley_wrist_curl	Seated Two-Arm Palms-Up Low-Pulley Wrist Curl
+see-saw_press_alternating_side_press	See-Saw Press (Alternating Side Press)
+shadow_boxing	Shadow Boxing
+shotgun_row	Shotgun Row
+shoulder_circles	Shoulder Circles
+shoulder_press_-_with_bands	Shoulder Press - With Bands
+shoulder_raise	Shoulder Raise
+shoulder_stretch	Shoulder Stretch
+side-lying_floor_stretch	Side-Lying Floor Stretch
+side_bridge	Side Bridge
+side_hop-sprint	Side Hop-Sprint
+side_jackknife	Side Jackknife
+side_lateral_raise	Side Lateral Raise
+side_laterals_to_front_raise	Side Laterals to Front Raise
+side_leg_raises	Side Leg Raises
+side_lying_groin_stretch	Side Lying Groin Stretch
+side_neck_stretch	Side Neck Stretch
+side_standing_long_jump	Side Standing Long Jump
+side_to_side_box_shuffle	Side to Side Box Shuffle
+side_to_side_chins	Side To Side Chins
+side_wrist_pull	Side Wrist Pull
+single-arm_cable_crossover	Single-Arm Cable Crossover
+single-arm_linear_jammer	Single-Arm Linear Jammer
+single-arm_push-up	Single-Arm Push-Up
+single-cone_sprint_drill	Single-Cone Sprint Drill
+single-leg_high_box_squat	Single-Leg High Box Squat
+single-leg_hop_progression	Single-Leg Hop Progression
+single-leg_lateral_hop	Single-Leg Lateral Hop
+single-leg_leg_extension	Single-Leg Leg Extension
+single-leg_stride_jump	Single-Leg Stride Jump
+single_dumbbell_raise	Single Dumbbell Raise
+single_leg_butt_kick	Single Leg Butt Kick
+single_leg_glute_bridge	Single Leg Glute Bridge
+single_leg_push-off	Single Leg Push-off
+sit-up	Sit-Up
+sit_squats	Sit Squats
+skating	Skating
+sled_drag_-_harness	Sled Drag - Harness
+sled_overhead_backward_walk	Sled Overhead Backward Walk
+sled_overhead_triceps_extension	Sled Overhead Triceps Extension
+sled_push	Sled Push
+sled_reverse_flye	Sled Reverse Flye
+sled_row	Sled Row
+sledgehammer_swings	Sledgehammer Swings
+smith_incline_shoulder_raise	Smith Incline Shoulder Raise
+smith_machine_behind_the_back_shrug	Smith Machine Behind the Back Shrug
+smith_machine_bench_press	Smith Machine Bench Press
+smith_machine_bent_over_row	Smith Machine Bent Over Row
+smith_machine_calf_raise	Smith Machine Calf Raise
+smith_machine_close-grip_bench_press	Smith Machine Close-Grip Bench Press
+smith_machine_decline_press	Smith Machine Decline Press
+smith_machine_hang_power_clean	Smith Machine Hang Power Clean
+smith_machine_hip_raise	Smith Machine Hip Raise
+smith_machine_incline_bench_press	Smith Machine Incline Bench Press
+smith_machine_leg_press	Smith Machine Leg Press
+smith_machine_one-arm_upright_row	Smith Machine One-Arm Upright Row
+smith_machine_overhead_shoulder_press	Smith Machine Overhead Shoulder Press
+smith_machine_pistol_squat	Smith Machine Pistol Squat
+smith_machine_reverse_calf_raises	Smith Machine Reverse Calf Raises
+smith_machine_squat	Smith Machine Squat
+smith_machine_stiff-legged_deadlift	Smith Machine Stiff-Legged Deadlift
+smith_machine_upright_row	Smith Machine Upright Row
+smith_single-leg_split_squat	Smith Single-Leg Split Squat
+snatch	Snatch
+snatch_balance	Snatch Balance
+snatch_deadlift	Snatch Deadlift
+snatch_from_blocks	Snatch from Blocks
+snatch_pull	Snatch Pull
+snatch_shrug	Snatch Shrug
+speed_band_overhead_triceps	Speed Band Overhead Triceps
+speed_box_squat	Speed Box Squat
+speed_squats	Speed Squats
+spell_caster	Spell Caster
+spider_crawl	Spider Crawl
+spider_curl	Spider Curl
+spinal_stretch	Spinal Stretch
+split_clean	Split Clean
+split_jerk	Split Jerk
+split_jump	Split Jump
+split_snatch	Split Snatch
+split_squat_with_dumbbells	Split Squat with Dumbbells
+split_squats	Split Squats
+squat_jerk	Squat Jerk
+squat_with_bands	Squat with Bands
+squat_with_chains	Squat with Chains
+squat_with_plate_movers	Squat with Plate Movers
+squats_-_with_bands	Squats - With Bands
+stairmaster	Stairmaster
+standing_alternating_dumbbell_press	Standing Alternating Dumbbell Press
+standing_barbell_calf_raise	Standing Barbell Calf Raise
+standing_barbell_press_behind_neck	Standing Barbell Press Behind Neck
+standing_bent-over_one-arm_dumbbell_triceps_extension	Standing Bent-Over One-Arm Dumbbell Triceps Extension
+standing_bent-over_two-arm_dumbbell_triceps_extension	Standing Bent-Over Two-Arm Dumbbell Triceps Extension
+standing_biceps_cable_curl	Standing Biceps Cable Curl
+standing_biceps_stretch	Standing Biceps Stretch
+standing_bradford_press	Standing Bradford Press
+standing_cable_chest_press	Standing Cable Chest Press
+standing_cable_lift	Standing Cable Lift
+standing_cable_wood_chop	Standing Cable Wood Chop
+standing_calf_raises	Standing Calf Raises
+standing_concentration_curl	Standing Concentration Curl
+standing_dumbbell_calf_raise	Standing Dumbbell Calf Raise
+standing_dumbbell_press	Standing Dumbbell Press
+standing_dumbbell_reverse_curl	Standing Dumbbell Reverse Curl
+standing_dumbbell_straight-arm_front_delt_raise_above_head	Standing Dumbbell Straight-Arm Front Delt Raise Above Head
+standing_dumbbell_triceps_extension	Standing Dumbbell Triceps Extension
+standing_dumbbell_upright_row	Standing Dumbbell Upright Row
+standing_elevated_quad_stretch	Standing Elevated Quad Stretch
+standing_front_barbell_raise_over_head	Standing Front Barbell Raise Over Head
+standing_gastrocnemius_calf_stretch	Standing Gastrocnemius Calf Stretch
+standing_hamstring_and_calf_stretch	Standing Hamstring and Calf Stretch
+standing_hip_circles	Standing Hip Circles
+standing_hip_flexors	Standing Hip Flexors
+standing_inner-biceps_curl	Standing Inner-Biceps Curl
+standing_lateral_stretch	Standing Lateral Stretch
+standing_leg_curl	Standing Leg Curl
+standing_long_jump	Standing Long Jump
+standing_low-pulley_deltoid_raise	Standing Low-Pulley Deltoid Raise
+standing_low-pulley_one-arm_triceps_extension	Standing Low-Pulley One-Arm Triceps Extension
+standing_military_press	Standing Military Press
+standing_olympic_plate_hand_squeeze	Standing Olympic Plate Hand Squeeze
+standing_one-arm_cable_curl	Standing One-Arm Cable Curl
+standing_one-arm_dumbbell_curl_over_incline_bench	Standing One-Arm Dumbbell Curl Over Incline Bench
+standing_one-arm_dumbbell_triceps_extension	Standing One-Arm Dumbbell Triceps Extension
+standing_overhead_barbell_triceps_extension	Standing Overhead Barbell Triceps Extension
+standing_palm-in_one-arm_dumbbell_press	Standing Palm-In One-Arm Dumbbell Press
+standing_palms-in_dumbbell_press	Standing Palms-In Dumbbell Press
+standing_palms-up_barbell_behind_the_back_wrist_curl	Standing Palms-Up Barbell Behind The Back Wrist Curl
+standing_pelvic_tilt	Standing Pelvic Tilt
+standing_rope_crunch	Standing Rope Crunch
+standing_soleus_and_achilles_stretch	Standing Soleus And Achilles Stretch
+standing_toe_touches	Standing Toe Touches
+standing_towel_triceps_extension	Standing Towel Triceps Extension
+standing_two-arm_overhead_throw	Standing Two-Arm Overhead Throw
+star_jump	Star Jump
+step-up_with_knee_raise	Step-up with Knee Raise
+step_mill	Step Mill
+stiff-legged_barbell_deadlift	Stiff-Legged Barbell Deadlift
+stiff-legged_dumbbell_deadlift	Stiff-Legged Dumbbell Deadlift
+stiff_leg_barbell_good_morning	Stiff Leg Barbell Good Morning
+stomach_vacuum	Stomach Vacuum
+straight-arm_dumbbell_pullover	Straight-Arm Dumbbell Pullover
+straight-arm_pulldown	Straight-Arm Pulldown
+straight_bar_bench_mid_rows	Straight Bar Bench Mid Rows
+straight_raises_on_incline_bench	Straight Raises on Incline Bench
+stride_jump_crossover	Stride Jump Crossover
+sumo_deadlift	Sumo Deadlift
+sumo_deadlift_with_bands	Sumo Deadlift with Bands
+sumo_deadlift_with_chains	Sumo Deadlift with Chains
+superman	Superman
+supine_chest_throw	Supine Chest Throw
+supine_one-arm_overhead_throw	Supine One-Arm Overhead Throw
+supine_two-arm_overhead_throw	Supine Two-Arm Overhead Throw
+suspended_fallout	Suspended Fallout
+suspended_push-up	Suspended Push-Up
+suspended_reverse_crunch	Suspended Reverse Crunch
+suspended_row	Suspended Row
+suspended_split_squat	Suspended Split Squat
+svend_press	Svend Press
+t-bar_row_with_handle	T-Bar Row with Handle
+tate_press	Tate Press
+the_straddle	The Straddle
+thigh_abductor	Thigh Abductor
+thigh_adductor	Thigh Adductor
+tire_flip	Tire Flip
+toe_touchers	Toe Touchers
+torso_rotation	Torso Rotation
+trail_running_walking	Trail Running/Walking
+trap_bar_deadlift	Trap Bar Deadlift
+tricep_dumbbell_kickback	Tricep Dumbbell Kickback
+tricep_side_stretch	Tricep Side Stretch
+triceps_overhead_extension_with_rope	Triceps Overhead Extension with Rope
+triceps_pushdown	Triceps Pushdown
+triceps_pushdown_-_rope_attachment	Triceps Pushdown - Rope Attachment
+triceps_pushdown_-_v-bar_attachment	Triceps Pushdown - V-Bar Attachment
+triceps_stretch	Triceps Stretch
+tuck_crunch	Tuck Crunch
+two-arm_dumbbell_preacher_curl	Two-Arm Dumbbell Preacher Curl
+two-arm_kettlebell_clean	Two-Arm Kettlebell Clean
+two-arm_kettlebell_jerk	Two-Arm Kettlebell Jerk
+two-arm_kettlebell_military_press	Two-Arm Kettlebell Military Press
+two-arm_kettlebell_row	Two-Arm Kettlebell Row
+underhand_cable_pulldowns	Underhand Cable Pulldowns
+upper_back-leg_grab	Upper Back-Leg Grab
+upper_back_stretch	Upper Back Stretch
+upright_barbell_row	Upright Barbell Row
+upright_cable_row	Upright Cable Row
+upright_row_-_with_bands	Upright Row - With Bands
+upward_stretch	Upward Stretch
+v-bar_pulldown	V-Bar Pulldown
+v-bar_pullup	V-Bar Pullup
+vertical_swing	Vertical Swing
+walking_treadmill	Walking, Treadmill
+weighted_ball_hyperextension	Weighted Ball Hyperextension
+weighted_ball_side_bend	Weighted Ball Side Bend
+weighted_bench_dip	Weighted Bench Dip
+weighted_crunches	Weighted Crunches
+weighted_jump_squat	Weighted Jump Squat
+weighted_pull_ups	Weighted Pull Ups
+weighted_sissy_squat	Weighted Sissy Squat
+weighted_sit-ups_-_with_bands	Weighted Sit-Ups - With Bands
+weighted_squat	Weighted Squat
+wide-grip_barbell_bench_press	Wide-Grip Barbell Bench Press
+wide-grip_decline_barbell_bench_press	Wide-Grip Decline Barbell Bench Press
+wide-grip_decline_barbell_pullover	Wide-Grip Decline Barbell Pullover
+wide-grip_lat_pulldown	Wide-Grip Lat Pulldown
+wide-grip_pulldown_behind_the_neck	Wide-Grip Pulldown Behind The Neck
+wide-grip_rear_pull-up	Wide-Grip Rear Pull-Up
+wide-grip_standing_barbell_curl	Wide-Grip Standing Barbell Curl
+wide_stance_barbell_squat	Wide Stance Barbell Squat
+wide_stance_stiff_legs	Wide Stance Stiff Legs
+wind_sprints	Wind Sprints
+windmills	Windmills
+worlds_greatest_stretch	World's Greatest Stretch
+wrist_circles	Wrist Circles
+wrist_roller	Wrist Roller
+wrist_rotations_with_straight_bar	Wrist Rotations with Straight Bar
+yoke_walk	Yoke Walk
+zercher_squats	Zercher Squats
+zottman_curl	Zottman Curl
+zottman_preacher_curl	Zottman Preacher Curl

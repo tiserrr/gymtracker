@@ -1,5 +1,7 @@
 """Fill the shared exercise library: free-exercise-db plus our own rehab exercises.
 
+Some imported exercises get a common name or other names from `data/dataset-names.yaml`.
+
     uv run python -m gymtracker.exercises.seed [--media-dir PATH] [--dataset FILE]
 
 The command downloads the dataset and its images from a pinned commit, then loads everything.
@@ -15,7 +17,7 @@ import argparse
 import asyncio
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -78,6 +80,15 @@ class SubstitutionRecord:
     reason: dict[str, str]
 
 
+@dataclass(frozen=True)
+class NameOverride:
+    """A better name, or more names, for one imported exercise."""
+
+    slug: str
+    name: str | None  # None: the imported name stays
+    aliases: tuple[str, ...]
+
+
 def measure_for(category: str, equipment: str | None) -> str:
     if category in {"cardio", "stretching"}:
         return "time"
@@ -126,8 +137,33 @@ def map_dataset_record(raw: dict[str, Any]) -> ExerciseRecord:
     )
 
 
+def with_common_name(record: ExerciseRecord, override: NameOverride | None) -> ExerciseRecord:
+    """Apply an override after mapping, so one-sidedness still comes from the imported name.
+
+    A replaced name becomes the first alias, so searching for it still finds the exercise.
+    """
+    if override is None:
+        return record
+    name = override.name or record.name
+    aliases = [*record.aliases, *override.aliases]
+    if name != record.name:
+        aliases.insert(0, record.name)
+    return replace(record, name=name, aliases=list(dict.fromkeys(aliases)))
+
+
 def _data_text(name: str) -> str:
     return resources.files("gymtracker.exercises").joinpath("data", name).read_text("utf-8")
+
+
+def load_name_overrides() -> dict[str, NameOverride]:
+    """Common names for imported exercises, by slug, from `data/dataset-names.yaml`."""
+    overrides = {}
+    for entry in yaml.safe_load(_data_text("dataset-names.yaml")):
+        # A misspelt key (`alias:`) stays in the dict and makes NameOverride raise.
+        values = {"name": None, "aliases": [], **entry}
+        override = NameOverride(**{**values, "aliases": tuple(values["aliases"])})
+        overrides[override.slug] = override
+    return overrides
 
 
 def load_custom_exercises() -> list[ExerciseRecord]:
@@ -152,7 +188,9 @@ async def load_library(
     substitutions: list[SubstitutionRecord],
 ) -> None:
     """Upsert the shared library (all rows with no owner) in the caller's transaction."""
-    records = [map_dataset_record(raw) for raw in dataset] + custom
+    overrides = load_name_overrides()
+    imported = [map_dataset_record(raw) for raw in dataset]
+    records = [with_common_name(record, overrides.get(record.slug)) for record in imported] + custom
     for record in records:
         await _upsert_exercise(session, record)
     shared = await session.execute(
@@ -212,6 +250,14 @@ def _check_image_path(path: str) -> None:
         raise ValueError(f"unsafe image path in dataset: {path!r}")
 
 
+def _check_override_slugs(dataset: list[dict[str, Any]]) -> None:
+    """A mistyped slug would otherwise rename nothing without a word."""
+    slugs = {map_dataset_record(raw).slug for raw in dataset}
+    unknown = sorted(set(load_name_overrides()) - slugs)
+    if unknown:
+        raise ValueError(f"dataset-names.yaml has slugs not in the dataset: {', '.join(unknown)}")
+
+
 async def download_dataset(media_dir: Path, http: httpx2.AsyncClient) -> list[dict[str, Any]]:
     """Fetch the dataset JSON and any images not yet in `media_dir/free-exercise-db/`."""
     response = await http.get(DATASET_URL)
@@ -249,6 +295,7 @@ async def run(
     if dataset_file is None:
         async with httpx2.AsyncClient(timeout=60, follow_redirects=True) as http:
             dataset = await download_dataset(media_dir, http)
+        _check_override_slugs(dataset)  # not for `dataset_file`: a sample holds only some
     else:
         dataset = json.loads(dataset_file.read_text("utf-8"))
     engine = create_async_engine(async_url(owner_url or get_settings().database_owner_url))

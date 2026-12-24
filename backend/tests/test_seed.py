@@ -4,20 +4,26 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from conftest import SAMPLE_DATASET, TEST_OWNER_URL
 from gymtracker.db.engine import system_db, user_db
+from gymtracker.exercises import seed
 from gymtracker.exercises.models import Exercise, ExerciseSubstitution, ExerciseText
 from gymtracker.exercises.seed import (
+    ExerciseRecord,
+    NameOverride,
     _check_image_path,
     load_custom_exercises,
     load_library,
+    load_name_overrides,
     load_substitutions,
     map_dataset_record,
     run,
+    with_common_name,
 )
 from gymtracker.users.models import User
 
@@ -238,3 +244,138 @@ def test_unsafe_image_paths_are_rejected() -> None:
         with pytest.raises(ValueError, match="unsafe"):
             _check_image_path(bad)
     _check_image_path("Barbell_Squat/0.jpg")
+
+
+# Every imported slug and name at the pinned commit, so offline tests can check our overrides.
+DATASET_NAMES = SAMPLE_DATASET.parent / "dataset-names.txt"
+
+
+def imported_names() -> dict[str, str]:
+    lines = DATASET_NAMES.read_text("utf-8").splitlines()
+    return dict(line.split("\t") for line in lines)
+
+
+def imported_record(slug: str, name: str) -> ExerciseRecord:
+    """A mapped dataset record with only the slug and name of interest."""
+    return map_dataset_record(
+        {
+            "id": slug,
+            "name": name,
+            "category": "strength",
+            "equipment": "machine",
+            "force": "pull",
+            "mechanic": "compound",
+            "primaryMuscles": ["chest"],
+            "secondaryMuscles": [],
+            "images": [],
+            "instructions": [],
+        }
+    )
+
+
+def test_dataset_name_list_matches_the_pinned_dataset(
+    sample_dataset: list[dict[str, Any]],
+) -> None:
+    names = imported_names()
+    assert len(names) == 880
+    for raw in sample_dataset:
+        assert names[raw["id"].lower()] == raw["name"]
+
+
+def test_a_rename_keeps_the_slug_and_the_old_name_as_an_alias() -> None:
+    record = imported_record("butterfly", "Butterfly")
+    renamed = with_common_name(
+        record, NameOverride("butterfly", "Machine Chest Fly", ("Pec deck",))
+    )
+    assert (renamed.slug, renamed.name) == ("butterfly", "Machine Chest Fly")
+    assert renamed.aliases == ["Butterfly", "Pec deck"]
+
+
+def test_the_old_name_is_not_listed_twice() -> None:
+    override = NameOverride("butterfly", "Machine Chest Fly", ("Pec deck", "Butterfly"))
+    renamed = with_common_name(imported_record("butterfly", "Butterfly"), override)
+    assert renamed.aliases == ["Butterfly", "Pec deck"]
+
+
+def test_aliases_only_keep_the_imported_name() -> None:
+    record = imported_record("fan_bike", "Fan Bike")
+    changed = with_common_name(record, NameOverride("fan_bike", None, ("Assault bike",)))
+    assert (changed.name, changed.aliases) == ("Fan Bike", ["Assault bike"])
+
+
+def test_no_override_leaves_the_record_alone() -> None:
+    record = imported_record("plank", "Plank")
+    assert with_common_name(record, None) == imported_record("plank", "Plank")
+
+
+def test_every_override_names_an_imported_slug() -> None:
+    overrides = load_name_overrides()
+    assert overrides
+    assert sorted(set(overrides) - set(imported_names())) == []
+
+
+def test_no_slug_is_overridden_twice() -> None:
+    entries = yaml.safe_load(seed._data_text("dataset-names.yaml"))
+    assert len(entries) == len(load_name_overrides())
+
+
+def test_a_rename_never_changes_slug_or_one_sidedness() -> None:
+    names = imported_names()
+    for slug, override in load_name_overrides().items():
+        record = imported_record(slug, names[slug])
+        changed = with_common_name(record, override)
+        assert (changed.slug, changed.is_unilateral) == (slug, record.is_unilateral), slug
+
+
+def test_no_new_name_is_already_taken() -> None:
+    def key(name: str) -> str:
+        return name.casefold().replace(" ", "").replace("-", "")
+
+    overrides = load_name_overrides()
+    taken = imported_names() | {record.slug: record.name for record in load_custom_exercises()}
+    final = {
+        slug: (overrides[slug].name or name) if slug in overrides else name
+        for slug, name in taken.items()
+    }
+    for slug, override in overrides.items():
+        if override.name is None:
+            continue
+        others = [key(name) for other, name in final.items() if other != slug]
+        others += [key(name) for other, name in taken.items() if other != slug]
+        assert key(override.name) not in others, override.name
+
+
+async def test_a_downloaded_dataset_without_an_overridden_slug_is_refused(
+    owner_engine: AsyncEngine,
+    sample_dataset: list[dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def download(media_dir: Path, http: object) -> list[dict[str, Any]]:
+        return sample_dataset
+
+    monkeypatch.setattr(seed, "download_dataset", download)
+    typo = {"buterfly": NameOverride("buterfly", "Machine Chest Fly", ())}
+    monkeypatch.setattr(seed, "load_name_overrides", lambda: typo)
+
+    with pytest.raises(ValueError, match="buterfly"):
+        await run(tmp_path, owner_url=TEST_OWNER_URL)
+    assert await table_counts(owner_engine) == (0, 0)
+
+
+async def test_a_downloaded_dataset_with_every_overridden_slug_loads(
+    owner_engine: AsyncEngine,
+    sample_dataset: list[dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def download(media_dir: Path, http: object) -> list[dict[str, Any]]:
+        return sample_dataset
+
+    monkeypatch.setattr(seed, "download_dataset", download)
+    known = {"plank": NameOverride("plank", None, ("Front plank",))}
+    monkeypatch.setattr(seed, "load_name_overrides", lambda: known)
+
+    await run(tmp_path, owner_url=TEST_OWNER_URL)
+    exercises, _ = await table_counts(owner_engine)
+    assert exercises == len(sample_dataset) + len(load_custom_exercises())
