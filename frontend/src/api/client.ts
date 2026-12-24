@@ -122,24 +122,27 @@ async function readError(response: Response): Promise<ApiErrorClass> {
 
 /**
  * Ask who is signed in, and store the answer on this phone and in the cache: the one way to do so.
- * Throws if the answer comes too late, when someone signed out or in meanwhile (`rememberUser`).
+ * Throws if the answer comes too late, when someone signed out or in meanwhile (`rememberUser`),
+ * and when `signal` ends the wait.
  */
-export async function fetchMe(): Promise<Me> {
+export async function fetchMe(signal?: AbortSignal): Promise<Me> {
   const asked = { user: (await rememberedUser())?.id };
-  return signedInAs(await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true }), asked);
+  const me = await api<Me>("/api/v1/auth/me", { allowUnauthenticated: true, signal });
+  return signedInAs(me, asked);
 }
 
 /**
  * The CSRF token from the cached `Me`. A `Me` remembered offline has none (no token is stored on
  * the device): ask the server again before the write, so it does not fail with a 403. None if it
- * is someone else by now: the write is not theirs.
+ * is someone else by now: the write is not theirs. `signal` is the write's own: what limits its time
+ * limits this too.
  */
-async function csrfToken(): Promise<string | null> {
+async function csrfToken(signal?: AbortSignal): Promise<string | null> {
   const me = queryClient.getQueryData<Me | null>(ME_KEY);
   if (!me) return null;
   if (me.csrf_token) return me.csrf_token;
   try {
-    const fresh = await fetchMe();
+    const fresh = await fetchMe(signal);
     return fresh.id === me.id ? fresh.csrf_token : null;
   } catch {
     return null; // still offline or signed out: the write fails on its own terms
@@ -155,7 +158,7 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
   if (method !== "GET" && method !== "HEAD") {
-    const token = await csrfToken();
+    const token = await csrfToken(rest.signal ?? undefined);
     if (token) {
       headers.set("X-CSRF-Token", token);
     }

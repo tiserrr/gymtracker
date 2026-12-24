@@ -20,6 +20,7 @@ import { LiftList } from "./LiftList";
 import { isOffline } from "./parts";
 import { PeriodMenu } from "./PeriodMenu";
 import { LIST_VIEWS, type ProgressSearch, useProgressSearch, type View, VIEWS } from "./search";
+import { SpanMenu } from "./SpanMenu";
 
 /** From this width the lifts have a column of their own (spec §2.3). */
 export const WORKSPACE = "(min-width: 1100px)";
@@ -54,7 +55,13 @@ export function ProgressFrame({ view, children }: { view: View; children: ReactN
       linkFor={(value) => ({ to: "/progress", search: { ...search, view: value } })}
     />
   );
-  const period = <PeriodMenu search={search} />;
+  // Compare has its own choice, and nothing on Records follows a period.
+  const period =
+    view === "records" ? null : view === "compare" ? (
+      <SpanMenu search={search} />
+    ) : (
+      <PeriodMenu search={search} />
+    );
   // With a lift chosen the list stands even without its rows: it is the way back to all of them.
   const chosen = listed && search.lift !== undefined;
   const lifts = listed ? (strength.data?.lifts ?? (chosen ? [] : null)) : null;

@@ -15,10 +15,12 @@
 // server refused for good keeps `synced: 0` and gets a `failed` code; it is not sent again.
 //
 // Pain scores live here (in the sets), so everything is cleared when the user signs out, leaves
-// the demo or deletes the account, and pain is removed when health consent is withdrawn.
+// the demo or deletes the account, and pain is removed when health consent is withdrawn. The one
+// thing of a person kept outside it, the month card they closed (monthSeen.ts), goes with it.
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
 
 import type { Me } from "../api/client";
+import { forgetMonthSeen } from "../features/progress/monthSeen";
 import { type Fold, type Plate, type Stack, withFolds } from "../features/workout/rewards";
 import type {
   LoggedSet,
@@ -318,6 +320,7 @@ export async function rememberUser(me: Me, asked?: Pick<Ask, "user">): Promise<v
   }
   await meta.put({ ...me, csrf_token: "" }, "me");
   await tx.done;
+  if (previous !== me.id) forgetMonthSeen();
   keepUnsavedOf(me.id);
 }
 
@@ -345,6 +348,7 @@ async function empty(tx: ReturnType<typeof everything>, what: "all" | "owned"): 
 export async function clearOfflineData(): Promise<void> {
   deviceEmptied(); // first: an answer, a save or a fold still under way is not written behind this
   clearAllUnsaved();
+  forgetMonthSeen();
   const tx = everything(await db());
   await empty(tx, "all");
   await tx.done;

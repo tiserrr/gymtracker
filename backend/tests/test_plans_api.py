@@ -5,6 +5,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx2
 import pytest
@@ -204,6 +205,120 @@ async def test_stale_base_revision_409(signed_in_client: SignedInClient) -> None
     )
     assert stale.status_code == 409
     assert stale.json()["error"]["code"] == "plan_changed"
+
+
+async def test_a_change_sent_again_with_its_revision_id_is_made_once(
+    signed_in_client: SignedInClient,
+) -> None:
+    """The app sends a change again when its answer was lost: it must not be made twice, and the
+    answer must say that it was saved, also when another device changed the plan since."""
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    mine = str(uuid4())
+    copy = {"id": "copied-section", "name": "Copy", "items": []}
+    change = {
+        "base_revision_id": plan["revision_id"],
+        "ops": [{"op": "insert", "parent_id": MONDAY["id"], "index": 0, "entity": copy}],
+        "revision_id": mine,
+    }
+    url = f"{PLANS}/{plan['id']}"
+    first = await http.patch(url, json=change)
+    assert first.json()["revision_id"] == mine
+
+    again = await http.patch(url, json=change)
+    assert again.status_code == 200, again.text
+    assert again.json() == first.json()
+
+    theirs = await patch(http, first.json(), [rest_update(MONDAY_SQUAT["sets"][0]["id"], 90)])
+    late = await http.patch(url, json=change)
+    assert late.status_code == 200, late.text
+    assert late.json()["revision_id"] == theirs["revision_id"]  # the plan as it is now
+    assert [r["id"] for r in await revisions(http, plan["id"])] == [
+        plan["revision_id"],
+        mine,
+        theirs["revision_id"],
+    ]
+
+
+async def test_a_change_sent_twice_at_once_is_made_once(signed_in_client: SignedInClient) -> None:
+    """The first copy can still be worked on when the second arrives."""
+    first_tab = await signed_in_client("a@example.org")
+    second_tab = await signed_in_client("a@example.org")
+    plan = await create(first_tab)
+    for made in range(2, 7):
+        change = {
+            "base_revision_id": plan["revision_id"],
+            "ops": [rest_update(MONDAY_SQUAT["sets"][0]["id"], 60 + made)],
+            "revision_id": str(uuid4()),
+        }
+        answers = await asyncio.gather(
+            *(
+                tab.patch(f"{PLANS}/{plan['id']}", json=change)
+                for tab in [first_tab, second_tab] * 2
+            )
+        )
+        assert [r.status_code for r in answers] == [200] * 4
+        plan = answers[0].json()
+        assert plan["revision_id"] == change["revision_id"]
+        assert len(await revisions(first_tab, plan["id"])) == made
+
+
+async def test_a_change_that_never_arrived_is_refused_on_an_old_plan(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    theirs = await patch(http, plan, [rest_update(MONDAY_SQUAT["sets"][0]["id"], 90)])
+    response = await http.patch(
+        f"{PLANS}/{plan['id']}",
+        json={
+            "base_revision_id": plan["revision_id"],
+            "ops": [rest_update(MONDAY_SQUAT["sets"][0]["id"], 60)],
+            "revision_id": str(uuid4()),
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "plan_changed"
+    assert len(await revisions(http, theirs["id"])) == 2
+
+
+async def test_an_undo_sent_again_with_its_revision_id_is_made_once(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    rev2 = await patch(http, plan, [rest_update(MONDAY_SQUAT["sets"][0]["id"], 90)])
+    url = f"{PLANS}/{plan['id']}/revisions/{rev2['revision_id']}/undo"
+    body = {"mode": "only_this", "revision_id": str(uuid4())}
+    first = await http.post(url, json=body)
+    assert first.json()["revision_id"] == body["revision_id"]
+
+    again = await http.post(url, json=body)
+
+    assert again.status_code == 200, again.text  # not "nothing_to_undo"
+    assert again.json() == first.json()
+    assert len(await revisions(http, plan["id"])) == 3
+    async with owner_engine.connect() as conn:
+        reverted = await conn.scalar(
+            text("SELECT count(*) FROM audit_log WHERE action = 'plan_reverted'")
+        )
+    assert reverted == 1
+
+
+async def test_a_revision_id_of_another_plan_is_refused(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    first, second = await create(http), await create(http)
+    response = await http.patch(
+        f"{PLANS}/{second['id']}",
+        json={
+            "base_revision_id": second["revision_id"],
+            "ops": [rest_update(MONDAY_SQUAT["sets"][0]["id"], 90)],
+            "revision_id": first["revision_id"],
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "revision_id_taken"
+    assert len(await revisions(http, second["id"])) == 1
 
 
 async def test_undo_only_this_keeps_later_change(signed_in_client: SignedInClient) -> None:

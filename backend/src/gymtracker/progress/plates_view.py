@@ -132,7 +132,7 @@ def _points(log: TrainingLog, p: Period, slug: str) -> list[HeaviestPoint]:
     ]
 
 
-def _month(day: date) -> str:
+def month_of(day: date) -> str:
     return f"{day:%Y-%m}"
 
 
@@ -140,11 +140,11 @@ def _months(days: Sequence[date]) -> list[MonthCount]:
     """Plates per calendar month from the first with one to the last, empty ones as 0."""
     if not days:
         return []
-    counts = Counter(_month(day) for day in days)
+    counts = Counter(month_of(day) for day in days)
     months = []
     month = min(days).replace(day=1)
     while month <= max(days):
-        months.append(MonthCount(month=_month(month), count=counts[_month(month)]))
+        months.append(MonthCount(month=month_of(month), count=counts[month_of(month)]))
         month = (month + timedelta(days=31)).replace(day=1)  # the next first of a month
     return months
 
@@ -157,16 +157,21 @@ def _coming(log: TrainingLog) -> list[LiftGoal]:
     return [LiftGoal.of(goal) for goal in goals]
 
 
-def plates_view(log: TrainingLog, p: Period, slug: str | None) -> PlatesView:
-    """`slug` picks the road's lift. The period cuts only the points and the months."""
+def all_plates(log: TrainingLog) -> list[WonPlate]:
+    """Every plate won, newest first."""
     facts = _sets(log)
-    plates = plates_won(
+    return plates_won(
         logged_by_lift(facts),
         {lift.slug: lift.equipment for lift in log.lifts.values()},
         {lift.slug: lift.name for lift in log.lifts.values() if lift.name is not None},
         finished_sessions(facts),
         log.units,
     )
+
+
+def plates_view(log: TrainingLog, p: Period, slug: str | None) -> PlatesView:
+    """`slug` picks the road's lift. The period cuts only the points and the months."""
+    plates = all_plates(log)
     slug = slug or _closest_lift(log)
     road, steps = _road(log, slug, plates) if slug else (None, [])
     days = {session.day for session in log.within(p)}

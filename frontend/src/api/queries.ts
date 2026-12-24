@@ -434,15 +434,27 @@ export function revisionConflicts(planId: string, revisionId: string): Promise<s
   return api<string[]>(`/api/v1/plans/${planId}/revisions/${revisionId}/conflicts`);
 }
 
-/** Undo one revision (recorded as a new one). For the plan's queue, which shows the answer. */
+/**
+ * How long the plan's queue waits for one answer: to a change or an undo, with the CSRF token it may
+ * need first, and to what it reads. Of all that is written only these have a limit: asked for again,
+ * they are done once.
+ */
+export const planTimeLimit = () => AbortSignal.timeout(20_000);
+
+/**
+ * Undo one revision, recorded as a new one with the id `newId`: asked for again with that id, it is
+ * done once. For the plan's queue, which shows the answer.
+ */
 export function undoRevision(
   planId: string,
   revisionId: string,
   mode: "only_this" | "restore_before",
+  newId: string,
 ): Promise<PlanOut> {
   return api<PlanOut>(`/api/v1/plans/${planId}/revisions/${revisionId}/undo`, {
     method: "POST",
-    json: { mode },
+    signal: planTimeLimit(),
+    json: { mode, revision_id: newId },
   });
 }
 

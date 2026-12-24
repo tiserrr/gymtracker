@@ -35,7 +35,8 @@ test("a next plate draws its ring up to the fraction, from 12 o'clock", () => {
   const { container } = render(<Plate size={240} state="next" value="80 kg" fraction={0.5} label="x" />);
   expect(ringLength(container)).toBeCloseTo(FULL * 0.5);
   expect(container.querySelector(".plate__ring")).toHaveAttribute("transform", "rotate(-90 500 500)");
-  expect(container.querySelector(".plate__ring")).toHaveAttribute("stroke", "#E0BE52");
+  // Brass is the ring's own colour (styles/materials.css).
+  expect(container.querySelector(".plate__ring")).not.toHaveClass("plate__ring--work");
 });
 
 test("a plate not yet won never looks complete: 0.99 is drawn as 0.97", () => {
@@ -55,7 +56,7 @@ test("far and plain plates have no ring; the work plate's ring is white", () => 
   expect(ringLength(plain.container)).toBeNull();
   const work = render(<Plate size={240} state="work" top="Sets done" value="16 / 24" fraction={16 / 24} label="x" />);
   expect(ringLength(work.container)).toBeCloseTo((FULL * 16) / 24);
-  expect(work.container.querySelector(".plate__ring")).toHaveAttribute("stroke", "#F4F5F6");
+  expect(work.container.querySelector(".plate__ring")).toHaveClass("plate__ring--work");
   expect(letters(work.container)).toEqual(["SETS DONE", "16 / 24"]);
 });
 

@@ -38,10 +38,13 @@ class PlanChange(_In):
     base_revision_id: UUID
     ops: Annotated[list[Op], Field(min_length=1, max_length=500)]
     reason: Annotated[str | None, Field(max_length=500)] = None
+    # The id the new revision gets. Sent again with it, a change whose answer was lost is made once.
+    revision_id: UUID | None = None
 
 
 class UndoIn(_In):
     mode: UndoMode
+    revision_id: UUID | None = None  # as in PlanChange
 
 
 class PlanOut(BaseModel):
@@ -123,6 +126,7 @@ async def change_plan(
         body.ops,
         actor=YOU,
         reason=body.reason,
+        revision_id=body.revision_id,
     )
     return await _out(db, await service.get_plan(db, plan_id))
 
@@ -154,7 +158,15 @@ async def revision_conflicts(plan_id: UUID, revision_id: UUID, db: DbDep) -> lis
 async def undo_revision(
     plan_id: UUID, revision_id: UUID, body: UndoIn, db: DbDep, current: CurrentUserDep
 ) -> PlanOut:
-    await service.undo_revision(db, current.id, plan_id, revision_id, body.mode, actor=YOU)
+    await service.undo_revision(
+        db,
+        current.id,
+        plan_id,
+        revision_id,
+        body.mode,
+        actor=YOU,
+        new_revision_id=body.revision_id,
+    )
     return await _out(db, await service.get_plan(db, plan_id))
 
 

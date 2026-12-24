@@ -62,11 +62,6 @@
   cursor: pointer;
 }
 
-.progress-coming {
-  margin-top: var(--space-3);
-  color: var(--ink-2);
-}
-
 /* ---- The workspace from 1100: title, views and period in one row; the lifts beside the view. */
 
 .frame.progress-desk {
@@ -119,6 +114,11 @@
   .progress-desk .progress-view {
     max-width: 1020px;
   }
+}
+
+/* Without a list beside it a view has the whole width. */
+.progress-desk > div:not(.progress-columns) > .progress-view {
+  max-width: none;
 }
 
 /* ---- The lifts. */
@@ -348,6 +348,11 @@
   transform: translateY(-50%);
 }
 
+/* In the last column it reaches inwards only: past the table's edge it would make it scroll. */
+.progress-table td:last-child > .progress-table__open::after {
+  inset-inline: -16px 0;
+}
+
 .progress-best {
   color: var(--brass-text);
   font-weight: 500;
@@ -365,6 +370,8 @@
   display: flex;
   align-items: center;
   gap: 14px;
+  /* A name of several lines stands clear of the rules; one line keeps the row at 44. */
+  padding-block: 8px;
   min-height: 44px;
   font-size: 0.9375rem;
   line-height: 1.25rem;
@@ -571,6 +578,8 @@
   display: grid;
   justify-items: center;
   max-width: 100%;
+  /* At least 8 px between neighbours' words; the plates stay where they are. */
+  padding-inline: var(--space-1);
 }
 
 /* ---- Also coming. */
@@ -630,4 +639,360 @@
 
 .past-workout .allsets__action {
   color: var(--danger);
+}
+
+/* ---- Names that may be long: they wrap, the figures beside them do not. */
+
+.progress-names {
+  container-type: inline-size;
+}
+
+.progress-names .progress-table .chart-table tbody th:first-child {
+  /* As in Most improved: several lines stand clear of the rules, and one keeps the row at 44. */
+  padding-block: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.progress-names .progress-table .chart-table tbody td {
+  white-space: nowrap;
+}
+
+/* Large text: the name keeps half, and the figures take two lines. */
+@container (max-width: 18em) {
+  .progress-names .progress-table .chart-table tbody th:first-child {
+    width: 50%;
+  }
+
+  .progress-names .progress-table .chart-table tbody td {
+    white-space: normal;
+  }
+}
+
+/* ---- Compare (pictures progress-compare-*): four numbers, two across a phone. */
+
+.compare-four {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(9rem, 25% - 15px)), 1fr));
+  gap: 22px var(--space-4);
+  margin: 0;
+}
+
+.compare-four > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.compare-four dd {
+  margin: 0;
+}
+
+.compare-four__label,
+.compare-four__was {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.compare-four__value {
+  font-size: 2.125rem; /* 34/41, the large title's */
+  line-height: 2.5625rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-lifts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* With large text the figures go under the name. */
+.compare-lifts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 14px;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-lifts li + li {
+  border-top: 1px solid var(--separator);
+}
+
+.compare-lifts__name {
+  flex: 1 1 8em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.compare-lifts__range {
+  color: var(--ink-2);
+}
+
+.compare-lifts__change {
+  min-width: 62px;
+  text-align: right;
+}
+
+.compare-lifts b,
+.progress-names .chart-table b {
+  font-weight: 500;
+}
+
+.compare-dots {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.compare-dots line {
+  stroke: var(--mark-2);
+  stroke-width: 2;
+}
+
+.compare-dots__before {
+  fill: var(--bg);
+  stroke: var(--mark-2);
+  stroke-width: 2;
+}
+
+.compare-dots__now {
+  fill: var(--ink);
+}
+
+/* ---- Time. */
+
+/* As wide as the picture's, wider for long names. */
+.time-filter {
+  width: fit-content;
+  min-width: min(100%, 360px);
+  max-width: 100%;
+  margin-bottom: var(--space-4);
+}
+
+.time-filter .segments:not(.segments--scroll) .segments__item {
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+
+.time-filter .segments--scroll {
+  margin: 0;
+  padding: 2px;
+}
+
+.time-filter .segments--scroll .segments__item {
+  flex: none;
+}
+
+/* Large text: "under 1 min" may take two lines, so that the bars keep some length. */
+@container (max-width: 16em) {
+  .progress-thirds .bars__label {
+    width: 38cqw;
+  }
+
+  .progress-thirds .bars__value {
+    white-space: normal;
+  }
+}
+
+.time-chart__note {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* ---- Records (pictures progress-records-*): the newest one beside its plate. */
+
+.record-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.record-top .progress-lead {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+.record-top .progress-lead__words {
+  margin: 0;
+}
+
+.progress-desk .record-top {
+  gap: 28px;
+}
+
+/* 600 to 460 as drawn; one under the other when large text leaves either too little. */
+.records-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: 80px;
+}
+
+.records-columns > div {
+  flex: 600 1 0;
+  min-width: min(100%, 20rem);
+}
+
+.records-columns > div + div {
+  flex-grow: 460;
+}
+
+.month-plates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: var(--space-4) 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+/* As "See all" on Today: underlined only under the pointer. */
+.month-open {
+  text-decoration: none;
+}
+
+.month-open:hover {
+  text-decoration: underline;
+}
+
+/* Alone on a computer, before the first record, it is no wider than the month page. */
+.progress-section:has(.earlier-months) {
+  max-width: 720px;
+}
+
+.earlier-months {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.earlier-months a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: 44px;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+
+.earlier-months a > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.earlier-months__count {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.earlier-months .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.earlier-months li + li {
+  border-top: 1px solid var(--separator);
+}
+
+/* ---- The month page (pictures month-*): 720 wide, the way back above the title. The wall alone is
+   wider on a computer: eleven stacks of 57 with 16 between, as drawn. */
+
+.frame:has(.month-page) .frame__subtitle {
+  color: var(--ink);
+  font-size: 1.25rem;
+  line-height: 1.625rem;
+}
+
+@media (min-width: 900px) {
+  .frame:has(.month-page) {
+    max-width: calc(787px + 80px);
+  }
+
+  .frame:has(.month-page) .frame__head,
+  .month-page .progress-section {
+    max-width: 720px;
+  }
+
+  .month-page .progress-section:has(.month-wall) {
+    max-width: 787px;
+  }
+
+  /* The way back stands where the toolbar would, so the page starts higher than others. */
+  .shell__main .frame:has(.month-page) {
+    padding-top: 18px;
+  }
+
+  /* Not among the tools at the right, as other pages' way back is. */
+  .frame:has(.month-page) .frame__top {
+    position: static;
+    margin: 0 0 var(--space-3);
+  }
+
+  .frame:has(.month-page) .frame__back {
+    margin: 0 auto 0 -8px;
+  }
+}
+
+/* The head has its own room under it. */
+.month-page .progress-section:first-of-type {
+  margin-top: var(--space-3);
+}
+
+/* The drawn size (17 px), a step over Compare's rows. */
+.month-improved li {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.month-wall .wall {
+  --wall-gap: 14.7px;
+
+  flex-wrap: wrap;
+  row-gap: 26px;
+}
+
+@media (min-width: 900px) {
+  .month-wall .wall {
+    --wall-gap: 16px;
+  }
+}
+
+.highlights {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.highlights li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 14px;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.highlights li + li {
+  border-top: 1px solid var(--separator);
+}
+
+.highlights b {
+  font-weight: 500;
 }

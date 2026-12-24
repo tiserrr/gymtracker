@@ -139,12 +139,14 @@ test("opened without signal, then someone else is signed in: nothing asked befor
   stubFetch({ "GET /api/v1/auth/me": offline });
   await client.fetchQuery(meQuery);
   client.setQueryData(["progress", "trained"], ["of the one before"]);
-  planQueue(client, "plan-1", () => "of the one before");
+  const queue = { forget: vi.fn() };
+  planQueue(client, "plan-1", () => queue);
 
   stubFetch({ "GET /api/v1/auth/me": () => json({ ...fakeMe, id: "someone-else" }) });
   await client.fetchQuery({ ...meQuery, staleTime: 0 });
   expect(client.getQueryData(["progress", "trained"])).toBeUndefined();
-  expect(planQueue(client, "plan-1", () => "new")).toBe("new");
+  expect(queue.forget).toHaveBeenCalled();
+  expect(planQueue(client, "plan-1", () => ({ forget: () => {} }))).not.toBe(queue);
 });
 
 test("another user signing in on this device clears the previous user's data", async () => {

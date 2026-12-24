@@ -9,6 +9,10 @@ export type Figures = Schemas["SetFigures"];
 export type WallAnswer = Schemas["WallView"];
 export type PlatesAnswer = Schemas["PlatesView"];
 export type WonPlate = Schemas["WonPlate"];
+export type CompareAnswer = Schemas["Comparison"];
+export type TimeAnswer = Schemas["TimeView"];
+export type RecordsAnswer = Schemas["RecordsView"];
+export type MonthAnswer = Schemas["MonthPage"];
 
 export const figures = (kg: number | null, reps: number | null, over: Partial<Figures> = {}): Figures => ({
   kg: kg === null ? null : kg.toFixed(3),
@@ -156,6 +160,49 @@ export function platesView(over: Partial<PlatesAnswer> = {}): PlatesAnswer {
   return { road: null, no_road: null, ladder: [], points: [], plates: [], months: [], coming: [], ...over };
 }
 
+const totals = { workouts: 0, sets: 0, volume_kg: "0", personal_bests: 0 };
+
+export function comparison(over: Partial<CompareAnswer> = {}): CompareAnswer {
+  return {
+    now: { first: "2026-12-01", last: "2026-12-16" },
+    before: { first: "2026-11-01", last: "2026-11-16" },
+    totals_now: totals,
+    totals_before: totals,
+    lifts: [],
+    went_up: 0,
+    ready: false,
+    since: null,
+    ...over,
+  };
+}
+
+export function timeView(over: Partial<TimeAnswer> = {}): TimeAnswer {
+  return { workouts: [], within: 0, predicted: 0, usual: [], gaps: [], sections: [], total: 0, ...over };
+}
+
+export function recordsView(over: Partial<RecordsAnswer> = {}): RecordsAnswer {
+  return {
+    records: [],
+    highlights: { heaviest_day: null, most_sets_week: null, strongest_weekday: null },
+    months: [],
+    ...over,
+  };
+}
+
+export function monthPage(over: Partial<MonthAnswer> = {}): MonthAnswer {
+  return {
+    month: "2026-11",
+    workouts: 0,
+    sets: 0,
+    volume_kg: "0",
+    plates: [],
+    stacks: [],
+    improved: [],
+    heaviest: null,
+    ...over,
+  };
+}
+
 export const benchExercise = {
   slug: "bench",
   name: "Bench press",
@@ -170,10 +217,14 @@ interface Answers {
   lift?: (slug: string, period: string | null) => Lift | Response;
   wall?: (period: string, slug: string | null) => Partial<WallAnswer> | Response;
   plates?: (period: string, slug: string | null) => PlatesAnswer | Response;
+  compare?: (span: string) => CompareAnswer | Response;
+  time?: (period: string, like: string | null) => TimeAnswer | Response;
+  records?: () => RecordsAnswer | Response;
+  month?: (month: string) => MonthAnswer | Response;
 }
 
 /** Stubs `fetch`; the addresses asked are in the returned mock. */
-export function stubProgress({ strength, lift, wall, plates }: Answers) {
+export function stubProgress({ strength, lift, wall, plates, compare, time, records, month }: Answers) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://localhost");
     const period = url.searchParams.get("period");
@@ -184,7 +235,15 @@ export function stubProgress({ strength, lift, wall, plates }: Answers) {
     const chosen = url.searchParams.get("slug");
     if (url.pathname === "/api/v1/progress/wall" && wall) return answer(wall(period!, chosen));
     if (url.pathname === "/api/v1/progress/plates" && plates) return answer(plates(period!, chosen));
+    if (url.pathname === "/api/v1/progress/compare" && compare) {
+      return answer(compare(url.searchParams.get("span")!));
+    }
+    if (url.pathname === "/api/v1/progress/time" && time) {
+      return answer(time(period!, url.searchParams.get("like")));
+    }
+    if (url.pathname === "/api/v1/progress/records" && records) return answer(records());
     const slug = url.pathname.split("/").at(-1)!;
+    if (url.pathname.startsWith("/api/v1/progress/months/") && month) return answer(month(slug));
     if (url.pathname.startsWith("/api/v1/progress/exercises/") && lift) return answer(lift(slug, period));
     if (url.pathname.startsWith("/api/v1/exercises/")) return json({ ...benchExercise, slug });
     throw new Error(`Unexpected request: ${url.pathname}`);

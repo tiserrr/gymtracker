@@ -18,7 +18,7 @@ import { Page } from "../placeholders/Page";
 import { describeId, historyWhen, revisionSentence as sentence } from "./format";
 import { useExercises } from "./planContext";
 import { UndoConflict, type UndoMode } from "./UndoConflict";
-import { usePlanMutation } from "./usePlanMutation";
+import { ANSWER_LOST, usePlanMutation } from "./usePlanMutation";
 
 /** How long the outcome of an undo stays on the screen. */
 const SHOW_MS = 8000;
@@ -49,6 +49,7 @@ export function HistoryScreen() {
   const explain = (error: unknown) => {
     if (error instanceof ApiErrorClass && error.code === "nothing_to_undo")
       return t("history.nothing_to_undo");
+    if (error instanceof ApiErrorClass && error.code === ANSWER_LOST) return t("plan.undo_unknown");
     if (error instanceof ApiErrorClass && error.code === NETWORK_ERROR) return t("errors.network");
     return t("history.undo_failed");
   };

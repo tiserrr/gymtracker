@@ -91,6 +91,75 @@ export const wallQuery = (period: PeriodKey, lift?: string) =>
 export const platesQuery = (period: PeriodKey, lift?: string) =>
   liftViewQuery<Schemas["PlatesView"]>("plates", period, lift);
 
+export type Span = "month" | "4w" | "12w" | "1y";
+export type Comparison = Schemas["Comparison"] & { span: Span };
+export type TimeAnswer = Schemas["TimeView"] & { period: PeriodKey; workout?: string };
+
+export const compareQuery = (span: Span) =>
+  queryOptions({
+    queryKey: [...PROGRESS_KEY, "compare", span],
+    queryFn: async (): Promise<Comparison> => ({
+      ...(await api<Schemas["Comparison"]>(`/api/v1/progress/compare?span=${span}`)),
+      span,
+    }),
+    staleTime: STALE_MS,
+    retry: unlessMissing,
+    placeholderData: keepPreviousData,
+  });
+
+/** A workout name to narrow Time to, and the id of a workout done under it. Only the id goes in
+ * the address: addresses are logged, and a name is free text. */
+export type PickedWorkout = { name: string; like: string };
+
+export const timeQuery = (period: PeriodKey, picked?: PickedWorkout) => {
+  const workout = picked?.name;
+  const ask = (like?: string) =>
+    askWorkouts<Schemas["TimeView"]>(
+      `/api/v1/progress/time?${new URLSearchParams({ period, ...(like ? { like } : {}) })}`,
+      ({ workouts }) => workouts.map((row) => row.session_id),
+    );
+  return queryOptions({
+    queryKey: [...PROGRESS_KEY, "time", period, workout ?? null, picked?.like ?? null],
+    queryFn: async (): Promise<TimeAnswer> => {
+      let answer = await ask(picked?.like);
+      // Nothing under a name the answer still offers: the workout asked by was deleted meanwhile.
+      const next = answer.usual.find((row) => row.workout_name === workout)?.session_id;
+      if (!answer.workouts.length && next && next !== picked?.like) answer = await ask(next);
+      return { ...answer, period, workout };
+    },
+    staleTime: STALE_MS,
+    retry: unlessMissing,
+    // As with a lift: never another workout's figures under a new choice.
+    placeholderData: (previous, query) => (query?.queryKey[3] === (workout ?? null) ? previous : undefined),
+  });
+};
+
+export const recordsQuery = queryOptions({
+  queryKey: [...PROGRESS_KEY, "records"],
+  queryFn: () =>
+    askWorkouts<Schemas["RecordsView"]>("/api/v1/progress/records", ({ records }) =>
+      records.map((row) => row.session_id),
+    ),
+  staleTime: STALE_MS,
+  retry: unlessMissing,
+});
+
+/** A past month's page, "2026-11". */
+export const monthQuery = (month: string) =>
+  queryOptions({
+    queryKey: [...PROGRESS_KEY, "month", month],
+    queryFn: () =>
+      askWorkouts<Schemas["MonthPage"]>(`/api/v1/progress/months/${encodeURIComponent(month)}`, ({ stacks }) =>
+        stacks.map((stack) => stack.session_id),
+      ),
+    staleTime: STALE_MS,
+    retry: (failed, error: Error) => !noSuchMonth(error) && failed < 3,
+  });
+
+/** An address with no page: a month without one (404), or no month at all (422). */
+export const noSuchMonth = (error: Error | null) =>
+  error instanceof ApiErrorClass && (error.status === 404 || error.status === 422);
+
 /** One lift. Without a period, its whole history (the exercise page, "last time" in a plan). */
 export const exerciseProgressQuery = (slug: string, period?: PeriodKey) =>
   queryOptions({

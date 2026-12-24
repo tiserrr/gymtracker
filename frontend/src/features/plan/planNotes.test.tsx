@@ -199,3 +199,24 @@ test("when the workout of open settings goes, the note is on the page", async ()
   await user.click(screen.getByRole("button", { name: "Remove from Day A" }));
   expect(note()).toBe("Removed Barbell squat");
 });
+
+test("Undo of a change that is not known yet says so until it is done", async () => {
+  const shown = await open(/Romanian deadlift/);
+  const answered = fetch;
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    press(shown.sheet, "More sets");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    fireEvent.click(undo());
+    expect(note()).toBe("Putting it back");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+    expect(note()).toBe("Putting it back");
+    vi.stubGlobal("fetch", answered);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(41_000)));
+    expect(setsOf(shown, "i-rdl")).toHaveLength(2);
+    expect(shown.server.revision).toBe(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -55,6 +55,15 @@ export function niceTicks(low: number, high: number): number[] {
   );
 }
 
+/**
+ * Ticks from 0 up to `high` in one of the measure's own `steps` (ascending), at most about three:
+ * the last may lie under `high`. Minutes read in halves and quarters of an hour, not in 25s.
+ */
+export function steppedTicks(high: number, steps: number[]): number[] {
+  const step = steps.find((s) => s >= high / 3) ?? steps.at(-1)!;
+  return Array.from({ length: Math.floor(high / step) + 1 }, (_, i) => i * step);
+}
+
 /** The lowest and the highest value drawn, and the round ticks between them. */
 function range(values: number[], { levels = [], zero = false }: RangeOptions) {
   const all = [...values, ...levels, ...(zero ? [0] : [])];

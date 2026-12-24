@@ -817,6 +817,23 @@
   width: 100%;
 }
 
+/* The button and, close under its middle, the exercise it takes: a name may need lines of its own. */
+.superset-offer {
+  flex: 1 1 100%;
+}
+
+.superset-offer > .button {
+  width: 100%;
+}
+
+.superset-offer > .form-field__hint {
+  margin-top: 6px;
+  padding-inline: var(--space-4);
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
 .item-actions .menu__list {
   right: auto;
   left: 0;
@@ -849,7 +866,7 @@
 }
 
 .item-fields__heading {
-  font-size: var(--text-md);
+  font-size: 0.9375rem;
   font-weight: var(--weight-bold);
   margin-top: var(--space-2);
 }
@@ -862,25 +879,25 @@
 }
 
 .num-field__label {
-  font-size: var(--text-sm);
-  color: var(--mute);
+  font-size: 0.875rem;
+  color: var(--ink-2);
 }
 
 .num-field__input,
 .text-field__input {
-  min-height: var(--target);
+  min-height: 44px;
   width: 100%;
   padding: 0 10px;
-  border: 1px solid var(--control-edge);
-  border-radius: var(--radius-sm);
-  background: var(--input);
-  font-size: var(--text-md);
+  border: 1px solid var(--mark-2);
+  border-radius: var(--radius-row);
+  background: var(--raised);
+  font-size: 0.9375rem;
 }
 
 .text-field__input {
   padding: 10px;
   font: inherit;
-  font-size: var(--text-md);
+  font-size: 0.9375rem;
   resize: vertical;
 }
 
@@ -929,11 +946,11 @@
 
 .set-row__remove {
   justify-self: start;
-  min-height: var(--target);
+  min-height: 44px;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--mute);
+  color: var(--ink-2);
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
@@ -1369,7 +1386,7 @@
   grid-template-columns: 92px 1fr 28px;
   gap: 8px;
   align-items: center;
-  font-size: var(--text-xs);
+  font-size: 0.8125rem;
 }
 
 .muscles__name {
@@ -1392,7 +1409,7 @@
   display: block;
   height: 8px;
   border-radius: 0 4px 4px 0;
-  background: var(--bar);
+  background: var(--ink);
   transition: width 0.3s;
 }
 
@@ -1402,5 +1419,5 @@
 
 .muscles__empty {
   margin-top: 6px;
-  font-size: var(--text-xs);
+  font-size: 0.8125rem;
 }

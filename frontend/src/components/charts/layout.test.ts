@@ -3,7 +3,6 @@ import {
   columnWidths,
   endLabels,
   liftOver,
-  overlap,
   printedValues,
   spacedLevels,
   textWidth,
@@ -97,10 +96,4 @@ test("letters under narrow columns are left out before they run together", () =>
   const days = Array.from({ length: 32 }, (_, i) => "ABC"[i % 3]!);
   expect(columnLabels(days, { left: 34, width: 840, em: 13 })).toHaveLength(32);
   expect(columnLabels(days, { left: 34, width: 350, em: 13 }).map((l) => l.text)).toEqual(["A", "B"]);
-});
-
-test("how far a printed value lies over the column before it", () => {
-  // The column before ends at 100; a text 30 wide around 120 starts at 105.
-  expect(overlap({ x: 120, width: 30, before: 100 })).toBe(0);
-  expect(overlap({ x: 110, width: 30, before: 100 })).toBe(5);
 });

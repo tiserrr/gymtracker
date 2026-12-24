@@ -181,32 +181,34 @@ function FirstAndNow({ data, units }: { data: Strength; units: Units }) {
       >
         {say}
       </Headline>
-      <DataTable
-        title={t("progress.first_now_table")}
-        quiet={!wide}
-        columns={[
-          t("progress.col_lift"),
-          t("progress.col_first"),
-          t("progress.col_now"),
-          ...(wide ? [t("progress.col_change")] : []),
-        ]}
-        rows={rows.map((lift) =>
-          wide
-            ? [
-                name(lift),
-                fullSet(t, lift.first, units, locale),
-                fullSet(t, lift.now, units, locale),
-                changeWords(t, lift.first, lift.now, units, locale),
-              ]
-            : [
-                name(lift),
-                <span key="first" className="progress-table__before">
-                  {shortSet(t, setValues(lift.first), units, locale)}
-                </span>,
-                <b key="now">{shortSet(t, setValues(lift.now), units, locale)}</b>,
-              ],
-        )}
-      />
+      <div className="progress-names">
+        <DataTable
+          title={t("progress.first_now_table")}
+          quiet={!wide}
+          columns={[
+            t("progress.col_lift"),
+            t("progress.col_first"),
+            t("progress.col_now"),
+            ...(wide ? [t("progress.col_change")] : []),
+          ]}
+          rows={rows.map((lift) =>
+            wide
+              ? [
+                  name(lift),
+                  fullSet(t, lift.first, units, locale),
+                  fullSet(t, lift.now, units, locale),
+                  changeWords(t, lift.first, lift.now, units, locale),
+                ]
+              : [
+                  name(lift),
+                  <span key="first" className="progress-table__before">
+                    {shortSet(t, setValues(lift.first), units, locale)}
+                  </span>,
+                  <b key="now">{shortSet(t, setValues(lift.now), units, locale)}</b>,
+                ],
+          )}
+        />
+      </div>
     </>
   );
 }

@@ -496,6 +496,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/progress/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Periods
+         * @description This month so far against the same days of last month, or `4w`, `12w` or `1y` against the
+         *     same length before: the totals of both, and the heaviest set of every lift done in both.
+         */
+        get: operations["compare_periods_api_v1_progress_compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/progress/exercises/{slug}": {
         parameters: {
             query?: never;
@@ -517,6 +538,27 @@ export interface paths {
          *     a held lift has no `goal` and no `pace_weeks`.
          */
         get: operations["exercise_progress_api_v1_progress_exercises__slug__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/progress/months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Month Recap
+         * @description One past month, as "2026-11". 404 `month_not_found` for a month that is not over in the
+         *     user's time zone or had no workout.
+         */
+        get: operations["month_recap_api_v1_progress_months__month__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -547,6 +589,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/progress/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Records
+         * @description Every personal best, newest first, the highlights of the whole history, and a line for
+         *     each past month with a workout.
+         */
+        get: operations["records_api_v1_progress_records_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/progress/strength": {
         parameters: {
             query?: never;
@@ -560,6 +623,29 @@ export interface paths {
          *     most, first against latest, and a row for every lift trained.
          */
         get: operations["strength_api_v1_progress_strength_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/progress/time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Time Spent
+         * @description How long workouts take against their prediction, the usual length of each, the gaps
+         *     between sets and where the minutes go. `like` (a workout's id) narrows all but `usual` and
+         *     `total` to workouts of the same name; an id that is not the caller's workout is 200 with
+         *     nothing else in it.
+         */
+        get: operations["time_spent_api_v1_progress_time_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -759,6 +845,36 @@ export interface components {
             kg_delta_top: string | null;
             /** Reps Delta Total */
             reps_delta_total: number;
+        };
+        /** Comparison */
+        Comparison: {
+            before: components["schemas"]["Range"];
+            /** Lifts */
+            lifts: components["schemas"]["LiftChange"][];
+            now: components["schemas"]["Range"];
+            /** Ready */
+            ready: boolean;
+            /** Since */
+            since: string | null;
+            totals_before: components["schemas"]["Totals4"];
+            totals_now: components["schemas"]["Totals4"];
+            /** Went Up */
+            went_up: number;
+        };
+        /** DayVolume */
+        DayVolume: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Volume Kg */
+            volume_kg: string;
         };
         /** DeleteAccountRequest */
         DeleteAccountRequest: {
@@ -1148,6 +1264,32 @@ export interface components {
             /** Record */
             record: boolean;
         };
+        /** HeaviestWorkout */
+        HeaviestWorkout: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Sets */
+            sets: number;
+            /** Volume Kg */
+            volume_kg: string;
+            /** Workout Name */
+            workout_name: string;
+        };
+        /** Highlights */
+        Highlights: {
+            heaviest_day: components["schemas"]["DayVolume"] | null;
+            most_sets_week: components["schemas"]["WeekSets"] | null;
+            /** Strongest Weekday */
+            strongest_weekday: number | null;
+        };
         /** Improved */
         Improved: {
             first: components["schemas"]["SetFigures"];
@@ -1256,6 +1398,20 @@ export interface components {
             /** Side */
             side: string | null;
         };
+        /** LiftChange */
+        LiftChange: {
+            before: components["schemas"]["SetFigures"];
+            /** Name */
+            name: string | null;
+            now: components["schemas"]["SetFigures"];
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "first" | "better" | "same" | "less";
+            /** Slug */
+            slug: string;
+        };
         /**
          * LiftGoal
          * @description The next plate of a lift, or of the workouts done (no `slug`). In the user's unit.
@@ -1335,6 +1491,35 @@ export interface components {
             /** Month */
             month: string;
         };
+        /** MonthLine */
+        MonthLine: {
+            /** Month */
+            month: string;
+            /** Plates */
+            plates: number;
+            /** Volume Kg */
+            volume_kg: string;
+            /** Workouts */
+            workouts: number;
+        };
+        /** MonthPage */
+        MonthPage: {
+            heaviest: components["schemas"]["HeaviestWorkout"] | null;
+            /** Improved */
+            improved: components["schemas"]["Improved"][];
+            /** Month */
+            month: string;
+            /** Plates */
+            plates: components["schemas"]["WonPlate"][];
+            /** Sets */
+            sets: number;
+            /** Stacks */
+            stacks: components["schemas"]["WallStack"][];
+            /** Volume Kg */
+            volume_kg: string;
+            /** Workouts */
+            workouts: number;
+        };
         /**
          * MoveOp
          * @description Move an entity to `index` in `parent_id`'s list (counted after taking it out).
@@ -1377,6 +1562,8 @@ export interface components {
             ops: (components["schemas"]["InsertOp"] | components["schemas"]["UpdateOp"] | components["schemas"]["DeleteOp"] | components["schemas"]["MoveOp"])[];
             /** Reason */
             reason?: string | null;
+            /** Revision Id */
+            revision_id?: string | null;
         };
         /**
          * PlanDocument
@@ -1652,6 +1839,19 @@ export interface components {
             /** Until Week */
             until_week: number;
         };
+        /** Range */
+        Range: {
+            /**
+             * First
+             * Format: date
+             */
+            first: string;
+            /**
+             * Last
+             * Format: date
+             */
+            last: string;
+        };
         /** Record */
         Record: {
             /**
@@ -1662,6 +1862,24 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** RecordRow */
+        RecordRow: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            figures: components["schemas"]["SetFigures"];
+            /** Name */
+            name: string | null;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Slug */
+            slug: string;
+        };
         /**
          * Records
          * @description The best ever of each kind over the whole series, or None where it does not apply.
@@ -1670,6 +1888,14 @@ export interface components {
             e1rm: components["schemas"]["Record"] | null;
             heaviest: components["schemas"]["Record"] | null;
             volume: components["schemas"]["Record"] | null;
+        };
+        /** RecordsView */
+        RecordsView: {
+            highlights: components["schemas"]["Highlights"];
+            /** Months */
+            months: components["schemas"]["MonthLine"][];
+            /** Records */
+            records: components["schemas"]["RecordRow"][];
         };
         /** Rejected */
         Rejected: {
@@ -1794,6 +2020,13 @@ export interface components {
             items?: (components["schemas"]["ExerciseItem-Output"] | components["schemas"]["GroupItem-Output"])[];
             /** Name */
             name?: string | null;
+        };
+        /** SectionTime */
+        SectionTime: {
+            /** Name */
+            name: string | null;
+            /** Seconds */
+            seconds: number;
         };
         /** SessionDetail */
         SessionDetail: {
@@ -1993,6 +2226,15 @@ export interface components {
             reps: number | null;
             /** Seconds */
             seconds: number | null;
+        };
+        /** SetGap */
+        SetGap: {
+            /** Name */
+            name: string | null;
+            /** Seconds */
+            seconds: number;
+            /** Slug */
+            slug: string;
         };
         /** SetOut */
         SetOut: {
@@ -2370,6 +2612,42 @@ export interface components {
             /** Min S */
             min_s: number;
         };
+        /** TimeView */
+        TimeView: {
+            /** Gaps */
+            gaps: components["schemas"]["SetGap"][];
+            /** Predicted */
+            predicted: number;
+            /** Sections */
+            sections: components["schemas"]["SectionTime"][];
+            /** Total */
+            total: number;
+            /** Usual */
+            usual: components["schemas"]["UsualLength"][];
+            /** Within */
+            within: number;
+            /** Workouts */
+            workouts: components["schemas"]["TimedWorkout"][];
+        };
+        /** TimedWorkout */
+        TimedWorkout: {
+            /** Actual S */
+            actual_s: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Predicted S */
+            predicted_s: number | null;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Workout Name */
+            workout_name: string;
+        };
         /** Today */
         Today: {
             /** Active Session Id */
@@ -2410,6 +2688,17 @@ export interface components {
             /** Workouts */
             workouts: number;
         };
+        /** Totals4 */
+        Totals4: {
+            /** Personal Bests */
+            personal_bests: number;
+            /** Sets */
+            sets: number;
+            /** Volume Kg */
+            volume_kg: string;
+            /** Workouts */
+            workouts: number;
+        };
         /** UndoIn */
         UndoIn: {
             /**
@@ -2417,6 +2706,8 @@ export interface components {
              * @enum {string}
              */
             mode: "only_this" | "restore_before";
+            /** Revision Id */
+            revision_id?: string | null;
         };
         /**
          * UpdateOp
@@ -2434,6 +2725,22 @@ export interface components {
              * @enum {string}
              */
             op: "update";
+        };
+        /** UsualLength */
+        UsualLength: {
+            /** Actual S */
+            actual_s: number;
+            /** Count */
+            count: number;
+            /** Predicted S */
+            predicted_s: number | null;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Workout Name */
+            workout_name: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -2522,6 +2829,16 @@ export interface components {
         WeekPercent: {
             /** Percent */
             percent: number;
+            /**
+             * Week
+             * Format: date
+             */
+            week: string;
+        };
+        /** WeekSets */
+        WeekSets: {
+            /** Sets */
+            sets: number;
             /**
              * Week
              * Format: date
@@ -3544,6 +3861,37 @@ export interface operations {
             };
         };
     };
+    compare_periods_api_v1_progress_compare_get: {
+        parameters: {
+            query?: {
+                span?: "month" | "4w" | "12w" | "1y";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comparison"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     exercise_progress_api_v1_progress_exercises__slug__get: {
         parameters: {
             query?: {
@@ -3566,6 +3914,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExerciseProgress"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    month_recap_api_v1_progress_months__month__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthPage"];
                 };
             };
             /** @description Validation Error */
@@ -3611,6 +3990,26 @@ export interface operations {
             };
         };
     };
+    records_api_v1_progress_records_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordsView"];
+                };
+            };
+        };
+    };
     strength_api_v1_progress_strength_get: {
         parameters: {
             query?: {
@@ -3629,6 +4028,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Strength"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    time_spent_api_v1_progress_time_get: {
+        parameters: {
+            query?: {
+                period?: "4w" | "12w" | "1y" | "all";
+                like?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeView"];
                 };
             };
             /** @description Validation Error */

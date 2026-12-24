@@ -10,7 +10,8 @@ from itertools import groupby
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import column, func, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.exercises.models import Exercise
@@ -24,7 +25,7 @@ from gymtracker.progress.periods import Period
 from gymtracker.progress.plates import Units
 from gymtracker.progress.queries import exercise_names, infer_measure
 from gymtracker.users.models import UserSettings
-from gymtracker.workouts.models import WorkoutSession
+from gymtracker.workouts.models import PerformedSet, WorkoutSession
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,14 @@ class Lift:
     measure: str
     pattern: str
     unilateral: bool
+
+
+@dataclass(frozen=True)
+class LoggedSection:
+    """How long one section of a finished workout took (`load_section_times`)."""
+
+    name: str | None  # as in the workout's own snapshot
+    seconds: float
 
 
 @dataclass(frozen=True)
@@ -182,3 +191,44 @@ async def load_log(db: AsyncSession, now: datetime) -> TrainingLog:
         today=today,
         held=held_lifts(await _followed_plan(db), facts, today),
     )
+
+
+async def load_section_times(db: AsyncSession) -> dict[UUID, list[LoggedSection]]:
+    """Per finished session, the time from the first start to the last end in each section.
+
+    Unlike the log it reads warm-ups too, as a section starts with them. Two queries, however
+    long the history; row-level security keeps them to the caller's rows.
+    """
+    finished = WorkoutSession.status == "finished"
+    # Only each section's id and name come out of the snapshot: a whole history of them is big.
+    section = func.jsonb_array_elements(WorkoutSession.snapshot["sections"]).table_valued(
+        column("value", JSONB), joins_implicitly=True
+    )
+    named = await db.execute(
+        select(
+            WorkoutSession.id,
+            section.c.value["id"].astext.label("section_id"),
+            section.c.value["name"].astext.label("name"),
+        ).where(finished)
+    )
+    names = {(row.id, row.section_id): row.name for row in named}
+    spans = await db.execute(
+        select(
+            PerformedSet.session_id,
+            PerformedSet.section_id,
+            func.min(PerformedSet.started_at).label("first"),
+            func.max(PerformedSet.completed_at).label("last"),
+        )
+        .join(WorkoutSession, WorkoutSession.id == PerformedSet.session_id)
+        .where(finished, PerformedSet.deleted.is_(False), PerformedSet.section_id.is_not(None))
+        .group_by(PerformedSet.session_id, PerformedSet.section_id)
+    )
+    found: dict[UUID, list[LoggedSection]] = {}
+    for row in spans:
+        found.setdefault(row.session_id, []).append(
+            LoggedSection(
+                name=names.get((row.session_id, row.section_id)) or None,
+                seconds=(row.last - row.first).total_seconds(),
+            )
+        )
+    return found

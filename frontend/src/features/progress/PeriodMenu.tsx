@@ -9,22 +9,41 @@ import { PERIODS, type ProgressSearch } from "./search";
 export function PeriodMenu({ search }: { search: ProgressSearch }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const words = (period: ProgressSearch["period"]) => t(`progress.period.${period}`);
+  return (
+    <ChoiceMenu
+      choices={PERIODS}
+      chosen={search.period}
+      words={(period) => t(`progress.period.${period}`)}
+      onChoose={(period) => void navigate({ to: "/progress", search: { ...search, period } })}
+    />
+  );
+}
+
+interface ChoiceMenuProps<T extends string> {
+  choices: T[];
+  chosen: T;
+  words: (choice: T) => string;
+  onChoose: (choice: T) => void;
+}
+
+/** The capsule at the top right with its menu, also Compare's (SpanMenu). */
+export function ChoiceMenu<T extends string>({ choices, chosen, words, onChoose }: ChoiceMenuProps<T>) {
+  const { t } = useTranslation();
   return (
     <div className="progress-period">
       <Menu
-        label={t("progress.period_label", { period: words(search.period) })}
+        label={t("progress.period_label", { period: words(chosen) })}
         trigger={
           <>
             {/* A span: an icon as the only element is drawn as a round icon button. */}
-            <span>{words(search.period)}</span>
+            <span>{words(chosen)}</span>
             <Icon name="chevron-down" />
           </>
         }
-        items={PERIODS.map((period) => ({
-          label: words(period),
-          checked: period === search.period,
-          onSelect: () => void navigate({ to: "/progress", search: { ...search, period } }),
+        items={choices.map((choice) => ({
+          label: words(choice),
+          checked: choice === chosen,
+          onSelect: () => onChoose(choice),
         }))}
       />
     </div>

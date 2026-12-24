@@ -85,11 +85,6 @@ export function liftOver({ gap, drop, widths, em }: TwoValues): number {
   return apart ? 0 : Math.max(0, lineHeight(em) - drop);
 }
 
-/** How far a text around `x` lies over the column before it, which ends at `before`; in px. */
-export function overlap({ x, width, before }: { x: number; width: number; before: number }): number {
-  return Math.max(0, before - (x - width / 2));
-}
-
 /**
  * Which levels have room for their plate and weight, given their heights in px and the room one
  * needs. The highest is the plate being worked for, so it comes first; the others follow down.

@@ -7,11 +7,11 @@ import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import {
-  apiPost,
   expectStillAndAccessible,
   overlappingText,
   planOf,
   signUp,
+  syncDone,
   textSize,
   typeWeight,
   usualFont,
@@ -21,15 +21,44 @@ const PHONE = { width: 390, height: 844 };
 const COMPUTER = { width: 1440, height: 900 };
 const PERIODS = { "4w": "4 weeks", "12w": "12 weeks", "1y": "A year", all: "All" };
 
+const REST = ["Compare", "Time", "Records"] as const;
+type ViewName = "Strength" | "Wall" | "Plates" | (typeof REST)[number];
+
 const views = (page: Page) => page.getByRole("navigation", { name: "Views" });
 const headline = (page: Page) => page.getByRole("main").getByRole("heading", { level: 2 }).first();
 
-async function openView(page: Page, name: "Strength" | "Wall" | "Plates") {
+async function openView(page: Page, name: ViewName) {
   await views(page).getByRole("link", { name, exact: true }).click();
   await expect(views(page).getByRole("link", { name, exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
+}
+
+const sideways = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+/** Compare, Time and Records as the demo's history fills them. */
+async function restOfTheViews(page: Page) {
+  const says = {
+    Compare: /^\d+ of \d+ lifts went up$/,
+    Time: /within 5 minutes of the plan$/,
+    Records: / × \d+$|, /,
+  };
+  for (const view of REST) {
+    await openView(page, view);
+    if (view === "Compare") {
+      // "This month" has nothing to compare on the first days of one: the demo ends yesterday.
+      await page.getByRole("button", { name: /^Period: / }).click();
+      await page.getByRole("menuitemradio", { name: "4 weeks", exact: true }).click();
+      await expect(page).toHaveURL(/[?&]span=4w(&|$)/);
+    }
+    await expect(headline(page)).toHaveText(says[view]);
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    await expectStillAndAccessible(page);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    if (view === "Time") await keyboardAndTable(page, "Workout length against the plan", false);
+  }
 }
 
 /** From the column on a computer, through the row and its sheet on a phone. */
@@ -130,7 +159,7 @@ test("a demo: every view, period, lift, table and keyboard, and a past workout f
   page,
 }) => {
   // One demo and many axe scans.
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   await usualFont(page); // the sheet with large text is measured below
   await page.goto("/sign-in");
   await page.getByRole("button", { name: "Try the demo" }).click();
@@ -174,6 +203,7 @@ test("a demo: every view, period, lift, table and keyboard, and a past workout f
     await expect(page.getByRole("list", { name: /^Plates of Barbell Squat/ })).toBeVisible();
     await expectStillAndAccessible(page);
     await keyboardAndTable(page, "Barbell Squat: Heaviest set");
+    await restOfTheViews(page);
   }
 
   // A past workout: a heavier set, and the Wall's figure follows.
@@ -232,57 +262,124 @@ test("a demo: every view, period, lift, table and keyboard, and a past workout f
     expect(spill).toBeLessThanOrEqual(1);
     await sheet.getByRole("button", { name: "Close" }).click();
   }
+
+  // And in the three views without a list.
+  for (const size of [PHONE, COMPUTER]) {
+    await page.setViewportSize(size);
+    for (const view of ["compare", "time", "records"]) {
+      await page.goto(`/progress?view=${view}`);
+      await expect(headline(page)).toBeVisible();
+      await expectStillAndAccessible(page);
+      expect(await overlappingText(page, "main", { allowUnderStickyBar: true })).toEqual([]);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
+test("a demo's month page: from Records and back, a stack opened, large text", async ({ page }) => {
+  test.slow();
+  await usualFont(page);
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
+
+  const main = page.getByRole("main");
+  const wall = main.locator(".month-wall .wall__open");
+  async function monthFits() {
+    await expect(wall.first()).toBeVisible();
+    await expectStillAndAccessible(page);
+    expect(await overlappingText(page, "main", { allowUnderStickyBar: true })).toEqual([]);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  }
+
+  for (const percent of [100, 200]) {
+    await textSize(page, percent);
+    for (const size of [PHONE, COMPUTER]) {
+      await page.setViewportSize(size);
+      await page.goto("/progress?view=records");
+      await main.getByRole("link", { name: /^Open / }).click();
+      await expect(page).toHaveURL(/\/progress\/months\/\d{4}-\d{2}$/);
+      await monthFits();
+      await wall.first().click();
+      const sheet = page.getByRole("dialog");
+      await expect(sheet.getByRole("button", { name: "Delete this workout" })).toBeVisible();
+      await sheet.getByRole("button", { name: "Close" }).click();
+      await main.getByRole("link", { name: "Back to Records" }).click();
+      await expect(page).toHaveURL(/\/progress\?.*view=records/);
+      await expect(headline(page)).toBeVisible();
+    }
+  }
+
+  await page.goto("/progress/months/2026-13");
+  await expect(main.getByRole("heading", { name: "There is no page for this month" })).toBeVisible();
+  await expectStillAndAccessible(page);
+});
+
+test("a month of twelve workouts: eleven stacks to a row on a computer, as pictured", async ({ page }) => {
+  await usualFont(page);
+  await page.setViewportSize(COMPUTER);
+  const stacks = Array.from({ length: 12 }, (_, n) => ({
+    session_id: randomUUID(),
+    date: `2026-11-${String(n + 1).padStart(2, "0")}`,
+    workout_name: "Day A",
+    blocks: [false, false, false, false, false],
+    lifts: ["row", "row", "row", "row", "row"],
+  }));
+  await page.route("**/api/v1/progress/months/*", (route) =>
+    route.fulfill({
+      json: {
+        month: "2026-11",
+        workouts: 12,
+        sets: 60,
+        volume_kg: "1000",
+        plates: [],
+        stacks,
+        improved: [],
+        heaviest: null,
+      },
+    }),
+  );
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
+  await page.goto("/progress/months/2026-11");
+  const drawn = page.locator(".month-wall .wall__open");
+  await expect(drawn).toHaveCount(12);
+  const rows = () => drawn.evaluateAll((all) => all.map((stack) => Math.round(stack.getBoundingClientRect().top)));
+  const inFirstRow = async () => {
+    const tops = await rows();
+    return tops.filter((top) => top === tops[0]).length;
+  };
+  expect(await inFirstRow()).toBe(11);
+  // A narrower window wraps sooner, without scrolling sideways.
+  await page.setViewportSize({ width: 960, height: 800 });
+  expect(await inFirstRow()).toBeLessThan(11);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
 
 // ---- Workouts made through sync, as a phone would send them
 
 const DAYS = ["Day A", "Day B", "Day C"];
-const DAY_MS = 86_400_000;
 
 /** Finished workouts `ago` days back, each with three sets of the lifts it is given. */
 async function syncWorkouts(page: Page, workouts: { ago: number; lifts: string[]; kg: number }[]) {
-  const sessions = [];
-  const sets = [];
-  for (const [n, workout] of workouts.entries()) {
-    const id = randomUUID();
-    const at = Date.now() - workout.ago * DAY_MS;
-    const name = DAYS[n % 3]!;
-    const snapshot = planOf(
-      name,
-      workout.lifts.map((exercise) => ({ exercise, sets: 3, reps: [5, 8], rest: 60 })),
-    ).workouts[0]!;
-    const iso = (after: number) => new Date(at + after * 1000).toISOString();
-    sessions.push({
-      id,
-      workout_id: snapshot.id,
-      workout_name: name,
-      snapshot,
-      status: "finished",
-      started_at: iso(0),
-      ended_at: iso(3600),
-      client_updated_at: iso(3600),
-    });
-    for (const [item, exercise] of workout.lifts.entries()) {
-      for (let set = 0; set < 3; set++) {
-        const done = item * 300 + set * 90;
-        sets.push({
-          id: randomUUID(),
-          session_id: id,
-          item_id: `item-${item}`,
-          exercise_slug: exercise,
-          set_index: set,
-          kind: "working",
-          weight_kg: String(workout.kg),
-          reps: 6 + set,
-          started_at: iso(done),
-          completed_at: iso(done + 40),
-          client_updated_at: iso(done + 40),
-        });
-      }
-    }
-  }
-  const result = await apiPost<{ rejected: unknown[] }>(page, "/api/v1/sync", { sessions, sets });
-  expect(result.rejected).toEqual([]);
+  await syncDone(
+    page,
+    workouts.map((workout, n) => ({
+      ago: workout.ago,
+      reps: (set: number) => 6 + set,
+      plan: planOf(
+        DAYS[n % 3]!,
+        workout.lifts.map((exercise) => ({
+          exercise,
+          sets: 3,
+          reps: [5, 8],
+          kg: String(workout.kg),
+          rest: 60,
+        })),
+      ).workouts[0]!,
+    })),
+  );
 }
 
 async function removeAccount(page: Page, email: string) {
@@ -312,6 +409,12 @@ test("a new account after one and after three workouts", async ({ page }) => {
         await openView(page, view);
         await expect(headline(page)).toBeVisible();
         // Too few workouts for a percent or weeks: nothing stands in their place.
+        await expect(page.getByRole("main")).not.toContainText(/NaN|Infinity|(?<![\d.,])0 kg|—|%/);
+        await expectStillAndAccessible(page);
+      }
+      for (const view of REST) {
+        await openView(page, view);
+        await expect(headline(page)).toBeVisible();
         await expect(page.getByRole("main")).not.toContainText(/NaN|Infinity|(?<![\d.,])0 kg|—|%/);
         await expectStillAndAccessible(page);
       }

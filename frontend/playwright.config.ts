@@ -3,7 +3,7 @@
 // They run on their own ports (API 8100, web 5180) so a running `make dev` is not disturbed,
 // and each run starts fresh servers (the API's rate limits live in memory).
 // offline.spec.ts needs the service worker, which only a build has: it runs against
-// `vite preview` of an e2e build on port 5181 (same API). look.spec.ts runs last, on its own.
+// `vite preview` of an e2e build on port 5181 (same API). look.spec.ts and all-screens.spec.ts run last, on their own.
 // Two checkouts tested at once need their own ports and database each: the GT_E2E_*_PORT
 // variables move them, and the numbers above are only the defaults.
 import { defineConfig, devices } from "@playwright/test";
@@ -24,6 +24,8 @@ const apiEnv = [
   // The run makes ~15 sign-ups from one IP and CI retries once: the production limit (20 per
   // 15 minutes) would turn a retry into a 429 that hides the real failure.
   "GT_EMAIL_PER_IP_LIMIT=1000",
+  // And more demos than the 5 an hour of production.
+  "GT_DEMO_PER_IP_LIMIT=1000",
   "GT_EMAIL_BACKEND=smtp",
   "GT_SMTP_HOST=localhost",
   `GT_SMTP_PORT=${SMTP_PORT}`,
@@ -50,7 +52,7 @@ export default defineConfig({
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: /(offline|look)\.spec\.ts/,
+      testIgnore: /(offline|look|all-screens)\.spec\.ts/,
     },
     {
       name: "offline",
@@ -62,7 +64,7 @@ export default defineConfig({
     {
       name: "look",
       use: { ...devices["Desktop Chrome"] },
-      testMatch: /look\.spec\.ts/,
+      testMatch: /(look|all-screens)\.spec\.ts/,
       dependencies: ["chromium", "offline"],
     },
   ],

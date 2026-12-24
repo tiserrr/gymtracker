@@ -89,3 +89,12 @@ test("Remove set acts once, also when tapped twice", () => {
   });
   expect(onRemove).toHaveBeenCalledTimes(1);
 });
+
+test("opening brings the whole editor into view, moving no more than it must", () => {
+  // As Chrome answers: with a promise.
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => Promise.resolve());
+  renderEditor({ ...none, kg: "60", reps: 8, measure: "weight_reps" });
+  expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+  expect(scrolled.mock.contexts[0]).toContainElement(screen.getByRole("button", { name: "Remove set" }));
+  scrolled.mockRestore();
+});

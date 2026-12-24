@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 import { ME_KEY, setQueryClient, signedInAs } from "../../api/client";
+import { forgetPlanQueues } from "../../api/planQueues";
 import { boardQuery, planQuery, type PlanOut, prepareQuery, signOut, todayQuery } from "../../api/queries";
 import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
 import { PlanStore, refused } from "../../test/planStore";
@@ -12,6 +13,7 @@ import {
   addExercise,
   addSet,
   addSubstitution,
+  applyOps,
   editTarget,
   findItem,
   move,
@@ -21,7 +23,7 @@ import {
   removeEntity,
   updateSet,
 } from "./ops";
-import { planSettled, usePlanMutation } from "./usePlanMutation";
+import { ANSWER_LOST, planSettled, usePlanMutation } from "./usePlanMutation";
 
 const PLAN_ID = "00000000-0000-4000-8000-0000000000b1";
 
@@ -403,6 +405,8 @@ test("first figures still on their way when the plan changes are asked for again
 
 // ---- The queue keeps what was meant, not the ops it came to ---------------------------------
 
+type Signal = "through" | "never arrives" | "answer lost" | "answer cut off";
+
 /** The plan's one section with `items`, on a server that refuses a change made on an old plan. */
 function withStore(items: PlanItem[]) {
   const document = plan("rev-1", []).document;
@@ -416,22 +420,35 @@ function withStore(items: PlanItem[]) {
   /** Taken in turn instead of saving; null saves. */
   const instead: (Response | null)[] = [];
   const undoes: string[] = [];
+  /** What happens to each request that would change the plan, in turn; "through" after them. */
+  const signal: Signal[] = [];
+  /** No signal at all: nothing gets through until it is set back. */
+  const phone = { signal: true };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!phone.signal) throw new TypeError("Failed to fetch");
+    const now = (init?.method ?? "GET") === "GET" ? "through" : (signal.shift() ?? "through");
+    if (now === "never arrives") throw new TypeError("Failed to fetch");
+    const answered = await atServer(input, init);
+    if (now === "answer lost") throw new TypeError("Failed to fetch");
+    return now === "answer cut off" ? new Response('{"id": "0000') : answered;
+  });
+  const atServer = async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), "http://localhost").pathname;
     if (init?.method === "PATCH")
       return instead.shift() ?? store.patch(String(init.body), answer);
+    if (path.endsWith("/auth/me")) return json({ ...fakeMe, csrf_token: "new-token" });
     if (path.endsWith("/undo")) {
       undoes.push(path.split("/").at(-2)!);
-      return store.undo(undoes.at(-1)!, answer);
+      return store.undo(undoes.at(-1)!, answer, String(init?.body));
     }
-    return json(path.endsWith("/revisions") ? [] : answer());
-  });
+    return json(path.endsWith("/revisions") ? store.made.map((id) => ({ id })) : answer());
+  };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
   const hook = renderHook(() => usePlanMutation(PLAN_ID), { wrapper });
   const cached = () => client.getQueryData<PlanOut>(planQuery(PLAN_ID).queryKey)!.document;
-  return { store, hook, instead, cached, client };
+  return { store, hook, instead, signal, phone, cached, client };
 }
 
 const lift = (id: string, kg = "50.000") =>
@@ -601,4 +618,759 @@ test("a change answered after signing out leaves nothing of that plan behind", a
   });
 
   expect(client.getQueryData(planQuery(PLAN_ID).queryKey)).toBeUndefined();
+});
+
+// ---- Lost answers: nothing is called saved or not saved before it is known -------------------
+
+const UNKNOWN = /it is not known yet whether your latest change was saved/;
+const backOnline = () => act(async () => void window.dispatchEvent(new Event("online")));
+/** The browser knows that it has no network, so nothing leaves the phone. */
+const browserOffline = () =>
+  vi.stubGlobal("navigator", Object.create(navigator, { onLine: { value: false } }));
+
+const eachKind: [string, (doc: PlanOut["document"]) => ReturnType<typeof moveItem>][] = [
+  ["one more set", (doc) => [addSet(doc, "a")]],
+  ["a new weight", () => [updateSet("a-1", { weight_kg: "70.000" })]],
+  ["a removal", () => [removeEntity("a")]],
+  ["a move", (doc) => moveItem(doc, "a", 1)],
+  ["a new exercise", () => [addExercise("s-1", "leg_press", 0, "new")]],
+];
+
+test.each(eachKind)("%s that was saved, its answer lost, counts as saved", async (_, intent) => {
+  for (const lost of ["answer lost", "answer cut off"] as const) {
+    const { store, hook, signal, cached } = withStore([lift("a"), lift("b"), lift("c")]);
+    const wanted = applyOps(store.document, intent(store.document));
+    signal.push(lost);
+    let saved: PlanOut | null = null;
+    await act(async () => void (saved = await hook.result.current.change(intent)));
+    const without = (document: PlanOut["document"]) =>
+      JSON.parse(JSON.stringify(document).replace(/"[0-9a-f-]{36}"/g, '"new"')) as unknown;
+    expect(store.revision).toBe(2);
+    expect(without(store.document)).toEqual(without(wanted));
+    expect(cached()).toEqual(store.document);
+    expect(saved!.revision_id).toBe(store.revisionId);
+    expect(hook.result.current.error).toBeNull();
+    hook.unmount();
+  }
+});
+
+test("a change that did not arrive is sent again by itself and made once", async () => {
+  const { store, hook, signal } = withStore([lift("a")]);
+  signal.push("never arrives");
+  await act(async () => void (await hook.result.current.change((doc) => [addSet(doc, "a")])));
+  expect(setsOf(store.document, "a")).toHaveLength(2);
+  expect(hook.result.current.error).toBeNull();
+});
+
+test("saved with a lost answer, and changed on another device since: saved, and Undo is about ours", async () => {
+  const { store, hook, signal, cached } = withStore([lift("a"), lift("b")]);
+  signal.push("answer lost", "never arrives");
+  let saved: PlanOut | null = null;
+  act(() => {
+    void hook.result.current.change((doc) => [addSet(doc, "a")])!.then((plan) => (saved = plan));
+  });
+  await waitFor(() => expect(hook.result.current.error).toMatch(UNKNOWN));
+  const ours = store.revisionId;
+  store.change([updateSet("b-1", { weight_kg: "99.000" })]);
+  await backOnline();
+  await waitFor(() => expect(saved).not.toBeNull());
+  expect(saved!.revision_id).toBe(ours);
+  expect(setsOf(store.document, "a")).toHaveLength(2);
+  expect(cached()).toEqual(store.document);
+  expect(store.revision).toBe(3);
+});
+
+test("not saved, and the plan changed on another device: a new revision is not taken for ours", async () => {
+  const { store, hook, signal, cached } = withStore([lift("a"), lift("b")]);
+  signal.push("never arrives");
+  store.change([removeEntity("a")]);
+  let saved: unknown;
+  await act(async () => {
+    saved = await hook.result.current.change((doc) => [addSet(doc, "a")]);
+  });
+  expect(saved).toBeNull();
+  expect(hook.result.current.error).toBe(ELSEWHERE);
+  expect(order(cached())).toEqual(["b"]);
+});
+
+test("refused when it is sent again, a change is not saved and can be made again", async () => {
+  const { store, hook, signal, instead } = withStore([lift("a")]);
+  signal.push("never arrives");
+  instead.push(refused("invalid_fields", 422));
+  const add = () => hook.result.current.change((doc) => [addSet(doc, "a")]);
+  await act(async () => void (await add()));
+  expect(hook.result.current.error).toBe("That change was not saved. Reload, then try again.");
+  await act(async () => void (await add()));
+  expect(setsOf(store.document, "a")).toHaveLength(2);
+  expect(hook.result.current.error).toBeNull();
+});
+
+test("a server that has no time to look does not make a lost answer a failure", async () => {
+  const { store, hook, signal, instead } = withStore([lift("a")]);
+  signal.push("answer lost");
+  instead.push(null, refused("rate_limited", 429));
+  act(() => void hook.result.current.change((doc) => [addSet(doc, "a")]));
+  await waitFor(() => expect(hook.result.current.error).toMatch(UNKNOWN));
+  await backOnline();
+  await waitFor(() => expect(hook.result.current.error).toBeNull());
+  expect(setsOf(store.document, "a")).toHaveLength(2);
+});
+
+test.each(["answer lost", "never arrives"] as const)(
+  "without signal (%s) nothing is claimed; it stays, and is known once there is signal",
+  async (first) => {
+    const { store, hook, signal, cached } = withStore([lift("a")]);
+    signal.push(first, "never arrives");
+    let saved: unknown = "not known";
+    act(() => {
+      void hook.result.current.change((doc) => [addSet(doc, "a")])!.then((plan) => (saved = plan));
+    });
+    await waitFor(() => expect(hook.result.current.error).toMatch(UNKNOWN));
+    expect(setsOf(cached(), "a")).toHaveLength(2);
+    expect(saved).toBe("not known");
+    act(() => hook.result.current.dismissError());
+    expect(hook.result.current.error).toMatch(UNKNOWN);
+
+    signal.push("never arrives"); // the browser says "online" too early
+    await backOnline();
+    expect(hook.result.current.error).toMatch(UNKNOWN);
+
+    await backOnline();
+    await waitFor(() => expect(hook.result.current.error).toBeNull());
+    expect(setsOf(store.document, "a")).toHaveLength(2);
+    expect(saved).toMatchObject({ revision_id: store.revisionId });
+    const sent = store.sent.length;
+    await backOnline(); // nothing left to ask
+    expect(store.sent).toHaveLength(sent);
+  },
+);
+
+test("the plan read again finds out, and does not show the change twice meanwhile", async () => {
+  const { store, hook, signal, cached, client } = withStore([lift("a"), lift("b"), lift("me")]);
+  signal.push("answer lost", "never arrives");
+  act(() => void hook.result.current.change((doc) => moveItem(doc, "me", -1)));
+  await waitFor(() => expect(hook.result.current.error).toMatch(UNKNOWN));
+  const shown: string[][] = [];
+  const stop = client.getQueryCache().subscribe(() => shown.push(order(cached())));
+  await act(async () => void (await client.fetchQuery({ ...planQuery(PLAN_ID), staleTime: 0 })));
+  await waitFor(() => expect(hook.result.current.error).toBeNull());
+  stop();
+  expect(order(store.document)).toEqual(["a", "me", "b"]);
+  expect(shown.filter((now) => now.join() !== "a,me,b")).toEqual([]);
+});
+
+test("the next change waits until the one before it is known, and keeps its order", async () => {
+  const { store, hook, phone, cached } = withStore([lift("a"), lift("b"), lift("me")]);
+  phone.signal = false;
+  const up = () => hook.result.current.change((doc) => moveItem(doc, "me", -1));
+  let results: Promise<unknown>[] = [];
+  act(() => void (results = [up()!]));
+  await waitFor(() => expect(hook.result.current.error).toMatch(UNKNOWN));
+  await act(async () => void results.push(up()!));
+  await waitFor(() => expect(hook.result.current.error).toMatch(UNKNOWN));
+  expect(order(cached())).toEqual(["me", "a", "b"]);
+  expect(store.sent).toHaveLength(0);
+
+  phone.signal = true;
+  await act(async () => {
+    results.push(hook.result.current.change((doc) => [addSet(doc, "me")])!);
+    await Promise.all(results);
+  });
+  expect(order(store.document)).toEqual(["me", "a", "b"]);
+  expect(setsOf(store.document, "me")).toHaveLength(2);
+  expect(store.revision).toBe(4);
+  expect(hook.result.current.error).toBeNull();
+});
+
+test("doing it again on purpose after a lost answer makes a second one", async () => {
+  const { store, hook, signal } = withStore([lift("a")]);
+  signal.push("answer lost");
+  const add = () => hook.result.current.change((doc) => [addSet(doc, "a")]);
+  await act(async () => void (await add()));
+  await act(async () => void (await add()));
+  expect(setsOf(store.document, "a")).toHaveLength(3);
+});
+
+test("a change the browser never sent is not saved, and says so at once", async () => {
+  const { store, hook, phone, cached } = withStore([lift("a")]);
+  browserOffline();
+  phone.signal = false;
+  let saved: unknown;
+  await act(async () => {
+    saved = await hook.result.current.change((doc) => [addSet(doc, "a")]);
+  });
+  expect(saved).toBeNull();
+  expect(hook.result.current.error).toMatch(/^That change was not saved: no connection/);
+  expect(setsOf(cached(), "a")).toHaveLength(1);
+  phone.signal = true;
+  await backOnline();
+  expect(store.sent).toHaveLength(0);
+});
+
+test("starting a workout does not wait for signal", async () => {
+  const { hook, phone, client } = withStore([lift("a")]);
+  phone.signal = false;
+  act(() => void hook.result.current.change((doc) => [addSet(doc, "a")]));
+  await act(async () => planSettled(client, PLAN_ID)); // resolves
+  expect(hook.result.current.error).toMatch(UNKNOWN);
+});
+
+test("known after the screen was left, and said on the one opened since", async () => {
+  const { store, hook, phone, client } = withStore([lift("a")]);
+  phone.signal = false;
+  act(() => void hook.result.current.change((doc) => [addSet(doc, "a")]));
+  await waitFor(() => expect(hook.result.current.error).toMatch(UNKNOWN));
+  hook.unmount();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const later = renderHook(() => usePlanMutation(PLAN_ID), { wrapper });
+  expect(later.result.current.error).toMatch(UNKNOWN);
+  store.change([removeEntity("a")]);
+  phone.signal = true;
+  await backOnline();
+  await waitFor(() => expect(later.result.current.error).toBe(ELSEWHERE));
+});
+
+test("a lost answer makes the figures out of date once it is known to be saved", async () => {
+  let patches = 0;
+  const { prepares, hook } = withFigures({
+    [`PATCH /api/v1/plans/${PLAN_ID}`]: () =>
+      patches++ === 0
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : json(plan("rev-2", ["p1", "p2"])),
+  });
+  await waitFor(() => expect(prepares()).toBe(1));
+  await act(async () => void (await hook.result.current.change((doc) => [addSet(doc, "i-1")])));
+  await waitFor(() => expect(prepares()).toBe(2));
+});
+
+test.each(["while it is sent again", "when signal comes back"])(
+  "after signing out nothing of the last user is sent (%s)",
+  async (when) => {
+    const { store, hook, phone, client } = withStore([lift("a")]);
+    phone.signal = false;
+    let saved: unknown = "not known";
+    const change = () =>
+      void hook.result.current.change((doc) => [addSet(doc, "a")])!.then((plan) => (saved = plan));
+    const signedOut = () => forgetPlanQueues(client); // what signing out does with them
+    if (when === "while it is sent again") {
+      const real = fetch;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        signedOut();
+        phone.signal = true;
+        vi.stubGlobal("fetch", real);
+        return Promise.reject(new TypeError(`Failed to fetch ${String(input)} ${init?.method}`));
+      });
+      await act(async () => change());
+    } else {
+      act(change);
+      await waitFor(() => expect(hook.result.current.error).toMatch(UNKNOWN));
+      signedOut();
+      phone.signal = true;
+      await backOnline();
+    }
+    await waitFor(() => expect(saved).toBeNull());
+    expect(store.sent).toHaveLength(0);
+    await waitFor(() => expect(hook.result.current.error).toBeNull());
+  },
+);
+
+test("an undo whose answer was lost is done once and counts as done", async () => {
+  const { store, hook, signal, cached } = withStore([lift("a")]);
+  await act(async () => {
+    const saved = await hook.result.current.change((doc) => [addSet(doc, "a")]);
+    signal.push("answer lost");
+    await hook.result.current.undo(saved!.revision_id, "only_this");
+  });
+  expect(store.revision).toBe(3);
+  expect(setsOf(cached(), "a")).toHaveLength(1);
+});
+
+test("an undo without any answer says that it is not known; one never sent says so", async () => {
+  const { hook, signal, phone } = withStore([lift("a")]);
+  const undo = (id: string) => hook.result.current.undo(id, "only_this").catch((e: unknown) => e);
+  let saved!: PlanOut;
+  await act(async () => {
+    saved = (await hook.result.current.change((doc) => [addSet(doc, "a")]))!;
+  });
+  signal.push("answer lost", "never arrives");
+  let failed: unknown;
+  await act(async () => void (failed = await undo(saved.revision_id)));
+  expect(failed).toMatchObject({ code: ANSWER_LOST });
+
+  phone.signal = false;
+  act(() => void hook.result.current.change((doc) => [addSet(doc, "a")]));
+  // Behind a change that is not known yet, it is not asked for.
+  await act(async () => void (failed = await undo(saved.revision_id)));
+  expect(failed).toMatchObject({ code: "network" });
+});
+
+// ---- Asking again by itself, and whoever reads the plan --------------------------------------
+
+/** The machine's own, also where a test holds the clock. */
+const machine = performance;
+
+/**
+ * Waits for what real promises (requests, IndexedDB) lead to. Not `waitFor`, which waits by
+ * `setTimeout`: the clock of the tests below stands still. The clock is not moved here.
+ */
+async function until(check: () => void) {
+  const end = machine.now() + 4000;
+  for (;;) {
+    try {
+      return check();
+    } catch (error) {
+      if (machine.now() > end) throw error;
+    }
+    await act(async () => new Promise((resolve) => setImmediate(resolve)));
+  }
+}
+
+/** An answer that never comes, given up as the browser does: when the request's time is over. */
+const noAnswer = (init?: RequestInit) =>
+  new Promise<Response>((_, reject) => {
+    const over = () => reject(new DOMException("", "TimeoutError"));
+    if (init?.signal?.aborted) over();
+    init?.signal?.addEventListener("abort", over);
+  });
+
+/** From now on requests `which` picks get no answer; `asked` counts them. */
+function hang(which: (path: string, method: string) => boolean) {
+  const real = fetch;
+  const hung = { asked: 0, letGo: () => void vi.stubGlobal("fetch", real) };
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const picked = which(String(input), init?.method ?? "GET");
+    if (picked) hung.asked += 1;
+    else if (!init?.signal?.aborted) return real(input, init); // one out of time is not sent
+    return noAnswer(init);
+  });
+  return hung;
+}
+
+/** A set added to "a" on a phone whose first two tries came to nothing. */
+async function unknownChange(first: Signal = "never arrives") {
+  const shown = withStore([lift("a"), lift("b")]);
+  shown.signal.push(first, "never arrives");
+  const add = () => shown.hook.result.current.change((doc) => [addSet(doc, "a")]);
+  const became: { saved?: PlanOut | null } = {};
+  act(() => void add()!.then((plan) => (became.saved = plan)));
+  await act(async () => planSettled(shown.client, PLAN_ID)); // the pause begins now
+  await until(() => expect(shown.hook.result.current.error).toMatch(UNKNOWN));
+  return { ...shown, add, became };
+}
+/** What an answer goes through has a turn of its own for each step. */
+async function turns(count: number) {
+  for (let turn = 0; turn < count; turn++)
+    await act(async () => new Promise((resolve) => setImmediate(resolve)));
+}
+const readPlan = (client: QueryClient) =>
+  act(async () => void (await client.fetchQuery({ ...planQuery(PLAN_ID), staleTime: 0 })));
+const returnToApp = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+
+test("the plan read with no screen of it open shows the change, and sends it", async () => {
+  const { store, hook, client, cached, signal } = await unknownChange();
+  hook.unmount(); // to Today, which reads the plan
+  signal.push("never arrives"); // and its check comes to nothing
+  await readPlan(client);
+  expect(setsOf(cached(), "a")).toHaveLength(2);
+  await waitFor(() => expect(signal).toHaveLength(0));
+  expect(setsOf(store.document, "a")).toHaveLength(1);
+  await readPlan(client);
+  await waitFor(() => expect(setsOf(store.document, "a")).toHaveLength(2));
+  expect(setsOf(cached(), "a")).toHaveLength(2);
+});
+
+describe("with a clock", () => {
+  // Only `setTimeout`, the time limits and the time passed (`performance.now`) stand still, and move
+  // by hand: requests and IndexedDB take the real time they take, which must not decide anything.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const limit = new AbortController();
+      setTimeout(() => limit.abort(), ms);
+      return limit.signal;
+    });
+  });
+  afterEach(() => {
+    vi.mocked(AbortSignal.timeout).mockRestore();
+    vi.useRealTimers();
+  });
+  /** Move the clock, without waiting for what that starts. */
+  const tick = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+  /** Move the clock second by second; a try that starts is over before the clock moves on. */
+  const wait = async (client: QueryClient, ms: number) => {
+    for (let passed = 0; passed < ms; passed += 1000) {
+      await tick(1000);
+      await act(async () => planSettled(client, PLAN_ID));
+    }
+  };
+
+  test("it asks again by itself, less and less often, until it is known", async () => {
+    const { store, phone, hook, client } = await unknownChange();
+    phone.signal = false;
+    const calls = vi.fn(fetch);
+    vi.stubGlobal("fetch", calls);
+    const tries: number[] = [];
+    for (let second = 1; second <= 200; second++) {
+      await wait(client, 1000);
+      if (calls.mock.calls.length > tries.length) tries.push(second);
+    }
+    expect(tries).toEqual([5, 15, 35, 75, 135, 195]); // pauses of 5, 10, 20, 40, 60, 60
+    phone.signal = true;
+    await wait(client, 61_000);
+    expect(hook.result.current.error).toBeNull();
+    expect(setsOf(store.document, "a")).toHaveLength(2);
+    const asked = calls.mock.calls.length;
+    await wait(client, 200_000);
+    expect(calls.mock.calls).toHaveLength(asked);
+  });
+
+  test("not while the app is in the background, and at once on the way back", async () => {
+    const { store, hook, client } = await unknownChange();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      await returnToApp(); // it goes away
+      await wait(client, 200_000);
+      expect(store.sent).toHaveLength(0);
+    } finally {
+      hidden.mockRestore();
+    }
+    await returnToApp();
+    await until(() => expect(hook.result.current.error).toBeNull());
+    expect(setsOf(store.document, "a")).toHaveLength(2);
+  });
+
+  test("signing out stops it, and nothing of it is left", async () => {
+    const { store, client, became, hook } = await unknownChange();
+    await act(async () => forgetPlanQueues(client));
+    await until(() => expect(became.saved).toBeNull());
+    expect(hook.result.current.error).toBeNull();
+    await wait(client, 200_000);
+    await returnToApp();
+    await backOnline();
+    expect(store.sent).toHaveLength(0);
+  });
+
+  test.each([
+    [403, "csrf_failed"],
+    [500, "internal"],
+  ])("a server that goes on refusing (%i) does not hold what comes after", async (status, code) => {
+    const { store, hook, add, instead, became, client } = await unknownChange();
+    instead.push(...[1, 2, 3].map(() => refused(code, status)));
+    let after: unknown;
+    await act(async () => void add()!.then((plan) => (after = plan)));
+    expect(became.saved).toBeUndefined(); // one refusal says nothing about the one before it
+    await wait(client, 40_000);
+    expect(became.saved).toBeNull();
+    expect(after).toMatchObject({ revision_id: store.revisionId });
+    expect(setsOf(store.document, "a")).toHaveLength(2);
+    expect(hook.result.current.error).toBe("That change was not saved. Reload, then try again.");
+  });
+
+  /**
+   * The server refuses the token this phone has (another tab got a new one); `/auth/me` gives the
+   * new one once it is let go. `tokens`: that of each try after the lost answers.
+   */
+  async function oldToken() {
+    const shown = await unknownChange();
+    const me = onItsWay({ ...fakeMe, csrf_token: "new-token" });
+    const tokens: (string | null)[] = [];
+    const real = fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/auth/me")) return Promise.race([me.answer(), noAnswer(init)]);
+      if (init?.method === "PATCH") {
+        tokens.push(new Headers(init.headers).get("X-CSRF-Token"));
+        if (tokens.at(-1) !== "new-token") return refused("csrf_failed", 403);
+      }
+      return real(input, init);
+    });
+    await tick(5000); // the first try by itself
+    await me.asked;
+    return { ...shown, me, tokens };
+  }
+
+  test("an old token is renewed, and the next try waits for the new one", async () => {
+    const { hook, store, client, me, tokens } = await oldToken();
+    await tick(12_000); // longer than the pause before the next try
+    me.arrive();
+    await wait(client, 11_000);
+    expect(tokens).toEqual(["csrf-test-token", "new-token"]);
+    expect(hook.result.current.error).toBeNull();
+    expect(setsOf(store.document, "a")).toHaveLength(2);
+  });
+
+  test("a new token that never comes does not hold the queue", async () => {
+    const { client, hook, tokens } = await oldToken();
+    let over = false;
+    void planSettled(client, PLAN_ID).then(() => (over = true));
+    await tick(20_000);
+    await until(() => expect(over).toBe(true));
+    expect(hook.result.current.error).toMatch(UNKNOWN);
+    await tick(10_000);
+    await until(() => expect(tokens).toHaveLength(2));
+  });
+
+  test("a new token that comes after signing out is not taken", async () => {
+    const { client, me, tokens } = await oldToken();
+    const real = fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith("/auth/logout")
+        ? new Response(null, { status: 204 })
+        : real(input, init),
+    );
+    await act(async () => signOut());
+    const renewed = vi.spyOn(client, "setQueryData");
+    me.arrive();
+    await turns(50);
+    await tick(200_000);
+    expect(renewed.mock.calls.filter(([key]) => key === ME_KEY)).toEqual([]);
+    expect(client.getQueryData(ME_KEY) ?? null).toBeNull();
+    expect(tokens).toHaveLength(1);
+  });
+
+  test("a server that goes on refusing, but had saved it: the history says so", async () => {
+    const { store, hook, instead, became, client } = await unknownChange("answer lost");
+    instead.push(...[1, 2, 3].map(() => refused("internal", 500)));
+    await wait(client, 40_000);
+    expect(became.saved).toMatchObject({ revision_id: store.revisionId });
+    expect(hook.result.current.error).toBeNull();
+    expect(store.revision).toBe(2);
+  });
+
+  test("quick presses on Check now do not ask the history while the first copy may be on its way", async () => {
+    const { store, hook, instead, became, client } = await unknownChange();
+    const refusals = () => instead.push(...Array.from({ length: 6 }, () => refused("internal", 500)));
+    let id = "";
+    const real = fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "PATCH") id = (JSON.parse(String(init.body)) as { revision_id: string }).revision_id;
+      return real(input, init);
+    });
+    refusals();
+    const press = () => act(async () => hook.result.current.checkNow());
+    for (let n = 0; n < 5; n++) await press();
+    await tick(29_000);
+    await act(async () => planSettled(client, PLAN_ID));
+    expect(became.saved).toBeUndefined();
+    // The first copy arrives after all: it was not called unsaved, so it is not made again.
+    store.change([addSet(store.document, "a")], id);
+    refusals();
+    await wait(client, 61_000);
+    expect(became.saved).toMatchObject({ revision_id: store.revisionId });
+    expect(hook.result.current.error).toBeNull();
+    expect(setsOf(store.document, "a")).toHaveLength(2);
+  });
+
+  test("a history that gives no answer is given up after 20 seconds", async () => {
+    const { hook, instead, client, became } = await unknownChange();
+    instead.push(...Array.from({ length: 5 }, () => refused("internal", 500)));
+    const hung = hang((path) => path.endsWith("/revisions"));
+    for (let s = 0; s < 60 && hung.asked === 0; s++) {
+      await tick(1000);
+      await turns(20);
+    }
+    expect(hung.asked).toBe(1);
+    let over = false;
+    void planSettled(client, PLAN_ID).then(() => (over = true));
+    await tick(19_000);
+    await turns(20);
+    expect(over).toBe(false);
+    await tick(1000);
+    await until(() => expect(over).toBe(true));
+    expect(became.saved).toBeUndefined();
+    expect(hook.result.current.error).toMatch(UNKNOWN);
+  });
+
+  test("the plan read again after a conflict is given up after 20 seconds: not saved", async () => {
+    const { store, hook, client } = withStore([lift("a"), lift("b")]);
+    store.change([updateSet("b-1", { weight_kg: "99.000" })]);
+    const hung = hang((path, method) => method === "GET" && path.endsWith(PLAN_ID));
+    let saved: unknown = "not known";
+    act(() => void hook.result.current.change((doc) => [addSet(doc, "a")])!.then((plan) => (saved = plan)));
+    await until(() => expect(hung.asked).toBe(1));
+    await tick(20_000);
+    await act(async () => planSettled(client, PLAN_ID));
+    expect(saved).toBeNull();
+    expect(hook.result.current.error).toMatch(/^That change was not saved: no connection/);
+    expect(setsOf(store.document, "a")).toHaveLength(1);
+  });
+
+  test("opened without signal, a token that never comes does not hold a change, nor Start", async () => {
+    const { store, hook, client } = withStore([lift("a")]);
+    client.setQueryData(ME_KEY, { ...fakeMe, csrf_token: "" }); // as remembered on the phone
+    const hung = hang((path) => path.endsWith("/auth/me"));
+    act(() => void hook.result.current.change((doc) => [addSet(doc, "a")]));
+    let started = false;
+    void planSettled(client, PLAN_ID).then(() => (started = true));
+    for (const n of [1, 2]) {
+      await until(() => expect(hung.asked).toBe(n));
+      await tick(20_000);
+    }
+    await until(() => expect(started).toBe(true));
+    expect(hook.result.current.error).toMatch(UNKNOWN);
+    expect(store.sent).toHaveLength(0);
+    hung.letGo();
+    await wait(client, 5000);
+    expect(hook.result.current.error).toBeNull();
+    expect(setsOf(store.document, "a")).toHaveLength(2);
+  });
+});
+
+test("signal that comes back during the second try is not missed", async () => {
+  const { store, hook } = withStore([lift("a")]);
+  const real = fetch;
+  let patches = 0;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method !== "PATCH" || ++patches > 2) return real(input, init);
+    if (patches === 2) window.dispatchEvent(new Event("online"));
+    throw new TypeError("Failed to fetch");
+  });
+  await act(async () => void (await hook.result.current.change((doc) => [addSet(doc, "a")])));
+  expect(patches).toBe(3);
+  expect(setsOf(store.document, "a")).toHaveLength(2);
+});
+
+test("a request without any answer is given up after 20 seconds, as a lost answer", async () => {
+  const { store, hook, client } = withStore([lift("a")]);
+  const limits: { ms: number; end: AbortController }[] = [];
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    limits.push({ ms, end: new AbortController() });
+    return limits.at(-1)!.end.signal;
+  });
+  const real = fetch;
+  const hang = (_: unknown, init?: RequestInit) =>
+    init?.method === "PATCH" || init?.method === "POST"
+      ? new Promise<Response>((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () => reject(new DOMException("", "TimeoutError"))),
+        )
+      : real(String(_), init);
+  vi.stubGlobal("fetch", hang);
+  try {
+    act(() => void hook.result.current.change((doc) => [addSet(doc, "a")]));
+    for (const n of [1, 2]) {
+      await waitFor(() => expect(limits).toHaveLength(n));
+      await act(async () => limits[n - 1]!.end.abort());
+    }
+    await act(async () => planSettled(client, PLAN_ID));
+    expect(hook.result.current.error).toMatch(UNKNOWN);
+    vi.stubGlobal("fetch", real);
+    await backOnline();
+    await waitFor(() => expect(hook.result.current.error).toBeNull());
+
+    vi.stubGlobal("fetch", hang);
+    const before = limits.length;
+    let failed: unknown;
+    act(() => {
+      hook.result.current.undo(store.revisionId, "only_this").catch((e: unknown) => (failed = e));
+    });
+    for (const n of [1, 2]) {
+      await waitFor(() => expect(limits).toHaveLength(before + n));
+      await act(async () => limits.at(-1)!.end.abort());
+    }
+    await waitFor(() => expect(failed).toMatchObject({ code: ANSWER_LOST }));
+    expect(new Set(limits.map(({ ms }) => ms))).toEqual(new Set([20_000]));
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
+test("a refused change does not bring back a plan older than the one read meanwhile", async () => {
+  const { store, hook, instead, client, cached } = withStore([lift("a"), lift("b")]);
+  let refuse!: (answer: Response) => void;
+  const real = fetch;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    init?.method === "PATCH" ? new Promise<Response>((r) => (refuse = r)) : real(input, init),
+  );
+  let done: Promise<unknown> | null;
+  act(() => {
+    done = hook.result.current.change((doc) => [addSet(doc, "a")]);
+  });
+  store.change([updateSet("b-1", { weight_kg: "99.000" })]);
+  await readPlan(client);
+  await waitFor(() => expect(refuse).toBeDefined());
+  await act(async () => {
+    refuse(refused("internal", 500));
+    await done;
+  });
+  expect(setsOf(cached(), "a")).toHaveLength(1);
+  expect(setsOf(cached(), "b")[0]).toMatchObject({ weight_kg: "99.000" });
+  expect(client.getQueryData(planQuery(PLAN_ID).queryKey)).toMatchObject({ revision_id: store.revisionId });
+
+  // The next change is made on it at once, and one refused after that goes back to it too.
+  vi.stubGlobal("fetch", real);
+  await act(async () => void (await hook.result.current.change((doc) => [addSet(doc, "a")])));
+  expect(store.sent).toHaveLength(1);
+  instead.push(refused("internal", 500));
+  await act(async () => void (await hook.result.current.change((doc) => [addSet(doc, "a")])));
+  expect(setsOf(cached(), "a")).toHaveLength(2);
+});
+
+test("a change not saved because the plan was deleted does not bring the plan back", async () => {
+  const { hook, client, instead } = await unknownChange();
+  client.removeQueries({ queryKey: planQuery(PLAN_ID).queryKey });
+  instead.push(refused("plan_archived", 409));
+  await backOnline();
+  await waitFor(() => expect(hook.result.current.error).not.toMatch(UNKNOWN));
+  expect(client.getQueryData(planQuery(PLAN_ID).queryKey)).toBeUndefined();
+});
+
+test("a gateway's answer in place of the server's is a lost one", async () => {
+  const { store, hook, instead } = withStore([lift("a")]);
+  instead.push(new Response("<h1>Bad gateway</h1>", { status: 502 }));
+  await act(async () => void (await hook.result.current.change((doc) => [addSet(doc, "a")])));
+  expect(hook.result.current.error).toBeNull();
+  expect(setsOf(store.document, "a")).toHaveLength(2);
+});
+
+test("after the plan changed elsewhere, a lost answer is a new one", async () => {
+  const { store, hook, signal } = withStore([lift("a"), lift("b")]);
+  store.change([updateSet("b-1", { weight_kg: "99.000" })]);
+  // Not arrived; refused, on an old plan; not arrived on the new one; saved.
+  signal.push("never arrives", "through", "never arrives", "through");
+  await act(async () => void (await hook.result.current.change((doc) => [addSet(doc, "a")])));
+  expect(hook.result.current.error).toBeNull();
+  expect(setsOf(store.document, "a")).toHaveLength(2);
+});
+
+test("after a refusal of an old plan, a browser gone offline is certain that it was not saved", async () => {
+  const { store, hook, signal } = withStore([lift("a"), lift("b")]);
+  store.change([updateSet("b-1", { weight_kg: "99.000" })]);
+  signal.push("never arrives", "through");
+  const real = fetch;
+  let patches = 0;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "PATCH" && ++patches > 2) throw new TypeError("Failed to fetch");
+    const answer = await real(input, init);
+    if (init?.method !== "PATCH" && patches === 2) browserOffline();
+    return answer;
+  });
+  await act(async () => void (await hook.result.current.change((doc) => [addSet(doc, "a")])));
+  expect(hook.result.current.error).toMatch(/^That change was not saved: no connection/);
+});
+
+test("an undo is not asked for again after signing out", async () => {
+  const { hook, client } = withStore([lift("a")]);
+  let asked = 0;
+  vi.stubGlobal("fetch", async () => {
+    asked += 1;
+    forgetPlanQueues(client);
+    throw new TypeError("Failed to fetch");
+  });
+  await act(async () => void (await hook.result.current.undo("rev-1", "only_this").catch(() => null)));
+  expect(asked).toBe(1);
+});
+
+test("an undo refused when it is asked for again gives the server's reason", async () => {
+  const { hook } = withStore([lift("a")]);
+  let asked = 0;
+  vi.stubGlobal("fetch", async () => {
+    if (++asked === 1) throw new TypeError("Failed to fetch");
+    return refused("nothing_to_undo", 409);
+  });
+  let failed: unknown;
+  await act(async () => {
+    failed = await hook.result.current.undo("rev-1", "only_this").catch((e: unknown) => e);
+  });
+  expect(failed).toMatchObject({ code: "nothing_to_undo" });
 });

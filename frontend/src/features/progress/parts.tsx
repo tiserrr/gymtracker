@@ -3,17 +3,25 @@
 // an answer that has not come.
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiErrorClass, isNetworkError } from "../../api/client";
 import type { PeriodKey } from "../../api/progress";
+import type { components } from "../../api/schema";
 import { buttonClass } from "../../components/Button";
 import { ChartTable, type ChartTableProps } from "../../components/charts/ChartTable";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
+import type { Units } from "../../lib/units";
 import { Loading } from "../placeholders/Page";
+import { slugWords } from "../plan/format";
+import { liftName } from "../today/GoalPlate";
+import { plateWords, wonLabel } from "../workout/RewardStage";
 import { useProgressSearch } from "./search";
+
+type WonPlate = components["schemas"]["WonPlate"];
 
 /** The lift in the address is not one the server knows: an old link, or another person's. */
 export function LiftNotFound({ period }: { period: PeriodKey }) {
@@ -33,14 +41,38 @@ export function Headline({ title, children, aside }: { title: ReactNode; childre
   );
 }
 
-export function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+export function Section({
+  title,
+  note,
+  level = 3,
+  children,
+}: {
+  title: string;
+  note?: string;
+  /** 2 on a page with no headline above its sections. */
+  level?: 2 | 3;
+  children: ReactNode;
+}) {
+  const Heading = `h${level}` as const;
   return (
     <section className="progress-section">
-      <h3 className="t-3">{title}</h3>
+      <Heading className="t-3">{title}</Heading>
       {note && <p className="progress-section__note">{note}</p>}
       <div className="progress-section__body">{children}</div>
     </section>
   );
+}
+
+/** A lift or a workout row: its name as stored, or for one without a name its slug as words. */
+export const rowName = (row: { name: string | null; slug: string }) => row.name ?? slugWords(row.slug);
+
+/** A plate already won as it is lettered under and read out: a lift's by its name. */
+export function wonPlateSaid(t: TFunction, plate: WonPlate, units: Units, locale: string) {
+  const value = Number(plate.value);
+  const { said } = plateWords(t, plate.family, value, units, locale);
+  const name = plate.family === "weight" ? liftName(plate) : null;
+  const caption = name ?? (plate.family === "workouts" && value === 1 ? t("today.first_workout") : said);
+  return { caption, label: wonLabel(t, { ...plate, value, name }, name ? said : caption) };
 }
 
 /** A table of the view itself. `quiet`: its headings are only for screen readers. */
@@ -55,11 +87,11 @@ export function DataTable({ quiet = false, ...table }: ChartTableProps & { quiet
 /** A link styled as a button to the same view over all time. */
 export function ShowAll({ lift }: { lift?: string }) {
   const { t } = useTranslation();
-  const { view } = useProgressSearch();
+  const search = useProgressSearch();
   return (
     <Link
       to="/progress"
-      search={{ view, period: "all", lift }}
+      search={{ ...search, period: "all", lift }}
       className={buttonClass("secondary")}
     >
       {t("progress.show_all_time")}
@@ -70,9 +102,9 @@ export function ShowAll({ lift }: { lift?: string }) {
 /** The way back from one lift to all of them, on the view it is on. */
 export function AllLifts({ period }: { period: PeriodKey }) {
   const { t } = useTranslation();
-  const { view } = useProgressSearch();
+  const { view, span } = useProgressSearch();
   return (
-    <Link to="/progress" search={{ view, period }} className={buttonClass("secondary")}>
+    <Link to="/progress" search={{ view, period, span }} className={buttonClass("secondary")}>
       {t("progress.all_lifts")}
     </Link>
   );

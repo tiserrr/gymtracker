@@ -81,7 +81,8 @@ test("undo goes through the plan's change queue and reports nothing left to undo
 });
 
 test("names the plan, leads back to it, and the first change has no Undo", async () => {
-  open([revision(1, []), revision(2, ["p1"], { reason: "Two weeks at the top of the range", created_at: ago(26 * 60) })]);
+  // A day to the minute is yesterday at any time of day; more is two days ago just after midnight.
+  open([revision(1, []), revision(2, ["p1"], { reason: "Two weeks at the top of the range", created_at: ago(24 * 60) })]);
   expect(await screen.findByText("Invented plan")).toBeVisible();
   expect(screen.getByRole("link", { name: "Back to plan" })).toHaveAttribute("href", "/plan/plan-1");
   expect((await screen.findByText(/^Two weeks at the top of the range\./)).textContent).toBe(
@@ -100,6 +101,21 @@ test("a finished undo is announced where it can be seen", async () => {
   const note = await screen.findByText(/^Undone\./);
   expect(note).toBeVisible();
   expect(note.closest("[role=status]")).not.toBeNull();
+});
+
+test("an undo without an answer is asked for twice, and then not called undone or failed", async () => {
+  const user = userEvent.setup();
+  let asked = 0;
+  open([revision(1, []), revision(2, ["p1"])], {
+    "GET /api/v1/plans/plan-1/revisions/rev-2/conflicts": () => json([]),
+    "POST /api/v1/plans/plan-1/revisions/rev-2/undo": () => {
+      asked += 1;
+      throw new TypeError("Failed to fetch");
+    },
+  });
+  await user.click(await screen.findByRole("button", { name: /Undo: You changed Barbell Squat/ }));
+  expect(await screen.findByText(/it is not known yet whether that was undone/)).toBeVisible();
+  expect(asked).toBe(2);
 });
 
 test("the history of a plan that is not yours offers All plans", async () => {

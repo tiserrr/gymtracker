@@ -11,9 +11,9 @@
 }
 
 /* Overscroll and the sides of a wide window stay dark too. The body sits outside `.dark`, where
-   `--bg` is still the light one, so this is the dark `--bg` (tokens.css) written out. */
+   `--bg` is still the light one, so it takes the dark one by its own name. */
 body:has(.workout) {
-  background: #111315;
+  background: var(--workout-bg);
   color-scheme: dark;
 }
 
@@ -344,6 +344,18 @@ body:has(.workout) {
   height: min(100cqw, 100cqh);
 }
 
+/* A long lift name stands below the plate (§2.5), so here the box grows for both: in a box of
+   the plate's own height the name fell onto the caption. */
+.rest__reward > .plate:has(.plate__below) {
+  height: auto;
+  container-type: inline-size;
+}
+
+.rest__reward > .plate:has(.plate__below) .plate__drawing {
+  width: min(100cqw, clamp(100px, 22dvh - 20px, 164px));
+  height: auto;
+}
+
 .rest__caption {
   margin-top: var(--space-2);
   font-size: 1.0625rem;
@@ -512,6 +524,18 @@ body:has(.workout) {
     height: 360px;
   }
 
+  .rest__reward > .plate:has(.plate__below) {
+    height: auto;
+  }
+
+  .rest__reward > .plate:has(.plate__below) .plate__drawing {
+    width: 360px;
+  }
+
+  .rest__reward .plate__below {
+    max-width: 360px;
+  }
+
   .rest__actions {
     grid-area: actions;
     position: static;
@@ -557,14 +581,6 @@ body:has(.workout) {
 .pain__scores .button {
   height: 48px;
   padding: 0;
-}
-
-/* The dark tokens for the older shared pieces (sheets, selected rows) inside the workout. */
-
-.workout.dark {
-  --on-dusk: var(--ink);
-  --on-dusk-mute: var(--ink-2);
-  --select-edge: var(--ink-2);
 }
 
 /* ---- Finish (§4.4, pictures finish-*; values from source gym.js `finM`, `finM0`, `finD` and

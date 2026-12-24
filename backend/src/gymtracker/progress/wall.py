@@ -54,7 +54,7 @@ class WallView(BaseModel):
     lift_sets: int | None  # the chosen lift's sets; None if no lift was chosen
 
 
-def _stack(session: LoggedSession, records: set[str]) -> WallStack:
+def wall_stack(session: LoggedSession, records: set[str]) -> WallStack:
     blocks = blocks_of(session.sets, records)
     return WallStack(
         session_id=session.id,
@@ -98,7 +98,7 @@ def _balance(done: Sequence[Lift]) -> Balance:
 def wall(log: TrainingLog, p: Period, slug: str | None) -> WallView:
     """A chosen lift changes `lift_sets` only: the screen keeps every block."""
     sessions = [session for session in log.within(p) if session.sets]
-    stacks = [_stack(session, log.records) for session in sessions]
+    stacks = [wall_stack(session, log.records) for session in sessions]
     blocks = Counter(lift for stack in stacks for lift in stack.lifts)
     done = [log.lifts[lift] for lift in blocks.elements()]
     totals = totals_of([logged for session in sessions for logged in session.sets])

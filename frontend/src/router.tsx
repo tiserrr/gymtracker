@@ -6,7 +6,7 @@
 //     /workout/$sessionId                  terms accepted; full screen, dark, no menu (spec §2.1)
 //     (shell)                              terms accepted, else -> /onboarding; AppShell frame
 //       /, /plan, /plans, /plan/$planId, /plan/$planId/history,
-//       /exercises, /exercises/$slug, /progress, /settings, /settings/sounds, /rehab, /agents
+//       /exercises, /exercises/$slug, /progress, /progress/months/$month, /settings, /settings/sounds, /rehab, /agents
 //
 // Guards read `Me` through the query cache (`ensureQueryData`), so a guard and the screens
 // share one request and one answer.
@@ -38,6 +38,7 @@ import { HistoryScreen } from "./features/plan/HistoryScreen";
 import { PlanList } from "./features/plan/PlanList";
 import { PlanHome, PlanScreen } from "./features/plan/PlanScreen";
 import { PrivacyPage } from "./features/privacy/PrivacyPage";
+import { MonthScreen } from "./features/progress/MonthScreen";
 import { ProgressScreen } from "./features/progress/ProgressScreen";
 import { type ProgressSearch, progressSearch } from "./features/progress/search";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
@@ -172,6 +173,7 @@ const shellPages = [
       progressSearch({ ...search }),
     component: ProgressScreen,
   }),
+  shellPage("/progress/months/$month", MonthScreen),
   shellPage("/settings", SettingsScreen),
   shellPage("/settings/sounds", SoundsScreen),
   shellPage("/rehab", () => <LaterPlaceholder title="nav.rehab" body="placeholder.rehab" />),

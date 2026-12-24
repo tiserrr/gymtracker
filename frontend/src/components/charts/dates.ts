@@ -1,5 +1,6 @@
 // Chart dates are calendar days ("2026-10-07" from the API, read as midnight UTC), so they are
 // formatted in UTC: the day never shifts with the device's time zone.
+import { userDate } from "../../offline/today";
 
 /** "2026-10-07" -> a Date at midnight UTC that day. */
 export function calendarDay(iso: string): Date {
@@ -31,9 +32,9 @@ export function formatShortDay(date: Date, locale: string, withYear = false): st
   return [part("day"), part("month"), part("year")].filter(Boolean).join(" ");
 }
 
-/** Whether a day has to say its year. */
+/** Whether a day has to say its year: it is not the one of today, in the person's time zone. */
 export function notThisYear(day: Date): boolean {
-  return day.getUTCFullYear() !== new Date().getFullYear();
+  return day.getUTCFullYear() !== Number(userDate().slice(0, 4));
 }
 
 /** Whether the days lie in more than one year, so that each has to say its own. */

@@ -48,8 +48,6 @@ const SMALL = 110;
 const LONGEST_NAME = 18;
 /** The small picture is 264 px, sharp up to 132 px on a 2x screen. */
 const SMALL_PICTURE = 132;
-const BRASS = "#E0BE52";
-const WHITE = "#F4F5F6";
 
 /** How much of the ring is drawn, 0 to 1. */
 function ringFraction(state: PlateState, fraction: number): number {
@@ -114,12 +112,17 @@ export function Plate({ size, state, value, name, top, fraction = 0, from, label
         <image href={size > SMALL_PICTURE ? plate880 : plate264} width="1000" height="1000" />
         {drawn > 0 && (
           <circle
-            className={landing ? "plate__ring plate__ring--landing" : "plate__ring"}
+            className={[
+              "plate__ring",
+              state === "work" && "plate__ring--work",
+              landing && "plate__ring--landing",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             cx="500"
             cy="500"
             r={RING.radius}
             fill="none"
-            stroke={state === "work" ? WHITE : BRASS}
             strokeWidth={RING.stroke}
             strokeDasharray={`${RING_LENGTH * drawn} ${RING_LENGTH}`}
             transform="rotate(-90 500 500)"

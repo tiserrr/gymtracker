@@ -27,3 +27,13 @@ test("says plan changes are recorded, and that the provider's backups are not ou
     ?.textContent;
   expect(hosting).toMatch(/not encrypted by GymTracker/);
 });
+
+test("says what this browser keeps for a gym without signal", async () => {
+  renderScreen(<PrivacyPage />, "/privacy");
+
+  const stored = (await screen.findByRole("heading", { name: "What is stored" })).nextElementSibling
+    ?.textContent;
+  expect(stored).toMatch(
+    /until they reach the server and what Today and your next workouts need without signal\.$/,
+  );
+});

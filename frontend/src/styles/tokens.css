@@ -18,6 +18,18 @@
   --danger: #af2b20;
   --focus: #1a1c1e; /* 3 px ring with a 2 px gap */
 
+  /* Colours of things, not of the theme: the same light and dark (§2.4 to §2.7). */
+  --white: #ffffff; /* knobs, and text on the filled danger button */
+  --danger-filled: #af2b20; /* the dark --danger is a text colour, too light under white */
+  --workout-bg: #111315; /* the dark --bg, for the body around the workout */
+  --plate-letters: #e9e9e4;
+  --plate-cast: #66686c; /* lettering of a plate still far off */
+  --plate-ring-work: #f4f5f6; /* the ring on the plate that counts the sets done, on either theme */
+  --disc-light: #eceef0; /* the metal disc that stands in for a photo */
+  --disc: #a4a8ad;
+  --disc-shade: #7b8086;
+  --disc-ink: #1a1c1e;
+
   /* Type (§2.2): the device's own font; Golos Text 600 only for plate lettering. */
   --font: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
   --font-plate: "Golos Text", var(--font);
@@ -83,11 +95,7 @@
 .t-large,
 .t-1,
 .t-2,
-.t-3,
-.t-body,
-.t-foot,
-.t-figure,
-.t-clock {
+.t-3 {
   font-family: var(--font);
   font-variant-numeric: tabular-nums;
 }
@@ -117,113 +125,4 @@
   font-size: 1.25rem; /* 20/26 */
   line-height: 1.625rem;
   font-weight: 600;
-}
-
-.t-body {
-  font-size: 1.0625rem; /* 17/22; names use 500 */
-  line-height: 1.375rem;
-  font-weight: 400;
-}
-
-.t-foot {
-  font-size: 0.8125rem; /* 13/18 */
-  line-height: 1.125rem;
-  font-weight: 400;
-}
-
-.t-figure {
-  font-size: 3.5rem; /* 56/64, the unit 20 */
-  line-height: 4rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.t-figure small {
-  margin-left: var(--space-2);
-  font-size: 1.25rem;
-  font-weight: 400;
-  letter-spacing: 0;
-}
-
-.t-clock {
-  font-size: 7rem; /* 112/120 on the phone */
-  line-height: 7.5rem;
-  font-weight: 500;
-  letter-spacing: -0.04em;
-}
-
-@media (min-width: 1100px) {
-  .t-body {
-    font-size: 0.9375rem; /* desktop body 15/20 */
-    line-height: 1.25rem;
-  }
-
-  .t-clock {
-    font-size: 12.5rem; /* 200/210 on the desktop */
-    line-height: 13.125rem;
-  }
-}
-
-/* ---------------------------------------------------------------------------------------------
-   OLD NAMES, kept as aliases of the tokens above so every screen not yet restyled still renders.
-   Declared for `:root, .dark` so that inside `.dark` they resolve against the dark values.
-   Plan 5 removes this block; new code uses only the names above.
-   --------------------------------------------------------------------------------------------- */
-:root,
-.dark {
-  /* The dark lift field and the light rest field. */
-  --dusk-900: var(--ink);
-  --dusk-700: color-mix(in srgb, var(--on-ink) 14%, var(--ink));
-  --dusk-600: color-mix(in srgb, var(--on-ink) 24%, var(--ink));
-  --mist-100: var(--fill);
-  --mist-300: var(--fill-press);
-  --field-lift: linear-gradient(var(--dusk-900), var(--dusk-600));
-  --field-rest: linear-gradient(var(--mist-100), var(--mist-300));
-  /* Surfaces. */
-  --paper: var(--bg);
-  --soft: var(--fill);
-  --soft-2: var(--raised);
-  --line: var(--separator);
-  --line-soft: var(--separator);
-  --input: var(--raised);
-  --hover: var(--fill-press);
-  --control-edge: var(--mark-2);
-  --grip: var(--mark-2);
-  --scrim: rgb(17 19 21 / 45%);
-  /* Text. */
-  --mute: var(--ink-2);
-  --on-dusk: var(--on-ink);
-  --on-dusk-mute: color-mix(in srgb, var(--on-ink) 72%, var(--ink));
-  /* Data and accent. */
-  --bar: var(--ink);
-  --sand: var(--brass);
-  --select: var(--fill);
-  --select-edge: var(--ink-2);
-  --warn-bg: var(--fill);
-  --focus-on-light: var(--focus);
-  --error: var(--danger);
-
-  /* Old type scale, now in rem. */
-  --text-xs: 0.8125rem;
-  --text-sm: 0.875rem;
-  --text-md: 0.9375rem;
-  --text-base: 1rem;
-  --text-lg: 1.0625rem;
-  --text-xl: 1.125rem;
-  --text-2xl: 1.25rem;
-  --text-3xl: 1.5rem;
-  --text-display-sm: 2rem;
-  --text-display: 2.5rem;
-  --text-figure: 4.375rem;
-  --text-clock: 6.75rem;
-
-  /* Old spacing, radii and sizes. */
-  --space-field-bottom: 44px;
-  --radius-sm: var(--radius-row);
-  --radius-md: var(--radius-menu);
-  --radius-lg: var(--radius-group);
-  --radius-pill: 28px;
-  --target: 44px; /* WCAG 2.2 minimum touch target */
-  --button-height: 56px;
-  --round-button: 48px;
 }

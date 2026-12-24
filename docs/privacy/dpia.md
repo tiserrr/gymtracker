@@ -34,6 +34,9 @@ invented data instead.
 | IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten when it next calls a limited route after its window (15 minutes, or an hour for demos) has passed, when more than 10,000 addresses are held, or when the API restarts (every deploy); so in practice until the next deploy (follow-up F-P2). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
 | Unsynced workouts, pain scores included, on the person's own device | Logging with no signal (spec §9.3) | The browser's IndexedDB, until the server has them; cleared on sign-out and account deletion. Withdrawing consent removes the pain scores |
 | The last answers for Today and the workouts prepared from the plan, on the person's own device. With consent they say the highest pain of an exercise's last session and that a lift is held because of pain | Starting a workout and seeing Today with no signal (spec §9.3) | The browser's IndexedDB, replaced by each newer answer; cleared and stripped as the row above |
+| The account as last seen on this device: email address and settings, with the account id, without the sign-in token | Knowing whose the data on the device is, and using the app with no signal | The browser's IndexedDB; cleared on sign-out and account deletion, and replaced when someone else signs in |
+| The sound choices (what plays, how loud, the mute). Not tied to an account | Sounding the way this device was set | The browser's `localStorage`; stays on the device, also after sign-out |
+| The last month whose page was announced on Today and opened or closed, with the account id, on the person's own device. Which month only, no figures | Saying "Your November is ready" once | The browser's `localStorage`; cleared on sign-out and account deletion, and when someone else signs in |
 
 **Health data categories.** Stage 1 stores one: **pain scores** per set. Stage 4 adds **heart
 rate** (Apple Watch import) and optional **body measurements** (body weight and others). All are
@@ -176,7 +179,11 @@ read a person's history, including pain scores, or change their plan.
 
 uvicorn writes one line per request (client IP, method, path with its query, status) to the
 container's standard output, which Docker keeps on the server. Paths contain ids, and a query can
-name the period and the exercise looked at in Progress; neither holds health data or tokens. Docker's default log driver does not rotate, so these lines (with IP addresses) are
+name the period, span or month, the exercise looked at in Progress and, by id, the workout Time is
+filtered to; none of this holds health data or tokens. No workout name is sent in an address. The
+exercise library's search is the one query that holds what a person typed: the words searched for.
+Google's answer to a sign-in arrives as a query too, with a code that works once and the `state` of
+that sign-in. Docker's default log driver does not rotate, so these lines (with IP addresses) are
 kept until the container is recreated, which happens on every deploy but has no fixed limit.
 
 - Action before public launch: cap the container logs (Docker `json-file` with `max-size` and

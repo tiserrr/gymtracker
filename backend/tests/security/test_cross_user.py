@@ -34,6 +34,8 @@ from workouts_support import (
 
 pytestmark = pytest.mark.usefixtures("seeded_library")
 
+PAST = MONDAY - timedelta(days=28)  # in November; the clock says 10 December
+
 CUSTOM_NAME = "Owner Only Sled Pull"
 CUSTOM_EXERCISE: dict[str, Any] = {
     "name": CUSTOM_NAME,
@@ -86,6 +88,7 @@ class Owner:
             f"/api/v1/progress/exercises/{ids['slug']}",
             "/api/v1/plans",
             "/api/v1/sessions",
+            f"/api/v1/progress/months/{ids['month']}",
         ]
         answers = []
         for path in paths:
@@ -95,8 +98,9 @@ class Owner:
         return answers
 
     def markers(self) -> list[str]:
-        """Strings that only A's data contains."""
-        return [*self.ids.values(), CUSTOM_NAME, "owner@example.org"]
+        """Strings that only A's data contains. The month is not one: B has dates of its own."""
+        ids = [value for name, value in self.ids.items() if name != "month"]
+        return [*ids, CUSTOM_NAME, "owner@example.org"]
 
 
 @pytest.fixture
@@ -107,6 +111,9 @@ async def owner(signed_in_client: SignedInClient) -> Owner:
     slug = exercise.json()["slug"]
 
     plan = await create_plan(http, plan_document(name="Owner plan"))
+    # A month that is over, so it has a page that B could ask for. The MONDAY workout stays in
+    # this week, where `/today` lists it.
+    await log_session(http, plan, PAST, [("50", 8)])
     session_id = await log_session(http, plan, MONDAY, [("60", 8), ("60", 8)])
     # One set of the custom exercise, so A has progress history for it too.
     await sync(
@@ -126,6 +133,7 @@ async def owner(signed_in_client: SignedInClient) -> Owner:
         "revision_id": plan["revision_id"],
         "session_id": session_id,
         "slug": slug,
+        "month": f"{PAST:%Y-%m}",
     }
     return Owner(http=http, ids=ids, plan=plan)
 
@@ -189,6 +197,7 @@ async def test_the_owner_sees_the_markers_in_their_own_listings(owner: Owner) ->
     for path, marker in [
         ("/api/v1/plans", owner.ids["plan_id"]),
         ("/api/v1/sessions", owner.ids["session_id"]),
+        ("/api/v1/today", owner.ids["session_id"]),
         ("/api/v1/progress/strength", owner.ids["slug"]),
         ("/api/v1/auth/me", "owner@example.org"),
     ]:
@@ -214,6 +223,40 @@ async def test_prepare_with_another_users_plan_is_not_found(
     )
 
     assert response.status_code == 404
+
+
+async def test_a_revision_id_of_another_user_gives_nothing_and_changes_nothing(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    """The id a change gets is chosen by the app and comes in the body. On B's own plan, A's id is
+    refused; it must not be answered as B's own change sent again."""
+    plan = await create_plan(intruder, plan_document(name="Intruder plan"))
+    before = await owner.snapshot()
+
+    response = await intruder.patch(
+        f"/api/v1/plans/{plan['id']}",
+        json={
+            "base_revision_id": plan["revision_id"],
+            "ops": [{"op": "update", "id": "day-a", "fields": {"name": "Renamed"}}],
+            "revision_id": owner.ids["revision_id"],
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {"error": {"code": "revision_id_taken", "detail": None}}
+    assert await owner.snapshot() == before
+    assert (await intruder.get(f"/api/v1/plans/{plan['id']}")).json() == plan
+
+
+async def test_another_users_month_is_not_found(owner: Owner, intruder: httpx2.AsyncClient) -> None:
+    url = f"/api/v1/progress/months/{owner.ids['month']}"
+    assert (await owner.http.get(url)).status_code == 200
+
+    response = await intruder.get(url)
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "month_not_found"
+    assert [marker for marker in owner.markers() if marker in response.text] == []
 
 
 async def test_board_with_another_users_plan_is_not_found(
@@ -308,4 +351,4 @@ async def test_prepare_and_summary_hold_nothing_of_the_owners(
     assert owner.ids["session_id"] not in {s["session_id"] for s in summary["stacks"]}
     assert (await owner.http.get(f"/api/v1/sessions/{owner.ids['session_id']}/summary")).json()[
         "totals"
-    ]["workouts"] == 1
+    ]["workouts"] == 2

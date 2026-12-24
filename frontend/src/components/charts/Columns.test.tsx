@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 
 import { stubChartSize } from "../../test/chartSize";
 import { type Column, Columns, type ColumnsProps } from "./Columns";
+import { textWidth } from "./layout";
 
 const plates: Column[] = [
   { label: "Sep", value: 1, detail: "September: 1 plate" },
@@ -50,16 +51,48 @@ test("many columns on a phone label only the first and the last", () => {
   expect(texts(container, "chart__date")).toEqual(["1 Nov", "12 Nov"]);
 });
 
-test("in large text the last value is left out where it would lie on the taller column beside it", () => {
-  const weeks = [18, 18.6, 8.6].flatMap((value) => Array.from({ length: 4 }, () => value)).slice(0, 9);
-  const items = weeks.map((value, i) => ({ label: `${i + 1} Nov`, value, detail: `${value}` }));
+/** Where the printed last value begins and ends, and where the column before it ends. */
+function lastValue(container: HTMLElement, em: number) {
+  const value = [...container.querySelectorAll(".chart__value")].at(-1)!;
+  const half = textWidth(value.textContent!, em) / 2;
+  const x = Number(value.getAttribute("x"));
+  const before = [...container.querySelectorAll(".chart__column")].at(-2)!;
+  return {
+    from: x - half,
+    to: x + half,
+    before: Number(before.getAttribute("x")) + Number(before.getAttribute("width")),
+  };
+}
+
+// The last value is wider than its column's place, and the column before it is taller.
+const weeks = [18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 21.1, 13.9].map((value, i) => ({
+  label: `${i + 1} Nov`,
+  value,
+  detail: `${value}`,
+}));
+
+test("the last value starts clear of the taller column before it, the columns making room", () => {
   stubChartSize(200, 13);
-  const normal = renderColumns(items);
-  expect(texts(normal.container, "chart__value")).toEqual(["18.6", "8.6"]);
-  normal.unmount();
-  stubChartSize(200, 26);
-  const large = renderColumns(items);
-  expect(texts(large.container, "chart__value")).toEqual(["18.6"]);
+  const { container } = renderColumns(weeks);
+  expect(texts(container, "chart__value")).toEqual(["21.1", "13.9"]);
+  const last = lastValue(container, 13);
+  expect(last.from).toBeGreaterThanOrEqual(last.before + 2);
+  expect(last.to).toBeLessThanOrEqual(200);
+});
+
+test("with room enough the last value stands over the middle of its column", () => {
+  stubChartSize(600, 13);
+  const { container } = renderColumns(weeks);
+  const column = [...container.querySelectorAll(".chart__column")].at(-1)!;
+  const middle = Number(column.getAttribute("x")) + Number(column.getAttribute("width")) / 2;
+  const value = [...container.querySelectorAll(".chart__value")].at(-1)!;
+  expect(Number(value.getAttribute("x"))).toBeCloseTo(middle);
+});
+
+test("in text too large to make room the last value is left to the reading and the table", () => {
+  stubChartSize(200, 60);
+  const { container } = renderColumns(weeks);
+  expect(texts(container, "chart__value")).toEqual(["21.1"]);
 });
 
 test("a target line only where a target is given", () => {
