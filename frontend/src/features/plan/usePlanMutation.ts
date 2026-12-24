@@ -57,6 +57,8 @@ export const ANSWER_LOST = "answer_lost";
 /** While something is not known it is asked again after 5 s, then after twice as long, up to 60 s. */
 const FIRST_PAUSE_MS = 5_000;
 const LONGEST_PAUSE_MS = 60_000;
+/** A new CSRF token is waited for so long: the next try needs it, but the queue must go on. */
+const TOKEN_WAIT_MS = 20_000;
 /** So many refusals in a row to look at a change whose answer was lost, and the history is asked. */
 const LASTING_REFUSALS = 3;
 
@@ -289,6 +291,19 @@ async function savedBefore(queue: Queue, change: Waiting): Promise<PlanOut | nul
   return revisions.some(({ id }) => id === change.revisionId) ? api<PlanOut>(url) : null;
 }
 
+/**
+ * Ask for `Me` again, which has the CSRF token. Over when it is here, failed or takes too long. An
+ * answer after that is still taken, but not after a sign-out (`fetchMe`).
+ */
+async function renewToken(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, TOKEN_WAIT_MS);
+  });
+  await Promise.race([fetchMe().catch(() => undefined), tooLong]);
+  clearTimeout(timer);
+}
+
 /** Send one change until it is known what became of it. False when that cannot be known now. */
 async function deliver(queue: Queue, change: Waiting): Promise<boolean> {
   const url = `/api/v1/plans/${queue.planId}`;
@@ -344,8 +359,9 @@ async function deliver(queue: Queue, change: Waiting): Promise<boolean> {
         continue;
       }
       if (change.maybeSaved && !refusedForGood(error)) {
-        // The token may be an old one: the next try has the new one.
-        if (error.code === "csrf_failed") void fetchMe().catch(() => undefined);
+        // The token may be an old one: the pause before the next try begins once the new one is here.
+        if (error.code === "csrf_failed") await renewToken();
+        if (forgotten(queue)) break;
         change.refusals += 1;
         if (change.refusals < LASTING_REFUSALS) return false;
         try {

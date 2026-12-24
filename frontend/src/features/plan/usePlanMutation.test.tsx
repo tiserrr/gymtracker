@@ -908,17 +908,31 @@ test("an undo without any answer says that it is not known; one never sent says 
 
 // ---- Asking again by itself, and whoever reads the plan --------------------------------------
 
+/**
+ * Waits for what real promises (requests, IndexedDB) lead to. Not `waitFor`, which waits by
+ * `setTimeout`: the clock of the tests below stands still. The clock is not moved here.
+ */
+async function until(check: () => void) {
+  const end = performance.now() + 4000;
+  for (;;) {
+    try {
+      return check();
+    } catch (error) {
+      if (performance.now() > end) throw error;
+    }
+    await act(async () => new Promise((resolve) => setImmediate(resolve)));
+  }
+}
+
 /** A set added to "a" on a phone whose first two tries came to nothing. */
 async function unknownChange(first: Signal = "never arrives") {
   const shown = withStore([lift("a"), lift("b")]);
   shown.signal.push(first, "never arrives");
   const add = () => shown.hook.result.current.change((doc) => [addSet(doc, "a")]);
   const became: { saved?: PlanOut | null } = {};
-  await act(async () => {
-    void add()!.then((plan) => (became.saved = plan));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  await waitFor(() => expect(shown.hook.result.current.error).toMatch(UNKNOWN));
+  act(() => void add()!.then((plan) => (became.saved = plan)));
+  await act(async () => planSettled(shown.client, PLAN_ID)); // the pause begins now
+  await until(() => expect(shown.hook.result.current.error).toMatch(UNKNOWN));
   return { ...shown, add, became };
 }
 const readPlan = (client: QueryClient) =>
@@ -939,52 +953,61 @@ test("the plan read with no screen of it open shows the change, and sends it", a
 });
 
 describe("with a clock", () => {
-  beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 }));
+  // Only `setTimeout` stands still, and moves by hand: requests and IndexedDB take the real time they
+  // take, which must not decide anything.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
   afterEach(() => void vi.useRealTimers());
-  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  /** Move the clock, without waiting for what that starts. */
+  const tick = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+  /** Move the clock second by second; a try that starts is over before the clock moves on. */
+  const wait = async (client: QueryClient, ms: number) => {
+    for (let passed = 0; passed < ms; passed += 1000) {
+      await tick(1000);
+      await act(async () => planSettled(client, PLAN_ID));
+    }
+  };
 
   test("it asks again by itself, less and less often, until it is known", async () => {
-    const { store, phone, hook } = await unknownChange();
+    const { store, phone, hook, client } = await unknownChange();
     phone.signal = false;
     const calls = vi.fn(fetch);
     vi.stubGlobal("fetch", calls);
     const tries: number[] = [];
     for (let second = 1; second <= 200; second++) {
-      await wait(1000);
+      await wait(client, 1000);
       if (calls.mock.calls.length > tries.length) tries.push(second);
     }
-    const gaps = tries.map((at, i) => at - (tries[i - 1] ?? 0));
-    [5, 10, 20, 40, 60].forEach((gap, i) => expect(Math.abs(gaps[i]! - gap)).toBeLessThan(2));
+    expect(tries).toEqual([5, 15, 35, 75, 135, 195]); // pauses of 5, 10, 20, 40, 60, 60
     phone.signal = true;
-    await wait(61_000);
+    await wait(client, 61_000);
     expect(hook.result.current.error).toBeNull();
     expect(setsOf(store.document, "a")).toHaveLength(2);
     const asked = calls.mock.calls.length;
-    await wait(200_000);
+    await wait(client, 200_000);
     expect(calls.mock.calls).toHaveLength(asked);
   });
 
   test("not while the app is in the background, and at once on the way back", async () => {
-    const { store, hook } = await unknownChange();
+    const { store, hook, client } = await unknownChange();
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     try {
       await returnToApp(); // it goes away
-      await wait(200_000);
+      await wait(client, 200_000);
       expect(store.sent).toHaveLength(0);
     } finally {
       hidden.mockRestore();
     }
     await returnToApp();
-    await waitFor(() => expect(hook.result.current.error).toBeNull());
+    await until(() => expect(hook.result.current.error).toBeNull());
     expect(setsOf(store.document, "a")).toHaveLength(2);
   });
 
   test("signing out stops it, and nothing of it is left", async () => {
     const { store, client, became, hook } = await unknownChange();
     await act(async () => forgetPlanQueues(client));
-    await waitFor(() => expect(became.saved).toBeNull());
+    await until(() => expect(became.saved).toBeNull());
     expect(hook.result.current.error).toBeNull();
-    await wait(200_000);
+    await wait(client, 200_000);
     await returnToApp();
     await backOnline();
     expect(store.sent).toHaveLength(0);
@@ -994,31 +1017,85 @@ describe("with a clock", () => {
     [403, "csrf_failed"],
     [500, "internal"],
   ])("a server that goes on refusing (%i) does not hold what comes after", async (status, code) => {
-    const { store, hook, add, instead, became } = await unknownChange();
+    const { store, hook, add, instead, became, client } = await unknownChange();
     instead.push(refused(code, status), refused(code, status), refused(code, status));
     let after: unknown;
     await act(async () => void add()!.then((plan) => (after = plan)));
     expect(became.saved).toBeUndefined(); // one refusal says nothing about the one before it
-    await wait(40_000);
+    await wait(client, 40_000);
     expect(became.saved).toBeNull();
     expect(after).toMatchObject({ revision_id: store.revisionId });
     expect(setsOf(store.document, "a")).toHaveLength(2);
     expect(hook.result.current.error).toBe("That change was not saved. Reload, then try again.");
   });
 
-  test("an old token is renewed, and the next try goes through", async () => {
-    const { hook, store, instead, client } = await unknownChange();
-    instead.push(refused("csrf_failed", 403));
-    await wait(16_000);
-    expect(client.getQueryData(ME_KEY)).toMatchObject({ csrf_token: "new-token" });
+  /**
+   * The server refuses the token this phone has (another tab got a new one); `/auth/me` gives the
+   * new one once it is let go. `tokens`: that of each try after the lost answers.
+   */
+  async function oldToken() {
+    const shown = await unknownChange();
+    const me = onItsWay({ ...fakeMe, csrf_token: "new-token" });
+    const tokens: (string | null)[] = [];
+    const real = fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/auth/me")) return me.answer();
+      if (init?.method === "PATCH") {
+        tokens.push(new Headers(init.headers).get("X-CSRF-Token"));
+        if (tokens.at(-1) !== "new-token") return refused("csrf_failed", 403);
+      }
+      return real(input, init);
+    });
+    await tick(5000); // the first try by itself
+    await me.asked;
+    return { ...shown, me, tokens };
+  }
+
+  test("an old token is renewed, and the next try waits for the new one", async () => {
+    const { hook, store, client, me, tokens } = await oldToken();
+    await tick(12_000); // longer than the pause before the next try
+    me.arrive();
+    await wait(client, 11_000);
+    expect(tokens).toEqual(["csrf-test-token", "new-token"]);
     expect(hook.result.current.error).toBeNull();
     expect(setsOf(store.document, "a")).toHaveLength(2);
   });
 
+  test("a new token that never comes does not hold the queue", async () => {
+    const { client, hook, tokens } = await oldToken();
+    let over = false;
+    void planSettled(client, PLAN_ID).then(() => (over = true));
+    await tick(20_000);
+    await until(() => expect(over).toBe(true));
+    expect(hook.result.current.error).toMatch(UNKNOWN);
+    await tick(10_000);
+    await until(() => expect(tokens).toHaveLength(2));
+  });
+
+  test("a new token that comes after signing out is not taken", async () => {
+    const { client, me, tokens } = await oldToken();
+    const real = fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith("/auth/logout")
+        ? new Response(null, { status: 204 })
+        : real(input, init),
+    );
+    await act(async () => signOut());
+    const renewed = vi.spyOn(client, "setQueryData");
+    me.arrive();
+    // What the answer goes through has a turn of its own for each step.
+    for (let turn = 0; turn < 50; turn++)
+      await act(async () => new Promise((resolve) => setImmediate(resolve)));
+    await tick(200_000);
+    expect(renewed.mock.calls.filter(([key]) => key === ME_KEY)).toEqual([]);
+    expect(client.getQueryData(ME_KEY) ?? null).toBeNull();
+    expect(tokens).toHaveLength(1);
+  });
+
   test("a server that goes on refusing, but had saved it: the history says so", async () => {
-    const { store, hook, instead, became } = await unknownChange("answer lost");
+    const { store, hook, instead, became, client } = await unknownChange("answer lost");
     instead.push(...[1, 2, 3].map(() => refused("internal", 500)));
-    await wait(40_000);
+    await wait(client, 40_000);
     expect(became.saved).toMatchObject({ revision_id: store.revisionId });
     expect(hook.result.current.error).toBeNull();
     expect(store.revision).toBe(2);
