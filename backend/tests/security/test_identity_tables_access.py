@@ -1,6 +1,6 @@
-"""The identity and audit tables have no row-level security (ruling R1), so only a few modules
-may touch them. Everywhere else, data goes through `user_db`, where PostgreSQL itself keeps
-each user to their own rows.
+"""The identity and audit tables, and those agents sign in with, have no row-level security
+(ruling R1), so only a few modules may touch them. Everywhere else, data goes
+through `user_db`, where PostgreSQL itself keeps each user to their own rows.
 
 This test reads the source: any mention of those tables, by SQL name or by model class,
 outside the allowed modules fails.
@@ -18,21 +18,32 @@ IDENTITY_TABLES = re.compile(
 )
 ALLOWED = ("auth/", "audit/", "users/delete.py", "demo/service.py")
 
+# What an agent signs in with, read before the user is known.
+AGENT_TABLES = re.compile(
+    r"\b(oauth_(?:clients|requests|codes|tokens)|agent_connections"
+    r"|OAuthClient|OAuthRequest|OAuthCode|StoredToken|AgentConnection)\b"
+)
+AGENTS_ALLOWED = ("oauth/", "agents/")
 
-def offending_lines() -> list[str]:
+
+def offending_lines(tables: re.Pattern[str], allowed: tuple[str, ...]) -> list[str]:
     found = []
     for path in sorted(SOURCE.rglob("*.py")):
         relative = path.relative_to(SOURCE).as_posix()
-        if relative.startswith(ALLOWED):
+        if relative.startswith(allowed):
             continue
         for number, line in enumerate(path.read_text("utf-8").splitlines(), start=1):
-            if IDENTITY_TABLES.search(line):
+            if tables.search(line):
                 found.append(f"{relative}:{number}: {line.strip()}")
     return found
 
 
 def test_identity_and_audit_tables_only_in_allowed_modules() -> None:
-    assert offending_lines() == []
+    assert offending_lines(IDENTITY_TABLES, ALLOWED) == []
+
+
+def test_agent_tables_only_in_oauth_and_agents() -> None:
+    assert offending_lines(AGENT_TABLES, AGENTS_ALLOWED) == []
 
 
 def test_the_check_sees_the_tables() -> None:
@@ -42,3 +53,13 @@ def test_the_check_sees_the_tables() -> None:
     for table in ("auth_sessions", "login_tokens", "auth_identities"):
         assert IDENTITY_TABLES.search(f'__tablename__ = "{table}"')
     assert len(IDENTITY_TABLES.findall(models)) >= 6
+
+
+def test_the_check_sees_every_agent_table() -> None:
+    models = (SOURCE / "oauth" / "models.py").read_text("utf-8")
+    tables = re.findall(r'__tablename__ = "(\w+)"', models)
+    classes = re.findall(r"^class (\w+)\(Base\)", models, re.MULTILINE)
+
+    assert len(tables) == len(classes) == 5
+    for name in tables + classes:
+        assert AGENT_TABLES.fullmatch(name), name

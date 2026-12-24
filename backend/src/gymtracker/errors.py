@@ -1,4 +1,5 @@
-"""One error shape for the whole API: `{"error": {"code": ..., "detail": ...}}`.
+"""One error shape for the whole API: `{"error": {"code": ..., "detail": ...}}`. Only the OAuth
+endpoints, which agents call, answer in OAuth's own: `{"error": "..."}`.
 
 Codes are stable snake_case strings. The frontend translates them; the server never
 sends user-facing prose.
@@ -69,6 +70,30 @@ def error_response(
     )
 
 
+# Agents talk to these, and expect the errors of OAuth (RFC 6749 §5.2, RFC 7591 §3.2.2). What the
+# library refuses has that shape already; this is for what is refused before or after it.
+_OAUTH_ENDPOINTS = {"/api/v1/oauth/register"}
+_OAUTH_CODES = {"rate_limited": "temporarily_unavailable", "internal_error": "server_error"}
+
+
+def _answer(
+    scope: Scope,
+    code: str,
+    status: int,
+    detail: dict[str, Any] | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> JSONResponse:
+    """The error in the shape this address speaks: ours, or for an OAuth endpoint OAuth's."""
+    if scope["path"] in _OAUTH_ENDPOINTS and scope["app"].state.settings.agents_enabled:
+        oauth_code = _OAUTH_CODES.get(code, "invalid_request")
+        return JSONResponse({"error": oauth_code}, status, dict(headers) if headers else None)
+    return error_response(code, status, detail, headers)
+
+
+def body_too_large(scope: Scope) -> JSONResponse:
+    return _answer(scope, "body_too_large", 413)
+
+
 def route_pattern(scope: Scope) -> str:
     """The route a request is for, as declared: `/api/v1/plans/{plan_id}`, never the path sent.
 
@@ -99,7 +124,7 @@ def _log_if_refusal(request: Request, code: str) -> None:
 async def _handle_api_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ApiError)
     _log_if_refusal(request, exc.code)
-    return error_response(exc.code, exc.status, exc.detail)
+    return _answer(request.scope, exc.code, exc.status, exc.detail)
 
 
 async def _handle_http_error(request: Request, exc: Exception) -> JSONResponse:
@@ -107,7 +132,7 @@ async def _handle_http_error(request: Request, exc: Exception) -> JSONResponse:
     code = _STATUS_CODES.get(exc.status_code, "http_error")
     _log_if_refusal(request, code)
     # Keep headers such as Retry-After and WWW-Authenticate.
-    return error_response(code, exc.status_code, None, exc.headers)
+    return _answer(request.scope, code, exc.status_code, headers=exc.headers)
 
 
 async def _handle_validation_error(_: Request, exc: Exception) -> JSONResponse:
@@ -152,5 +177,6 @@ class UnexpectedErrors:
             logger.error("Unexpected %s at %s", type(error).__name__, route_pattern(scope))
             if started:
                 return  # too late for a 500: the server closes the unfinished answer
-            response = error_response("internal_error", 500, None, {"Cache-Control": "no-store"})
+            no_store = {"Cache-Control": "no-store"}
+            response = _answer(scope, "internal_error", 500, headers=no_store)
             await response(scope, receive, send)

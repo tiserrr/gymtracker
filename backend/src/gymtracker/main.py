@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from httpx2 import AsyncBaseTransport
@@ -21,6 +22,9 @@ from gymtracker.demo.service import MAINTENANCE_INTERVAL_S, maintenance_loop
 from gymtracker.email.sender import get_email_sender
 from gymtracker.errors import UnexpectedErrors, install_error_handlers
 from gymtracker.exercises import routes as exercise_routes
+from gymtracker.oauth import routes as oauth_routes
+from gymtracker.oauth.cimd import ClientDocuments, ResolveHost
+from gymtracker.oauth.library_log import quiet_library_logs
 from gymtracker.plans import routes as plan_routes
 from gymtracker.progress import routes as progress_routes
 from gymtracker.ratelimit import FIFTEEN_MINUTES, ONE_HOUR, RateLimiter, RateLimits
@@ -35,9 +39,13 @@ def create_app(
     *,
     now: Clock = utc_now,
     google_transport: AsyncBaseTransport | None = None,
+    document_transport: AsyncBaseTransport | None = None,
+    resolve_document_host: ResolveHost | None = None,
     maintenance_interval_s: float | None = MAINTENANCE_INTERVAL_S,
 ) -> FastAPI:
     """Build the app. Tests pass a settable clock `now` and a fake Google as `google_transport`.
+    `document_transport` and `resolve_document_host` replace the network that agents' documents
+    are fetched over.
 
     `maintenance_interval_s` is how often the background housekeeping (rate limits, expired
     demos, sessions and sign-in links) runs; None turns it off, which most tests want.
@@ -116,6 +124,16 @@ def create_app(
     api.include_router(plan_routes.router)
     api.include_router(progress_routes.router)
     api.include_router(workout_routes.router)
+    if settings.agents_enabled:  # otherwise these addresses are not there at all
+        quiet_library_logs()
+        app.state.client_documents = ClientDocuments(
+            app.state.rate_limits,
+            own_host=urlsplit(settings.public_url).hostname,
+            transport=document_transport,
+            resolve_host=resolve_document_host,
+        )
+        api.include_router(oauth_routes.router)
+        app.include_router(oauth_routes.well_known_router)
     app.include_router(api)
     return app
 

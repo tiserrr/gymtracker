@@ -1,6 +1,6 @@
 # 0002. In-memory rate limits in a single process
 
-Date: 2026-12-10 (proposed in stage 1 Task 3), finalised 2026-12-11 (Task 21), updated 2026-12-24 (stage 2 Task 1)
+Date: 2026-12-10 (proposed in stage 1 Task 3), finalised 2026-12-11 (Task 21), updated 2026-12-24 (stage 2 Tasks 1 and 2)
 Status: Accepted
 
 ## Context
@@ -32,6 +32,8 @@ How stage 1 ships it:
   link verification 20 per IP; Google start and callback together 30 per IP; demo creation 5
   per IP per hour. Tests: `test_email_start_rate_limited`, `test_verify_limited_per_ip`,
   `test_google_routes_are_rate_limited`, `test_demo_rate_limited`.
+- Stage 2 adds limits on agents that register or name a document, for one caller and for all
+  callers together. The numbers and reasons are in [ADR 0008](0008-authorization-server-library.md).
 - The client IP is the direct peer, unless the peer is our own web container. Our Caddy
   overwrites both `X-Real-IP` and `X-Forwarded-For` with the address it believes, which comes
   from the edge Caddy only (`trusted_proxies` = `EDGE_PROXY_IP`, `deploy/Caddyfile`). In the API,

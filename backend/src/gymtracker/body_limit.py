@@ -16,7 +16,7 @@ from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from gymtracker.errors import error_response
+from gymtracker.errors import body_too_large
 
 # The biggest real bodies, a full plan document or a sync batch of 500 sets, stay well under
 # 1 MiB.
@@ -34,7 +34,7 @@ class BodySizeLimit:
             return
         declared = Headers(scope=scope).get("content-length", "")
         if declared.isdigit() and int(declared) > self.max_bytes:
-            await error_response("body_too_large", 413, None)(scope, receive, send)
+            await body_too_large(scope)(scope, receive, send)
             return
 
         received = 0
@@ -60,4 +60,4 @@ class BodySizeLimit:
 
         await self.app(scope, counting_receive, watching_send)
         if too_big and not started:
-            await error_response("body_too_large", 413, None)(scope, receive, send)
+            await body_too_large(scope)(scope, receive, send)

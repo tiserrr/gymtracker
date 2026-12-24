@@ -24,6 +24,9 @@ PROTECTED_PREFIX = "/api/v1/"
 # Reached before a session exists (or, for the demo, to create one), so there is no token yet.
 EXEMPT_PREFIXES = ("/api/v1/auth/email/", "/api/v1/auth/google/")
 EXEMPT_PATHS = ("/api/v1/demo",)  # exact: "/api/v1/demo-anything" is still protected
+# Called by agents, which have no session; one on a desktop may send an origin of its own. These
+# routes must never read the session cookie: then there is nothing to forge. Exact paths.
+NO_SESSION_PATHS = ("/api/v1/oauth/register",)
 HEADER = "X-CSRF-Token"
 
 
@@ -66,7 +69,7 @@ def _refuse(request: Request) -> Response:
 async def _csrf_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    if not _is_write(request):
+    if not _is_write(request) or request.url.path in NO_SESSION_PATHS:
         return await call_next(request)
     if _is_exempt(request):
         if from_another_site(request):

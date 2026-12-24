@@ -23,6 +23,7 @@ from gymtracker.auth.sessions import prune_expired
 from gymtracker.clock import Clock
 from gymtracker.db.engine import set_current_user, system_db
 from gymtracker.demo.generator import build_demo_history
+from gymtracker.oauth.cleanup import prune_expired_sign_ins
 from gymtracker.plans.service import Actor, activate, create_plan
 from gymtracker.ratelimit import RateLimits
 from gymtracker.users.delete import hard_delete_user
@@ -144,9 +145,17 @@ async def cleanup_expired_demos(db: AsyncSession, now: datetime) -> int:
 
 
 async def run_maintenance(db: AsyncSession, now: datetime) -> None:
-    """One round of housekeeping: expired demos, then sessions and sign-in links past expiry."""
+    """One round of housekeeping: expired demos, then sessions, sign-in links and what
+    agents signed in with, past expiry."""
     removed = await cleanup_expired_demos(db, now)
     await prune_expired(db, now)
+    try:
+        # A savepoint: someone may connect an agent just as its unused client is deleted. That
+        # must not undo the rest of this round.
+        async with db.begin_nested():
+            await prune_expired_sign_ins(db, now)
+    except Exception as error:
+        logger.error("Cleaning up agent sign-ins failed: %s", type(error).__name__)
     if removed:
         logger.info("Deleted %d expired demo accounts", removed)
 

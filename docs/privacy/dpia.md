@@ -34,6 +34,10 @@ invented data instead.
 | IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten at the latest 15 minutes after its window (15 minutes, or an hour for demos) has passed: housekeeping sweeps every limit, about every 10 minutes (`test_maintenance_sweeps_every_limiter`). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
 | Account id with the times of the last minute's requests | A limit of 600 requests a minute per signed-in user | The API's memory only, swept as the row above |
 | Refusal lines: that a sign-in failed, a request lacked its CSRF token, a limit was reached, or something was asked for that is not the caller's | Noticing abuse | Container logs on the server. A code and the route's pattern only, never an address, id or token (`test_nothing_about_the_caller_is_logged`). The request line beside it in the same log does hold the IP address (risk R6) |
+| Agent programs (stage 2, switched off until it is finished): the name and redirect addresses each one gives, its id (for some, the address of its public document), and when it was first seen. Nothing about a person | Knowing which agent is asking | `oauth_clients`. One that nobody connected is deleted a day after it registered, or a day after its document ran out (`test_cleanup_of_clients_nobody_connected`) |
+| Agent connections (stage 2, as above): which agent an account let in, what it may do, when it was connected, last used and disconnected | Letting the agent in, and showing and ending connections | `agent_connections`; kept until the account is deleted, also after disconnecting, because the plan changes an agent made name it |
+| Agent sign-ins under way, codes and tokens (stage 2, as above): the request (agent, account, permissions, redirect address, and the agent's own `state` text), and codes and tokens as SHA-256 hashes only | The sign-in itself | `oauth_requests` (30 minutes), `oauth_codes` (60 seconds), `oauth_tokens` (1 hour, or 30 days for a refresh token); then deleted by housekeeping, about every 10 minutes (`test_cleanup_keeps_what_is_still_needed`) |
+| IP address, or for IPv6 its /64 network, of whoever registers an agent or names an agent's document; and the document's address | Limits on both (ADR 0008) | The API's memory only, swept as the rows above; windows of 5 minutes to an hour |
 | Unsynced workouts, pain scores included, on the person's own device | Logging with no signal (spec §9.3) | The browser's IndexedDB, until the server has them; cleared on sign-out and account deletion. Withdrawing consent removes the pain scores |
 | The last answers for Today and the workouts prepared from the plan, on the person's own device. With consent they say the highest pain of an exercise's last session and that a lift is held because of pain | Starting a workout and seeing Today with no signal (spec §9.3) | The browser's IndexedDB, replaced by each newer answer; cleared and stripped as the row above |
 | The account as last seen on this device: email address and settings, with the account id, without the sign-in token | Knowing whose the data on the device is, and using the app with no signal | The browser's IndexedDB; cleared on sign-out and account deletion, and replaced when someone else signs in |
@@ -151,7 +155,14 @@ read a person's history, including pain scores, or change their plan.
   user data; MCP rate limits; cross-user tests through MCP. Plans already change only through
   validated, id-addressed operations with full history and undo
   ([ADR 0003](../adr/0003-plans-as-documents.md)), which is what stage 2 builds on.
-- Stage 2 must update this section with its tests before agents go live.
+- Built so far, switched off by `GT_AGENTS_ENABLED`: how an agent identifies itself
+  ([ADR 0008](../adr/0008-authorization-server-library.md)). A code can only be sent to an address
+  the agent registered (`backend/tests/oauth/test_redirects.py`). The tables have no row-level
+  security, because a token is read before its user is known; only `oauth/` and `agents/` may touch
+  them (`test_agent_tables_only_in_oauth_and_agents`), and all of a person's rows go with the
+  account (`test_everything_of_a_person_goes_with_the_account`).
+- Stage 2 must update this section with its tests before agents go live. The privacy page must
+  then name the agent rows of section 1 too.
 
 **After (stage 2, planned): possible × medium → medium**, limited by permissions and undo.
 
@@ -178,6 +189,10 @@ read a person's history, including pain scores, or change their plan.
   their own trouble: the database pool, for one, a connection it could not close.
 - The audit log cannot be changed or deleted by the API's database role
   (`test_app_role_cannot_change_entries`, `backend/tests/test_audit.py`).
+
+- The `mcp` package logs unexpected errors with their message. Only the type is kept
+  (`backend/tests/oauth/test_library_log.py`). A refused agent document is logged by a fixed reason,
+  never its address or content (`test_logs_say_why_and_nothing_else`).
 
 **After: low.**
 
@@ -232,6 +247,9 @@ lift is held because of pain.
 | Pending sign-in links | 15 minutes, then pruned |
 | IP and email addresses, and account ids, in rate limits | API memory only; at most 15 minutes longer than the limit's window (1 minute to 1 hour) |
 | Sessions | 30 days after last use, or until sign-out |
+| Agent programs nobody connected | 24 hours after they registered, or after their document ran out (at most 24 hours after it was last fetched) |
+| Agent connections | While the account exists |
+| Agent sign-ins under way, codes, tokens | 30 minutes, 60 seconds, 1 hour (refresh tokens 30 days), then deleted within about 10 minutes |
 | Demo accounts and their data | 24 hours (`test_demo_expires_and_is_deleted`) |
 | Security log | Kept; on account deletion its entries lose the link to the person (`actor` set to null, a random target id) |
 | Encrypted nightly dumps | 14 days on the server, 30 days on the owner's Mac |

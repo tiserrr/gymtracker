@@ -32,9 +32,13 @@ PUBLIC_ROUTES = {
     ("GET", "/api/v1/auth/google/start"),
     ("GET", "/api/v1/auth/google/callback"),
     ("POST", "/api/v1/demo"),
+    # An agent introduces itself before anyone has connected it. It reads no session.
+    ("POST", "/api/v1/oauth/register"),
 }
 # Outside `/api/v1` and switched off in production (`test_docs_disabled_in_prod`).
 DOCS_ROUTES = {"/api/docs", "/api/openapi.json", "/docs/oauth2-redirect"}
+# Public by nature: how to sign in here, the same for everyone.
+WELL_KNOWN_ROUTES = {"/.well-known/oauth-authorization-server"}
 
 
 @dataclass(frozen=True)
@@ -92,6 +96,7 @@ def _inventory_app() -> FastAPI:
             database_owner_url=TEST_OWNER_URL,
             public_url="https://testserver",
             secret_key=SecretStr("inventory"),
+            agents_enabled=True,  # so the routes behind the switch are checked too
         ),
         maintenance_interval_s=None,
     )
@@ -108,6 +113,7 @@ def test_inventory_sees_every_route_in_the_schema() -> None:
     in_schema = {
         (method.upper(), path)
         for path, operations in schema["paths"].items()
+        if path not in WELL_KNOWN_ROUTES
         for method in operations
     }
 
@@ -150,7 +156,7 @@ def test_public_list_has_no_stale_or_protected_entries() -> None:
 
 
 def test_nothing_is_mounted_outside_the_api_and_the_docs() -> None:
-    outside = set(all_paths(_inventory_app())) - DOCS_ROUTES
+    outside = set(all_paths(_inventory_app())) - DOCS_ROUTES - WELL_KNOWN_ROUTES
 
     assert all(path.startswith(f"{API_PREFIX}/") for path in outside), outside
 

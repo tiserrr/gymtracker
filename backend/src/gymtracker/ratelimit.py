@@ -83,6 +83,15 @@ class RateLimiter:
         return hits
 
 
+def hit_all(*checks: tuple[RateLimiter, str]) -> bool:
+    """Count a request against every limit, or against none if one of them is reached."""
+    allowed = all(limiter.allows(key) for limiter, key in checks)
+    if allowed:
+        for limiter, key in checks:
+            limiter.hit(key)
+    return allowed
+
+
 def enforce(*checks: tuple[RateLimiter, str]) -> None:
     """Raise 429 `rate_limited` (with `Retry-After`) if any `(limiter, key)` is over its limit.
 
@@ -92,11 +101,11 @@ def enforce(*checks: tuple[RateLimiter, str]) -> None:
     for limiter, key in checks:
         if not limiter.allows(key):
             raise HTTPException(429, headers={"Retry-After": str(limiter.retry_after(key))})
-    for limiter, key in checks:
-        limiter.hit(key)
+    hit_all(*checks)
 
 
 ONE_MINUTE = 60
+FIVE_MINUTES = 5 * 60
 FIFTEEN_MINUTES = 15 * 60
 ONE_HOUR = 60 * 60
 DEMO_PER_IP_LIMIT = 5
@@ -133,6 +142,22 @@ class RateLimits:
     )
     signed_in_per_user: RateLimiter = field(
         default_factory=lambda: RateLimiter(SIGNED_IN_LIMIT, ONE_MINUTE)
+    )
+
+    # Agents that register themselves. Each is a row on the disk everyone's workouts are on, so
+    # there is a limit over all callers too.
+    register_client_per_ip: RateLimiter = field(default_factory=lambda: RateLimiter(10, ONE_HOUR))
+    register_client_total: RateLimiter = field(default_factory=lambda: RateLimiter(300, ONE_HOUR))
+    # Documents fetched because someone named their address (`oauth/cimd.py` says why three).
+    client_document_each: RateLimiter = field(default_factory=lambda: RateLimiter(3, FIVE_MINUTES))
+    new_client_document_per_ip: RateLimiter = field(
+        default_factory=lambda: RateLimiter(10, FIFTEEN_MINUTES)
+    )
+    new_client_document_total: RateLimiter = field(
+        default_factory=lambda: RateLimiter(100, FIFTEEN_MINUTES)
+    )
+    connected_client_document_total: RateLimiter = field(
+        default_factory=lambda: RateLimiter(100, FIFTEEN_MINUTES)
     )
 
     def sweep(self) -> None:

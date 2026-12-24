@@ -133,8 +133,17 @@ async def fetch_client_metadata(url: str, *, http, resolve_host) -> ClientMetada
 - `POST /api/v1/oauth/register`: public clients only, 10 an hour per address, the same redirect rules.
 - Logos are not stored or shown: the page's security policy forbids foreign pictures, and a logo is easy to fake.
 
-- [ ] **Step 1: Failing tests:** the exact metadata; no `offline_access` or `rehab:read`; a valid document is fetched once within its time; refused without a connection for 127.0.0.1, 10.0.0.5, 100.64.0.1, 169.254.169.254, ::1, fd00::1 and an IPv4 address inside IPv6; refused for a redirect, 65 KiB, a timeout, wrong `client_id`, `http`; the address that was checked is the one connected to. `redirect_allowed`: `http://localhost:3118/callback` matches `http://localhost/callback`; another path, `https`, `localhost.evil.example` and an added query do not; an `https` address with another port does not. DCR: works, refuses `*`, limited. Cleanup keeps a client that has a connection. Everything is 404 with `agents_enabled` off. An unexpected error in a library handler logs its type only.
-- [ ] **Steps 2 to 4:** FAIL, implement, PASS. ADR 0008: the official package inside the API, against our own protocol code, Authlib (its server side supports Flask and Django, not FastAPI) and a hosted provider; what is ours and why. **Step 5:** Commit `feat(oauth): client identity, metadata and tables`.
+- [x] **Step 1: Failing tests:** the exact metadata; no `offline_access` or `rehab:read`; a valid document is fetched once within its time; refused without a connection for 127.0.0.1, 10.0.0.5, 100.64.0.1, 169.254.169.254, ::1, fd00::1 and an IPv4 address inside IPv6; refused for a redirect, 65 KiB, a timeout, wrong `client_id`, `http`; the address that was checked is the one connected to. `redirect_allowed`: `http://localhost:3118/callback` matches `http://localhost/callback`; another path, `https`, `localhost.evil.example` and an added query do not; an `https` address with another port does not. DCR: works, refuses `*`, limited. Cleanup keeps a client that has a connection. Everything is 404 with `agents_enabled` off. An unexpected error in a library handler logs its type only.
+- [x] **Steps 2 to 4:** FAIL, implement, PASS. ADR 0008: the official package inside the API, against our own protocol code, Authlib (its server side supports Flask and Django, not FastAPI) and a hosted provider; what is ours and why. **Step 5:** Commit `feat(oauth): client identity, metadata and tables`.
+
+**As built** (where it differs from the text above, or adds to it):
+
+- The foreign key to a client is `oauth_client_id`, because `client_id` is what the agent calls itself.
+- The log filter is a handler on `mcp.server.auth` that rewrites the record: Python applies a logger's filters only to what is logged on that very logger, not on its children.
+- Limits on fetching documents, and on everything the other side sends (96 KiB): ADR 0008. Connected agents have limits of their own. Registering also has a limit for all callers, 300 an hour, and takes JSON only. IPv6 callers count by /64 network.
+- A redirect address whose query the library would change is refused at registration.
+- Clients known by a document are cleaned up too, a day after it ran out. A request that has run out stays while it has a code.
+- Files added: `oauth/{cleanup,library_log,provider}.py`.
 
 ---
 

@@ -1,0 +1,42 @@
+"""What the maintenance loop removes from the agents' sign-in tables."""
+
+from datetime import datetime, timedelta
+
+from sqlalchemy import ColumnElement, and_, delete, exists, or_
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from gymtracker.oauth.models import (
+    AgentConnection,
+    OAuthClient,
+    OAuthCode,
+    OAuthRequest,
+    StoredToken,
+)
+
+UNUSED_CLIENT_LIFETIME = timedelta(hours=24)
+
+
+async def prune_expired_sign_ins(db: AsyncSession, now: datetime) -> None:
+    """Expired codes, tokens and requests, then the clients nobody connected.
+
+    A request may run out just after it was approved, so it stays while it has a code: deleting
+    it would delete the code too. A client stays for good once someone connected it, also when
+    they disconnected since. Agents may register anew for every connection, so the rest goes a
+    day after it registered, or a day after its document ran out.
+    """
+    await db.execute(delete(OAuthCode).where(OAuthCode.expires_at <= now))
+    await db.execute(delete(StoredToken).where(StoredToken.expires_at <= now))
+    has_code = exists().where(OAuthCode.request_id == OAuthRequest.id)
+    await db.execute(delete(OAuthRequest).where(OAuthRequest.expires_at <= now, ~has_code))
+    connected = exists().where(AgentConnection.oauth_client_id == OAuthClient.id)
+    asking = exists().where(OAuthRequest.oauth_client_id == OAuthClient.id)
+    await db.execute(
+        delete(OAuthClient).where(_unused_since(now - UNUSED_CLIENT_LIFETIME), ~connected, ~asking)
+    )
+
+
+def _unused_since(limit: datetime) -> ColumnElement[bool]:
+    return or_(
+        and_(OAuthClient.kind == "dcr", OAuthClient.created_at <= limit),
+        and_(OAuthClient.kind == "cimd", OAuthClient.metadata_expires_at <= limit),
+    )
