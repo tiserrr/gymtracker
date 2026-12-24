@@ -595,6 +595,7 @@ export function applyOps(doc: PlanDocument, ops: PlanOp[]): PlanDocument {
     switch (op.op) {
       case "insert": {
         const list = targetList(nodes, op.parent_id);
+        if (nodes.has(String(op.entity.id))) throw new Error("duplicate_id");
         if (op.index > list.length) throw new Error("index_out_of_range");
         list.splice(op.index, 0, structuredClone(op.entity));
         break;

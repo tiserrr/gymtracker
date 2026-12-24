@@ -817,6 +817,23 @@
   width: 100%;
 }
 
+/* The button and, close under its middle, the exercise it takes: a name may need lines of its own. */
+.superset-offer {
+  flex: 1 1 100%;
+}
+
+.superset-offer > .button {
+  width: 100%;
+}
+
+.superset-offer > .form-field__hint {
+  margin-top: 6px;
+  padding-inline: var(--space-4);
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
 .item-actions .menu__list {
   right: auto;
   left: 0;

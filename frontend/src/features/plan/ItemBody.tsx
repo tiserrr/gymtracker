@@ -128,9 +128,19 @@ export function ExerciseBody({
         </Button>
         <CopyTo item={item} onCopy={actions.copyTo} />
         {partner && (
-          <Button size={size} onClick={() => actions.pair(item.id)}>
-            {t("plan.make_superset", { name: nameOf(partner.exercise) })}
-          </Button>
+          <div className="superset-offer">
+            <Button
+              size={size}
+              aria-label={t("plan.make_superset_named", { name: nameOf(partner.exercise) })}
+              onClick={() => actions.pair(item.id)}
+            >
+              {t("plan.make_superset")}
+            </Button>
+            {/* The button's name says it to screen readers. */}
+            <p className="form-field__hint" aria-hidden="true">
+              {t("plan.superset_partner", { name: nameOf(partner.exercise) })}
+            </p>
+          </div>
         )}
       </div>
     </>

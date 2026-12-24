@@ -1,4 +1,5 @@
-// A change that was not saved, with a way to get the latest plan.
+// A change that was not saved, or not known to be, with a way to get the latest plan. Reading the
+// plan also finds out what became of the change (see usePlanMutation).
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 

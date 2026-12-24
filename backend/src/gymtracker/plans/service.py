@@ -5,15 +5,19 @@ after them. The plan points at its newest revision. Nothing here ever edits an o
 
 Every function runs in the caller's `user_db` transaction, so row-level security limits it to
 the caller's own plans: another user's plan id is simply not found (404, never 403).
+
+The caller may choose the id of the revision a request makes. When the answer to a request is
+lost, the app sends it again with the same id: a revision that is there already is not made again.
 """
 
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.audit.service import AuditAction, record
@@ -135,16 +139,29 @@ async def change_plan(
     *,
     actor: Actor,
     reason: str | None,
+    revision_id: UUID | None = None,
 ) -> PlanRevision:
     """Apply `ops` as a new revision. `base_revision_id` is the revision the caller edited; if
-    the plan has moved on since, nothing is applied and the caller gets 409 `plan_changed`."""
+    the plan has moved on since, nothing is applied and the caller gets 409 `plan_changed`.
+    Sent again with the same `revision_id`, it is made once."""
     plan = await _editable_plan(db, plan_id)
+    if made := await _made_before(db, plan, revision_id):
+        return made
     if plan.current_revision_id != base_revision_id:
         raise ApiError("plan_changed", 409, {"current_revision_id": str(plan.current_revision_id)})
     current = await current_revision(db, plan)
     applied = _apply(document_of(current), ops)
     return await _add_revision(
-        db, user_id, plan, current, ops, applied, actor=actor, reason=reason, undoes=None
+        db,
+        user_id,
+        plan,
+        current,
+        ops,
+        applied,
+        actor=actor,
+        reason=reason,
+        undoes=None,
+        revision_id=revision_id,
     )
 
 
@@ -156,14 +173,19 @@ async def undo_revision(
     mode: UndoMode,
     *,
     actor: Actor,
+    new_revision_id: UUID | None = None,
 ) -> PlanRevision:
     """Undo one revision, recorded as a new revision (history is never rewritten).
 
     only_this:      apply the revision's inverse to today's plan, keeping later changes. Where
                     a later revision changed the same field, its newer value stays.
     restore_before: put the plan back exactly as it was before that revision.
+
+    Sent again with the same `new_revision_id`, it is made once.
     """
     plan = await _editable_plan(db, plan_id)
+    if made := await _made_before(db, plan, new_revision_id):
+        return made
     target = await _revision_of(db, plan.id, revision_id)
     if target.number == 1:
         raise ApiError("cannot_undo_creation", 409)
@@ -197,7 +219,16 @@ async def undo_revision(
 
     applied = _apply(doc, ops)
     revision = await _add_revision(
-        db, user_id, plan, current, ops, applied, actor=actor, reason=None, undoes=target.id
+        db,
+        user_id,
+        plan,
+        current,
+        ops,
+        applied,
+        actor=actor,
+        reason=None,
+        undoes=target.id,
+        revision_id=new_revision_id,
     )
     # Which plan and which revision only: never plan content.
     await record(
@@ -258,6 +289,18 @@ async def _revision_of(db: AsyncSession, plan_id: UUID, revision_id: UUID) -> Pl
     return revision
 
 
+async def _made_before(
+    db: AsyncSession, plan: Plan, revision_id: UUID | None
+) -> PlanRevision | None:
+    """The revision this request made when it was sent the first time. The plan is locked, so a
+    first one still being worked on is finished before this looks."""
+    if revision_id is None:
+        return None
+    return await db.scalar(
+        select(PlanRevision).where(PlanRevision.id == revision_id, PlanRevision.plan_id == plan.id)
+    )
+
+
 async def _later_revisions(db: AsyncSession, revision: PlanRevision) -> list[PlanRevision]:
     rows = await db.scalars(
         select(PlanRevision)
@@ -294,8 +337,10 @@ async def _add_revision(
     actor: Actor,
     reason: str | None,
     undoes: UUID | None,
+    revision_id: UUID | None,
 ) -> PlanRevision:
     revision = PlanRevision(
+        id=revision_id or uuid4(),
         plan_id=plan.id,
         user_id=user_id,
         number=current.number + 1,  # the plan is locked, so the current revision is the newest
@@ -309,7 +354,12 @@ async def _add_revision(
         undoes_revision_id=undoes,
     )
     db.add(revision)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        # A chosen id that a revision of another plan has. (The number cannot be taken: the plan
+        # is locked.) The error ends the request, and with it the transaction.
+        raise ApiError("revision_id_taken", 409) from None
     plan.current_revision_id = revision.id
     await db.flush()
     return revision

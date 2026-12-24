@@ -146,7 +146,7 @@ export async function showWeek({
     if (path === "/api/v1/plans") return json([plan()]);
     if (path === `/api/v1/plans/${PLAN}` && method === "GET") return json(plan());
     if (path === `/api/v1/plans/${PLAN}`) return server.patch(body, plan);
-    if (path.endsWith("/undo")) return server.undo(path.split("/").at(-2)!, plan);
+    if (path.endsWith("/undo")) return server.undo(path.split("/").at(-2)!, plan, body);
     if (path.endsWith("/revisions")) return json([]);
     if (path.startsWith("/api/v1/exercises/")) return json(exercise(path.split("/").at(-1)!));
     if (path === "/api/v1/exercises")

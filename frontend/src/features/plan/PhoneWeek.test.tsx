@@ -261,11 +261,31 @@ test("Add exercise adds to that day and goes to the new row", async () => {
 
 test("a change that cannot be saved says so and goes back", async () => {
   const user = userEvent.setup();
+  vi.stubGlobal("navigator", Object.create(navigator, { onLine: { value: false } })); // it never leaves
   await showWeek({ answers: { [`PATCH /api/v1/plans/00000000-0000-4000-8000-0000000000b1`]: () => Promise.reject(new TypeError("Failed to fetch")) } });
   await edit(user);
   await user.click(screen.getByRole("button", { name: "Move Bench press up" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("no connection");
   expect(names(day("Day A"))).toEqual(["Barbell squat", "Bench press", "Leg press"]);
+});
+
+test("a change without an answer stays, and the page says so until Reload finds signal", async () => {
+  const user = userEvent.setup();
+  await showWeek();
+  const answered = fetch;
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  await edit(user);
+  await user.click(screen.getByRole("button", { name: "Move Bench press up" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("it is not known yet whether");
+  expect(names(day("Day A"))).toEqual(["Bench press", "Barbell squat", "Leg press"]);
+
+  await user.click(screen.getByRole("button", { name: "Reload" })); // still no signal
+  expect(screen.getByRole("alert")).toHaveTextContent("it is not known yet whether");
+
+  vi.stubGlobal("fetch", answered);
+  await user.click(screen.getByRole("button", { name: "Reload" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  expect(names(day("Day A"))).toEqual(["Bench press", "Barbell squat", "Leg press"]);
 });
 
 test("an empty plan offers its first workout", async () => {
@@ -357,7 +377,7 @@ test("the focus is not taken back from where the user went meanwhile", async () 
   const user = userEvent.setup();
   const answer = onItsWay({});
   const { server, plan } = await showWeek({
-    answers: { "/undo": () => answer.answer().then(() => server.undo("rev-2", plan)) },
+    answers: { "/undo": () => answer.answer().then(() => server.undo(server.revisionId, plan)) },
   });
   await user.click(screen.getByRole("button", { name: /Barbell squat/ }));
   await user.click(screen.getByRole("button", { name: "Remove from Day A" }));

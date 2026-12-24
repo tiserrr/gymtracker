@@ -103,6 +103,21 @@ test("a finished undo is announced where it can be seen", async () => {
   expect(note.closest("[role=status]")).not.toBeNull();
 });
 
+test("an undo without an answer is asked for twice, and then not called undone or failed", async () => {
+  const user = userEvent.setup();
+  let asked = 0;
+  open([revision(1, []), revision(2, ["p1"])], {
+    "GET /api/v1/plans/plan-1/revisions/rev-2/conflicts": () => json([]),
+    "POST /api/v1/plans/plan-1/revisions/rev-2/undo": () => {
+      asked += 1;
+      throw new TypeError("Failed to fetch");
+    },
+  });
+  await user.click(await screen.findByRole("button", { name: /Undo: You changed Barbell Squat/ }));
+  expect(await screen.findByText(/it is not known yet whether that was undone/)).toBeVisible();
+  expect(asked).toBe(2);
+});
+
 test("the history of a plan that is not yours offers All plans", async () => {
   const notFound = () => json({ error: { code: "plan_not_found" } }, 404);
   open([], {

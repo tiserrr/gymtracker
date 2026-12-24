@@ -225,6 +225,29 @@ async def test_prepare_with_another_users_plan_is_not_found(
     assert response.status_code == 404
 
 
+async def test_a_revision_id_of_another_user_gives_nothing_and_changes_nothing(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    """The id a change gets is chosen by the app and comes in the body. On B's own plan, A's id is
+    refused; it must not be answered as B's own change sent again."""
+    plan = await create_plan(intruder, plan_document(name="Intruder plan"))
+    before = await owner.snapshot()
+
+    response = await intruder.patch(
+        f"/api/v1/plans/{plan['id']}",
+        json={
+            "base_revision_id": plan["revision_id"],
+            "ops": [{"op": "update", "id": "day-a", "fields": {"name": "Renamed"}}],
+            "revision_id": owner.ids["revision_id"],
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {"error": {"code": "revision_id_taken", "detail": None}}
+    assert await owner.snapshot() == before
+    assert (await intruder.get(f"/api/v1/plans/{plan['id']}")).json() == plan
+
+
 async def test_another_users_month_is_not_found(owner: Owner, intruder: httpx2.AsyncClient) -> None:
     url = f"/api/v1/progress/months/{owner.ids['month']}"
     assert (await owner.http.get(url)).status_code == 200

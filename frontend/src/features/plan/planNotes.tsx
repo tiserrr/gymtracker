@@ -20,7 +20,7 @@ import { useTranslation } from "react-i18next";
 import { ApiErrorClass } from "../../api/client";
 import type { PlanOut } from "../../api/queries";
 import { MutationError } from "./MutationError";
-import type { PlanIntent, usePlanMutation } from "./usePlanMutation";
+import { ANSWER_LOST, type PlanIntent, type usePlanMutation } from "./usePlanMutation";
 
 const SHOWN_MS = 6000;
 const SAID_AFTER_MS = 500;
@@ -120,8 +120,9 @@ export function useNotesOf({
         then({ text: t("plan.restored") });
         return true;
       } catch (failed) {
-        const nothing = failed instanceof ApiErrorClass && failed.code === "nothing_to_undo";
-        then({ text: t(nothing ? "history.nothing_to_undo" : "plan.undo_failed") });
+        const code = failed instanceof ApiErrorClass && failed.code;
+        if (code === "nothing_to_undo") then({ text: t("history.nothing_to_undo") });
+        else then({ text: t(code === ANSWER_LOST ? "plan.undo_unknown" : "plan.undo_failed") });
         return false;
       }
     },

@@ -185,6 +185,13 @@ test("a superset is made with the next exercise and the sheet shows it", async (
   expect(group).toBeDefined();
 });
 
+test("the superset button is short, and the exercise it takes stands under it", async () => {
+  const { sheet } = await open(/Barbell squat/);
+  const button = within(sheet).getByRole("button", { name: "Make a superset with Bench press" });
+  expect(button).toHaveTextContent(/^Make a superset$/);
+  expect(button.nextElementSibling).toHaveTextContent(/^With Bench press$/);
+});
+
 test("next to a superset, or alone, there is nothing to pair with", async () => {
   const { sheet } = await open(/Side plank/);
   expect(within(sheet).queryByRole("button", { name: /Make a superset/ })).not.toBeInTheDocument();

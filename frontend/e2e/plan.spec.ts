@@ -242,6 +242,48 @@ test("copy an exercise to another workout, by menu and by Option-drag", async ({
   await expectNoAxeViolations(page);
 });
 
+// Weak signal: the server saves the copy, and its answer never comes.
+test("a copy whose answer is lost is there once, without an error", async ({ page }) => {
+  await signUp(page, "e2e-lost");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dayA = planOf("Day A", [
+    { exercise: "face_pull", sets: 2, reps: [12, 15], kg: "20", rest: 60 },
+  ]);
+  const dayB = planOf("Day B", [{ exercise: "plank", sets: 2, seconds: [40, 40], rest: 60 }]);
+  await followPlan(page, { ...dayA, workouts: [...dayA.workouts, ...dayB.workouts] });
+  await page.goto("/plan");
+  const titles = page.locator(".week-row .row__title");
+  await expect(titles).toHaveText(["Face Pull", "Plank"]);
+
+  const statuses: number[] = [];
+  await page.route("**/api/v1/plans/*", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    const answer = await route.fetch();
+    statuses.push(answer.status());
+    // The first time the server has saved it, and the phone does not hear of it.
+    return statuses.length === 1 ? route.abort("connectionreset") : route.fulfill({ response: answer });
+  });
+  const copy = async () => {
+    await titles.first().click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: "Copy to…" }).click();
+    await sheet.getByRole("menuitem", { name: "Day B" }).click();
+    await sheet.getByRole("button", { name: "Close" }).click();
+  };
+  await copy();
+  await expect.poll(() => statuses).toEqual([200, 200]);
+  await expect(titles).toHaveText(["Face Pull", "Plank", "Face Pull"]);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.reload();
+  await expect(titles).toHaveText(["Face Pull", "Plank", "Face Pull"]);
+
+  // Again, on purpose: one more.
+  await copy();
+  await expect.poll(() => statuses).toEqual([200, 200, 200]);
+  await page.reload();
+  await expect(titles).toHaveText(["Face Pull", "Plank", "Face Pull", "Face Pull"]);
+});
+
 test("follow another plan: Today offers its workout", async ({ page }) => {
   await signUp(page, "e2e-follow");
   await page.setViewportSize({ width: 390, height: 844 });

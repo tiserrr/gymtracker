@@ -32,6 +32,9 @@ inverse ops and touched ids.
   go through the same code and the same validation.
 - Ops address ids, not list positions, so an op still means the same thing after unrelated
   edits, and a stale edit is detected with `base_revision_id` (409 `plan_changed`).
+- The app chooses the id of the revision a request makes (`revision_id`). When the answer is lost
+  it sends the same request again, and a revision with that id is made once, so weak signal can
+  neither double a change nor have a saved one called "not saved".
 - "Undo only this" applies the stored inverse to today's plan, skipping entities that are
   gone, fields that a later revision changed (the newer value wins), moves that a later
   revision moved again, and deletes of anything a later revision worked inside. "Restore as before"

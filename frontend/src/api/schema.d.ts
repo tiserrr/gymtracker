@@ -1561,6 +1561,8 @@ export interface components {
             ops: (components["schemas"]["InsertOp"] | components["schemas"]["UpdateOp"] | components["schemas"]["DeleteOp"] | components["schemas"]["MoveOp"])[];
             /** Reason */
             reason?: string | null;
+            /** Revision Id */
+            revision_id?: string | null;
         };
         /**
          * PlanDocument
@@ -2703,6 +2705,8 @@ export interface components {
              * @enum {string}
              */
             mode: "only_this" | "restore_before";
+            /** Revision Id */
+            revision_id?: string | null;
         };
         /**
          * UpdateOp

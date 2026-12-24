@@ -133,6 +133,12 @@ test("applyOps inserts, updates, moves and deletes by id like the server", () =>
   expect(doc().workouts![0]!.sections![0]!.items!).toHaveLength(2);
 });
 
+test("applyOps throws on an id the plan has already, like the server", () => {
+  const added = addExercise("s-1", "leg_press", 0, "new");
+  const after = applyOps(doc(), [added]);
+  expect(() => applyOps(after, [added])).toThrow("duplicate_id");
+});
+
 test("applyOps throws on an unknown id, so an optimistic edit never half-applies", () => {
   expect(() => applyOps(doc(), [removeEntity("nope")])).toThrow("unknown_id");
 });

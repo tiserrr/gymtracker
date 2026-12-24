@@ -434,15 +434,19 @@ export function revisionConflicts(planId: string, revisionId: string): Promise<s
   return api<string[]>(`/api/v1/plans/${planId}/revisions/${revisionId}/conflicts`);
 }
 
-/** Undo one revision (recorded as a new one). For the plan's queue, which shows the answer. */
+/**
+ * Undo one revision, recorded as a new one with the id `newId`: asked for again with that id, it is
+ * done once. For the plan's queue, which shows the answer.
+ */
 export function undoRevision(
   planId: string,
   revisionId: string,
   mode: "only_this" | "restore_before",
+  newId: string,
 ): Promise<PlanOut> {
   return api<PlanOut>(`/api/v1/plans/${planId}/revisions/${revisionId}/undo`, {
     method: "POST",
-    json: { mode },
+    json: { mode, revision_id: newId },
   });
 }
 
