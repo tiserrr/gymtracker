@@ -284,6 +284,58 @@ test("a copy whose answer is lost is there once, without an error", async ({ pag
   await expect(titles).toHaveText(["Face Pull", "Plank", "Face Pull", "Face Pull"]);
 });
 
+// The same without any answer at first: the change belongs to the plan, not to the open screen.
+test("a copy not known to be saved is there after a visit to Today, once per press", async ({
+  page,
+}) => {
+  test.setTimeout(120_000); // the app's own pause before it asks again
+  await signUp(page, "e2e-unknown");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dayA = planOf("Day A", [
+    { exercise: "face_pull", sets: 2, reps: [12, 15], kg: "20", rest: 60 },
+  ]);
+  const dayB = planOf("Day B", [{ exercise: "plank", sets: 2, seconds: [40, 40], rest: 60 }]);
+  await followPlan(page, { ...dayA, workouts: [...dayA.workouts, ...dayB.workouts] });
+  await page.goto("/plan");
+  const titles = page.locator(".week-row .row__title");
+  await expect(titles).toHaveText(["Face Pull", "Plank"]);
+
+  let signal: "all" | "reads" | "none" = "reads";
+  await page.route("**/api/v1/plans/*", async (route) => {
+    const reads = route.request().method() === "GET";
+    if (signal === "all" || (signal === "reads" && reads)) return route.fallback();
+    return route.abort("connectionreset");
+  });
+  const copy = async () => {
+    await titles.first().click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: "Copy to…" }).click();
+    await sheet.getByRole("menuitem", { name: "Day B" }).click();
+    await sheet.getByRole("button", { name: "Close" }).click();
+  };
+  const nav = page.getByRole("navigation");
+  await copy();
+  await expect(page.getByRole("alert")).toContainText("it is not known yet");
+  await expectNoAxeViolations(page);
+
+  const read = page.waitForResponse(
+    (answer) => /\/plans\/[0-9a-f-]{36}$/.test(answer.url()) && answer.request().method() === "GET",
+  );
+  await nav.getByRole("link", { name: "Today" }).click();
+  await read;
+  signal = "none"; // the week shows what Today's read left
+  await nav.getByRole("link", { name: "Plan" }).click();
+  await expect(titles).toHaveText(["Face Pull", "Plank", "Face Pull"]);
+  await expect(page.getByRole("alert")).toContainText("it is not known yet");
+
+  // Made again on purpose, then signal comes back: nobody has to do anything.
+  await copy();
+  signal = "all";
+  await expect(page.getByRole("alert")).toHaveCount(0, { timeout: 70_000 });
+  await page.reload();
+  await expect(titles).toHaveText(["Face Pull", "Plank", "Face Pull", "Face Pull"]);
+});
+
 test("follow another plan: Today offers its workout", async ({ page }) => {
   await signUp(page, "e2e-follow");
   await page.setViewportSize({ width: 390, height: 844 });

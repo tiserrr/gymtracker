@@ -240,6 +240,29 @@ async def test_a_change_sent_again_with_its_revision_id_is_made_once(
     ]
 
 
+async def test_a_change_sent_twice_at_once_is_made_once(signed_in_client: SignedInClient) -> None:
+    """The first copy can still be worked on when the second arrives."""
+    first_tab = await signed_in_client("a@example.org")
+    second_tab = await signed_in_client("a@example.org")
+    plan = await create(first_tab)
+    for made in range(2, 7):
+        change = {
+            "base_revision_id": plan["revision_id"],
+            "ops": [rest_update(MONDAY_SQUAT["sets"][0]["id"], 60 + made)],
+            "revision_id": str(uuid4()),
+        }
+        answers = await asyncio.gather(
+            *(
+                tab.patch(f"{PLANS}/{plan['id']}", json=change)
+                for tab in [first_tab, second_tab] * 2
+            )
+        )
+        assert [r.status_code for r in answers] == [200] * 4
+        plan = answers[0].json()
+        assert plan["revision_id"] == change["revision_id"]
+        assert len(await revisions(first_tab, plan["id"])) == made
+
+
 async def test_a_change_that_never_arrived_is_refused_on_an_old_plan(
     signed_in_client: SignedInClient,
 ) -> None:

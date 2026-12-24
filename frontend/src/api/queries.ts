@@ -435,6 +435,12 @@ export function revisionConflicts(planId: string, revisionId: string): Promise<s
 }
 
 /**
+ * How long a change of a plan, or an undo, waits for its answer. Giving up is safe for these only:
+ * asked for again, they are done once.
+ */
+export const planTimeLimit = () => AbortSignal.timeout(20_000);
+
+/**
  * Undo one revision, recorded as a new one with the id `newId`: asked for again with that id, it is
  * done once. For the plan's queue, which shows the answer.
  */
@@ -446,6 +452,7 @@ export function undoRevision(
 ): Promise<PlanOut> {
   return api<PlanOut>(`/api/v1/plans/${planId}/revisions/${revisionId}/undo`, {
     method: "POST",
+    signal: planTimeLimit(),
     json: { mode, revision_id: newId },
   });
 }

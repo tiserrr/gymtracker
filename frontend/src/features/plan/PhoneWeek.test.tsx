@@ -269,7 +269,7 @@ test("a change that cannot be saved says so and goes back", async () => {
   expect(names(day("Day A"))).toEqual(["Barbell squat", "Bench press", "Leg press"]);
 });
 
-test("a change without an answer stays, and the page says so until Reload finds signal", async () => {
+test("a change without an answer stays, and the page says so until Check now finds signal", async () => {
   const user = userEvent.setup();
   await showWeek();
   const answered = fetch;
@@ -279,11 +279,21 @@ test("a change without an answer stays, and the page says so until Reload finds 
   expect(await screen.findByRole("alert")).toHaveTextContent("it is not known yet whether");
   expect(names(day("Day A"))).toEqual(["Bench press", "Barbell squat", "Leg press"]);
 
-  await user.click(screen.getByRole("button", { name: "Reload" })); // still no signal
-  expect(screen.getByRole("alert")).toHaveTextContent("it is not known yet whether");
+  // Closed, the app forgets it: it says to stay, and promises no more.
+  expect(screen.getByRole("alert")).toHaveTextContent("Keep it open until then.");
+
+  let give!: () => void;
+  vi.stubGlobal("fetch", () => new Promise((_, reject) => (give = () => reject(new TypeError()))));
+  const check = screen.getByRole("button", { name: "Check now" });
+  await user.click(check);
+  expect(check).toHaveAttribute("aria-busy", "true");
+  await waitFor(() => expect(give).toBeDefined());
+  await act(async () => give());
+  expect(await screen.findByText("Still no answer.")).toBeVisible();
+  expect(check).not.toHaveAttribute("aria-busy");
 
   vi.stubGlobal("fetch", answered);
-  await user.click(screen.getByRole("button", { name: "Reload" }));
+  await user.click(screen.getByRole("button", { name: "Check now" }));
   await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   expect(names(day("Day A"))).toEqual(["Bench press", "Barbell squat", "Leg press"]);
 });

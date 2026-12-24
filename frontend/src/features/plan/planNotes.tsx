@@ -34,6 +34,8 @@ interface Undoable {
 interface Note {
   text: string;
   undo?: Undoable;
+  /** Until what it says is over, however long that takes: without signal nothing is known yet. */
+  stays?: boolean;
 }
 
 /** Makes a change and says `text`, with an Undo that goes back to `itemId`. */
@@ -52,6 +54,9 @@ interface PlanNotes {
   notSaid: (note: Note) => boolean;
   error: string | null;
   dismissError: () => void;
+  /** It is not known whether a change was saved, and the way to ask now. */
+  unsure: boolean;
+  checkNow: () => Promise<void>;
 }
 
 const NotesContext = createContext<PlanNotes | null>(null);
@@ -69,6 +74,8 @@ export function useNotesOf({
   undo,
   error,
   dismissError,
+  unsure,
+  checkNow,
 }: ReturnType<typeof usePlanMutation>): PlanNotes {
   const { t } = useTranslation();
   const [note, setNote] = useState<Note | null>(null);
@@ -76,7 +83,7 @@ export function useNotesOf({
   const lastSaid = useRef<Note | null>(null);
 
   useEffect(() => {
-    if (!note || held) return;
+    if (!note || note.stays || held) return;
     const timer = setTimeout(() => setNote(null), SHOWN_MS);
     return () => clearTimeout(timer);
   }, [note, held]);
@@ -106,7 +113,7 @@ export function useNotesOf({
 
   const takeBack = useCallback<PlanNotes["takeBack"]>(
     async ({ saved }) => {
-      const waiting: Note = { text: t("plan.restoring") };
+      const waiting: Note = { text: t("plan.restoring"), stays: true };
       // Unless a newer note has taken its place.
       const then = (next: Note | null) => setNote((now) => (now === waiting ? next : now));
       setNote(waiting);
@@ -136,8 +143,20 @@ export function useNotesOf({
   }, []);
 
   return useMemo(
-    () => ({ change, withUndo, say, note, takeBack, hold, notSaid, error, dismissError }),
-    [change, withUndo, say, note, takeBack, notSaid, error, dismissError],
+    () => ({
+      change,
+      withUndo,
+      say,
+      note,
+      takeBack,
+      hold,
+      notSaid,
+      error,
+      dismissError,
+      unsure,
+      checkNow,
+    }),
+    [change, withUndo, say, note, takeBack, notSaid, error, dismissError, unsure, checkNow],
   );
 }
 

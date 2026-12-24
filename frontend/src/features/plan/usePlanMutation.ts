@@ -17,8 +17,12 @@
 //   changed the plan since. Only an answer decides: "not saved" is never a guess.
 // - Still no answer: it is not known. The change stays on the screen and at the head of the queue
 //   (taken off, it would be made again, and be there twice), `unsure` says so, and those behind it
-//   wait. It is sent again before the next change or undo, when signal comes back, and when the
-//   plan is read again. A change that never left this device (the browser is offline) is certain.
+//   wait. It is sent again by itself (5 s later, then less and less often), when signal or the
+//   person comes back, when any screen reads the plan, and before the next change or undo. That is
+//   the queue's own work: no screen of the plan has to be open. It is kept in memory only.
+// - Certain without an answer: a change that never left this device (the browser is offline). And
+//   when the server answers but goes on refusing to look (403, 500), its history says whether the
+//   change is there, so that one change cannot hold the others for ever.
 // - Rollback: on any failure the cache goes back to the newest plan the server confirmed, with
 //   the changes still waiting in the queue on top.
 // - Undo (a revision, from History or the "Removed …" note) joins the same queue: it waits for
@@ -28,12 +32,20 @@
 // - What was worked out from the plan (prepared workouts, the board, Today) is asked for again
 //   once, when the queue is empty: a burst of quick changes ends in one round of requests.
 import { hashKey, type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, ApiErrorClass, isNetworkError, NETWORK_ERROR } from "../../api/client";
+import { api, ApiErrorClass, fetchMe, isNetworkError, NETWORK_ERROR } from "../../api/client";
 import { planQueue } from "../../api/planQueues";
-import { planChanged, planQuery, type PlanOut, revisionsQuery, undoRevision } from "../../api/queries";
+import {
+  planChanged,
+  planQuery,
+  type PlanOut,
+  planTimeLimit,
+  revisionsQuery,
+  type RevisionSummary,
+  undoRevision,
+} from "../../api/queries";
 import { applyOps, withIds, type PlanDocument, type PlanOp } from "./ops";
 
 /** Ops for the plan as it is now. Called again whenever the plan under it has changed. */
@@ -41,6 +53,12 @@ export type PlanIntent = (doc: PlanDocument) => PlanOp[];
 
 /** Thrown by `undo` when the server may have done it: its answer was lost, twice. */
 export const ANSWER_LOST = "answer_lost";
+
+/** While something is not known it is asked again after 5 s, then after twice as long, up to 60 s. */
+const FIRST_PAUSE_MS = 5_000;
+const LONGEST_PAUSE_MS = 60_000;
+/** So many refusals in a row to look at a change whose answer was lost, and the history is asked. */
+const LASTING_REFUSALS = 3;
 
 /** Why a change was not saved (a key of the texts). */
 type Failure = "plan.changed_elsewhere" | "plan.save_failed" | "plan.save_offline";
@@ -53,6 +71,8 @@ interface Waiting {
   revisionId: string;
   /** It was sent and the answer was lost: the server may have it. */
   maybeSaved: boolean;
+  /** Since then the server answered so many times without looking whether it has it. */
+  refusals: number;
   /** Says what became of it: the server's plan, or null when it was not saved. */
   settle: (saved: PlanOut | null) => void;
 }
@@ -83,8 +103,19 @@ interface Queue {
   saved: boolean;
   /** It is not known whether the first change was saved. */
   unsure: boolean;
-  /** Sends what is due again. */
-  check: () => void;
+  /** Why a change was not saved, until it is read or the next change is made. */
+  failure: Failure | null;
+  /** Sends what is due again. Resolves once that try is over. */
+  check: () => Promise<void>;
+  /** A check that has not begun yet: one is enough. */
+  nextCheck: Promise<void> | null;
+  /** The next try by itself: its timer, and how long the pause before it is. */
+  timer: ReturnType<typeof setTimeout> | undefined;
+  pause: number;
+  /** Set while changes wait (see `watch`). */
+  stopWatching: (() => void) | null;
+  /** The person signed out: nothing of it may be sent or shown any more. */
+  forget: () => void;
 }
 
 function queueFor(client: QueryClient, planId: string): Queue {
@@ -98,7 +129,24 @@ function queueFor(client: QueryClient, planId: string): Queue {
       confirmed: null,
       saved: false,
       unsure: false,
-      check: () => void enqueue(queue, () => sendDue(queue)),
+      failure: null,
+      check: () =>
+        (queue.nextCheck ??= enqueue(queue, () => {
+          queue.nextCheck = null;
+          return sendDue(queue);
+        })),
+      nextCheck: null,
+      timer: undefined,
+      pause: FIRST_PAUSE_MS,
+      stopWatching: null,
+      forget: () => {
+        stopWatching(queue);
+        for (const change of queue.waiting) change.settle(null);
+        queue.waiting = [];
+        queue.due = [];
+        queue.unsure = false;
+        tell();
+      },
     };
     return queue;
   });
@@ -107,17 +155,67 @@ function queueFor(client: QueryClient, planId: string): Queue {
 /** Someone signed out or in since: its answers are of someone else than who is here now. */
 const forgotten = (queue: Queue) => queueFor(queue.client, queue.planId) !== queue;
 
-/** The open screens. They hear what is not known (or known again), and what was not saved. */
-type Listener = (queue: Queue, failure?: Failure) => void;
-const screens = new Set<Listener>();
+/** The open screens. They look again when a queue's `unsure` or `failure` changed. */
+const screens = new Set<() => void>();
 
-function listen(hear: Listener): () => void {
-  screens.add(hear);
-  return () => void screens.delete(hear);
+function listen(look: () => void): () => void {
+  screens.add(look);
+  return () => void screens.delete(look);
 }
 
-function tell(queue: Queue, failure?: Failure) {
-  for (const hear of screens) hear(queue, failure);
+function tell() {
+  for (const look of screens) look();
+}
+
+/**
+ * From the first waiting change until none waits, whichever screen is open: a read of the plan (on
+ * mount, on focus, by Today) must not wipe out the changes, so they are put back on top of it. And
+ * what says that there may be signal again starts a check: such a read, `online`, and the return
+ * to the app. One during a running try counts too: the check comes after it.
+ */
+function watch(queue: Queue) {
+  const { client, planId } = queue;
+  const hash = hashKey(planQuery(planId).queryKey);
+  const again = () => {
+    queue.pause = FIRST_PAUSE_MS;
+    void queue.check();
+  };
+  const returned = () => {
+    if (!document.hidden) again();
+  };
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
+    if (
+      event.type === "updated" &&
+      event.action.type === "success" &&
+      !event.action.manual &&
+      event.query.queryHash === hash
+    ) {
+      showWithWaiting(queue, event.action.data as PlanOut);
+      if (queue.unsure) again();
+    }
+  });
+  window.addEventListener("online", again);
+  document.addEventListener("visibilitychange", returned);
+  queue.stopWatching = () => {
+    unsubscribe();
+    window.removeEventListener("online", again);
+    document.removeEventListener("visibilitychange", returned);
+    clearTimeout(queue.timer);
+  };
+}
+
+function stopWatching(queue: Queue) {
+  queue.stopWatching?.();
+  queue.stopWatching = null;
+}
+
+/** Ask again after a pause. In the background nothing is asked: the return to the app does it. */
+function checkLater(queue: Queue) {
+  clearTimeout(queue.timer);
+  queue.timer = setTimeout(() => {
+    if (!document.hidden) void queue.check();
+  }, queue.pause);
+  queue.pause = Math.min(queue.pause * 2, LONGEST_PAUSE_MS);
 }
 
 /** Put `work` at the end of the queue. The last one to finish says that the plan changed. */
@@ -165,11 +263,14 @@ function confirm(queue: Queue, plan: PlanOut) {
   void queue.client.invalidateQueries({ queryKey: revisionsQuery(queue.planId).queryKey });
 }
 
-/** No answer, one cut off, or a gateway's in its place: the server may have done what was asked. */
-const answerLost = (error: unknown) =>
-  !(error instanceof ApiErrorClass) ||
-  isNetworkError(error) ||
-  (error.code === "http_error" && error.status >= 500);
+/**
+ * The server's own answer. Not so when there was none, when it was cut off, or when it is a
+ * gateway's: the server may have done what was asked.
+ */
+const answered = (error: unknown): error is ApiErrorClass =>
+  error instanceof ApiErrorClass &&
+  !isNetworkError(error) &&
+  !(error.code === "http_error" && error.status >= 500);
 
 /**
  * The server looked at the request and did not do it, now or before. Others (429, 401, 500) are
@@ -178,17 +279,38 @@ const answerLost = (error: unknown) =>
 const refusedForGood = (error: unknown) =>
   error instanceof ApiErrorClass && [404, 409, 422].includes(error.status);
 
+/**
+ * The plan if its history has the change, else null. For a server that answers reads and goes on
+ * refusing the change: what it refused is not in the plan, and what it did not is in the history.
+ */
+async function savedBefore(queue: Queue, change: Waiting): Promise<PlanOut | null> {
+  const url = `/api/v1/plans/${queue.planId}`;
+  const revisions = await api<RevisionSummary[]>(`${url}/revisions`);
+  return revisions.some(({ id }) => id === change.revisionId) ? api<PlanOut>(url) : null;
+}
+
 /** Send one change until it is known what became of it. False when that cannot be known now. */
 async function deliver(queue: Queue, change: Waiting): Promise<boolean> {
   const url = `/api/v1/plans/${queue.planId}`;
   const leave = () => {
-    queue.waiting.splice(queue.waiting.indexOf(change), 1);
-    queue.due.splice(queue.due.indexOf(change), 1);
+    queue.waiting = queue.waiting.filter((other) => other !== change);
+    queue.due = queue.due.filter((other) => other !== change);
+  };
+  const succeed = (plan: PlanOut) => {
+    leave();
+    confirm(queue, plan);
+    // Undo is about this change, and `plan` may have later ones of another device.
+    change.settle({ ...plan, revision_id: change.revisionId });
+    return true;
   };
   const fail = (failure: Failure) => {
     leave();
-    showWithWaiting(queue, queue.confirmed!);
-    tell(queue, failure);
+    // Not a plan deleted meanwhile: it would be back.
+    if (queue.client.getQueryData(planQuery(queue.planId).queryKey))
+      showWithWaiting(queue, queue.confirmed!);
+    // The first thing that went wrong is why the ones behind it did.
+    queue.failure ??= failure;
+    tell();
     change.settle(null);
     return true;
   };
@@ -202,6 +324,7 @@ async function deliver(queue: Queue, change: Waiting): Promise<boolean> {
     try {
       const plan = await api<PlanOut>(url, {
         method: "PATCH",
+        signal: planTimeLimit(),
         json: {
           base_revision_id: base.revision_id,
           ops: worked.ops,
@@ -209,22 +332,31 @@ async function deliver(queue: Queue, change: Waiting): Promise<boolean> {
         },
       });
       if (forgotten(queue)) break;
-      leave();
-      confirm(queue, plan);
-      // Undo is about this change, and `plan` may have later ones of another device.
-      change.settle({ ...plan, revision_id: change.revisionId });
-      return true;
+      return succeed(plan);
     } catch (error) {
-      if (answerLost(error)) {
+      if (forgotten(queue)) break;
+      if (!answered(error)) {
         if (!change.maybeSaved && offline && !navigator.onLine) return fail("plan.save_offline");
         change.maybeSaved = true;
+        change.refusals = 0;
         if (sentAgain) return false;
         sentAgain = true;
         continue;
       }
-      if (change.maybeSaved && !refusedForGood(error)) return false;
-      if (!(error instanceof ApiErrorClass) || error.code !== "plan_changed")
-        return fail("plan.save_failed");
+      if (change.maybeSaved && !refusedForGood(error)) {
+        // The token may be an old one: the next try has the new one.
+        if (error.code === "csrf_failed") void fetchMe().catch(() => undefined);
+        change.refusals += 1;
+        if (change.refusals < LASTING_REFUSALS) return false;
+        try {
+          const plan = await savedBefore(queue, change);
+          if (forgotten(queue)) break;
+          return plan ? succeed(plan) : fail("plan.save_failed");
+        } catch {
+          return false;
+        }
+      }
+      if (error.code !== "plan_changed") return fail("plan.save_failed");
       if (elsewhere) return fail("plan.changed_elsewhere");
       elsewhere = true;
       // Certain now: it was not saved, and one still on its way is for an old plan.
@@ -235,7 +367,7 @@ async function deliver(queue: Queue, change: Waiting): Promise<boolean> {
     try {
       queue.confirmed = await api<PlanOut>(url);
     } catch (error) {
-      return fail(answerLost(error) ? "plan.save_offline" : "plan.save_failed");
+      return fail(answered(error) ? "plan.save_failed" : "plan.save_offline");
     }
   }
   leave();
@@ -245,14 +377,15 @@ async function deliver(queue: Queue, change: Waiting): Promise<boolean> {
 
 /** Send the changes whose turn has come, in order, up to one of which nothing can be known now. */
 async function sendDue(queue: Queue): Promise<void> {
+  clearTimeout(queue.timer);
   let known = true;
   while (known && queue.due.length > 0) known = await deliver(queue, queue.due[0]!);
+  if (!known) checkLater(queue);
+  else queue.pause = FIRST_PAUSE_MS;
+  if (queue.waiting.length === 0) stopWatching(queue);
   if (queue.unsure === !known) return;
   queue.unsure = !known;
-  // Also while no screen of the plan is open.
-  if (queue.unsure) window.addEventListener("online", queue.check);
-  else window.removeEventListener("online", queue.check);
-  tell(queue);
+  tell();
 }
 
 /** Undo one revision, and ask once more when the answer is lost: the server does it only once. */
@@ -264,7 +397,7 @@ async function askToUndo(queue: Queue, revisionId: string, mode: "only_this" | "
     return await ask();
   } catch (error) {
     const neverLeft = offline && !navigator.onLine;
-    if (!answerLost(error) || neverLeft || forgotten(queue)) throw error;
+    if (answered(error) || neverLeft || forgotten(queue)) throw error;
   }
   try {
     return await ask();
@@ -277,42 +410,8 @@ export function usePlanMutation(planId: string) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const key = useMemo(() => planQuery(planId).queryKey, [planId]);
-  const [failure, setFailure] = useState<Failure | null>(null);
-
-  const unsure = useSyncExternalStore(
-    listen,
-    () => queueFor(client, planId).unsure,
-  );
-
-  useEffect(
-    () =>
-      listen((queue, failed) => {
-        // The first thing that went wrong is why the ones behind it did.
-        if (failed && queue === queueFor(client, planId)) setFailure((now) => now ?? failed);
-      }),
-    [client, planId],
-  );
-
-  // A refetch of the plan (on mount, on focus) must not wipe out changes still waiting: cancel
-  // one in flight when a change is made, and put the waiting changes back on top of any that
-  // lands meanwhile. One that lands says that there is signal.
-  useEffect(
-    () =>
-      client.getQueryCache().subscribe((event) => {
-        const queue = queueFor(client, planId);
-        if (
-          event.type === "updated" &&
-          event.action.type === "success" &&
-          !event.action.manual &&
-          queue.waiting.length > 0 &&
-          event.query.queryHash === hashKey(key)
-        ) {
-          showWithWaiting(queue, event.action.data as PlanOut);
-          if (queue.unsure) queue.check();
-        }
-      }),
-    [client, key, planId],
-  );
+  const unsure = useSyncExternalStore(listen, () => queueFor(client, planId).unsure);
+  const failure = useSyncExternalStore(listen, () => queueFor(client, planId).failure);
 
   /**
    * Make a change. Resolves with the server's plan, whose revision is this change's, or null if it
@@ -327,11 +426,13 @@ export function usePlanMutation(planId: string) {
       if (!worked) return null;
       if (queue.waiting.length === 0) queue.confirmed = current;
       void client.cancelQueries({ queryKey: key, exact: true });
-      setFailure(null);
+      queue.failure = null;
+      tell();
       return new Promise((settle) => {
         const revisionId = crypto.randomUUID();
-        const entry: Waiting = { intent, ids, revisionId, maybeSaved: false, settle };
+        const entry: Waiting = { intent, ids, revisionId, maybeSaved: false, refusals: 0, settle };
         queue.waiting.push(entry);
+        if (!queue.stopWatching) watch(queue);
         client.setQueryData(key, { ...current, document: worked.document });
         void enqueue(queue, () => {
           queue.due.push(entry);
@@ -361,8 +462,12 @@ export function usePlanMutation(planId: string) {
     [client, planId],
   );
 
-  const dismissError = useCallback(() => setFailure(null), []);
+  const dismissError = useCallback(() => {
+    queueFor(client, planId).failure = null;
+    tell();
+  }, [client, planId]);
+  const checkNow = useCallback(() => queueFor(client, planId).check(), [client, planId]);
   // What is not known stays said until it is known.
   const error = unsure ? t("plan.save_unknown") : failure && t(failure);
-  return { change, undo, error, dismissError };
+  return { change, undo, error, dismissError, unsure, checkNow };
 }

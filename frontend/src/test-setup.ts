@@ -3,6 +3,8 @@ import "@testing-library/jest-dom/vitest";
 import "fake-indexeddb/auto";
 import "./i18n";
 
+import { getQueryClient } from "./api/client";
+import { forgetPlanQueues } from "./api/planQueues";
 import { clearOfflineData } from "./offline/db";
 import { syncer } from "./offline/sync";
 import { setMeta } from "./test/meta";
@@ -18,6 +20,8 @@ beforeEach(() => setMeta("me", { ...fakeMe, csrf_token: "" }));
 
 afterEach(async () => {
   vi.unstubAllGlobals();
+  // No change of a test before asks again.
+  forgetPlanQueues(getQueryClient());
   // And with nothing else on it.
   syncer.reset();
   await clearOfflineData();

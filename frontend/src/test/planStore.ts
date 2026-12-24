@@ -12,6 +12,11 @@ export class PlanStore {
   sent: PlanOp[][] = [];
   #before = new Map<string, PlanDocument>();
 
+  /** Every revision made here, oldest first. */
+  get made() {
+    return [...this.#before.keys()];
+  }
+
   constructor(document: PlanDocument) {
     this.document = document;
   }

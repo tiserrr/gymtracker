@@ -190,6 +190,8 @@ test("the superset button is short, and the exercise it takes stands under it", 
   const button = within(sheet).getByRole("button", { name: "Make a superset with Bench press" });
   expect(button).toHaveTextContent(/^Make a superset$/);
   expect(button.nextElementSibling).toHaveTextContent(/^With Bench press$/);
+  // The button says it already.
+  expect(button.nextElementSibling).toHaveAttribute("aria-hidden", "true");
 });
 
 test("next to a superset, or alone, there is nothing to pair with", async () => {
