@@ -125,12 +125,11 @@ async function expectNothingCut(page: Page, screen: string) {
   expect(problems, `${screen}: text cut at 200%`).toEqual([]);
 }
 
-/** `old`: a screen a later plan redesigns, checked for sideways scroll only at 200%. */
-type Check = (screen: string, options?: { old?: boolean }) => Promise<void>;
+type Check = (screen: string) => Promise<void>;
 
 /** Every check at every size, then back at the size the test started with. */
 function checker(page: Page): Check {
-  return async (screen, options) => {
+  return async (screen) => {
     for (const size of AXE_SIZES) {
       await page.setViewportSize(size);
       await settle(page);
@@ -143,7 +142,7 @@ function checker(page: Page): Check {
       await settle(page);
       const where = `${screen} at ${size.width} with text at 200%`;
       await expectNoSidewaysScroll(page, where);
-      if (!options?.old) await expectNothingCut(page, where);
+      await expectNothingCut(page, where);
     }
     await largeText(page, false);
     await page.setViewportSize(PHONE);
@@ -229,7 +228,7 @@ async function signedIn(page: Page, check: Check) {
   await check("not found");
 }
 
-/** The old workout (plan 2 redesigns it), its fields now graphite: Lift and the sets sheet, Rest. */
+/** The workout: Lift with the sets sheet, then Rest. */
 async function workout(page: Page, check: Check) {
   await signUp(page, "e2e-look-workout");
   await page.getByRole("button", { name: "Use the sample plan" }).click();
@@ -259,7 +258,7 @@ test("signed in: Today, Other day, plans, progress, exercises, settings, not fou
   await signedIn(page, checker(page));
 });
 
-test("the old workout: Lift with the sets sheet, Rest", async ({ page }) => {
+test("the workout: Lift with the sets sheet, Rest", async ({ page }) => {
   test.setTimeout(180_000);
   await workout(page, checker(page));
 });

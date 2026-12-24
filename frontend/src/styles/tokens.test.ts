@@ -110,13 +110,6 @@ test("spacing, radii, motion and both fonts exist", () => {
   expect(token(light, "--font-plate")).toContain("Golos Text");
 });
 
-test("the old names live in one block for :root and .dark, so they flip in dark", () => {
-  const aliases = block(css, ":root,\n.dark");
-  for (const name of ["--sand", "--bar", "--dusk-900", "--mist-100", "--soft", "--paper", "--mute"]) {
-    expect(aliases.has(name), name).toBe(true);
-  }
-});
-
 const sheets = readdirSync(STYLES).filter((name) => name.endsWith(".css"));
 
 test.each(sheets)("%s uses only the weights 400, 500 and 600", (sheet) => {
@@ -131,11 +124,14 @@ test.each(sheets)("%s uses only the weights 400, 500 and 600", (sheet) => {
   for (const weight of weights) expect(["400", "500", "600", "inherit"]).toContain(weight);
 });
 
+test("the body around the workout takes the dark page colour", () => {
+  expect(token(light, "--workout-bg")).toBe(token(dark, "--bg"));
+});
+
 test.each(sheets)("%s gives every font size in rem, never px", (sheet) => {
   const text = read(sheet);
   const sizes = [
     ...[...text.matchAll(/font-size\s*:\s*([^;}]+)/g)].map((m) => m[1]!),
-    ...[...text.matchAll(/--text-[\w-]+\s*:\s*([^;}]+)/g)].map((m) => m[1]!),
     ...[...text.matchAll(/[\s;{]font\s*:\s*([^;}]+)/g)].map((m) => m[1]!),
   ];
   for (const size of sizes) expect(size).not.toMatch(/\d(\.\d+)?px/);

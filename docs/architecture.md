@@ -173,7 +173,7 @@ sign-in links or tokens (`.semgrep.yml` rule `gymtracker-no-secrets-or-health-in
 - [0001](adr/0001-python-backend-react-pwa.md) Python backend with a React PWA
 - [0002](adr/0002-single-process-rate-limits.md) In-memory rate limits in a single process
 - [0003](adr/0003-plans-as-documents.md) Plans as validated documents, changed only through id-addressed ops
-- [0004](adr/0004-record-markers-contrast.md) Personal-record markers: sand fill with a dusk-blue ring
+- [0004](adr/0004-record-markers-contrast.md) Personal-record markers: a ring that keeps the dot visible (colours since changed)
 - [0005](adr/0005-achievement-rules.md) How plates, blocks and records are earned
 - [0006](adr/0006-set-prefill-order.md) Where a set's starting figures come from
 - [0007](adr/0007-finished-stays-finished.md) A finished workout stays finished until a person reopens it

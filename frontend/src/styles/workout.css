@@ -11,9 +11,9 @@
 }
 
 /* Overscroll and the sides of a wide window stay dark too. The body sits outside `.dark`, where
-   `--bg` is still the light one, so this is the dark `--bg` (tokens.css) written out. */
+   `--bg` is still the light one, so it takes the dark one by its own name. */
 body:has(.workout) {
-  background: #111315;
+  background: var(--workout-bg);
   color-scheme: dark;
 }
 
@@ -557,14 +557,6 @@ body:has(.workout) {
 .pain__scores .button {
   height: 48px;
   padding: 0;
-}
-
-/* The dark tokens for the older shared pieces (sheets, selected rows) inside the workout. */
-
-.workout.dark {
-  --on-dusk: var(--ink);
-  --on-dusk-mute: var(--ink-2);
-  --select-edge: var(--ink-2);
 }
 
 /* ---- Finish (§4.4, pictures finish-*; values from source gym.js `finM`, `finM0`, `finD` and

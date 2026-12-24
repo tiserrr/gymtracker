@@ -50,10 +50,10 @@
   color: var(--danger);
 }
 
-/* White on #AF2B20 in both modes: the dark --danger is a text colour, too light under white. */
+/* White on a fixed red, light and dark. */
 .button--danger-filled {
-  background: #af2b20;
-  color: #ffffff;
+  background: var(--danger-filled);
+  color: var(--white);
 }
 
 .button--workout {
@@ -285,7 +285,7 @@ a.segments__item {
   width: 27px;
   height: 27px;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--white);
   box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
   transition: transform var(--snappy);
 }
