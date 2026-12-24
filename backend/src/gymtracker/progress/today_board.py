@@ -1,7 +1,7 @@
 """Today's figures (spec §3): the plate, nearly yours, the last workouts and the plates won.
 
 The rules are the workout's own: marks and plates from `bests.py` and `plates.py`, held lifts
-from `prepare_workout`. Nothing is stored. The working sets are read once, and the number of
+from `held.py`, as in Progress. Nothing is stored. The working sets are read once, and the number of
 queries does not grow with the number of lifts.
 """
 
@@ -17,9 +17,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.exercises.models import Exercise
+from gymtracker.plans import service as plans
 from gymtracker.progress.bests import LoggedFact, marks
 from gymtracker.progress.facts import Stack, load_facts, logged_by_lift, recent_stacks, totals_of
 from gymtracker.progress.goals import LiftGoal, choose_goals
+from gymtracker.progress.held import Held, held_lifts
 from gymtracker.progress.plates import (
     Family,
     Units,
@@ -29,11 +31,11 @@ from gymtracker.progress.plates import (
 )
 from gymtracker.progress.queries import exercise_names
 from gymtracker.users.models import UserSettings
-from gymtracker.workouts.prepare import planned_items, prepare_workout
+from gymtracker.workouts.planned import planned_items
+from gymtracker.workouts.prepare import prepare_workout
 
 STACKS = 6  # "last two weeks"
 PLATES = 24  # the newest plates won; the rest are in Progress
-_HELD = {"hold_pain", "deload"}  # suggestion reasons that hold a weight (spec §5.3)
 _SAME_DAY: dict[Family, int] = {"weight": 0, "workouts": 1, "lifted": 2}
 
 
@@ -54,24 +56,23 @@ class Board(BaseModel):
 
 
 async def _todays_lifts(
-    db: AsyncSession, plan_id: UUID, workout_id: str, now: datetime, facts: list[LoggedFact]
-) -> tuple[list[str], set[str]]:
-    """The slugs of the workout in its order, and those whose weight is held today."""
+    db: AsyncSession,
+    plan_id: UUID,
+    workout_id: str,
+    now: datetime,
+    zone: ZoneInfo,
+    facts: list[LoggedFact],
+) -> tuple[list[str], dict[str, Held]]:
+    """The slugs of the workout in its order, and the lifts held today by this plan: all of
+    them, not only the workout's, so that none of them is nearly yours."""
     prepared = await prepare_workout(db, plan_id, workout_id, now, facts)
-    planned = planned_items(prepared.session_template.workout)
-    today = [item.slug for item in planned]
-    held = {
-        item.slug
-        for item, ready in zip(planned, prepared.items, strict=True)
-        if ready.suggestion.reason in _HELD
-    }
-    # In a lighter week every lift counts as held, also those not in this workout.
-    if prepared.deload_week:
-        held |= {logged.fact.slug for logged in facts}
-    return today, held
+    order = [item.slug for item in planned_items(prepared.session_template.workout)]
+    plan = await plans.get_plan(db, plan_id)
+    doc = plans.document_of(await plans.current_revision(db, plan))
+    return order, held_lifts(doc, facts, now.astimezone(zone).date())
 
 
-def _finished_sessions(facts: Sequence[LoggedFact]) -> list[tuple[date, Decimal]]:
+def finished_sessions(facts: Sequence[LoggedFact]) -> list[tuple[date, Decimal]]:
     """(day, kg lifted) of every finished session with a working set, oldest first.
 
     Built from the working sets, so a session counts here exactly as `totals_of` counts it for
@@ -83,7 +84,7 @@ def _finished_sessions(facts: Sequence[LoggedFact]) -> list[tuple[date, Decimal]
     ]
 
 
-def _plates_won(
+def plates_won(
     lifts: Mapping[str, list[LoggedFact]],
     equipment: Mapping[str, str],
     names: Mapping[str, str],
@@ -115,11 +116,11 @@ async def board(db: AsyncSession, now: datetime, chosen: tuple[UUID, str] | None
     zone = ZoneInfo(settings.timezone)
     facts = await load_facts(db, zone)
     # First, so that a plan that is not the caller's is a 404 before anything else is read.
-    today, held = await _todays_lifts(db, *chosen, now, facts) if chosen else ([], set())
+    today, held = await _todays_lifts(db, *chosen, now, zone, facts) if chosen else ([], {})
 
     lifts = logged_by_lift(facts)
     exercises = list(await db.scalars(select(Exercise).where(Exercise.slug.in_(lifts))))
-    by_id = await exercise_names(db, exercises) if exercises else {}
+    by_id = await exercise_names(db, [e.id for e in exercises]) if exercises else {}
     names = {e.slug: by_id[e.id] for e in exercises}
     # A deleted custom exercise has no row: no name, and "" gets the plates of "other", as on
     # the phone.
@@ -130,9 +131,9 @@ async def board(db: AsyncSession, now: datetime, chosen: tuple[UUID, str] | None
         lift = marks([logged.fact for logged in sets])
         if goal := weight_goal(lift, equipment.get(slug, ""), units):
             goals.append(LiftGoal.of(goal, slug, names.get(slug)))
-    sessions = _finished_sessions(facts)
+    sessions = finished_sessions(facts)
     goal_today, nearly = choose_goals(goals, today, held, totals_of(facts).workouts)
-    plates = _plates_won(lifts, equipment, names, sessions, units)
+    plates = plates_won(lifts, equipment, names, sessions, units)
     return Board(
         goal=goal_today,
         nearly=nearly,

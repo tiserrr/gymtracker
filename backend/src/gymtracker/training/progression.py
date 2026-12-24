@@ -68,6 +68,11 @@ def deload_set_count(planned: int, set_factor: float) -> int:
     return max(1, math.ceil(Decimal(planned) * Decimal(str(set_factor))))
 
 
+def pain_holds(rule: ProgressionRule, last_max_pain: int | None) -> bool:
+    """Whether last time's highest pain keeps the weight from going up."""
+    return last_max_pain is not None and last_max_pain >= rule.hold_if_pain_at_least
+
+
 def _planned_reps(planned: SetPrescription) -> int | None:
     return planned.target.min if isinstance(planned.target, RepsTarget) else None
 
@@ -101,7 +106,7 @@ def suggest(
         return Suggestion(_hold(last, count), "deload")
 
     held = _hold(last, len(sets) or len(last))
-    if last_max_pain is not None and last_max_pain >= rule.hold_if_pain_at_least:
+    if pain_holds(rule, last_max_pain):
         return Suggestion(held, "hold_pain")
 
     ranges = [s.target for s in sets]

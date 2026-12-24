@@ -13,7 +13,9 @@ import { taken } from "../test/syncServer";
 import { benchWorkout } from "../test/workoutFixtures";
 import { ApiErrorClass, ME_KEY, setQueryClient } from "./client";
 import { planQueue } from "./planQueues";
+import { platesQuery, wallQuery } from "./progress";
 import {
+  boardQuery,
   deleteAccount,
   deletePlan,
   deleteSession,
@@ -70,10 +72,22 @@ function progressWithPain(): ExerciseProgress {
       },
     ],
     records: { heaviest: null, e1rm: null, volume: null },
+    rep_bests: [],
+    goal: null,
+    pace_weeks: null,
+    held: null,
+    results: [],
+    records_count: 0,
+    best: null,
+    has_plate: false,
     sessions: [
       {
         session_id: "s-1",
         date: "2026-12-07",
+        record: false,
+        e1rm_kg: null,
+        heaviest_kg: null,
+        best: false,
         sets: [
           {
             set_index: 0,
@@ -518,13 +532,16 @@ test("settings saves go one at a time, so the last change is the one kept", asyn
   client.setQueryData(ME_KEY, fakeMe);
   const answers: ((r: Response) => void)[] = [];
   const fetchMock = vi.fn(
-    (_input: RequestInfo | URL, init?: RequestInit) =>
+    (init: RequestInit) =>
       new Promise<Response>((resolve) => {
-        const sent = JSON.parse(String(init?.body));
+        const sent = JSON.parse(String(init.body));
         answers.push(() => resolve(json({ ...fakeMe.settings, units: sent.units })));
       }),
   );
-  vi.stubGlobal("fetch", fetchMock);
+  // Only the saves are counted: a change of unit also asks for Today's figures.
+  vi.stubGlobal("fetch", (_input: RequestInfo | URL, init?: RequestInit) =>
+    init?.method === "PUT" ? fetchMock(init) : Promise.resolve(json({}, 500)),
+  );
   const settings: SettingsIn = { ...fakeMe.settings, locale: "en", units: "kg" };
 
   const first = saveSettings({ ...settings, units: "lb" });
@@ -540,6 +557,38 @@ test("settings saves go one at a time, so the last change is the one kept", asyn
   await second;
 
   expect(client.getQueryData<typeof fakeMe>(ME_KEY)?.settings.units).toBe("kg");
+});
+
+test.each([
+  ["lb", true],
+  ["kg", false],
+] as const)("saving %s drops what Progress keeps only when the unit changes", async (units, dropped) => {
+  client.setQueryData(ME_KEY, fakeMe);
+  stubFetch({
+    "PUT /api/v1/me/settings": () => json({ ...fakeMe.settings, units }),
+    "GET /api/v1/progress/board": () => json({ error: { code: "internal" } }, 500),
+  });
+  // Today's figures are asked at once, so that the phone keeps them in the new unit.
+  const prefetched = vi.spyOn(client, "prefetchQuery");
+  const kept = [["progress", "plates", "12w", null], boardQuery(null).queryKey];
+  for (const key of kept) client.setQueryData<unknown>(key, { in: "kg" });
+
+  await saveSettings({ ...fakeMe.settings, locale: "en", units });
+
+  for (const key of kept) expect(client.getQueryData(key)).toEqual(dropped ? undefined : { in: "kg" });
+  expect(prefetched.mock.calls.map(([query]) => query.queryKey)).toEqual(dropped ? [boardQuery(null).queryKey] : []);
+});
+
+test.each([wallQuery, platesQuery])("a lift the server does not have is not asked for again", async (of) => {
+  const query = of("12w", "gone");
+  const fetchMock = stubFetch({
+    [`GET /api/v1/progress/${String(query.queryKey[1])}`]: () => json({ error: { code: "exercise_not_found" } }, 404),
+  });
+  const trying = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 0 } } });
+
+  await expect(trying.fetchQuery(query as never)).rejects.toBeInstanceOf(ApiErrorClass);
+
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
 test("a failed settings save does not stop the next one", async () => {

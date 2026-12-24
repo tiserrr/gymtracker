@@ -1,19 +1,17 @@
-// The table view every chart has (spec §12): the same points as rows, newest first, so a screen
+// The table view a chart has (spec §6): the same numbers as rows, in the order given, so a screen
 // reader, a keyboard or a printout gets every exact value.
-import { useTranslation } from "react-i18next";
 
-import { formatChartDate } from "./dates";
-import type { ChartPoint } from "./LineChart";
+import type { ReactNode } from "react";
 
-interface ChartTableProps {
+export interface ChartTableProps {
   title: string;
-  points: ChartPoint[];
-  yLabel: string;
-  format: (y: number) => string;
+  /** The headings; the first column names its row. */
+  columns: string[];
+  /** Mostly words and numbers; "Personal best" comes with its colour. */
+  rows: ReactNode[][];
 }
 
-export function ChartTable({ title, points, yLabel, format }: ChartTableProps) {
-  const { t, i18n } = useTranslation();
+export function ChartTable({ title, columns, rows }: ChartTableProps) {
   return (
     // Scrolls when long, so it takes focus: the keyboard can scroll it too (WCAG 2.1.1, axe
     // scrollable-region-focusable). A named region is how a focusable scroll box is announced.
@@ -23,22 +21,27 @@ export function ChartTable({ title, points, yLabel, format }: ChartTableProps) {
         <caption className="visually-hidden">{title}</caption>
         <thead>
           <tr>
-            <th scope="col">{t("chart.date")}</th>
-            <th scope="col">{yLabel}</th>
-            <th scope="col">{t("chart.record_column")}</th>
+            {columns.map((column) => (
+              <th key={column} scope="col">
+                {column}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
-          {points
-            .map((point, index) => ({ point, index }))
-            .reverse()
-            .map(({ point, index }) => (
-              <tr key={index}>
-                <td>{formatChartDate(point.x, i18n.language)}</td>
-                <td className="num">{format(point.y)}</td>
-                <td>{point.record ? t("chart.record") : ""}</td>
-              </tr>
-            ))}
+          {rows.map((cells, row) => (
+            <tr key={row}>
+              {cells.map((cell, i) =>
+                i === 0 ? (
+                  <th key={i} scope="row">
+                    {cell}
+                  </th>
+                ) : (
+                  <td key={i}>{cell}</td>
+                ),
+              )}
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>

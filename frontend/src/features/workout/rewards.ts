@@ -130,7 +130,7 @@ function liftOf(state: WorkoutState, slug: string): Lift {
           name: substitute.name,
           equipment: substitute.equipment,
           marks: item.substitute_marks[slug] ?? null,
-          held: false,
+          held: substitute.held !== null,
         };
       }
     }
@@ -312,9 +312,9 @@ export function setsDone(state: WorkoutState): { kind: "work"; done: number; tot
  */
 export function liftPlate(state: WorkoutState, step: StepView, units: Units): PlateView {
   if (step.kind === "warmup") return setsDone(state);
-  if (step.reason !== undefined && HELD.has(step.reason)) return { kind: "plain" };
-  if (state.prepared.totals === null) return setsDone(state);
   const lift = liftOf(state, step.slug);
+  if (lift.held) return { kind: "plain" };
+  if (state.prepared.totals === null) return setsDone(state);
   const today = workingSets(state).filter((set) => set.slug === step.slug);
   const goal = weightGoal(withLive(lift.marks, today.map(factOf)), lift.equipment, units);
   return goal ? { kind: "next", goal } : setsDone(state);
@@ -463,14 +463,24 @@ export interface Fold {
   stack: Stack | null;
 }
 
+/** What sets add up to (spec §5.2): working sets, a set of two sides once, and their weight. */
+export interface Amount {
+  sets: number;
+  volumeKg: string;
+}
+
+export function amountOf(live: LoggedSet[]): Amount {
+  const sets = live.filter((set) => set.kind === "working");
+  return { sets: new Set(sets.map(setKey)).size, volumeKg: kgOfMilli(volumeMilli(sets)) };
+}
+
 export function foldOf(state: WorkoutState): Fold {
   const sets = workingSets(state);
   return {
     sessionId: state.sessionId,
     startedAt: state.startedAt ?? state.sessionUpdatedAt,
     lifts: Object.fromEntries([...bySlug(sets)].map(([slug, lift]) => [slug, lift.map(factOf)])),
-    sets: new Set(sets.map(setKey)).size,
-    volumeKg: kgOfMilli(volumeMilli(sets)),
+    ...amountOf(sets),
     stack: stackOf(state),
   };
 }

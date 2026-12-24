@@ -5,7 +5,6 @@ import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-q
 import { clearOfflineData, rememberedUser, rememberUser } from "../offline/db";
 import { dropAllHealthData, inTurn, startDelete, type Unsynced, unsynced } from "../offline/queue";
 import { type Ask, ask, outdateAsks } from "../offline/asks";
-import { beingDeleted } from "../offline/marks";
 import { sendDelete, syncer } from "../offline/sync";
 import { holdBack } from "../offline/unsaved";
 import {
@@ -19,6 +18,7 @@ import {
   userDate,
 } from "../offline/today";
 import { forgetPlanQueues } from "./planQueues";
+import { outdateProgress, PROGRESS_KEY } from "./progress";
 import { noteSource } from "./savedHere";
 import {
   api,
@@ -323,6 +323,7 @@ async function activateSample(sample: Sample, planId: string): Promise<PlanOut> 
   const plan = await api<PlanOut>(`/api/v1/plans/${planId}/activate`, { method: "POST" });
   delete sample.planId; // done: asked for later, it is a new one
   await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+  await (await outdateProgress(getQueryClient())).asked; // the followed plan says which are held
   return plan;
 }
 
@@ -331,7 +332,6 @@ async function activateSample(sample: Sample, planId: string): Promise<PlanOut> 
 export type ExerciseSummary = components["schemas"]["ExerciseSummary"];
 export type ExerciseDetail = components["schemas"]["ExerciseDetail"];
 export type RevisionSummary = components["schemas"]["RevisionSummary"];
-export type ExerciseProgress = components["schemas"]["ExerciseProgress"];
 export type PlanDocumentIn = components["schemas"]["PlanDocument-Input"];
 
 export const plansQuery = queryOptions({
@@ -371,12 +371,7 @@ export const musclesQuery = queryOptions({
   staleTime: Infinity,
 });
 
-export const exerciseProgressQuery = (slug: string) =>
-  queryOptions({
-    queryKey: ["progress", "exercise", slug],
-    queryFn: () => api<ExerciseProgress>(`/api/v1/progress/exercises/${encodeURIComponent(slug)}`),
-    staleTime: 60_000,
-  });
+export { type ExerciseProgress, exerciseProgressQuery } from "./progress";
 
 /** A new, empty plan; it becomes the active one when the user has none yet. */
 export async function createPlan(document: PlanDocumentIn): Promise<PlanOut> {
@@ -385,6 +380,7 @@ export async function createPlan(document: PlanDocumentIn): Promise<PlanOut> {
   if (!plans.some((p) => p.is_active)) {
     plan = await api<PlanOut>(`/api/v1/plans/${plan.id}/activate`, { method: "POST" });
     await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+    await (await outdateProgress(getQueryClient())).asked;
   }
   getQueryClient().setQueryData(planQuery(plan.id).queryKey, plan);
   await getQueryClient().invalidateQueries({ queryKey: plansQuery.queryKey, exact: true });
@@ -399,24 +395,28 @@ export async function activatePlan(planId: string): Promise<PlanOut> {
 }
 
 /**
- * A plan was changed, or is the followed one now: what was worked out from it is asked for again
- * where it is on the screen, and when it is next shown elsewhere. An answer still on its way is
- * from before the change, so it is dropped: arriving late, it would count as new. Resolves once
- * nothing old counts as new any more; `asked` once the new answers are there.
+ * A plan was changed, or is the followed one now: what was worked out from it is asked for again,
+ * and what is still on its way dropped, as `outdateProgress` does and says.
  */
 export async function planChanged(planId: string): Promise<{ asked: Promise<unknown> }> {
   const client = getQueryClient();
   const workedOut: { queryKey: QueryKey; exact?: boolean }[] = [
     { queryKey: ["prepare", planId] },
-    { queryKey: BOARD_KEY },
     { queryKey: todayQuery.queryKey },
     { queryKey: plansQuery.queryKey, exact: true },
   ];
-  await Promise.all(workedOut.map((filter) => client.cancelQueries(filter)));
-  return { asked: Promise.all(workedOut.map((filter) => client.invalidateQueries(filter))) };
+  const [progress] = await Promise.all([
+    outdateProgress(client), // the plan says which lifts are held
+    ...workedOut.map((filter) => client.cancelQueries(filter)),
+  ]);
+  const others = workedOut.map((filter) => client.invalidateQueries(filter));
+  return { asked: Promise.all([progress.asked, ...others]) };
 }
 
-/** Delete a plan. The server keeps the workouts logged with it, so progress is unchanged. */
+/**
+ * Delete a plan. The server keeps the workouts logged with it; which lifts are held, and so their
+ * goals and pace, depend on the followed plan.
+ */
 export async function deletePlan(planId: string): Promise<void> {
   await deleteOnServer(`/api/v1/plans/${planId}`);
   const client = getQueryClient();
@@ -425,7 +425,7 @@ export async function deletePlan(planId: string): Promise<void> {
   await Promise.all([
     client.invalidateQueries({ queryKey: plansQuery.queryKey, exact: true }),
     client.invalidateQueries({ queryKey: todayQuery.queryKey }),
-    client.invalidateQueries({ queryKey: ["progress", "overview"] }), // "planned" per week
+    outdateProgress(client).then(({ asked }) => asked),
   ]);
 }
 
@@ -449,8 +449,6 @@ export function undoRevision(
 // ---- Exercise library and progress screens
 
 export type ExerciseIn = components["schemas"]["ExerciseIn"];
-export type TrainedExercise = components["schemas"]["TrainedExercise"];
-export type Overview = components["schemas"]["Overview"];
 
 export const equipmentQuery = queryOptions({
   queryKey: ["equipment"],
@@ -465,30 +463,6 @@ export async function createExercise(body: ExerciseIn): Promise<ExerciseDetail> 
   await getQueryClient().invalidateQueries({ queryKey: ["exercises"] });
   return exercise;
 }
-
-/** Every exercise the user has trained, most recent first, with its newest point. */
-export const trainedExercisesQuery = queryOptions({
-  queryKey: ["progress", "trained"],
-  queryFn: () => api<TrainedExercise[]>("/api/v1/progress/exercises"),
-  staleTime: 60_000,
-});
-
-/** Workouts done against planned, per week (oldest first). */
-export const overviewQuery = (weeks = 8) =>
-  queryOptions({
-    queryKey: ["progress", "overview", weeks],
-    queryFn: async () => {
-      const overview = await api<Overview>(`/api/v1/progress/overview?weeks=${weeks}`);
-      return withoutRecent(overview, await beingDeleted());
-    },
-    staleTime: 60_000,
-  });
-
-/** The latest workouts without those being deleted, which the server may still list. */
-const withoutRecent = (overview: Overview, leaving: ReadonlySet<string>): Overview => ({
-  ...overview,
-  recent_sessions: overview.recent_sessions.filter(({ id }) => !leaving.has(id)),
-});
 
 /** A DELETE where "not found" is fine: it was already deleted, say on another device. */
 async function deleteOnServer(path: string): Promise<void> {
@@ -519,9 +493,6 @@ export async function deleteSession(sessionId: string): Promise<void> {
   // It is deleted; what is on screen catching up is not part of that.
   await refreshShown().catch(() => undefined);
   void client.invalidateQueries({ queryKey: ["local-workout"] });
-  client.setQueriesData<Overview>({ queryKey: ["progress", "overview"] }, (overview) =>
-    overview && withoutRecent(overview, new Set(ids)),
-  );
   const answer = await sendDelete(ids[0]!, DELETE_PATIENCE_MS);
   if (answer === "refused") throw new Error("delete_refused");
 }
@@ -551,14 +522,23 @@ async function putSettings(settings: SettingsIn): Promise<void> {
   const asked = { user: cached()?.id };
   const saved = await api<Settings>("/api/v1/me/settings", { method: "PUT", json: settings });
   const me = cached();
+  let unitsChanged = false;
   if (me && me.id === asked.user) {
+    // Progress answers carry figures in the unit they were asked in and do not say which: after a
+    // change of unit they are dropped, never shown under the new one.
+    unitsChanged = me.settings.units !== saved.units;
+    if (unitsChanged) client.removeQueries({ queryKey: PROGRESS_KEY });
     const updated = { ...me, settings: saved };
     await rememberUser(updated, asked);
     client.setQueryData(ME_KEY, updated);
   }
-  for (const key of [["today"], ["prepare"], ["plans"], ["progress"]]) {
+  const progress = await outdateProgress(client);
+  // Asked at once, so that the figures the phone keeps for Today are in the new unit too.
+  if (unitsChanged) void client.prefetchQuery(boardQuery(null));
+  for (const key of [["today"], ["prepare"], ["plans"]]) {
     await client.invalidateQueries({ queryKey: key });
   }
+  await progress.asked;
 }
 
 /** Give consent to pain scores (health data, spec §11). */

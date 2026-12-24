@@ -189,7 +189,7 @@ async def test_the_owner_sees_the_markers_in_their_own_listings(owner: Owner) ->
     for path, marker in [
         ("/api/v1/plans", owner.ids["plan_id"]),
         ("/api/v1/sessions", owner.ids["session_id"]),
-        ("/api/v1/progress/exercises", owner.ids["slug"]),
+        ("/api/v1/progress/strength", owner.ids["slug"]),
         ("/api/v1/auth/me", "owner@example.org"),
     ]:
         assert marker in (await owner.http.get(path)).text, path
@@ -226,6 +226,24 @@ async def test_board_with_another_users_plan_is_not_found(
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "plan_not_found"
+
+
+async def test_wall_with_another_users_exercise_is_not_found(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    response = await intruder.get("/api/v1/progress/wall", params={"slug": owner.ids["slug"]})
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "exercise_not_found"
+
+
+async def test_plates_with_another_users_exercise_is_not_found(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    response = await intruder.get("/api/v1/progress/plates", params={"slug": owner.ids["slug"]})
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "exercise_not_found"
 
 
 @pytest.mark.parametrize(

@@ -84,13 +84,16 @@ test("a prepared workout kept by an older version knows no marks, totals or stac
   expect(prepared.session_template).toEqual(keptPrepared.prepared.session_template);
 });
 
-test("a substitute kept by a version before its reason has none", () => {
-  const leg = { ...exerciseSummary("leg_press", "Leg press") }; // no reason: kept before Task 10
+test("a substitute kept by a version before its reason has none, and is not held", () => {
+  const leg = { ...exerciseSummary("leg_press", "Leg press") }; // neither reason nor held
   const old = {
     ...keptPrepared.prepared,
     items: keptPrepared.prepared.items.map((i) => ({ ...i, substitutes: [leg] })),
   };
-  expect(readPrepared(old).items[0]!.substitutes).toEqual([{ ...leg, reason: null }]);
+  expect(readPrepared(old).items[0]!.substitutes).toEqual([{ ...leg, reason: null, held: null }]);
+  // Kept with its reason, before the server said whether it is held.
+  const later = { ...old, items: old.items.map((i) => ({ ...i, substitutes: [{ ...leg, reason: "Why" }] })) };
+  expect(readPrepared(later).items[0]!.substitutes).toEqual([{ ...leg, reason: "Why", held: null }]);
 });
 
 test("a prepared workout kept by this version is read as it is", () => {

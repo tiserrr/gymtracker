@@ -496,27 +496,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/progress/exercises": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Trained Exercises
-         * @description Every exercise the user has done (working sets, finished sessions), most recent first,
-         *     each with its newest point. A deleted custom exercise stays, with `name` None.
-         */
-        get: operations["trained_exercises_api_v1_progress_exercises_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/progress/exercises/{slug}": {
         parameters: {
             query?: never;
@@ -528,11 +507,14 @@ export interface paths {
          * Exercise Progress
          * @description Every finished session of one exercise, working sets only, with personal records.
          *
-         *     `from` and `to` are calendar days in the user's time zone, both inclusive. An exercise in
-         *     the library the user never trained is 200 with no points. A slug with no library row (or
-         *     someone else's custom exercise) is 404 `exercise_not_found`, unless the user has logged sets
-         *     for it (a deleted custom exercise): then the history is served. `records` and the per-point
-         *     `records` flags are all-time and ignore `from`/`to`; a one-sided exercise is flagged per side.
+         *     `period`, or `from` and `to` (calendar days in the user's time zone, both inclusive), cut
+         *     the points, sessions, rep bests, results and records counted; giving both ways is 422
+         *     `invalid_input`. An exercise in the library the user never trained is 200 with no points. A
+         *     slug with no library row (or someone else's custom exercise) is 404 `exercise_not_found`,
+         *     unless the user has logged sets for it (a deleted custom exercise): then the history is
+         *     served. `records`, the per-point `records` flags, a session's `record`, `goal` and
+         *     `pace_weeks` are all-time; a one-sided exercise is flagged per side. `held` is about today:
+         *     a held lift has no `goal` and no `pace_weeks`.
          */
         get: operations["exercise_progress_api_v1_progress_exercises__slug__get"];
         put?: never;
@@ -543,7 +525,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/progress/overview": {
+    "/api/v1/progress/plates": {
         parameters: {
             query?: never;
             header?: never;
@@ -551,10 +533,55 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Overview
-         * @description Workouts done against planned per week (Monday to Sunday, user's zone), oldest first.
+         * Plates
+         * @description The road to a lift's next plate (without `slug`: the closest one that is not held),
+         *     every plate won, the plates won each month of the period, and the next workouts and
+         *     weight-lifted plates. An unknown `slug` is 404 `exercise_not_found`.
          */
-        get: operations["overview_api_v1_progress_overview_get"];
+        get: operations["plates_api_v1_progress_plates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/progress/strength": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Strength
+         * @description The Strength view over whole weeks, this one included: the percent line, what improved
+         *     most, first against latest, and a row for every lift trained.
+         */
+        get: operations["strength_api_v1_progress_strength_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/progress/wall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wall View
+         * @description Every set of the period as a block, one stack per workout, with the weight lifted per
+         *     week, sets per muscle and balance. `slug` only fills `lift_sets`; an unknown one is 404
+         *     `exercise_not_found`.
+         */
+        get: operations["wall_view_api_v1_progress_wall_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -700,6 +727,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Balance
+         * @description Sets. One that is on both sides of a pair counts in both.
+         */
+        Balance: {
+            /** Back */
+            back: number;
+            /** Front */
+            front: number;
+            /** Pull */
+            pull: number;
+            /** Push */
+            push: number;
+        };
         /** Board */
         Board: {
             goal: components["schemas"]["LiftGoal"];
@@ -929,11 +970,25 @@ export interface components {
         };
         /** ExerciseProgress */
         ExerciseProgress: {
+            best: components["schemas"]["SetFigures"] | null;
+            goal: components["schemas"]["LiftGoal"] | null;
+            /** Has Plate */
+            has_plate: boolean;
+            /** Held */
+            held: ("pain" | "deload") | null;
             /** Measure */
             measure: string;
+            /** Pace Weeks */
+            pace_weeks: number | null;
             /** Points */
             points: components["schemas"]["Point"][];
             records: components["schemas"]["Records"];
+            /** Records Count */
+            records_count: number;
+            /** Rep Bests */
+            rep_bests: components["schemas"]["RepBest"][];
+            /** Results */
+            results: ("first" | "better" | "same" | "less")[];
             /** Sessions */
             sessions: components["schemas"]["SessionSets"][];
             /** Unilateral */
@@ -969,6 +1024,22 @@ export interface components {
             slug: string;
             /** Source */
             source: string;
+        };
+        /** FirstLatest */
+        FirstLatest: {
+            first: components["schemas"]["SetFigures"];
+            /** Name */
+            name: string | null;
+            now: components["schemas"]["SetFigures"];
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "first" | "better" | "same" | "less";
+            /** Sessions */
+            sessions: number;
+            /** Slug */
+            slug: string;
         };
         /**
          * GroupItem
@@ -1064,6 +1135,29 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HeaviestPoint */
+        HeaviestPoint: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Kg */
+            kg: string;
+            /** Record */
+            record: boolean;
+        };
+        /** Improved */
+        Improved: {
+            first: components["schemas"]["SetFigures"];
+            /** Name */
+            name: string | null;
+            now: components["schemas"]["SetFigures"];
+            /** Percent */
+            percent: number;
+            /** Slug */
+            slug: string;
         };
         /**
          * Increments
@@ -1185,6 +1279,16 @@ export interface components {
             /** To Go */
             to_go: string;
         };
+        /** LiftRow */
+        LiftRow: {
+            best: components["schemas"]["SetFigures"];
+            /** Name */
+            name: string | null;
+            /** Results */
+            results: ("first" | "better" | "same" | "less")[];
+            /** Slug */
+            slug: string;
+        };
         /**
          * MarksOut
          * @description A lift's marks as the phone gets them (`Marks` in `bests.py`; weights as kg decimals).
@@ -1224,6 +1328,13 @@ export interface components {
             needs_terms: boolean;
             settings: components["schemas"]["SettingsOut"];
         };
+        /** MonthCount */
+        MonthCount: {
+            /** Count */
+            count: number;
+            /** Month */
+            month: string;
+        };
         /**
          * MoveOp
          * @description Move an entity to `index` in `parent_id`'s list (counted after taking it out).
@@ -1241,19 +1352,19 @@ export interface components {
             /** Parent Id */
             parent_id: string;
         };
+        /** MuscleSets */
+        MuscleSets: {
+            /** Muscle */
+            muscle: string;
+            /** Sets */
+            sets: string;
+        };
         /** NextWorkout */
         NextWorkout: {
             /** Date */
             date: string | null;
             /** Workout Id */
             workout_id: string;
-        };
-        /** Overview */
-        Overview: {
-            /** Recent Sessions */
-            recent_sessions: components["schemas"]["RecentSession"][];
-            /** Weeks */
-            weeks: components["schemas"]["WeekCount"][];
         };
         /** PlanChange */
         PlanChange: {
@@ -1384,6 +1495,22 @@ export interface components {
             slug: string | null;
             /** Value */
             value: string;
+        };
+        /** PlatesView */
+        PlatesView: {
+            /** Coming */
+            coming: components["schemas"]["LiftGoal"][];
+            /** Ladder */
+            ladder: string[];
+            /** Months */
+            months: components["schemas"]["MonthCount"][];
+            /** No Road */
+            no_road: ("unweighted" | "one_side") | null;
+            /** Plates */
+            plates: components["schemas"]["WonPlate"][];
+            /** Points */
+            points: components["schemas"]["HeaviestPoint"][];
+            road: components["schemas"]["Road"] | null;
         };
         /**
          * Point
@@ -1525,23 +1652,6 @@ export interface components {
             /** Until Week */
             until_week: number;
         };
-        /** RecentSession */
-        RecentSession: {
-            /**
-             * Date
-             * Format: date
-             */
-            date: string;
-            /** Duration S */
-            duration_s: number | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Workout Name */
-            workout_name: string;
-        };
         /** Record */
         Record: {
             /**
@@ -1573,6 +1683,18 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /** RepBest */
+        RepBest: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Kg */
+            kg: string;
+            /** Reps */
+            reps: number;
         };
         /**
          * RepsTarget
@@ -1613,6 +1735,25 @@ export interface components {
             touched_ids: string[];
             /** Undoes Revision Id */
             undoes_revision_id: string | null;
+        };
+        /** Road */
+        Road: {
+            /** Far */
+            far: string;
+            goal: components["schemas"]["LiftGoal"] | null;
+            /** Held */
+            held: ("pain" | "deload") | null;
+            last: components["schemas"]["WonPlate"] | null;
+            /** Name */
+            name: string | null;
+            /** Next */
+            next: string;
+            /** Now */
+            now: string;
+            /** Pace Weeks */
+            pace_weeks: number | null;
+            /** Slug */
+            slug: string;
         };
         /**
          * RotatedFrom
@@ -1736,11 +1877,19 @@ export interface components {
         };
         /** SessionSets */
         SessionSets: {
+            /** Best */
+            best: boolean;
             /**
              * Date
              * Format: date
              */
             date: string;
+            /** E1Rm Kg */
+            e1rm_kg: string | null;
+            /** Heaviest Kg */
+            heaviest_kg: string | null;
+            /** Record */
+            record: boolean;
             /**
              * Session Id
              * Format: uuid
@@ -2098,9 +2247,38 @@ export interface components {
             /** Email */
             email: string;
         };
+        /** Strength */
+        Strength: {
+            /** First Latest */
+            first_latest: components["schemas"]["FirstLatest"][];
+            /** Improved */
+            improved: components["schemas"]["Improved"][];
+            /** Lifts */
+            lifts: components["schemas"]["LiftRow"][];
+            line: components["schemas"]["StrengthLine"];
+            /** Since */
+            since: string | null;
+            /** Summary Lift */
+            summary_lift: string | null;
+            /** Workouts */
+            workouts: number;
+        };
+        /** StrengthLine */
+        StrengthLine: {
+            /** Lifts */
+            lifts: string[];
+            /** Percent */
+            percent: number | null;
+            /** Points */
+            points: components["schemas"]["WeekPercent"][];
+            /** Sessions Missing */
+            sessions_missing: number;
+        };
         /**
          * SubstituteOut
          * @description A substitute and why it suits: the library's sentence, or the plan's own (None: none).
+         *
+         *     `held` as everywhere else (`progress/held.py`): such a lift has no goal plate after a swap.
          */
         SubstituteOut: {
             /** Body Areas */
@@ -2111,6 +2289,8 @@ export interface components {
             category: string;
             /** Equipment */
             equipment: string;
+            /** Held */
+            held: ("pain" | "deload") | null;
             /** Images */
             images: string[];
             /** Is Custom */
@@ -2230,19 +2410,6 @@ export interface components {
             /** Workouts */
             workouts: number;
         };
-        /**
-         * TrainedExercise
-         * @description An exercise the user has done, with its newest point (the Progress screen's list).
-         */
-        TrainedExercise: {
-            latest: components["schemas"]["Point"];
-            /** Measure */
-            measure: string;
-            /** Name */
-            name: string | null;
-            /** Slug */
-            slug: string;
-        };
         /** UndoIn */
         UndoIn: {
             /**
@@ -2286,6 +2453,41 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** WallStack */
+        WallStack: {
+            /** Blocks */
+            blocks: boolean[];
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Lifts */
+            lifts: string[];
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Workout Name */
+            workout_name: string;
+        };
+        /** WallView */
+        WallView: {
+            balance: components["schemas"]["Balance"];
+            /** Lift Sets */
+            lift_sets: number | null;
+            /** Muscles */
+            muscles: components["schemas"]["MuscleSets"][];
+            /** Sets */
+            sets: number;
+            /** Stacks */
+            stacks: components["schemas"]["WallStack"][];
+            /** Volume Kg */
+            volume_kg: string;
+            /** Weeks */
+            weeks: components["schemas"]["WeekTotal"][];
+        };
         /**
          * WarmupConfig
          * @description Automatic warm-up sets before the working sets. Off unless the plan asks for it.
@@ -2316,17 +2518,25 @@ export interface components {
             /** Reps */
             reps: number;
         };
-        /** WeekCount */
-        WeekCount: {
-            /** Done */
-            done: number;
-            /** Planned */
-            planned: number;
+        /** WeekPercent */
+        WeekPercent: {
+            /** Percent */
+            percent: number;
             /**
-             * Week Start
+             * Week
              * Format: date
              */
-            week_start: string;
+            week: string;
+        };
+        /** WeekTotal */
+        WeekTotal: {
+            /** Volume Kg */
+            volume_kg: string;
+            /**
+             * Week
+             * Format: date
+             */
+            week: string;
         };
         /** WeekWorkout */
         WeekWorkout: {
@@ -3334,31 +3544,12 @@ export interface operations {
             };
         };
     };
-    trained_exercises_api_v1_progress_exercises_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TrainedExercise"][];
-                };
-            };
-        };
-    };
     exercise_progress_api_v1_progress_exercises__slug__get: {
         parameters: {
             query?: {
                 from?: string | null;
                 to?: string | null;
+                period?: ("4w" | "12w" | "1y" | "all") | null;
             };
             header?: never;
             path: {
@@ -3388,10 +3579,11 @@ export interface operations {
             };
         };
     };
-    overview_api_v1_progress_overview_get: {
+    plates_api_v1_progress_plates_get: {
         parameters: {
             query?: {
-                weeks?: number;
+                period?: "4w" | "12w" | "1y" | "all";
+                slug?: string | null;
             };
             header?: never;
             path?: never;
@@ -3405,7 +3597,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Overview"];
+                    "application/json": components["schemas"]["PlatesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strength_api_v1_progress_strength_get: {
+        parameters: {
+            query?: {
+                period?: "4w" | "12w" | "1y" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Strength"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    wall_view_api_v1_progress_wall_get: {
+        parameters: {
+            query?: {
+                period?: "4w" | "12w" | "1y" | "all";
+                slug?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WallView"];
                 };
             };
             /** @description Validation Error */

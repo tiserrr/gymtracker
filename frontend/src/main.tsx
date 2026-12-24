@@ -11,6 +11,8 @@ import "./styles/exercises.css";
 import "./styles/today.css";
 import "./styles/workout.css";
 import "./styles/plan.css";
+import "./styles/charts.css";
+import "./styles/progress.css";
 import "./i18n";
 
 import { StrictMode } from "react";

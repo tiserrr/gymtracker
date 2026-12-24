@@ -200,7 +200,6 @@ test.each([
     "GET /api/v1/auth/providers": () => json({ google: false, demo: false }),
     "GET /api/v1/today": noPlan,
     "GET /api/v1/progress/board": noPlan,
-    "GET /api/v1/progress/overview": noPlan,
   });
   await act(() => syncer.syncNow()); // what opening it asked has been answered
   act(() => getQueryClient().setQueryData(ME_KEY, me)); // say, asked as the tab got the focus

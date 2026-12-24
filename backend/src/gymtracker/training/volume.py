@@ -6,11 +6,12 @@ done on "each" side counts once, and a group member counts once per round.
 """
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
 from gymtracker.plans.document import ExerciseItem, PlanDocument
 
+PRIMARY_WEIGHT = 1.0
 SECONDARY_WEIGHT = 0.5
 
 
@@ -20,6 +21,15 @@ class ExerciseInfo:
 
     primary: list[str]
     secondary: list[str]
+
+
+def muscle_shares(primary: list[str], secondary: list[str]) -> Iterator[tuple[str, float]]:
+    """What one working set gives each muscle it trains. The plan editor and the Wall both
+    count with this."""
+    for muscle in primary:
+        yield muscle, PRIMARY_WEIGHT
+    for muscle in secondary:
+        yield muscle, SECONDARY_WEIGHT
 
 
 def weekly_sets_by_muscle(
@@ -32,10 +42,8 @@ def weekly_sets_by_muscle(
         info = exercises.get(slug)
         if info is None:
             return
-        for muscle in info.primary:
-            totals[muscle] += sets
-        for muscle in info.secondary:
-            totals[muscle] += sets * SECONDARY_WEIGHT
+        for muscle, share in muscle_shares(info.primary, info.secondary):
+            totals[muscle] += sets * share
 
     for workout in doc.workouts:
         for section in workout.sections:

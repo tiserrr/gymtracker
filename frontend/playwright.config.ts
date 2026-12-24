@@ -4,17 +4,21 @@
 // and each run starts fresh servers (the API's rate limits live in memory).
 // offline.spec.ts needs the service worker, which only a build has: it runs against
 // `vite preview` of an e2e build on port 5181 (same API). look.spec.ts runs last, on its own.
+// Two checkouts tested at once need their own ports and database each: the GT_E2E_*_PORT
+// variables move them, and the numbers above are only the defaults.
 import { defineConfig, devices } from "@playwright/test";
 
-const API_PORT = 8100;
-const WEB_PORT = 5180;
-const PREVIEW_PORT = 5181;
+const API_PORT = Number(process.env.GT_E2E_API_PORT ?? 8100);
+const WEB_PORT = Number(process.env.GT_E2E_WEB_PORT ?? 5180);
+const PREVIEW_PORT = Number(process.env.GT_E2E_PREVIEW_PORT ?? 5181);
+const DB_PORT = Number(process.env.GT_E2E_DB_PORT ?? 5432);
+const SMTP_PORT = Number(process.env.GT_E2E_SMTP_PORT ?? 1025);
 
 // Throwaway local-only values, as in the Makefile's DEV_ENV; mail goes to Mailpit.
 const apiEnv = [
   "GT_ENVIRONMENT=dev",
-  "GT_DATABASE_URL=postgresql://gymtracker_app:dev@localhost:5432/gymtracker",
-  "GT_DATABASE_OWNER_URL=postgresql://gymtracker:dev@localhost:5432/gymtracker",
+  `GT_DATABASE_URL=postgresql://gymtracker_app:dev@localhost:${DB_PORT}/gymtracker`,
+  `GT_DATABASE_OWNER_URL=postgresql://gymtracker:dev@localhost:${DB_PORT}/gymtracker`,
   `GT_PUBLIC_URL=http://localhost:${WEB_PORT}`,
   "GT_SECRET_KEY=dev-only-not-a-secret",
   // The run makes ~15 sign-ups from one IP and CI retries once: the production limit (20 per
@@ -22,7 +26,7 @@ const apiEnv = [
   "GT_EMAIL_PER_IP_LIMIT=1000",
   "GT_EMAIL_BACKEND=smtp",
   "GT_SMTP_HOST=localhost",
-  "GT_SMTP_PORT=1025",
+  `GT_SMTP_PORT=${SMTP_PORT}`,
   "GT_SMTP_STARTTLS=false",
   "GT_SMTP_FROM_ADDRESS=gymtracker@example.org",
 ].join(" ");

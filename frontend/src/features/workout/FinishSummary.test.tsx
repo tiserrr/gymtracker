@@ -456,6 +456,13 @@ test("an answer equal as numbers ('80.000' and 80) changes nothing on screen", a
   expect(play).toHaveBeenCalledTimes(1);
 });
 
+test("a server that counts no set is quoted as it is", async () => {
+  const state = finished(dayB(), DAY_B);
+  withSignal(state, { sets: 0, volume_kg: "0" });
+  await renderFinish(state);
+  expect(await screen.findByText("56 minutes, 0 sets")).toBeVisible();
+});
+
 test("a lift the phone has no name for is left out, never shown by its slug", async () => {
   const state = finished(dayB(), DAY_B);
   withSignal(state, {

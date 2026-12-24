@@ -13,7 +13,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from itertools import groupby
-from typing import Literal
+from typing import Literal, NamedTuple
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -21,7 +21,14 @@ from pydantic import BaseModel
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from gymtracker.progress.bests import LoggedFact, Marks, SetFact, personal_bests
+from gymtracker.progress.bests import (
+    LoggedFact,
+    Marks,
+    SetFact,
+    best_after_sessions,
+    marks,
+    personal_bests,
+)
 from gymtracker.training.e1rm import epley
 from gymtracker.workouts.models import PerformedSet, WorkoutSession
 
@@ -96,8 +103,25 @@ async def load_facts(
     is finished), which is how an old session is seen with its own past only. Each fact's
     `session` numbers the finished sessions of its own lift, from 0.
     """
+    # Columns, not ORM rows: Progress reads the whole history at once.
     query = (
-        select(PerformedSet, WorkoutSession.started_at)
+        select(
+            PerformedSet.id,
+            PerformedSet.session_id,
+            PerformedSet.exercise_slug,
+            PerformedSet.side,
+            PerformedSet.weight_kg,
+            PerformedSet.reps,
+            PerformedSet.duration_s,
+            PerformedSet.distance_m,
+            PerformedSet.item_id,
+            PerformedSet.set_index,
+            PerformedSet.completed_at,
+            PerformedSet.section_id,
+            PerformedSet.started_at,
+            PerformedSet.pain,
+            WorkoutSession.started_at.label("session_started_at"),
+        )
         .join(WorkoutSession, WorkoutSession.id == PerformedSet.session_id)
         .where(
             WorkoutSession.status == "finished",
@@ -122,32 +146,32 @@ async def load_facts(
     last_session: dict[str, UUID] = {}  # per lift: the session of its latest fact
     number: dict[str, int] = {}  # per lift: how many sessions so far
     facts = []
-    for performed, session_started in await db.execute(query):
-        slug = performed.exercise_slug
-        if last_session.get(slug) != performed.session_id:
-            last_session[slug] = performed.session_id
+    for row in await db.execute(query):
+        slug = row.exercise_slug
+        if last_session.get(slug) != row.session_id:
+            last_session[slug] = row.session_id
             number[slug] = number.get(slug, -1) + 1
         fact = SetFact(
-            id=str(performed.id),
+            id=str(row.id),
             session=number[slug],
             slug=slug,
-            side=_side(performed.side),
-            kg=performed.weight_kg,
-            reps=performed.reps,
-            seconds=performed.duration_s,
-            meters=performed.distance_m,
+            side=_side(row.side),
+            kg=row.weight_kg,
+            reps=row.reps,
+            seconds=row.duration_s,
+            meters=row.distance_m,
         )
         facts.append(
             LoggedFact(
                 fact=fact,
-                session_id=performed.session_id,
-                day=session_started.astimezone(zone).date(),
-                item_id=performed.item_id,
-                set_index=performed.set_index,
-                completed_at=performed.completed_at,
-                section_id=performed.section_id,
-                started_at=performed.started_at,
-                pain=performed.pain,
+                session_id=row.session_id,
+                day=row.session_started_at.astimezone(zone).date(),
+                item_id=row.item_id,
+                set_index=row.set_index,
+                completed_at=row.completed_at,
+                section_id=row.section_id,
+                started_at=row.started_at,
+                pain=row.pain,
             )
         )
     return facts
@@ -199,23 +223,37 @@ def totals_of(facts: Sequence[LoggedFact]) -> Totals:
     )
 
 
+class Block(NamedTuple):
+    """One set as a block of a stack."""
+
+    slug: str
+    record: bool  # a personal best
+
+
+def blocks_of(facts: Iterable[LoggedFact], records: set[str]) -> list[Block]:
+    """The blocks of one workout's facts, in the order done: one per set, a personal best if
+    either half is."""
+    blocks: dict[tuple[UUID, str, int], Block] = {}
+    for logged in facts:
+        key = _set_key(logged)
+        record = logged.fact.id in records or (key in blocks and blocks[key].record)
+        blocks[key] = Block(logged.fact.slug, record)
+    return list(blocks.values())
+
+
 def stacks_of(
     facts: Sequence[LoggedFact], names: Mapping[UUID, str], limit: int, records: set[str]
 ) -> list[Stack]:
     """The newest `limit` workouts as stacks, oldest first. `names` must hold their names."""
-    blocks: dict[UUID, dict[tuple[UUID, str, int], bool]] = {}
-    days: dict[UUID, date] = {}
+    sessions: dict[UUID, list[LoggedFact]] = {}
     for logged in facts:
-        sets = blocks.setdefault(logged.session_id, {})
-        key = _set_key(logged)
-        sets[key] = sets.get(key, False) or logged.fact.id in records
-        days[logged.session_id] = logged.day
+        sessions.setdefault(logged.session_id, []).append(logged)
     return [
         Stack(
             session_id=session_id,
-            date=days[session_id],
+            date=sessions[session_id][0].day,
             workout_name=names[session_id],
-            blocks=list(blocks[session_id].values()),
+            blocks=[block.record for block in blocks_of(sessions[session_id], records)],
         )
         for session_id in newest_sessions(facts, limit)
     ]
@@ -253,18 +291,72 @@ def figures_of(fact: SetFact) -> SetFigures:
     return SetFigures(kg=fact.kg, reps=fact.reps, seconds=fact.seconds, meters=fact.meters)
 
 
+def best_key(figures: SetFigures) -> tuple[int, Decimal, int, int, int]:
+    """The order of sets (spec §5.5): weighted ones by estimated max, above all others, which
+    go by reps, then time, then distance."""
+    if figures.kg is not None and figures.reps is not None:
+        estimate = epley(figures.kg, figures.reps)
+        if estimate is not None:
+            return 1, estimate, 0, 0, 0
+    return 0, Decimal(0), figures.reps or 0, figures.seconds or 0, figures.meters or 0
+
+
 def best_figures(sets: Iterable[SetFigures]) -> SetFigures | None:
-    """The best set (spec §5.5): the highest estimated max for weighted sets, else the most
-    reps, the longest time or the longest distance. The first one wins a tie."""
+    """The best set; the first one wins a tie."""
+    return max(sets, key=best_key, default=None)
 
-    def key(figures: SetFigures) -> tuple[int, Decimal, int, int, int]:
-        if figures.kg is not None and figures.reps is not None:
-            estimate = epley(figures.kg, figures.reps)
-            if estimate is not None:
-                return 1, estimate, 0, 0, 0
-        return 0, Decimal(0), figures.reps or 0, figures.seconds or 0, figures.meters or 0
 
-    return max(sets, key=key, default=None)
+def best_set(sets: Sequence[SetFact]) -> SetFact | None:
+    """The best set (spec §5.5); the first one wins a tie."""
+    return max(sets, key=lambda fact: best_key(figures_of(fact)), default=None)
+
+
+def estimate_of(fact: SetFact) -> Decimal | None:
+    if fact.kg is None or fact.reps is None:
+        return None
+    return epley(fact.kg, fact.reps)
+
+
+def lower_side(sets: Sequence[SetFact]) -> tuple[Decimal, SetFact] | None:
+    """A session's estimated max and the set that gave it, on the weaker side. None unless both
+    sides have one; a set without a side counts for both. A tiny weight can round to an
+    estimate of 0, which is no value: a change is divided by it."""
+    weighted = [fact for fact in sets if estimate_of(fact)]
+    left = best_set([fact for fact in weighted if fact.side != "right"])
+    right = best_set([fact for fact in weighted if fact.side != "left"])
+    if left is None or right is None:
+        return None
+    weaker = min(left, right, key=lambda fact: best_key(figures_of(fact)))
+    estimate = estimate_of(weaker)
+    assert estimate is not None
+    return estimate, weaker
+
+
+class SessionFigures(NamedTuple):
+    """What measures a lift in one session: both weights are the weaker side's (`lower_side`,
+    `Marks.best_kg`), None where one side is missing or nothing had weight and reps."""
+
+    e1rm_kg: Decimal | None
+    heaviest_kg: Decimal | None
+    best: bool  # a personal best was set, and `heaviest_kg` is the lift's best after the session
+
+
+def session_figures(lift: Sequence[LoggedFact], records: set[str]) -> dict[UUID, SessionFigures]:
+    """The figures of each session of one lift. `lift` is its whole history: the best a session
+    is compared with may lie before the period shown."""
+    bests = best_after_sessions([logged.fact for logged in lift])
+    found = {}
+    for session, best in zip(sessions_of(lift), bests, strict=True):
+        facts = [logged.fact for logged in session]
+        estimate = lower_side(facts)
+        kg = marks(facts).best_kg
+        # A one-sided record can come from one side while the weaker side is lower: that weight
+        # is not the best and is not marked.
+        record = any(fact.id in records for fact in facts)
+        found[session[0].session_id] = SessionFigures(
+            estimate[0] if estimate else None, kg, record and kg is not None and kg == best
+        )
+    return found
 
 
 def last_sets_of(lift: Sequence[LoggedFact]) -> list[LoggedFact]:
@@ -273,6 +365,11 @@ def last_sets_of(lift: Sequence[LoggedFact]) -> list[LoggedFact]:
     if not sessions:
         return []
     return sorted(sessions[-1], key=lambda logged: (logged.set_index, logged.started_at))
+
+
+def highest_pain(pains: Iterable[int | None]) -> int | None:
+    """The worst pain reported; None if none was."""
+    return max((pain for pain in pains if pain is not None), default=None)
 
 
 def last_set_out(logged: LoggedFact) -> LastSetOut:

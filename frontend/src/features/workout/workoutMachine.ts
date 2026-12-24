@@ -450,7 +450,7 @@ function restAfter(blocks: Block[], cursor: Cursor): number {
 }
 
 /** A strictly increasing stamp, so two edits in the same millisecond still order. */
-function stamp(previous: number, now: number): number {
+export function stamp(previous: number, now: number): number {
   return Math.max(now, previous + 1);
 }
 
@@ -1073,8 +1073,12 @@ export function lastTimeFor(
   side: Side | null,
 ): LastSet | undefined {
   if (set.kind !== "working" || exercise.slug !== exercise.plannedSlug) return undefined;
-  const last = preparedItemOf(state, exercise)?.last?.sets ?? [];
-  const same = last.filter((s) => s.set_index === set.index);
+  return sameSet(preparedItemOf(state, exercise)?.last?.sets ?? [], set.index, side);
+}
+
+/** Of last time's sets the one at this position, on this side if there is one. */
+export function sameSet(last: LastSet[], index: number, side: Side | null): LastSet | undefined {
+  const same = last.filter((s) => s.set_index === index);
   return same.find((s) => s.side === side) ?? same[0];
 }
 

@@ -118,8 +118,8 @@ end-to-end tests under `frontend/e2e/`.
   follow-up P1).
 - [x] **Basic per-exercise chart** (Tasks 12, 18). Series and records: `test_progress.py`
   (`test_points_use_working_sets_only`, `test_records_flags`); the chart and its table view:
-  `components/charts/LineChart.test.tsx`; end to end with axe: `progress.spec.ts` "a demo's main
-  lift: chart, table, keyboard and pounds".
+  `components/charts/LineChart.test.tsx`; end to end with axe: `progress.spec.ts` "a demo's
+  strength: overall, a lift, table, keyboard, views and pounds".
 - [x] **Demo account** (Task 13). `test_demo.py` (`test_demo_creates_private_copy`,
   `test_demo_expires_and_is_deleted`, `test_demo_rate_limited`,
   `test_demo_cannot_export_or_withdraw_consent`); end to end: `progress.spec.ts` starts from

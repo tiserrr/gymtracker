@@ -2,10 +2,11 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
 
-// The API runs on :8000 in development (`make dev`) and on :8100 for the e2e tests.
+// The API runs on :8000 in development (`make dev`) and on :8100 for the e2e tests
+// (GT_E2E_API_PORT moves that one, as in playwright.config.ts).
 const API_BY_MODE: Record<string, string> = {
   development: "http://localhost:8000",
-  e2e: "http://localhost:8100",
+  e2e: `http://localhost:${process.env.GT_E2E_API_PORT ?? 8100}`,
 };
 
 // Installable, and opens without signal (spec §9.3): a service worker precaches the app shell
@@ -86,8 +87,12 @@ export default defineConfig(({ mode }) => ({
         "src/offline/upgrade.ts": { lines: 100, branches: 100 },
         "src/lib/plates.ts": { lines: 100, branches: 100 },
         "src/lib/bests.ts": { lines: 100, branches: 100 },
+        "src/features/progress/pastWorkout.ts": { lines: 100, branches: 100 },
         "src/features/workout/rewards.ts": { lines: 100, branches: 100 },
         "src/components/photoCrops.ts": { lines: 100, branches: 100 },
+        "src/components/charts/dates.ts": { lines: 100, branches: 100 },
+        "src/components/charts/layout.ts": { lines: 100, branches: 100 },
+        "src/components/charts/useChartScale.ts": { lines: 100, branches: 100 },
         "src/lib/sound/recipes.ts": { lines: 100, branches: 100 },
         "src/lib/sound/settings.ts": { lines: 100, branches: 100 },
         "src/lib/sound/player.ts": { lines: 100, branches: 100 },

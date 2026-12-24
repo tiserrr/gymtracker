@@ -107,13 +107,45 @@ test("`landing` can reach back into the stack before", () => {
   expect(before[20]).not.toHaveClass("wall__block--landing");
 });
 
-test("`dim` fades the stacks it picks", () => {
+test("`stepsBack` fades the blocks it picks, brass ones too", () => {
   const { container } = render(
-    <Wall stacks={STACKS} block={10} perRow={4} dim={(s) => s.workout_name !== "Day B"} />,
+    <Wall stacks={STACKS} block={10} perRow={4} stepsBack={(_, i) => i !== 3} />,
   );
-  const items = container.querySelectorAll("li");
-  expect(items[0]).toHaveClass("wall__stack--dim");
-  expect(items[1]).not.toHaveClass("wall__stack--dim");
+  const back = [...container.querySelector("li")!.querySelectorAll(".wall__block")].map((block) =>
+    block.classList.contains("wall__block--back"),
+  );
+  expect(back.slice(0, 5)).toEqual([true, true, true, false, true]);
+});
+
+test("`also` adds to the sentence of a stack", () => {
+  render(<Wall stacks={STACKS.slice(2)} block={10} perRow={4} also={() => "2 sets of Squat"} />);
+  expect(screen.getByRole("img", { name: "Day C, 11 December, 17 sets, 2 sets of Squat" })).toBeInTheDocument();
+});
+
+/** A wall 300 wide whose stacks lie in a row, each name as wide as `names` says. */
+function measured(names: number[]) {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const box = (left: number, width: number, top = 0) =>
+      ({ left, right: left + width, top, bottom: top + 18, width }) as DOMRect;
+    if (this.classList.contains("wall")) return box(0, 300);
+    const item = this.closest("li")!;
+    const at = [...item.parentElement!.children].indexOf(item);
+    // Blocks stand under the names.
+    if (this.classList.contains("wall__blocks")) return box(at * 60, 46, 26);
+    return box(at * 60, names[at]!);
+  });
+}
+
+test("a month's name that would run into the next one or past the edge gets room", () => {
+  measured([80, 40, 40, 0, 0, 70]);
+  const stacks = ["01", "02", "03", "04", "05", "06"].map((month) =>
+    stack(`m${month}`, "Day A", `2026-${month}-05`, 4),
+  );
+  // Months 4 and 5 are said once each as well; their names here take no width.
+  const { container } = render(<Wall stacks={stacks} block={10} perRow={4} months />);
+  const wide = [...container.querySelectorAll("li")].map((li) => li.classList.contains("wall__stack--wide"));
+  expect(wide).toEqual([true, false, false, false, false, true]);
+  vi.restoreAllMocks();
 });
 
 test("the short label stands below each stack, unless switched off", () => {

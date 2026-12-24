@@ -63,7 +63,7 @@ and publish no ports (spec §16). TLS ends at the edge Caddy. Details and comman
 | `plans/` | The plan document, id-addressed operations, revisions and undo ([ADR 0003](adr/0003-plans-as-documents.md)), time prediction for a plan |
 | `training/` | Pure rules with no database: rounding to increments, warm-ups, estimated one-rep max, double progression, time prediction, weekly sets |
 | `workouts/` | Preparing today's workout, offline sync (idempotent, newest edit wins; a finished workout stays finished, [ADR 0007](adr/0007-finished-stays-finished.md)), finishing and the summary |
-| `progress/` | Per-exercise series, records and the weekly overview; plates and personal bests as pure rules (`plates.py`, `bests.py`) |
+| `progress/` | Strength, Wall, Plates and Today's figures from one training log; per-exercise series and records; held lifts; plates and personal bests as pure rules (`plates.py`, `bests.py`) |
 | `demo/` | Private demo copies with invented history, expiring after 24 hours |
 | `audit/` | The append-only security log |
 | `db/` | Engine, the per-request transaction that sets the user for row-level security, database roles |
@@ -84,7 +84,7 @@ their own, and shared by plans, sync, progress and the demo generator.
 `offline/` is the IndexedDB queue and the sync loop: a set is saved on the device first, then
 sent in batches with a client-generated id, so a retry never stores it twice; how a workout is
 saved, sent, finished and deleted is on [its own page](how-workouts-are-saved.md). `components/charts`
-holds the hand-built SVG chart with its table view. Design tokens live in one file,
+holds the hand-built SVG charts, each with its table view. Design tokens live in one file,
 `styles/tokens.css` (spec §10).
 
 ## How a set is logged offline
@@ -164,7 +164,7 @@ sign-in links or tokens (`.semgrep.yml` rule `gymtracker-no-secrets-or-health-in
 |---|---|---|---|
 | Security log (`audit_log` table) | PostgreSQL, so also in the encrypted backups | sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored: when, which account id, a target id | Kept; on account deletion the entries lose the link to the person. The API's role can add entries but never change or delete them |
 | Plan history (`plan_revisions`) | PostgreSQL | every plan change: operations, snapshot, who and when | As long as the plan |
-| API process log | the `api` container's standard output, kept by Docker on the server | uvicorn's request lines (client IP, method, path, status), startup, unexpected errors by type | Until the container is recreated (every deploy); no size cap yet: follow-up F-P1 |
+| API process log | the `api` container's standard output, kept by Docker on the server | uvicorn's request lines (client IP, method, path with its query, status), startup, unexpected errors by type | Until the container is recreated (every deploy); no size cap yet: follow-up F-P1 |
 | Web server log | the `web` container's standard output | Caddy start-up and errors (no request log) | As above |
 | Backup job | `journalctl -u gymtracker-backup.service` on the server | start, finish, failures | systemd journal rotation |
 

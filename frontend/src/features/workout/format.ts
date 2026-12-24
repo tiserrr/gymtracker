@@ -2,6 +2,8 @@
 // Every function takes `t`, so all text stays in the i18n catalogue.
 import type { TFunction } from "i18next";
 
+import { lifted } from "../../lib/plates";
+import { roundedMinutes } from "../../lib/time";
 import { toDisplay, type Units } from "../../lib/units";
 import type { SetValues, StepView, Target } from "./workoutMachine";
 
@@ -129,4 +131,44 @@ export function joinNames(t: TFunction, names: string[]): string {
     (joined, name) => (joined ? t("figures.together", { a: joined, b: name }) : name),
     "",
   );
+}
+
+/** "56 minutes", "2 hours 5 minutes", "24 hours"; nothing for no time at all. */
+function timeWords(t: TFunction, seconds: number): string | null {
+  const minutes = roundedMinutes(seconds);
+  if (minutes === 0) return null;
+  if (minutes < 60) return t("finish.minutes", { count: minutes });
+  const hours = t("finish.hours", { count: Math.floor(minutes / 60) });
+  const rest = minutes % 60;
+  return rest === 0
+    ? hours
+    : t("finish.hours_minutes", { hours, minutes: t("finish.minutes", { count: rest }) });
+}
+
+/** "3.2 tonnes" (spec §5.2: tons of 2000 lb for pound users); nothing under 0.05. */
+function liftedWords(t: TFunction, volumeKg: string, units: Units, locale: string): string | null {
+  const amount = lifted(Number(volumeKg).toFixed(3), units);
+  if (amount < 0.05) return null;
+  const count = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(amount);
+  return t(units === "kg" ? "reward.lifted_kg" : "reward.lifted_lb", { count });
+}
+
+/** "57 minutes, 24 sets, 4.1 tonnes"; no time and no weight are left out, and `sets` if null. */
+export function workoutLine(
+  t: TFunction,
+  seconds: number,
+  { sets, volumeKg }: { sets: number | null; volumeKg: string },
+  units: Units,
+  locale: string,
+): string {
+  return [
+    timeWords(t, seconds),
+    sets !== null ? t("wall.sets", { count: sets }) : null,
+    liftedWords(t, volumeKg, units, locale),
+  ]
+    .filter((part) => part !== null)
+    .join(t("reward.list_joiner"));
 }

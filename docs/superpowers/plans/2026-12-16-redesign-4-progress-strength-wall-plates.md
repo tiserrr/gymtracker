@@ -63,8 +63,8 @@ async def load_log(db: AsyncSession, now: datetime) -> TrainingLog
 
 `records` is worked out over the whole history, before any period is cut. A lift whose library row is gone is inferred from its sets, as `_infer_measure` does today.
 
-- [ ] **Step 1: Failing tests:** `period("4w", Wed 16 Dec 2026)` starts 23 Nov, `12w` 28 Sep, `1y` 22 Dec 2025, `all` None; on a Monday and on a Sunday; only finished sessions and live working sets; a session started 23:40 belongs to that day in the user's zone; two sessions on a day keep their order; a deleted custom exercise stays; user B's sets never appear; at most 6 queries for 3 and for 40 lifts.
-- [ ] **Step 2:** Run, FAIL. **Step 3:** Implement with column tuples, not ORM rows. **Step 4:** Run, PASS. **Step 5:** Commit `feat(progress): read the whole log once`.
+- [x] **Step 1: Failing tests:** `period("4w", Wed 16 Dec 2026)` starts 23 Nov, `12w` 28 Sep, `1y` 22 Dec 2025, `all` None; on a Monday and on a Sunday; only finished sessions and live working sets; a session started 23:40 belongs to that day in the user's zone; two sessions on a day keep their order; a deleted custom exercise stays; user B's sets never appear; at most 6 queries for 3 and for 40 lifts.
+- [x] **Step 2:** Run, FAIL. **Step 3:** Implement with column tuples, not ORM rows. **Step 4:** Run, PASS. **Step 5:** Commit `feat(progress): read the whole log once`.
 
 ---
 
@@ -107,8 +107,8 @@ GET /api/v1/progress/exercises/{slug}?period= -> ExerciseProgress += rep_bests, 
 - A week's point uses the last three values up to its Sunday; points start in the first week every main lift has three. Weeks with no session of any main lift have no point.
 - Pace: ordinary least squares of heaviest kg against days over the last eight sessions, at least four and at least two different days; `weeks = ceil((goal − latest best) ÷ slope per week)`; None when the slope is 0 or less, or over 52 weeks.
 
-- [ ] **Step 1: Failing tests** with hand-made logs: one lift 100, 100, 100, 110, 110, 110 gives 10.0; two lifts +10% and −16% give −3.0 (Review Focus 1); five sessions give None and missing 1; the week points of a three-week example, each value; a skipped week has no point; most improved leaves out one session, orders, at most six; `rep_bests` for 80 × 6, 75 × 8, 60 × 12 gives 1, 3, 5, 6: 80 reduced to 6: 80, 8: 75, 12: 60 (lower rows with the same weight left out); pace 70, 72.5, 75, 77.5 weekly to 80 gives 1; level, falling, three sessions, 53 weeks give None; `compare` by seconds, meters, reps, and a lift that changed from no weight to weight compares by weight; results of eight sessions are the last six; only planks and push-ups: no main lift, `first_latest` in seconds and reps (Review Focus 2); nothing at all: empty lists, no error. Routes: each period, 422 for `period=2w`, 401, empty account, unknown slug 404, cross-user. A `slug` given as a query parameter (Tasks 3 and 4) gets its own cross-user test with A's custom exercise: 404 `exercise_not_found`. Everywhere a slug is known if it is in the library or the user has logged sets for it, so a deleted exercise still opens.
-- [ ] **Step 2:** Run, FAIL. **Step 3:** Implement. **Step 4:** `make gen-api`, run, PASS. **Step 5:** Commit `feat(progress): strength over time`.
+- [x] **Step 1: Failing tests** with hand-made logs: one lift 100, 100, 100, 110, 110, 110 gives 10.0; two lifts +10% and −16% give −3.0 (Review Focus 1); five sessions give None and missing 1; the week points of a three-week example, each value; a skipped week has no point; most improved leaves out one session, orders, at most six; `rep_bests` for 80 × 6, 75 × 8, 60 × 12 gives 1, 3, 5, 6: 80 reduced to 6: 80, 8: 75, 12: 60 (lower rows with the same weight left out); pace 70, 72.5, 75, 77.5 weekly to 80 gives 1; level, falling, three sessions, 53 weeks give None; `compare` by seconds, meters, reps, and a lift that changed from no weight to weight compares by weight; results of eight sessions are the last six; only planks and push-ups: no main lift, `first_latest` in seconds and reps (Review Focus 2); nothing at all: empty lists, no error. Routes: each period, 422 for `period=2w`, 401, empty account, unknown slug 404, cross-user. A `slug` given as a query parameter (Tasks 3 and 4) gets its own cross-user test with A's custom exercise: 404 `exercise_not_found`. Everywhere a slug is known if it is in the library or the user has logged sets for it, so a deleted exercise still opens.
+- [x] **Step 2:** Run, FAIL. **Step 3:** Implement. **Step 4:** `make gen-api`, run, PASS. **Step 5:** Commit `feat(progress): strength over time`.
 
 ---
 
@@ -132,8 +132,8 @@ GET /api/v1/progress/wall?period&slug -> WallView
 
 Push and pull come from `Lift.pattern`; front is a main muscle `quadriceps`, back `hamstrings` or `glutes`; a set that is both counts in both. Weeks without training are left out. Muscles: main 1, helping ½, most first.
 
-- [ ] **Step 1: Failing tests:** counts and volume of a small log; a one-sided set is one block and both halves in the volume; records brass although the earlier best lies before the period; blocks in the order done; two workouts on a day are two stacks (Review Focus 4); a session with no working set gives no stack; ½ for helping muscles; balance; a plank counts as a set with no volume; `slug` sets `lift_sets` and changes nothing else; empty; route tests as in Task 2.
-- [ ] **Step 2–4:** FAIL, implement, `make gen-api`, PASS. **Step 5:** Commit `feat(progress): the wall of every set`.
+- [x] **Step 1: Failing tests:** counts and volume of a small log; a one-sided set is one block and both halves in the volume; records brass although the earlier best lies before the period; blocks in the order done; two workouts on a day are two stacks (Review Focus 4); a session with no working set gives no stack; ½ for helping muscles; balance; a plank counts as a set with no volume; `slug` sets `lift_sets` and changes nothing else; empty; route tests as in Task 2.
+- [x] **Step 2–4:** FAIL, implement, `make gen-api`, PASS. **Step 5:** Commit `feat(progress): the wall of every set`.
 
 ---
 
@@ -156,8 +156,8 @@ GET /api/v1/progress/plates?period&slug -> PlatesView
 
 Without `slug` the road is the lift with the highest fraction among those trained in the last 8 weeks, else of all. The collection always holds every plate; the period cuts only points and months. Months with no plate between two with some are 0; none before the first.
 
-- [ ] **Step 1: Failing tests:** road of 75 with start 62.5: last 70, next 80, far 90; no plate yet: `last` None; a lift without ladder as `slug`: road None, its points None, rest there (Review Focus 2); collection newest first with workouts and lifted plates and their days; months; pounds; a held lift still has its road here; empty account: only `coming` with the 1-workout plate; route tests.
-- [ ] **Step 2–4:** FAIL, implement, PASS. **Step 5:** Commit `feat(progress): the road to the next plate`.
+- [x] **Step 1: Failing tests:** road of 75 with start 62.5: last 70, next 80, far 90; no plate yet: `last` None; a lift without ladder as `slug`: road None, its points None, rest there (Review Focus 2); collection newest first with workouts and lifted plates and their days; months; pounds; a held lift still has its road here; empty account: only `coming` with the 1-workout plate; route tests.
+- [x] **Step 2–4:** FAIL, implement, PASS. **Step 5:** Commit `feat(progress): the road to the next plate`.
 
 ---
 
@@ -177,9 +177,9 @@ ResultBars: { results: Result[] }        // hidden from screen readers; the row'
 Split: { left: { label; value }; right: { label; value } }
 ```
 
-- [ ] **Step 1: Failing tests:** the y range includes every point, negative ones and, with `zero`, 0; one point draws a dot and no line; equal values do not divide by zero; a gap in weeks is bridged, not drawn as zero; arrow keys, Home and End move the marker and announce "9 December: 75 kg, personal best"; tap shows, Escape hides; record dots have the ink outline class; levels draw at their height with won or not; the table holds the same numbers as the chart; 200 points at 350 px keep at most 6 dates on the axis; `Columns` shows a target line only when given; reduced motion.
-- [ ] **Step 2–4:** FAIL, implement to spec §2.1 and the pictures, PASS. Values: line 2.5 px, record dot 10 px with 2 px ink outline, columns at most 24 px with radius 3, grid ink 12%. Delete the old chart styles.
-- [ ] **Step 5:** Commit `feat(web): charts in the new look`.
+- [x] **Step 1: Failing tests:** the y range includes every point, negative ones and, with `zero`, 0; one point draws a dot and no line; equal values do not divide by zero; a gap in weeks is bridged, not drawn as zero; arrow keys, Home and End move the marker and announce "9 December: 75 kg, personal best"; tap shows, Escape hides; record dots have the ink outline class; levels draw at their height with won or not; the table holds the same numbers as the chart; 200 points at 350 px keep at most 6 dates on the axis; `Columns` shows a target line only when given; reduced motion.
+- [x] **Step 2–4:** FAIL, implement to spec §2.1 and the pictures, PASS. Values: line 2.5 px, record dot 10 px with 2 px ink outline, columns at most 24 px with radius 3, grid ink 12%. Delete the old chart styles.
+- [x] **Step 5:** Commit `feat(web): charts in the new look`.
 
 ---
 
@@ -189,8 +189,8 @@ Split: { left: { label; value }; right: { label; value } }
 
 **Produces:** search of `/progress`: `{ view: View; period: PeriodKey; lift?: string }`, defaults `strength`, `12w`; bad values fall back to defaults. `ProgressFrame({ view, children })`. Queries `strengthQuery(period)`, `wallQuery(period, lift)`, `platesQuery(period, lift)`, `exerciseProgressQuery(slug, period)`; saving, editing or deleting a workout makes all of them stale. Views of plan 5 are listed already and say "Coming with the next update" until then.
 
-- [ ] **Step 1: Failing tests:** switching the view keeps period and lift, and the address has them; Back goes to the last view; opening an address directly works; phone: strip of six, "All lifts" row opens the list as a sheet; desktop: list with six bars and "Tall bar: better than the time before". Strength: "19% stronger", "3% down" (Review Focus 1), "Level" at 0; not enough yet: "Since your first workout" with first and now, and the sentence "The strength line starts once your main lifts have six sessions each."; one workout: "These are your numbers to beat"; none: one sentence and a link to Today; with a lift: range, sessions, bests, the switch Est. max, Heaviest, Total (reps or seconds for a lift without weight), next plate with pace or without, rep bests, recent sessions with pain only with consent, left and right; a lift not trained in the period: "No Bench press in these 4 weeks" and "Show all" (Review Focus 3); loading, failed, offline.
-- [ ] **Step 2–4:** FAIL, implement to `progress-strength-*` and `first-weeks-*-strength-*`, PASS. **Step 5:** Commit `feat(progress): strength`.
+- [x] **Step 1: Failing tests:** switching the view keeps period and lift, and the address has them; Back goes to the last view; opening an address directly works; phone: strip of six, "All lifts" row opens the list as a sheet; desktop: list with six bars and "Tall bar: better than the time before". Strength: "19% stronger", "3% down" (Review Focus 1), "Level" at 0; not enough yet: "Since your first workout" with first and now, and the sentence "The strength line starts once your main lifts have six sessions each."; one workout: "These are your numbers to beat"; none: one sentence and a link to Today; with a lift: range, sessions, bests, the switch Est. max, Heaviest, Total (reps or seconds for a lift without weight), next plate with pace or without, rep bests, recent sessions with pain only with consent, left and right; a lift not trained in the period: "No Bench press in these 4 weeks" and "Show all" (Review Focus 3); loading, failed, offline.
+- [x] **Step 2–4:** FAIL, implement to `progress-strength-*` and `first-weeks-*-strength-*`, PASS. **Step 5:** Commit `feat(progress): strength`.
 
 ---
 
@@ -198,8 +198,8 @@ Split: { left: { label; value }; right: { label; value } }
 
 **Files:** Create `features/progress/{WallView,PlatesView}.tsx`; modify `features/exercises/ExerciseDetail.tsx`. Tests.
 
-- [ ] **Step 1: Failing tests.** Wall: headline, "Your wall starts here." for one workout, a chosen lift keeps its blocks and dims others, "Show older" adds 12 on the phone, months above the first stack of each, tonnes only from the fourth workout, balance left out when a side has none; more than 400 stacks render the newest 100 first. Plates: road, "Reach the weight for one clean rep and the plate is yours." without a pace, chart from the fourth session, collection "22 plates" newest first with lift, value and day, months from the eighth workout, also coming; a lift without plates. Exercise page: plate, "5 kg to the 80", best set, bests, chart, "Open in Progress"; never done: none of them.
-- [ ] **Step 2–4:** FAIL, implement to `progress-wall-*`, `progress-plates-*`, `first-weeks-*`, `exercise-*`, PASS. **Step 5:** Commit `feat(progress): wall and plates`.
+- [x] **Step 1: Failing tests.** Wall: headline, "Your wall starts here." for one workout, a chosen lift keeps its blocks and dims others, "Show older" adds 12 on the phone, months above the first stack of each, tonnes only from the fourth workout, balance left out when a side has none; more than 400 stacks render the newest 100 first. Plates: road, "Reach the weight for one clean rep and the plate is yours." without a pace, chart from the fourth session, collection "22 plates" newest first with lift, value and day, months from the eighth workout, also coming; a lift without plates. Exercise page: plate, "5 kg to the 80", best set, bests, chart, "Open in Progress"; never done: none of them.
+- [x] **Step 2–4:** FAIL, implement to `progress-wall-*`, `progress-plates-*`, `first-weeks-*`, `exercise-*`, PASS. **Step 5:** Commit `feat(progress): wall and plates`.
 
 ---
 
@@ -218,8 +218,8 @@ mergePending(detail: SessionDetail, pending: LoggedSet[]): LoggedSet[]   // the 
 
 A set may be in the queue without its session on the phone; it is sent alone. Once accepted, a set without a session on the phone is deleted from the phone, unless it was changed again meanwhile (its pain value must not stay). If the server answers `unknown_session` for it, it is dropped and the sheet says the workout was deleted.
 
-- [ ] **Step 1: Failing tests:** opens from a stack, from recent sessions; exercises, sets, last time, length, weight; edit, remove, undo; a removed last set of an exercise removes its heading; offline the edit shows at once with "Not synced yet"; after sending, the store holds no such set, but a second edit made during sending stays and is sent; the newer edit wins in both orders (Review Focus 5); delete asks, then the stack is gone and figures refresh; after an edit the Progress queries refetch.
-- [ ] **Step 2–4:** FAIL, implement to `past-workout-phone`, PASS. **Step 5:** Commit `feat(progress): open and fix a past workout`.
+- [x] **Step 1: Failing tests:** opens from a stack, from recent sessions; exercises, sets, last time, length, weight; edit, remove, undo; a removed last set of an exercise removes its heading; offline the edit shows at once with "Not synced yet"; after sending, the store holds no such set, but a second edit made during sending stays and is sent; the newer edit wins in both orders (Review Focus 5); delete asks, then the stack is gone and figures refresh; after an edit the Progress queries refetch.
+- [x] **Step 2–4:** FAIL, implement to `past-workout-phone`, PASS. **Step 5:** Commit `feat(progress): open and fix a past workout`.
 
 ---
 
@@ -227,8 +227,8 @@ A set may be in the queue without its session on the phone; it is sent alone. On
 
 **Files:** Create `backend/tests/progress/test_five_years.py`, `frontend/e2e/progress-views.spec.ts`; modify `e2e/{progress,delete,fix-set}.spec.ts`.
 
-- [ ] **Step 1: Write:** five years of invented workouts (3 a week, 24 sets, 30 exercises, inserted in bulk): strength, wall, plates, board and prepare each answer within 2 s with `period=all`, with the same number of queries as a one-month account. Browser, with the demo account at 1440 and 390: each view, a lift, each period, table, keyboard on a chart, opening and fixing a workout and seeing the number change; a new account after one and three workouts; `period=all` with the five-year wall scrolls without a frame over 100 ms; axe on each.
-- [ ] **Step 2:** `make check`, `make e2e`. Expected: PASS. If a query is slow, look at its plan first and add an index by migration only if it helps. **Step 3:** Compare with the pictures as in plan 1 Task 9 Step 5. **Step 4:** Privacy audit, commit, ask the owner before the pull request.
+- [x] **Step 1: Write:** five years of invented workouts (3 a week, 24 sets, 30 exercises, inserted in bulk): strength, wall, plates, board and prepare each answer within 2 s with `period=all`, with the same number of queries as a one-month account. Browser, with the demo account at 1440 and 390: each view, a lift, each period, table, keyboard on a chart, opening and fixing a workout and seeing the number change; a new account after one and three workouts; `period=all` with the five-year wall scrolls without a frame over 100 ms; axe on each.
+- [x] **Step 2:** `make check`, `make e2e`. Expected: PASS. If a query is slow, look at its plan first and add an index by migration only if it helps. **Step 3:** Compare with the pictures as in plan 1 Task 9 Step 5. **Step 4:** Privacy audit, commit, ask the owner before the pull request.
 
 ## Every rule and screen has a test
 

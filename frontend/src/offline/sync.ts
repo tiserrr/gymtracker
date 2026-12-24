@@ -10,7 +10,8 @@
 //   id_conflict               -> the id is someone else's: give it a new id and send it again,
 //                                once; a second conflict marks it failed (no loop)
 //   unknown_session (a set)   -> the server lost its session (deleted there): send the session
-//                                again, once, then the set
+//                                again, once, then the set. A set here without its workout
+//                                (`saveAlone` in queue.ts) goes: no workout is sent for it
 //   any other code            -> failed for good, shown by the badge
 //
 // A whole request refused as invalid (a 4xx other than 401/403/408/429, e.g. 422) is split in
@@ -29,6 +30,7 @@
 // exponentially from 2 s to 5 min, with jitter so phones that regain signal together do not
 // all retry in the same second. Timers, randomness and ids are injected, so tests drive them.
 import { api, ApiErrorClass, fetchMe, getQueryClient, ME_KEY } from "../api/client";
+import { outdateProgress } from "../api/progress";
 import type { components } from "../api/schema";
 import i18n from "../i18n";
 import { performedSnapshot } from "../features/workout/planOps";
@@ -113,7 +115,7 @@ export function toSetUpsert(set: LoggedSet, sessionId: string): SetUpsert {
     id: set.id,
     session_id: sessionId,
     item_id: set.itemId,
-    section_id: set.sectionId,
+    section_id: set.sectionId || null, // "" for a set the server has without one
     exercise_slug: set.slug,
     set_index: set.setIndex,
     kind: set.kind,
@@ -146,7 +148,8 @@ export interface SyncDeps {
   /** 0 <= x < 1, for the jitter. */
   random(): number;
   newId(): string;
-  /** After a run in which the server accepted a finished or fixed workout (`onSynced`). */
+  /** After a run in which the server accepted a finished or fixed workout, or said that one is
+   * gone (`onSynced`). */
   synced?(): void;
   /** What became of a delete. */
   deleted?(sessionId: string, end: DeleteEnd): void;
@@ -231,8 +234,8 @@ export function createSyncer(deps: SyncDeps) {
   let again = false;
   /** The network came back during the run: one more pass even if this one failed. */
   let retry = false;
-  /** The server accepted part of a finished workout during this run. */
-  let finishedAccepted = false;
+  /** The server accepted part of a finished workout during this run, or no longer has one. */
+  let figuresChanged = false;
   /** Everything went but a delete: a sync asked for meanwhile need not wait for the back-off. */
   let onlyDeletesLeft = false;
   /** Deletes that got no answer, the latest last. */
@@ -274,7 +277,7 @@ export function createSyncer(deps: SyncDeps) {
     // The status is the server's word, not what was sent: finished elsewhere, it stays so.
     for (const { id, status, ended_at } of answer.sessions) {
       const sent = accepted.has(id) ? batch.sessions.find((r) => r.id === id) : undefined;
-      if (status !== "active") finishedAccepted = true;
+      if (status !== "active") figuresChanged = true;
       await inTurn(() => hearOf(id, copyOf({ status, ended_at }), sent && versionOf(sent)));
     }
     for (const { id, state } of batch.sessions) {
@@ -299,7 +302,9 @@ export function createSyncer(deps: SyncDeps) {
       } else if (got.includes("unknown_session") && (await resendSession(sessionId))) {
         // Left pending: it goes again in the next round, after its session.
       } else if (got.length > 0) {
-        await settleSet(id, sent, { failed: got[0]!, dropPain: false });
+        const gone = await settleSet(id, sent, { failed: got[0]!, dropPain: false });
+        // Deleted on another device: no figure counts it any more, and its open sheet says so.
+        if (gone) figuresChanged = true;
       }
     }
   }
@@ -474,8 +479,8 @@ export function createSyncer(deps: SyncDeps) {
       reached = error instanceof ClearedMeanwhile;
       failures = reached ? 0 : failures + 1;
     }
-    if (finishedAccepted) {
-      finishedAccepted = false;
+    if (figuresChanged) {
+      figuresChanged = false;
       deps.synced?.();
     }
     const left = await counts();
@@ -543,14 +548,17 @@ export function createSyncer(deps: SyncDeps) {
   };
 }
 
-/** The queries the server works out from finished workouts: what a new, fixed or deleted one makes
- * stale. */
-export const TRAINING_KEYS: readonly (readonly string[])[] = [["today"], ["prepare"], ["progress"]];
+/** What the server works out from finished workouts, beside Progress: a new, fixed or deleted one
+ * makes it stale. A late answer to these is known by `asks.ts`; one of Progress is dropped. */
+export const TRAINING_KEYS: readonly (readonly string[])[] = [["today"], ["prepare"]];
 
 /** The server has a new, fixed or deleted workout: what it worked out from them is asked again. */
 export async function onSynced(): Promise<void> {
   const client = getQueryClient();
-  await Promise.all(TRAINING_KEYS.map((queryKey) => client.invalidateQueries({ queryKey })));
+  await Promise.all([
+    ...TRAINING_KEYS.map((queryKey) => client.invalidateQueries({ queryKey })),
+    outdateProgress(client).then(({ asked }) => asked),
+  ]);
 }
 
 /**
@@ -558,12 +566,13 @@ export async function onSynced(): Promise<void> {
  * it: that is asked now, not when Today opens. "Last time", suggestions and progress are all
  * computed from it as well, and it may be the one Today offers to resume.
  */
-function onDeleted(): void {
+export function onDeleted(): void {
   const client = getQueryClient();
   for (const queryKey of [...TRAINING_KEYS, ["local-workout"]]) {
     const refetchType = queryKey[0] === "today" ? "all" : "active";
     void client.invalidateQueries({ queryKey, refetchType });
   }
+  void outdateProgress(client);
 }
 
 export type DeleteAnswer = "deleted" | "refused" | "waiting";

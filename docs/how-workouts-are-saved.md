@@ -51,6 +51,15 @@ right without signal. An answer that has the workout replaces that. A finished w
 until a person reopens it, by adding a set for example:
 [ADR 0007](adr/0007-finished-stays-finished.md) says why, and `stateOf` decides it on the phone.
 
+**Fixed later, from Progress.** If the workout is still on the phone, it is changed there like any
+other. A finished copy that is all sent may be out of date, so opening it asks the server; with the
+answer, or word that it is deleted, the phone lets go of the copy. If the workout is not here, only
+the set that was fixed is stored, with its owner (`saveAlone`), and sent without its workout. Until
+then the sheet shows it over the server's copy; of two versions the newer one counts. Nothing that
+lists workouts can see such a set, and it leaves the phone as soon as the server has it, or says
+that the workout is deleted. Today, and the weights the next workout starts from, change only once
+such a set is sent and an answer asked for after that is in.
+
 **Deleted.** The workout moves out of the stores into a mark in `meta`, so nothing lists or sends it;
 kept totals follow with the next answer. Then the DELETE is sent until the server answers:
 
@@ -77,6 +86,7 @@ kept totals follow with the next answer. Then the DELETE is sent until the serve
 |---|---|
 | `features/workout/workoutMachine.ts` | The rules of a workout, as a pure reducer |
 | `features/workout/workoutStore.ts` | What screens call: start, save, open, find one to resume |
+| `features/progress/pastWorkout.ts` | A past workout from the phone or the server, and fixing its sets |
 | `offline/unsaved.ts` | Changes not stored yet, in memory |
 | `offline/queue.ts` | Workouts and sets in IndexedDB, and what the server has of each |
 | `offline/marks.ts` | Why a workout is no longer here, and deletes under way |
@@ -96,7 +106,8 @@ workouts, with the finished ones counted into them, are in `db.ts`; the same for
 ## Accepted limits
 
 The rare cases that can still go wrong are in
-[the follow-ups](superpowers/followups/2026-12-redesign-3.md), most with their steps. The main ones:
+the follow-ups of redesign [3](superpowers/followups/2026-12-redesign-3.md) and
+[4](superpowers/followups/2026-12-redesign-4.md), most with their steps. The main ones:
 
 - A change that could not be stored is lost if the tab is closed before it is (R3-8).
 - A workout deleted on one device while it is open on another comes back with the next set (R3-5).

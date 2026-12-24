@@ -785,13 +785,13 @@ test("onSynced makes today, prepare and progress stale, and nothing else", async
   const client = new QueryClient();
   setQueryClient(client);
   for (const key of TRAINING_KEYS) client.setQueryData(key, 1);
-  client.setQueryData(["progress", "overview", 8], 1);
+  client.setQueryData(["progress", "strength", "12w"], 1);
   client.setQueryData(["plans"], 1);
 
   await onSynced();
 
   const stale = (key: readonly unknown[]) => client.getQueryState(key)?.isInvalidated;
-  expect(TRAINING_KEYS.map(stale)).toEqual([true, true, true]);
-  expect(stale(["progress", "overview", 8])).toBe(true);
+  expect(TRAINING_KEYS.map(stale)).toEqual([true, true]);
+  expect(stale(["progress", "strength", "12w"])).toBe(true);
   expect(stale(["plans"])).toBe(false);
 });

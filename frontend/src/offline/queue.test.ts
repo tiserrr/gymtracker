@@ -1,6 +1,6 @@
 import { fakeMe } from "../test/render";
 import { serverHas } from "../test/syncServer";
-import { benchWorkout } from "../test/workoutFixtures";
+import { benchWorkout, substitute } from "../test/workoutFixtures";
 import { createWorkout, reduce, type WorkoutState } from "../features/workout/workoutMachine";
 import { userDeleted } from "../test/deletes";
 import { clearOfflineData, db } from "./db";
@@ -70,6 +70,20 @@ test("withdrawn consent removes every pain score from this device", async () => 
 
   await dropAllHealthData();
   expect((await loadSession("s-1"))?.sets["set-1"]?.pain).toBeNull();
+});
+
+test("withdrawn consent leaves no word that a substitute is held for pain", async () => {
+  const state = oneSetLogged();
+  const swaps = (["pain", "deload"] as const).map((held) => ({ ...substitute(held, held), held }));
+  state.prepared = {
+    ...state.prepared,
+    items: state.prepared.items.map((item) => ({ ...item, substitutes: swaps })),
+  };
+  await saveSession(state);
+
+  await dropAllHealthData();
+  const kept = (await loadSession("s-1"))!.prepared.items[0]!.substitutes;
+  expect(kept.map((s) => s.held)).toEqual([null, "deload"]);
 });
 
 test("forgetting a session drops its sets too", async () => {

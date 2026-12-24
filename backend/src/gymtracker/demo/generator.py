@@ -47,13 +47,8 @@ from gymtracker.training.prediction import (
 )
 from gymtracker.training.progression import SetSuggestion, Suggestion, suggest
 from gymtracker.training.warmup import WarmupSet, compute_warmups
-from gymtracker.workouts.prepare import (
-    LastSession,
-    deloaded,
-    for_progression,
-    is_deload_week,
-    planned_items,
-)
+from gymtracker.workouts.planned import is_deload_week, planned_items
+from gymtracker.workouts.prepare import LastSession, deloaded, for_progression
 from gymtracker.workouts.sync import SessionUpsert, SetUpsert
 
 WEEKS = 12

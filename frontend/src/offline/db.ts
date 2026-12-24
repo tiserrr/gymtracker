@@ -3,7 +3,8 @@
 //   prepared  key `${planId}:${workoutId}`: a prepared workout, so one can start offline, and
 //             the finished workouts its answer cannot count yet (see "Folding" below)
 //   sessions  by id: a workout's state (reducer state without its sets) plus its sync status
-//   sets      by id: each logged set plus its sync status; indexes `synced` and `sessionId`
+//   sets      by id: each logged set plus its sync status; indexes `synced` and `sessionId`. One
+//             fixed after its workout left this device is here alone until it is sent
 //   meta      key-value: the signed-in user (no tokens); renamed ids; why a workout left this
 //             device (`left:<id>`, offline/marks.ts; one being deleted is kept in there until the
 //             server confirms); the last answers of Today and its board, with the finished workouts
@@ -66,6 +67,9 @@ export interface SetRecord extends SyncFields {
   id: string;
   sessionId: string;
   set: LoggedSet;
+  /** Whose it is, for a set fixed while its workout is not on this phone (`saveAlone` in queue.ts).
+   * Absent: it goes by its workout. */
+  owner?: string;
 }
 
 export interface PreparedRecord {
@@ -330,7 +334,7 @@ async function empty(tx: ReturnType<typeof everything>, what: "all" | "owned"): 
     else await cursor.delete();
   }
   for await (const cursor of tx.objectStore("sets")) {
-    if (!nobodys.has(cursor.value.sessionId)) await cursor.delete();
+    if (cursor.value.owner || !nobodys.has(cursor.value.sessionId)) await cursor.delete();
   }
   for await (const cursor of tx.objectStore("meta")) {
     if (cursor.key !== OWNERS_GIVEN) await cursor.delete();

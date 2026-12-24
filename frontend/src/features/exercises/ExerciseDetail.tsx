@@ -1,7 +1,6 @@
 // /exercises/$slug: one exercise (exercise-*, spec §9.1, §9.7). On the phone the photos come
 // first, then your progress with it, then how to do it: cues, steps, details and what to do
-// instead. On a computer the progress is the left column and the rest the right. (Plan 4 puts
-// the exercise's plate beside the progress.)
+// instead. On a computer the progress is the left column and the rest the right.
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -20,7 +19,7 @@ import { Row } from "../../components/Row";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { Page } from "../placeholders/Page";
 import { muscleList, slugWords } from "../plan/format";
-import { ExerciseProgress } from "../progress/ExerciseProgress";
+import { ExerciseSummary } from "../progress/ExerciseSummary";
 import { equipmentName } from "./equipment";
 
 export function ExerciseDetail() {
@@ -63,12 +62,7 @@ export function ExerciseDetail() {
     <Page title={name} back={back}>
       <div className="exercise">
         {exercise.data && <Photos exercise={exercise.data} />}
-        <section className="exercise__progress" aria-labelledby="progress-heading">
-          <h2 id="progress-heading" className="visually-hidden">
-            {t("exercises.progress_heading")}
-          </h2>
-          <ExerciseProgress slug={slug} name={name} />
-        </section>
+        <ExerciseSummary key={slug} slug={slug} name={name} />
         <div className="exercise__about">
           {exercise.data && <About exercise={exercise.data} />}
           {exercise.isError && !gone && (

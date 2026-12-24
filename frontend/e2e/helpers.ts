@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page } from "@playwright/test";
 
-const MAILPIT = "http://localhost:8025";
+const MAILPIT = `http://localhost:${process.env.GT_E2E_MAILPIT_PORT ?? 8025}`;
 
 export async function expectNoAxeViolations(page: Page) {
   const results = await new AxeBuilder({ page })
@@ -413,6 +413,17 @@ export function overlappingText(
     }
     return found;
   }, [within, options.allowUnderStickyBar ?? false] as const);
+}
+
+// The app uses the device's own font. Linux in CI has none of a phone's and takes one much wider, so
+// lines wrap that would not on a usual phone. Arial, or Liberation Sans in its place there, has the same
+// widths everywhere, so what is measured here is the same on every machine.
+export async function usualFont(page: Page) {
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () =>
+      document.documentElement.style.setProperty("--font", "Arial, sans-serif"),
+    );
+  });
 }
 
 /**

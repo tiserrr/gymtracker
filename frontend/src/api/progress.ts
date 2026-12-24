@@ -1,0 +1,109 @@
+// What the Progress screen asks the server, and the one way to make it all stale. Every key starts
+// with "progress": a synced, fixed or deleted workout (offline/sync.ts), the settings and the
+// health consent already go by that prefix.
+import { keepPreviousData, type QueryClient, queryOptions } from "@tanstack/react-query";
+
+import { deletedHere, onServerAgain } from "../offline/marks";
+import { api, ApiErrorClass, getQueryClient } from "./client";
+import type { components } from "./schema";
+
+type Schemas = components["schemas"];
+
+export type PeriodKey = "4w" | "12w" | "1y" | "all";
+
+/** An answer says which period it is for, so that it keeps its words while another one loads. */
+export type Strength = Schemas["Strength"] & { period: PeriodKey };
+export type ExerciseProgress = Schemas["ExerciseProgress"] & { period?: PeriodKey };
+
+export const PROGRESS_KEY = ["progress"] as const;
+
+/**
+ * Every view and lift, and Today's figures, are asked again where shown, and when next shown
+ * elsewhere. An answer still on its way is from before the change, so it is dropped: arriving late,
+ * it would count as new. Resolves once nothing old counts as new any more; `asked` once the new
+ * answers are there.
+ */
+export async function outdateProgress(client: QueryClient): Promise<{ asked: Promise<void> }> {
+  await client.cancelQueries({ queryKey: PROGRESS_KEY });
+  return { asked: client.invalidateQueries({ queryKey: PROGRESS_KEY }) };
+}
+
+const STALE_MS = 60_000;
+
+/** A lift that is not there is not asked again; a dropped request is, as other queries do. */
+export const unlessMissing = (failed: number, error: Error) =>
+  !(error instanceof ApiErrorClass && error.status === 404) && failed < 3;
+
+export const strengthQuery = (period: PeriodKey) =>
+  queryOptions({
+    queryKey: [...PROGRESS_KEY, "strength", period],
+    queryFn: async (): Promise<Strength> => ({
+      ...(await api<Schemas["Strength"]>(`/api/v1/progress/strength?period=${period}`)),
+      period,
+    }),
+    staleTime: STALE_MS,
+    placeholderData: keepPreviousData,
+  });
+
+/**
+ * Ask for a list of workouts. One deleted here is left out of it on screen (`useDeletedWorkouts`)
+ * until an answer asked for after the delete has it again: another device still had it open.
+ */
+async function askWorkouts<T>(path: string, idsIn: (answer: T) => string[]): Promise<T> {
+  const deletedThen = await deletedHere();
+  const answer = await api<T>(path);
+  const ids = idsIn(answer);
+  if (ids.some((id) => deletedThen.has(id))) {
+    await onServerAgain(ids, deletedThen);
+    void getQueryClient().invalidateQueries({ queryKey: DELETED_KEY });
+  }
+  return answer;
+}
+
+/** The workouts deleted on this phone; under "local-workout", which a delete makes stale. */
+export const DELETED_KEY = ["local-workout", "deleted"] as const;
+
+/** The Wall or Plates view. An old answer stays on screen only for the same lift. */
+function liftViewQuery<T>(
+  view: "wall" | "plates",
+  period: PeriodKey,
+  lift: string | undefined,
+  ask: (path: string) => Promise<T> = api,
+) {
+  const params = new URLSearchParams({ period, ...(lift ? { slug: lift } : {}) });
+  return queryOptions({
+    queryKey: [...PROGRESS_KEY, view, period, lift ?? null],
+    queryFn: async (): Promise<T & { period: PeriodKey }> => ({
+      ...(await ask(`/api/v1/progress/${view}?${params}`)),
+      period,
+    }),
+    staleTime: STALE_MS,
+    retry: unlessMissing,
+    placeholderData: (previous, query) => (query?.queryKey[3] === (lift ?? null) ? previous : undefined),
+  });
+}
+
+export const wallQuery = (period: PeriodKey, lift?: string) =>
+  liftViewQuery<Schemas["WallView"]>("wall", period, lift, (path) =>
+    askWorkouts(path, ({ stacks }) => stacks.map((stack) => stack.session_id)),
+  );
+
+export const platesQuery = (period: PeriodKey, lift?: string) =>
+  liftViewQuery<Schemas["PlatesView"]>("plates", period, lift);
+
+/** One lift. Without a period, its whole history (the exercise page, "last time" in a plan). */
+export const exerciseProgressQuery = (slug: string, period?: PeriodKey) =>
+  queryOptions({
+    queryKey: [...PROGRESS_KEY, "exercise", slug, ...(period ? [period] : [])],
+    queryFn: async (): Promise<ExerciseProgress> => {
+      const path = `/api/v1/progress/exercises/${encodeURIComponent(slug)}`;
+      const answer = await askWorkouts<Schemas["ExerciseProgress"]>(
+        period ? `${path}?period=${period}` : path,
+        ({ sessions }) => sessions.map((session) => session.session_id),
+      );
+      return period ? { ...answer, period } : answer;
+    },
+    staleTime: STALE_MS,
+    // Never another lift's figures under a new name.
+    placeholderData: (previous, query) => (query?.queryKey[2] === slug ? previous : undefined),
+  });

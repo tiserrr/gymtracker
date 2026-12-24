@@ -89,10 +89,10 @@ Privacy assessment: [docs/privacy/dpia.md](docs/privacy/dpia.md). Running it in 
 
 | Stage | What it adds | |
 |---|---|---|
-| 1. Usable at the gym | Accounts, exercise library, plan editor, workout logging with last-time recall, warm-ups, rest timer, time prediction, offline logging, per-exercise chart, demo, deployment, CI | built; going live ([checklist](docs/going-live-stage-1.md)) |
+| 1. Usable at the gym | Accounts, exercise library, plan editor, workout logging with last-time recall, warm-ups, rest timer, time prediction, offline logging, the first Progress views, demo, deployment, CI | built; going live ([checklist](docs/going-live-stage-1.md)) |
 | 2. Agent connected | An MCP server with OAuth sign-in and per-connection permissions; agents edit plans with a required reason, shown in the app with one-tap undo | next |
 | 3. Rehab | Ten cited rehab guides and self-checks, hybrid search (pgvector + full text) in the app and over MCP, published search and safety evaluations | |
-| 4. Full progress and Apple Watch | Overall dashboard, desktop progress workspace, pain trends, Apple Health import split by plan section | |
+| 4. Full progress and Apple Watch | Pain trends, Apple Health import split by plan section | |
 
 The design spec is [docs/superpowers/specs/2026-12-10-gymtracker-design.md](docs/superpowers/specs/2026-12-10-gymtracker-design.md),
 and each stage has a build plan in [docs/superpowers/plans/](docs/superpowers/plans/).
