@@ -41,10 +41,22 @@ export function Headline({ title, children, aside }: { title: ReactNode; childre
   );
 }
 
-export function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+export function Section({
+  title,
+  note,
+  level = 3,
+  children,
+}: {
+  title: string;
+  note?: string;
+  /** 2 on a page with no headline above its sections. */
+  level?: 2 | 3;
+  children: ReactNode;
+}) {
+  const Heading = `h${level}` as const;
   return (
     <section className="progress-section">
-      <h3 className="t-3">{title}</h3>
+      <Heading className="t-3">{title}</Heading>
       {note && <p className="progress-section__note">{note}</p>}
       <div className="progress-section__body">{children}</div>
     </section>

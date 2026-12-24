@@ -846,6 +846,90 @@
   list-style: none;
 }
 
+.earlier-months {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.earlier-months a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: 44px;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+
+.earlier-months a > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.earlier-months__count {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.earlier-months .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.earlier-months li + li {
+  border-top: 1px solid var(--separator);
+}
+
+/* ---- The month page (pictures month-*): 720 wide, the way back above the title. */
+
+.frame:has(.month-page) .frame__subtitle {
+  color: var(--ink);
+  font-size: 1.25rem;
+  line-height: 1.625rem;
+}
+
+@media (min-width: 900px) {
+  .frame:has(.month-page) {
+    max-width: calc(720px + 80px);
+  }
+
+  /* The way back stands where the toolbar would, so the page starts higher than others. */
+  .shell__main .frame:has(.month-page) {
+    padding-top: 18px;
+  }
+
+  /* Not among the tools at the right, as other pages' way back is. */
+  .frame:has(.month-page) .frame__top {
+    position: static;
+    margin: 0 0 var(--space-3);
+  }
+
+  .frame:has(.month-page) .frame__back {
+    margin: 0 auto 0 -8px;
+  }
+}
+
+/* The head has its own room under it. */
+.month-page .progress-section:first-of-type {
+  margin-top: var(--space-3);
+}
+
+.month-wall .wall {
+  --wall-gap: 14.7px;
+
+  flex-wrap: wrap;
+  row-gap: 26px;
+}
+
+@media (min-width: 900px) {
+  .month-wall .wall {
+    --wall-gap: 16px;
+  }
+}
+
 .highlights {
   margin: 0;
   padding: 0;

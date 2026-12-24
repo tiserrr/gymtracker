@@ -144,8 +144,12 @@ export const monthQuery = (month: string) =>
         stacks.map((stack) => stack.session_id),
       ),
     staleTime: STALE_MS,
-    retry: unlessMissing,
+    retry: (failed, error: Error) => !noSuchMonth(error) && failed < 3,
   });
+
+/** An address with no page: a month without one (404), or no month at all (422). */
+export const noSuchMonth = (error: Error | null) =>
+  error instanceof ApiErrorClass && (error.status === 404 || error.status === 422);
 
 /** One lift. Without a period, its whole history (the exercise page, "last time" in a plan). */
 export const exerciseProgressQuery = (slug: string, period?: PeriodKey) =>

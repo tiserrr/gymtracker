@@ -1,6 +1,8 @@
 // Records (spec §6, pictures progress-records-* and first-weeks-1-records-phone): the newest
-// personal best on its plate, every one in the hall, the last month and three highlights.
+// personal best on its plate, every one in the hall, the last month, three highlights and a page
+// for each earlier month.
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,11 +13,10 @@ import { meQuery } from "../../api/queries";
 import { WIDE } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { Plate } from "../../components/Plate";
-import { lifted } from "../../lib/plates";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import type { Units } from "../../lib/units";
 import { formatWeight } from "../workout/format";
-import { fullSet, liftedWords, roundLifted, shortDay } from "./format";
+import { fullSet, liftedAmount, liftedWords, monthName, shortDay } from "./format";
 import { MonthRecap } from "./MonthRecap";
 import { useDeletedWorkouts, useOpenWorkout } from "./PastWorkoutSheet";
 import { Answer, DataTable, Headline, rowName, Section } from "./parts";
@@ -27,6 +28,8 @@ type Highlights = Schemas["Highlights"];
 
 /** Rows of the hall before "All records". */
 const ROWS = { phone: 8, computer: 12 };
+/** Earlier months before "All months". */
+const MONTHS = 3;
 /** A Monday, to name the weekdays from. */
 const A_MONDAY = Date.UTC(2024, 0, 1);
 
@@ -44,14 +47,16 @@ function Records({ data }: { data: Schemas["RecordsView"] }) {
   const deleted = useDeletedWorkouts();
   const columns = useMediaQuery(WORKSPACE);
   const records = data.records.filter((record) => !deleted.has(record.session_id));
-  const [month] = data.months;
+  const [month, ...before] = data.months;
   const newest = records[0];
   const recap = month && <MonthRecap month={month} />;
+  const earlier = before.length > 0 && <EarlierMonths months={before} />;
   if (!newest) {
     return (
       <>
         <Headline title={t("progress.record_early")}>{t("progress.record_early_say")}</Headline>
         {recap}
+        {earlier}
       </>
     );
   }
@@ -60,6 +65,7 @@ function Records({ data }: { data: Schemas["RecordsView"] }) {
     <>
       {recap}
       <HighlightList highlights={data.highlights} />
+      {columns && earlier}
     </>
   );
   return (
@@ -74,6 +80,7 @@ function Records({ data }: { data: Schemas["RecordsView"] }) {
         <>
           {side}
           {hall}
+          {earlier}
         </>
       )}
     </>
@@ -168,7 +175,7 @@ function HighlightList({ highlights }: { highlights: Highlights }) {
   const units = useUnits();
   const locale = i18n.language;
   const { heaviest_day: day, most_sets_week: week, strongest_weekday: weekday } = highlights;
-  const amount = day ? roundLifted(lifted(Number(day.volume_kg).toFixed(3), units)) : 0;
+  const amount = day ? liftedAmount(day.volume_kg, units) : 0;
   const rows: [string, string][] = [];
   if (day && amount > 0) {
     const value = `${shortDay(day.day, locale)}, ${liftedWords(t, amount, units, locale)}`;
@@ -193,6 +200,34 @@ function HighlightList({ highlights }: { highlights: Highlights }) {
           </li>
         ))}
       </ul>
+    </Section>
+  );
+}
+
+/** A page for each month before the one above, newest first. */
+function EarlierMonths({ months }: { months: Schemas["MonthLine"][] }) {
+  const { t, i18n } = useTranslation();
+  const [all, setAll] = useState(false);
+  return (
+    <Section title={t("progress.earlier_months")}>
+      {/* eslint-disable-next-line jsx-a11y/no-redundant-roles */}
+      <ul className="earlier-months" role="list">
+        {(all ? months : months.slice(0, MONTHS)).map(({ month, workouts }) => (
+          <li key={month}>
+            <Link to="/progress/months/$month" params={{ month }}>
+              <span>{monthName(month, i18n.language)}</span>
+              <span className="earlier-months__count">{t("reward.workouts", { count: workouts })}</span>
+              <Icon name="chevron-right" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {months.length > MONTHS && (
+        <button type="button" className="chart__toggle" onClick={() => setAll(!all)}>
+          {all ? t("progress.show_fewer") : t("progress.all_months", { count: months.length })}
+          <Icon name="chevron-right" />
+        </button>
+      )}
     </Section>
   );
 }

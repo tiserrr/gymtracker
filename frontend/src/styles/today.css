@@ -154,6 +154,49 @@
   font-weight: 600;
 }
 
+/* ---- Last month is ready: one line between hairlines, no box. */
+
+.today__month {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  column-gap: var(--space-4);
+  margin-top: var(--space-8);
+  padding: var(--space-2) 0;
+  border-block: 0.5px solid var(--separator);
+}
+
+/* With large text the two actions go under the words. */
+.today__month-say {
+  flex: 1 1 13em;
+  min-width: 0;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.today__month-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.today__month-action--quiet {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
 /* ---- The sections under the exercises. */
 
 .today__section {
@@ -377,10 +420,11 @@
     grid-template-columns: minmax(0, 600fr) minmax(0, 460fr);
     /* The plate is taller than a short list: the list's row takes the difference, so the head
        keeps to it. The page is as tall as its content, or that row would take the window too. */
-    grid-template-rows: min-content 1fr auto auto;
+    grid-template-rows: min-content 1fr auto auto auto;
     grid-template-areas:
       "head plate"
       "list plate"
+      "month month"
       "weeks nearly"
       "won won";
     justify-content: start;
@@ -407,6 +451,10 @@
     grid-area: plate;
     align-self: start;
     margin-top: var(--space-4);
+  }
+
+  .today--planned .today__month {
+    grid-area: month;
   }
 
   .today--planned .today__weeks {

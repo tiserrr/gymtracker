@@ -47,12 +47,18 @@ export function TimeView({ period }: ViewProps) {
   // the old one stands.
   const chosen = useQuery({
     ...timeQuery(period, workout),
-    enabled: workout === undefined || !all.isPlaceholderData,
+    // Without signal it never comes: ask all the same, so that offline is said.
+    enabled: workout === undefined || !all.isPlaceholderData || all.fetchStatus === "paused",
   });
   // Always these three places, so the filter stays, with its focus, whatever the other two hold.
   return (
     <>
-      {chosen.data && <Lead data={chosen.data} />}
+      {/* While a picked workout loads, the headline before it holds its room, unseen. */}
+      {(chosen.data ?? all.data) && (
+        <div style={chosen.data ? undefined : { visibility: "hidden" }}>
+          <Lead data={(chosen.data ?? all.data)!} />
+        </div>
+      )}
       {filtered && (
         <div className="time-filter">
           <Segmented

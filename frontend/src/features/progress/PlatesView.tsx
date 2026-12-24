@@ -247,7 +247,7 @@ function Against({ data, road, overall, units, chosen }: AgainstProps) {
   );
 }
 
-function Collection({ plates, units }: { plates: WonPlate[]; units: Units }) {
+export function Collection({ plates, units }: { plates: WonPlate[]; units: Units }) {
   const { t, i18n } = useTranslation();
   return (
     // eslint-disable-next-line jsx-a11y/no-redundant-roles

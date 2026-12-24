@@ -1,5 +1,5 @@
 // Today (spec redesign §3, pictures today-*): the workout to do now, with its short line, the week
-// line, the plate, what is in it, nearly yours, the last workouts and the plates won. Start floats
+// line, the plate, what is in it, in a month's first days a line about last month, nearly yours, the last workouts and the plates won. Start floats
 // above the tab bar on the phone and sits in the toolbar on the desktop. Today's own workout comes
 // first, else the oldest one still waiting ("Ready when you are."), else "Next is Day C" with a
 // secondary "Start it now". A workout in progress is the title, with Resume. Other day lists the
@@ -39,6 +39,7 @@ import { prefetchPrepared, preparedWorkout, sessionWorkout } from "../workout/wo
 import { FirstDay } from "./FirstDay";
 import { GoalPlate } from "./GoalPlate";
 import { LastWorkouts } from "./LastWorkouts";
+import { MonthCard } from "./MonthCard";
 import { NearlyYours } from "./NearlyYours";
 import { offlineToday } from "./offlineToday";
 import { OtherDaySheet, WorkoutChoices } from "./OtherDaySheet";
@@ -300,6 +301,9 @@ function PlannedToday({
     </div>
   );
 
+  // Never during a workout.
+  const month = !active && <MonthCard key="month" />;
+
   return (
     <Page
       title={title}
@@ -318,8 +322,8 @@ function PlannedToday({
       <div className="today today--planned">
         {/* In the order the eye reads: two columns row by row, or the phone's one. */}
         {large
-          ? [exercises, plate, weeks, nearly, won]
-          : [plate, dock, exercises, nearly, weeks, won]}
+          ? [exercises, plate, month, weeks, nearly, won]
+          : [plate, dock, exercises, month, nearly, weeks, won]}
       </div>
     </Page>
   );

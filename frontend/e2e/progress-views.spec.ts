@@ -270,6 +270,45 @@ test("a demo: every view, period, lift, table and keyboard, and a past workout f
   }
 });
 
+test("a demo's month page: from Records and back, a stack opened, large text", async ({ page }) => {
+  test.slow();
+  await usualFont(page);
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
+
+  const main = page.getByRole("main");
+  const wall = main.locator(".month-wall .wall__open");
+  async function monthFits() {
+    await expect(wall.first()).toBeVisible();
+    await expectStillAndAccessible(page);
+    expect(await overlappingText(page, "main", { allowUnderStickyBar: true })).toEqual([]);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  }
+
+  for (const percent of [100, 200]) {
+    await textSize(page, percent);
+    for (const size of [PHONE, COMPUTER]) {
+      await page.setViewportSize(size);
+      await page.goto("/progress?view=records");
+      await main.getByRole("link", { name: /^Open / }).click();
+      await expect(page).toHaveURL(/\/progress\/months\/\d{4}-\d{2}$/);
+      await monthFits();
+      await wall.first().click();
+      const sheet = page.getByRole("dialog");
+      await expect(sheet.getByRole("button", { name: "Delete this workout" })).toBeVisible();
+      await sheet.getByRole("button", { name: "Close" }).click();
+      await main.getByRole("link", { name: "Back to Records" }).click();
+      await expect(page).toHaveURL(/\/progress\?.*view=records/);
+      await expect(headline(page)).toBeVisible();
+    }
+  }
+
+  await page.goto("/progress/months/2026-13");
+  await expect(main.getByRole("heading", { name: "There is no page for this month" })).toBeVisible();
+  await expectStillAndAccessible(page);
+});
+
 // ---- Workouts made through sync, as a phone would send them
 
 const DAYS = ["Day A", "Day B", "Day C"];

@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -310,4 +311,34 @@ test("a workout deleted here has no column", async () => {
   await headline("1 of 2 within 5 minutes of the plan");
   queryClient.setQueryData(DELETED_KEY, new Set(["t-2"]));
   await waitFor(() => expect(columns()).toHaveLength(2));
+});
+
+afterEach(() => onlineManager.setOnline(true));
+
+test("without signal, a workout picked after a change of period says offline", async () => {
+  wide();
+  const user = userEvent.setup();
+  server();
+  open();
+  await headline("1 of 2 within 5 minutes of the plan");
+  onlineManager.setOnline(false);
+  await user.click(screen.getByRole("button", { name: /^Period: / }));
+  await user.click(screen.getByRole("menuitemradio", { name: "4 weeks" }));
+  await user.click(screen.getByRole("radio", { name: "Day B" }));
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+});
+
+test("the headline keeps its room while a picked workout loads", async () => {
+  wide();
+  const user = userEvent.setup();
+  const later = onItsWay(full);
+  server((_, name) => (name ? (later.answer() as unknown as TimeAnswer) : full));
+  open();
+  await headline("1 of 2 within 5 minutes of the plan");
+  await user.click(screen.getByRole("radio", { name: "Day B" }));
+  const lead = document.querySelector<HTMLElement>(".progress-lead")!;
+  expect(lead).not.toBeNull();
+  expect(lead.parentElement).toHaveStyle({ visibility: "hidden" });
+  act(() => later.arrive());
+  await waitFor(() => expect(document.querySelector(".progress-lead")).toBeVisible());
 });

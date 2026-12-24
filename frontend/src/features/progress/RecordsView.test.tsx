@@ -281,3 +281,74 @@ test.each([
   await headline("Leg press, 130 kg × 12");
   expect(red()).toBeNull();
 });
+
+const months = (count: number) =>
+  Array.from({ length: count }, (_, n) => ({
+    ...month,
+    // Newest first, from November of this year back into the one before.
+    month: n < 11 ? `${YEAR}-${String(11 - n).padStart(2, "0")}` : `${YEAR - 1}-${String(23 - n).padStart(2, "0")}`,
+    workouts: n === 2 ? 1 : 12,
+  }));
+const earlier = () =>
+  within(section("Earlier months"))
+    .getAllByRole("link")
+    .map((link) => link.textContent);
+
+test("the last month has a way to its page", async () => {
+  server();
+  open();
+  await headline("Leg press, 130 kg × 12");
+  expect(within(section("Your November")).getByRole("link", { name: "Open November" })).toHaveAttribute(
+    "href",
+    `/progress/months/${YEAR}-11`,
+  );
+});
+
+test("earlier months: three newest, then all of them in place", async () => {
+  const user = userEvent.setup();
+  server(recordsView({ records: many, months: months(14) }));
+  open();
+  await headline("Leg press, 130 kg × 12");
+  expect(earlier()).toEqual(["October12 workouts", "September1 workout", "August12 workouts"]);
+  expect(within(section("Earlier months")).getAllByRole("link")[0]).toHaveAttribute(
+    "href",
+    `/progress/months/${YEAR}-10`,
+  );
+  await user.click(screen.getByRole("button", { name: "All 13 months" }));
+  expect(earlier()).toHaveLength(13);
+  expect(earlier().at(-1)).toBe(`October ${YEAR - 1}12 workouts`);
+  await user.click(screen.getByRole("button", { name: "Show fewer" }));
+  expect(earlier()).toHaveLength(3);
+});
+
+test("with three earlier months there is nothing more to show", async () => {
+  server(recordsView({ records: many, months: months(4) }));
+  open();
+  await headline("Leg press, 130 kg × 12");
+  expect(screen.queryByRole("button", { name: /months$/ })).not.toBeInTheDocument();
+});
+
+test("with one month there are no earlier ones", async () => {
+  server(recordsView({ records: many, months: months(1) }));
+  open();
+  await headline("Leg press, 130 kg × 12");
+  expect(screen.queryByRole("heading", { name: "Earlier months" })).not.toBeInTheDocument();
+});
+
+test.each([
+  ["a phone, at the end", false, ["Your November", "Hall of records", "Earlier months"]],
+  ["a computer, after the highlights", true, ["Hall of records", "Highlights", "Earlier months"]],
+])("earlier months on %s", async (_, computer, order) => {
+  if (computer) wide();
+  server({ ...full, months: months(2) });
+  open();
+  await headline("Leg press, 130 kg × 12");
+  expectInOrder(...order.map(section));
+});
+
+test("before the first record the earlier months are there too", async () => {
+  server(recordsView({ months: months(2) }));
+  open();
+  await headline("Your first record is close");
+  expectInOrder(section("Your November"), section("Earlier months"));
+});

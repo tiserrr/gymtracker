@@ -88,6 +88,7 @@ export default defineConfig(({ mode }) => ({
         "src/lib/plates.ts": { lines: 100, branches: 100 },
         "src/lib/bests.ts": { lines: 100, branches: 100 },
         "src/features/progress/pastWorkout.ts": { lines: 100, branches: 100 },
+        "src/features/progress/monthSeen.ts": { lines: 100, branches: 100 },
         "src/features/workout/rewards.ts": { lines: 100, branches: 100 },
         "src/components/photoCrops.ts": { lines: 100, branches: 100 },
         "src/components/charts/dates.ts": { lines: 100, branches: 100 },

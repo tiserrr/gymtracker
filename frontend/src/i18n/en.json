@@ -255,6 +255,12 @@
     "plates_won_one": "{{count}} plate won",
     "plates_won_other": "{{count}} plates won",
     "see_all": "See all",
+    "month": {
+      "ready": "Your {{month}} is ready. {{totals}}.",
+      "open": "Open",
+      "close": "Close",
+      "close_label": "Close, your {{month}}"
+    },
     "start_failed": "The workout could not be started. Check your connection and try again.",
     "week": {
       "done": "{{names}} done.",
@@ -889,7 +895,19 @@
     "highlights": "Highlights",
     "heaviest_day": "Heaviest day",
     "most_sets_week": "Most sets in a week",
-    "strongest_weekday": "Strongest weekday"
+    "strongest_weekday": "Strongest weekday",
+    "back_records": "Back to Records",
+    "no_month": "There is no page for this month",
+    "to_records": "Go to Records",
+    "month_say": "{{totals}}.",
+    "month_grew": "{{totals}}. {{name}} grew the most.",
+    "the_wall": "The wall",
+    "more_reps": "more reps",
+    "month_heaviest": "{{day}}, {{name}}. {{lifted}} in {{sets}}.",
+    "open_month": "Open {{month}}",
+    "earlier_months": "Earlier months",
+    "all_months_one": "All {{count}} month",
+    "all_months_other": "All {{count}} months"
   },
   "exercises": {
     "heading": "Exercises",
