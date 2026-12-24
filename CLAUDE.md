@@ -5,7 +5,7 @@ Strength-training planner and logger with a rehab knowledge base, usable by peop
 ## Read first
 
 - Spec (approved, the source of truth): `docs/superpowers/specs/2026-12-10-gymtracker-design.md`, and for looks, Today, the workout, Progress and achievements `docs/superpowers/specs/2026-12-16-redesign-design.md`, which wins where they differ
-- Build plans, one per stage: `docs/superpowers/plans/`. Work on the stage whose plan is not finished. Stage order: 1 usable at the gym, then 2 agents (MCP), then 3 rehab, then 4 body, pain and Apple Watch. The redesign belongs to stage 1 and comes before stage 2: `2026-12-16-redesign-1` to `-5`, in order, one pull request each. Progress screens moved from stage 4 into it.
+- Build plans, one per stage: `docs/superpowers/plans/`. Work on the stage whose plan is not finished. Stage order: 1 usable at the gym, then 2 agents (MCP), then 3 rehab, then 4 body, pain and Apple Watch. The redesign belongs to stage 1 and comes before stage 2: `2026-12-16-redesign-1` to `-5`, in order, one pull request each. Progress screens moved from stage 4 into it. The redesign is finished; `2026-12-24-exercise-library` comes next, then stage 2.
 - Approved visual design: `docs/design/redesign/screens/*.jpg` (spec §10). `docs/design/archive/` is the old look.
 - Decisions: `docs/adr/`. Deferred items: `docs/superpowers/followups/`.
 
