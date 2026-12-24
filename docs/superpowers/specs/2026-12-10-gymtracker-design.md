@@ -118,7 +118,8 @@ Exact package versions are pinned in each stage's build plan.
 - **Seed:** the public-domain free-exercise-db dataset (800+ exercises with images). *Before import, confirm its licence file in the repository and record it in `docs/licences.md`.*
 - **Additions we write:** rehab and mobility exercises (band rotations, wall slides, chin tucks, Pallof press, dead bug, etc.), clearer cues, and links between substitutes ("instead of X, do Y, because Z").
 - **Each exercise has:** name, aliases, primary and secondary muscles, equipment, movement pattern, whether it is one-sided, how it is measured (weight × reps, reps only, time, distance, intervals), cues, images, substitutions with reasons, and (for rehab) the guides it belongs to.
-- **Users can create private custom exercises.**
+- **Common lifts the dataset lacks, and common names for badly named ones:** `2026-12-24-exercise-library-design.md`.
+- **Users can create private custom exercises.** So can their agents, after looking for an existing one first (2026-12-24).
 - **Search:** by name, muscle, equipment, and pattern.
 
 ### 9.2 Plans
@@ -209,20 +210,20 @@ The screens, figures and their exact definitions are in `2026-12-16-redesign-des
   - **Read history** (profile, exercises, sessions, progress)
   - **Edit plans**
   - **Log workouts**
-  - **Use rehab guides**
+  - **Use rehab guides** (offered from stage 3, when there are guides)
 - Agents can never delete the account, export all data, change sign-in settings, or manage other connections.
 - Tokens are short-lived with refresh; the user can see and revoke every connection on the Agents page, with a log of what each one did.
 
 **Tools (initial set; names and exact parameters are the builder's call):**
 - Read: get profile and goals; search exercises; get exercise details; get workout history; get progress for an exercise; get active plan and its time prediction.
-- Plan: create a plan; add, update, move and remove workouts, sections, items and sets; swap an exercise; list recent changes; undo a change.
-- Log: record a completed session (for users who dictate their workout to the agent).
+- Plan: create a plan; add, update, move and remove workouts, sections, items and sets; swap an exercise; list recent changes; undo a change; create a private exercise when the library has none like it. An exercise that does not exist is refused.
+- Log: record a completed session (for users who dictate their workout to the agent). Its set times are not known, so it does not count towards the learned pace or the Time view.
 - Rehab: search rehab guides and sources; get a guide; run a self-check step by step (the agent relays our fixed questions and answers; it never invents its own).
 
 **Behaviour:**
 - **Changes apply immediately**, as decided by the owner. Each tool call that changes a plan creates a revision with the agent connection's name and a required **reason** argument.
 - **Server instructions** tell agents to confirm intended changes with the user before calling plan-changing tools, to cite the rehab guide when a change is rehab-motivated, and to stop and advise professional help when the user reports warning signs. These instructions cannot be enforced; undo and the change log are the safety net.
-- **In the app:** a "Plan updated" screen shows what changed, why, and which guide it was based on, with one-tap **Undo** (mockup "When your agent changes something"). Desktop shows a "Claude changed Friday" notice with "Review change".
+- **In the app:** a line on Today and Plan ("Claude changed Friday") opens a review that shows what changed, why, and which guide it was based on, with one-tap **Undo**. New pictures in the redesign's look are approved before it is built.
 - **Untrusted text:** anything a user or import wrote (notes, exercise names, plan text) is returned to agents clearly marked as user data, and tool permissions are limited so that a manipulated agent can do little harm. Labelling alone is not relied on.
 
 **Owner's current plan:** at stage 2, the owner's artifact is converted into a plan in the owner's account (through MCP or an import script run locally). Its contents must not be committed to the repository.

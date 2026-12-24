@@ -7,13 +7,14 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from conftest import SignedInClient
 from gymtracker.db.engine import user_db
 from gymtracker.exercises.models import Exercise
 from gymtracker.exercises.routes import _detail
 from gymtracker.exercises.search import search_exercises
+from gymtracker.exercises.seed import NameOverride, load_library
 from gymtracker.users.export import RESERVED_NAMES, register_exporter
 from gymtracker.users.models import User
 
@@ -51,6 +52,12 @@ async def test_search_exact_name_first_and_typo_tolerant(signed_in_client: Signe
     assert "Barbell Squat" in await names(http, q="barbel squta")  # trigram similarity
 
 
+async def test_search_finds_our_own_strength_lifts(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    assert (await names(http, q="landmine press"))[0] == "Landmine Press"
+    assert "Dumbbell Romanian Deadlift" in await names(http, q="db rdl")  # an alias
+
+
 async def test_search_finds_aliases_and_ignores_punctuation(
     signed_in_client: SignedInClient,
 ) -> None:
@@ -58,6 +65,31 @@ async def test_search_finds_aliases_and_ignores_punctuation(
     assert "Chin Tuck" in await names(http, q="neck retraction")  # an alias, not the name
     assert await names(http, q="%_\\") == []  # LIKE wildcards never match everything
     assert await names(http, q="!!!") == []
+
+
+async def test_search_finds_a_renamed_exercise_by_new_and_old_name(
+    signed_in_client: SignedInClient,
+    owner_engine: AsyncEngine,
+    sample_dataset: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    renamed = {"pushups": NameOverride("pushups", "Floor Press-Up", ())}
+    monkeypatch.setattr("gymtracker.exercises.seed.load_name_overrides", lambda: renamed)
+    async with async_sessionmaker(owner_engine)() as session, session.begin():
+        await load_library(session, sample_dataset, [], [])
+    http = await signed_in_client("a@example.org")
+
+    assert (await names(http, q="floor press-up"))[0] == "Floor Press-Up"
+    assert "Floor Press-Up" in await names(http, q="pushups")
+    assert "Pushups" not in await names(http, q="pushups")
+
+
+async def test_search_finds_an_imported_exercise_by_its_common_name(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("a@example.org")
+    found = await names(http, q="45-degree back extension")
+    assert found[0] == "Hyperextensions (Back Extensions)"
 
 
 async def test_search_filters_by_muscle_and_equipment(signed_in_client: SignedInClient) -> None:

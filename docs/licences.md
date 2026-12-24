@@ -24,6 +24,8 @@ only in build and test tools.
   the app does not use those copies.
 - `backend/tests/data/free-exercise-sample.json` holds a small subset of real records copied
   verbatim from the dataset at the same commit, so tests run offline.
+- `backend/tests/data/dataset-names.txt` holds the slug and name of every exercise in the
+  dataset at the same commit, so offline tests catch a mistyped slug or a duplicate name.
 - Before changing the pinned commit (`FREE_EXERCISE_DB_SHA` in `exercises/seed.py`), check the
   licence again and update this table.
 
@@ -36,7 +38,7 @@ only in build and test tools.
 
 ### Our own exercise content
 
-The rehab and mobility exercises in `backend/src/gymtracker/exercises/data/` are written for
+The rehab, mobility and strength exercises in `backend/src/gymtracker/exercises/data/` are written for
 this project. The repository has no licence file yet (an owner decision, logged in
 `docs/superpowers/followups/2026-12-stage-1.md`); until one is added, all rights are reserved.
 

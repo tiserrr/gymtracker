@@ -1,0 +1,60 @@
+# Common names for imported exercises (exercise library design §6).
+# The slug never changes. `name` is optional: without it the imported name stays. When the name
+# changes, the seed keeps the imported one as an alias, so it is not repeated here.
+- slug: split_squat_with_dumbbells
+  name: Bulgarian Split Squat
+  aliases: [Rear-foot-elevated split squat]
+- slug: bent_over_two-arm_long_bar_row
+  name: Landmine Row
+  aliases: [T-bar row]
+- slug: bent_over_one-arm_long_bar_row
+  name: Single-Arm Landmine Row
+- slug: landmine_180s
+  name: Landmine Rotation
+- slug: single-arm_linear_jammer
+  name: Landmine Push Press
+- slug: dumbbell_incline_row
+  name: Chest-Supported Dumbbell Row
+- slug: lying_t-bar_row
+  name: Chest-Supported T-Bar Row
+- slug: lying_cambered_barbell_row
+  name: Seal Row
+- slug: leverage_iso_row
+  name: Machine Row
+  aliases: [Hammer Strength row]
+- slug: leverage_chest_press
+  name: Machine Chest Press
+  aliases: [Hammer Strength press]
+- slug: butterfly
+  name: Machine Chest Fly
+  aliases: [Pec deck]
+- slug: reverse_machine_flyes
+  name: Machine Reverse Fly
+  aliases: [Reverse pec deck, Rear delt machine]
+- slug: standing_low-pulley_deltoid_raise
+  name: Cable Lateral Raise
+- slug: thigh_abductor
+  name: Hip Abduction Machine
+- slug: thigh_adductor
+  name: Hip Adduction Machine
+- slug: floor_glute-ham_raise
+  name: Nordic Hamstring Curl
+  aliases: [Nordic curl]
+- slug: dumbbell_rear_lunge
+  name: Dumbbell Reverse Lunge
+- slug: air_bike
+  name: Bicycle Crunch
+
+# These keep their name and only gain others.
+- slug: fan_bike
+  aliases: [Assault bike]
+- slug: ab_roller
+  aliases: [Ab wheel rollout]
+- slug: knee_hip_raise_on_parallel_bars
+  aliases: [Captain's chair]
+- slug: trap_bar_deadlift
+  aliases: [Hex bar deadlift]
+- slug: kettlebell_one-legged_deadlift
+  aliases: [Kettlebell single-leg Romanian deadlift]
+- slug: hyperextensions_back_extensions
+  aliases: [45-degree back extension]
