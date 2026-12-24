@@ -86,7 +86,7 @@ def test_a_record_set_of_the_new_best_keeps_its_reps() -> None:
     assert records_of_view(log) == [(day(1), "row", figures(kg="25", reps=6))]
 
 
-def test_a_record_without_weight_is_the_set_as_done() -> None:
+def test_a_record_without_weight_holds_only_the_figure_that_set_it() -> None:
     log = log_of(
         (day(0), [done("pushups", None, 8), timed("plank", 30)]),
         (day(1), [done("pushups", "0", 9), timed("plank", 40)]),
@@ -94,7 +94,39 @@ def test_a_record_without_weight_is_the_set_as_done() -> None:
 
     assert records_of_view(log) == [
         (day(1), "plank", figures(seconds=40)),
-        (day(1), "pushups", figures(kg="0", reps=9)),
+        (day(1), "pushups", figures(reps=9)),
+    ]
+
+
+def rowed(seconds: int, meters: int, reps: int | None = None) -> SetFact:
+    return done("row", None, reps, seconds=seconds, meters=meters)
+
+
+@pytest.mark.parametrize(
+    ("first", "then", "shown"),
+    [
+        (rowed(72, 250), rowed(76, 250), figures(seconds=76)),
+        (rowed(72, 250), rowed(72, 300), figures(meters=300)),
+        (rowed(72, 250), rowed(76, 300), figures(seconds=76)),  # time is tried first
+        (rowed(72, 250, 10), rowed(76, 300, 12), figures(reps=12)),  # and reps before it
+    ],
+)
+def test_a_record_names_what_was_beaten(first: SetFact, then: SetFact, shown: object) -> None:
+    log = log_of((day(0), [first]), (day(1), [then]))
+
+    assert records_of_view(log) == [(day(1), "row", shown)]
+
+
+def test_each_record_is_measured_against_what_came_before_it() -> None:
+    log = log_of(
+        (day(0), [rowed(72, 300)]),
+        (day(1), [rowed(76, 250)]),  # longer
+        (day(2), [rowed(70, 350)]),  # farther only, and farther than ever
+    )
+
+    assert records_of_view(log) == [
+        (day(2), "row", figures(meters=350)),
+        (day(1), "row", figures(seconds=76)),
     ]
 
 

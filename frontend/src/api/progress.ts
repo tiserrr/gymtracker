@@ -120,7 +120,8 @@ export const timeQuery = (period: PeriodKey, workout?: string) => {
     }),
     staleTime: STALE_MS,
     retry: unlessMissing,
-    placeholderData: keepPreviousData,
+    // As with a lift: never another workout's figures under a new choice.
+    placeholderData: (previous, query) => (query?.queryKey[3] === (workout ?? null) ? previous : undefined),
   });
 };
 

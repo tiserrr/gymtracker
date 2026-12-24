@@ -1,6 +1,7 @@
 // Records (spec §6, pictures progress-records-* and first-weeks-1-records-phone): the newest
 // personal best on its plate, every one in the hall, the last month and three highlights.
 import { useQuery } from "@tanstack/react-query";
+import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -13,7 +14,7 @@ import { Plate } from "../../components/Plate";
 import { lifted } from "../../lib/plates";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import type { Units } from "../../lib/units";
-import { formatPlateWeight } from "../workout/format";
+import { formatWeight } from "../workout/format";
 import { fullSet, liftedWords, roundLifted, shortDay } from "./format";
 import { MonthRecap } from "./MonthRecap";
 import { useDeletedWorkouts, useOpenWorkout } from "./PastWorkoutSheet";
@@ -79,12 +80,21 @@ function Records({ data }: { data: Schemas["RecordsView"] }) {
   );
 }
 
+/**
+ * A record as its heading says it, and as its plate is lettered: the weight if it has one (a
+ * stored 0 is none), else the same words. Both from one place, so the two cannot differ.
+ */
+function recordWords(t: TFunction, figures: RecordRow["figures"], units: Units, locale: string) {
+  const set = fullSet(t, figures, units, locale);
+  const weighted = figures.kg !== null && Number(figures.kg) > 0;
+  return { set, lettered: weighted ? formatWeight(figures.kg!, units, locale) : set };
+}
+
 function Newest({ record, count }: { record: RecordRow; count: number }) {
   const { t, i18n } = useTranslation();
   const units = useUnits();
   const locale = i18n.language;
-  const { figures } = record;
-  const set = fullSet(t, figures, units, locale);
+  const { set, lettered } = recordWords(t, record.figures, units, locale);
   const plate = useMediaQuery(WIDE) ? 160 : 112;
   // The sentence cut where the figures go, so they stay together.
   const [before, after] = t("progress.lift_headline", { name: rowName(record), range: "\u0000" }).split(
@@ -92,13 +102,8 @@ function Newest({ record, count }: { record: RecordRow; count: number }) {
   );
   return (
     <div className="record-top">
-      {/* The weight if it has one, else what the record is. The heading says it all. */}
-      <Plate
-        size={plate}
-        state="won"
-        value={figures.kg === null ? set : formatPlateWeight(Number(figures.kg), units, locale)}
-        label=""
-      />
+      {/* The heading says it all. */}
+      <Plate size={plate} state="won" value={lettered} label="" />
       <Headline
         title={
           <>
@@ -129,14 +134,16 @@ function Hall({ records }: { records: RecordRow[] }) {
           columns={[t("progress.col_lift"), t("progress.col_set"), t("chart.date")]}
           rows={(all ? records : records.slice(0, rows)).map((record) => {
             const day = shortDay(record.day, i18n.language);
+            const name = rowName(record);
             return [
-              rowName(record),
+              name,
               fullSet(t, record.figures, units, i18n.language),
               <button
                 key="open"
                 type="button"
                 className="progress-table__open"
-                aria-label={t("progress.open_workout", { day })}
+                // One workout can hold records of several lifts.
+                aria-label={t("progress.open_record", { name, day })}
                 onClick={() => openWorkout({ id: record.session_id, date: record.day })}
               >
                 {day}

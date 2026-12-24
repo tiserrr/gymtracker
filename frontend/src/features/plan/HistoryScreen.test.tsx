@@ -81,7 +81,8 @@ test("undo goes through the plan's change queue and reports nothing left to undo
 });
 
 test("names the plan, leads back to it, and the first change has no Undo", async () => {
-  open([revision(1, []), revision(2, ["p1"], { reason: "Two weeks at the top of the range", created_at: ago(26 * 60) })]);
+  // A day to the minute is yesterday at any time of day; more is two days ago just after midnight.
+  open([revision(1, []), revision(2, ["p1"], { reason: "Two weeks at the top of the range", created_at: ago(24 * 60) })]);
   expect(await screen.findByText("Invented plan")).toBeVisible();
   expect(screen.getByRole("link", { name: "Back to plan" })).toHaveAttribute("href", "/plan/plan-1");
   expect((await screen.findByText(/^Two weeks at the top of the range\./)).textContent).toBe(

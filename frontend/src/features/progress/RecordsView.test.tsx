@@ -4,18 +4,22 @@ import userEvent from "@testing-library/user-event";
 import { ME_KEY } from "../../api/client";
 import { DELETED_KEY } from "../../api/progress";
 import {
+  comparison,
   figures,
   monthPage,
   type RecordsAnswer,
   recordsView,
   strength,
   stubProgress,
+  timeView,
   type WonPlate,
 } from "../../test/progressServer";
 import { expectInOrder, fakeMe, renderScreen } from "../../test/render";
 import { ProgressScreen } from "./ProgressScreen";
 
 const YEAR = new Date().getFullYear();
+
+const lb = { ...fakeMe, settings: { ...fakeMe.settings, units: "lb" } };
 
 function open(url = "/progress?view=records", me: unknown = fakeMe) {
   const result = renderScreen(<ProgressScreen />, "/progress", url);
@@ -81,6 +85,25 @@ test("leads with the newest record on its plate, and no period to choose", async
   expect(screen.queryByRole("button", { name: /^Period/ })).not.toBeInTheDocument();
 });
 
+test("in pounds the heading, the plate and the hall say the same pounds", async () => {
+  server();
+  open(undefined, lb);
+  const title = await headline("Leg press, 286.6 lb × 12");
+  expect(title.closest(".record-top")!.querySelector(".plate")).toHaveTextContent("286.6 LB");
+  expect(hall()[0]).toHaveTextContent("286.6 lb × 12");
+  expect(section("Your November")).toHaveTextContent("67 tons");
+  expect(section("Highlights")).toHaveTextContent("8.5 tons");
+});
+
+test("a weight of 0 is no weight, on the plate as in the heading", async () => {
+  server(recordsView({ records: [record(1, { figures: figures(0, 12), name: "Pull-up" })] }));
+  open();
+  await headline("Pull-up, 12 reps");
+  const plate = document.querySelector(".record-top .plate")!;
+  expect(plate).toHaveTextContent("12 REPS");
+  expect(plate).not.toHaveTextContent("KG");
+});
+
 test.each([
   [figures(null, 12), "12 reps"],
   [figures(null, null, { seconds: 90 }), "90 s"],
@@ -122,8 +145,18 @@ test("a date opens its workout", async () => {
   server();
   open();
   await headline("Leg press, 130 kg × 12");
-  await user.click(within(hall()[0]!).getByRole("button", { name: "Open the workout of 11 Oct" }));
+  await user.click(within(hall()[0]!).getByRole("button", { name: "Leg press: open the workout of 11 Oct" }));
   expect(screen.getByRole("dialog", { name: "11 October" })).toBeInTheDocument();
+});
+
+test("two records of one workout have date buttons of their own", async () => {
+  server(recordsView({ records: [record(1), record(1, { slug: "squat", name: "Squat" })] }));
+  open();
+  await headline("Leg press, 130 kg × 12");
+  const names = within(section("Hall of records"))
+    .getAllByRole("button")
+    .map((button) => button.getAttribute("aria-label"));
+  expect(names).toEqual(["Leg press: open the workout of 2 Oct", "Squat: open the workout of 2 Oct"]);
 });
 
 test("a workout deleted here takes its records with it", async () => {
@@ -211,9 +244,40 @@ test("before the first record it says so, and still shows the months", async () 
   expect(screen.queryByRole("heading", { name: "Hall of records" })).not.toBeInTheDocument();
 });
 
-test("nothing in the three views is red", async () => {
-  server();
-  open();
+const less = comparison({
+  lifts: [{ slug: "row", name: "Cable row", before: figures(45, null), now: figures(40, null), result: "less" }],
+  ready: true,
+  since: `${YEAR}-09-01`,
+});
+const over = timeView({
+  workouts: [{ session_id: "t", day: `${YEAR}-10-02`, workout_name: "Day A", actual_s: 5400, predicted_s: 3600 }],
+  predicted: 1,
+  usual: [{ workout_name: "Day A", predicted_s: 3600, actual_s: 5400, count: 1 }],
+  total: 3,
+});
+
+test.each([
+  ["a phone", false],
+  ["a computer", true],
+])("nothing in the three views is red on %s", async (_, computer) => {
+  if (computer) wide();
+  const user = userEvent.setup();
+  stubProgress({
+    strength: () => strength(),
+    records: () => full,
+    month: () => monthPage(),
+    compare: () => less,
+    time: () => over,
+  });
+  open("/progress?view=compare");
+  const red = () => document.querySelector('[class*="danger"], [class*="warn"], [class*="alert"], [class*="error"]');
+  await headline("0 of 1 lift went up");
+  expect(screen.getByText("−5 kg")).toBeInTheDocument();
+  expect(red()).toBeNull();
+  await user.click(screen.getByRole("link", { name: "Time" }));
+  await headline("0 of 1 within 5 minutes of the plan");
+  expect(red()).toBeNull();
+  await user.click(screen.getByRole("link", { name: "Records" }));
   await headline("Leg press, 130 kg × 12");
-  expect(document.querySelector('[class*="danger"], [class*="warn"], [class*="alert"]')).toBeNull();
+  expect(red()).toBeNull();
 });

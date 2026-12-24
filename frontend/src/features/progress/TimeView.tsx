@@ -32,21 +32,60 @@ const FILTERS_IN_A_ROW = 6;
 const minutesOf = (seconds: number) => Math.round(seconds / 60);
 
 export function TimeView({ period }: ViewProps) {
+  const { t, i18n } = useTranslation();
+  const wide = useMediaQuery(WIDE);
   const [picked, setPicked] = useState("");
   const all = useQuery(timeQuery(period));
-  // A name the period no longer has counts as All.
-  const workout = all.data?.usual.some((row) => row.workout_name === picked) ? picked : undefined;
-  const chosen = useQuery(timeQuery(period, workout));
-  return <Answer query={chosen}>{(data) => <Times data={data} onPick={setPicked} />}</Answer>;
+  const names =
+    all.data && all.data.total >= OPENS_AT
+      ? byName(all.data.usual, i18n.language).map((row) => row.workout_name)
+      : [];
+  // A pick counts only where its control is shown, and only for a name the period has.
+  const filtered = wide && names.length > 1;
+  const workout = filtered && names.includes(picked) ? picked : undefined;
+  // Whether a new period has the picked name is known once its own answer is here; until then
+  // the old one stands.
+  const chosen = useQuery({
+    ...timeQuery(period, workout),
+    enabled: workout === undefined || !all.isPlaceholderData,
+  });
+  // Always these three places, so the filter stays, with its focus, whatever the other two hold.
+  return (
+    <>
+      {chosen.data && <Lead data={chosen.data} />}
+      {filtered && (
+        <div className="time-filter">
+          <Segmented
+            label={t("progress.col_workout")}
+            scroll={names.length >= FILTERS_IN_A_ROW}
+            value={workout ?? ""}
+            options={[
+              { value: "", label: t("progress.period.all") },
+              ...names.map((name) => ({ value: name, label: name })),
+            ]}
+            onChange={setPicked}
+          />
+        </div>
+      )}
+      <Answer query={chosen}>{(data) => <Figures data={data} />}</Answer>
+    </>
+  );
 }
 
-function Times({ data, onPick }: { data: TimeAnswer; onPick: (workout: string) => void }) {
+/** "Day A, Day B, Day C", and "Day 2" before "Day 10". */
+function byName(rows: Schemas["UsualLength"][], locale: string): Schemas["UsualLength"][] {
+  const names = new Intl.Collator(locale, { numeric: true });
+  return [...rows].sort((a, b) => names.compare(a.workout_name, b.workout_name));
+}
+
+/** The headline, or in its place why there is nothing to show. */
+function Lead({ data }: { data: TimeAnswer }) {
   const { t } = useTranslation();
-  const wide = useMediaQuery(WIDE);
   const inPeriod = useInPeriod(data.period);
   if (data.total < OPENS_AT) {
     return <Headline title={t("progress.time_early")}>{t("progress.time_early_say")}</Headline>;
   }
+  // The server lists the most done first: without a filter, that one is named.
   const [first] = data.usual;
   if (!first) {
     return <Nothing title={t("progress.no_times", { when: inPeriod })} action={<ShowAll />} />;
@@ -55,26 +94,17 @@ function Times({ data, onPick }: { data: TimeAnswer; onPick: (workout: string) =
   const title = data.predicted
     ? t("progress.within_plan", { within: data.within, count: data.predicted })
     : t("progress.usually_takes", { name: usual.workout_name, n: minutesOf(usual.actual_s) });
+  return <Headline title={title}>{t(data.predicted ? "progress.column_and_line" : "progress.column_each")}</Headline>;
+}
+
+function Figures({ data }: { data: TimeAnswer }) {
+  const { i18n } = useTranslation();
+  if (data.total < OPENS_AT || data.usual.length === 0) return null;
   return (
     <>
-      <Headline title={title}>{t(data.predicted ? "progress.column_and_line" : "progress.column_each")}</Headline>
-      {wide && data.usual.length > 1 && (
-        <div className="time-filter">
-          <Segmented
-            label={t("progress.col_workout")}
-            scroll={data.usual.length >= FILTERS_IN_A_ROW}
-            value={data.workout ?? ""}
-            options={[
-              { value: "", label: t("progress.period.all") },
-              ...data.usual.map((row) => ({ value: row.workout_name, label: row.workout_name })),
-            ]}
-            onChange={onPick}
-          />
-        </div>
-      )}
       <Lengths workouts={data.workouts} />
       <div className="progress-thirds">
-        <UsualLengths rows={data.usual} />
+        <UsualLengths rows={byName(data.usual, i18n.language)} />
         {data.gaps.length > 0 && <Gaps gaps={data.gaps} />}
         <Minutes sections={data.sections} />
       </div>
@@ -107,10 +137,11 @@ function Lengths({ workouts }: { workouts: Schemas["TimedWorkout"][] }) {
           : t("progress.took_planned", { name, n: value, plan: target }),
     };
   });
+  const planned = items.some((item) => item.target !== undefined);
   return (
     <div className="time-chart">
       <Columns
-        title={t("progress.length_chart")}
+        title={t(planned ? "progress.length_chart" : "progress.length_chart_unplanned")}
         items={items}
         format={number.format}
         heads={[t("progress.col_workout"), t("progress.col_minutes")]}

@@ -1,10 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ME_KEY } from "../../api/client";
 import { DELETED_KEY } from "../../api/progress";
 import { strength, stubProgress, type TimeAnswer, timeView } from "../../test/progressServer";
-import { fakeMe, renderScreen } from "../../test/render";
+import { fakeMe, json, onItsWay, renderScreen } from "../../test/render";
 import { ProgressScreen } from "./ProgressScreen";
 
 const YEAR = new Date().getFullYear();
@@ -160,6 +160,123 @@ test("a workout the period no longer has counts as All", async () => {
   await waitFor(() => expect(screen.getByRole("radio", { name: "All" })).toBeChecked());
   expect(columns()).toHaveLength(3);
   expect(asked.mock.calls.map(([url]) => String(url))).toContain("/api/v1/progress/time?period=4w");
+});
+
+/** A window `width` px wide, which can be changed. */
+function windowOf(width: number) {
+  let px = width;
+  const listeners = new Set<() => void>();
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    get matches() {
+      return px >= Number(/min-width: (\d+)px/.exec(query)?.[1] ?? Infinity);
+    },
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  }));
+  return (next: number) => {
+    px = next;
+    act(() => listeners.forEach((listener) => listener()));
+  };
+}
+
+const dayB = { ...full, workouts: [workout(2, "Day B", 59, null)], within: 0, predicted: 0 };
+const filtering = () => server((_, name) => (name === "Day B" ? dayB : full));
+
+test("turned narrow, where the filter is gone, everything is All again", async () => {
+  const resize = windowOf(1024);
+  const user = userEvent.setup();
+  filtering();
+  open();
+  await user.click(await screen.findByRole("radio", { name: "Day B" }));
+  await headline("Day B usually takes 59 min");
+  resize(768);
+  expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+  expect(await headline("1 of 2 within 5 minutes of the plan")).toBeInTheDocument();
+  expect(columns()).toHaveLength(3);
+});
+
+test("a failed filtered request leaves the filter, to go back with", async () => {
+  wide();
+  const user = userEvent.setup();
+  stubProgress({
+    strength: () => strength(),
+    time: (_, name) => (name ? json({ error: { code: "internal" } }, 500) : full),
+  });
+  const { queryClient } = open();
+  // The query asks again itself; without the waits between.
+  queryClient.setDefaultOptions({ queries: { retryDelay: 0 } });
+  await user.click(await screen.findByRole("radio", { name: "Day B" }));
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+  expect(columns()).toHaveLength(0);
+  expect(screen.getByRole("radio", { name: "Day B" })).toBeChecked();
+  await user.click(screen.getByRole("radio", { name: "All" }));
+  expect(await headline("1 of 2 within 5 minutes of the plan")).toBeInTheDocument();
+});
+
+test("the choice moves at once, arrows go on, and old figures do not stand under it", async () => {
+  wide();
+  const user = userEvent.setup();
+  const b = onItsWay(dayB);
+  const names = { ...full, usual: [...usual, { ...usual[1]!, workout_name: "Day C" }] };
+  server((_, name) => (name === "Day B" ? (b.answer() as never) : name ? { ...dayB, workout: name } : names));
+  open();
+  const all = await screen.findByRole("radio", { name: "All" });
+  all.focus();
+  await user.keyboard("{ArrowRight}{ArrowRight}");
+  expect(screen.getByRole("radio", { name: "Day B" })).toBeChecked();
+  expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+  expect(columns()).toHaveLength(0);
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("radio", { name: "Day C" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Day C" })).toHaveFocus();
+});
+
+test("a period without the picked workout never shows it over an empty chart", async () => {
+  wide();
+  const user = userEvent.setup();
+  const short = { ...full, usual: [usual[0]!, { ...usual[1]!, workout_name: "Day C" }] };
+  const all = onItsWay(short);
+  const asked = server((period, name) => {
+    if (period !== "4w") return name ? dayB : full;
+    return name ? timeView({ total: 32, usual: short.usual }) : (all.answer() as never);
+  });
+  open();
+  await user.click(await screen.findByRole("radio", { name: "Day B" }));
+  await headline("Day B usually takes 59 min");
+  await user.click(screen.getByRole("button", { name: "Period: 12 weeks" }));
+  await user.click(screen.getByRole("menuitemradio", { name: "4 weeks" }));
+  await all.asked;
+  // Until the new period's names are there, the old answer stands, with its own words.
+  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Day B usually takes 59 min");
+  expect(columns()).toHaveLength(1);
+  expect(asked.mock.calls.map(([url]) => String(url))).not.toContain(
+    "/api/v1/progress/time?period=4w&workout=Day+B",
+  );
+  await act(async () => all.arrive());
+  await waitFor(() => expect(screen.getByRole("radio", { name: "All" })).toBeChecked());
+  expect(columns()).toHaveLength(3);
+});
+
+test("the workouts stand by name, the headline keeps the most done one", async () => {
+  wide();
+  const byCount = ["Day C", "Day 10", "Day A", "Day 2"].map((workout_name, i) => ({
+    ...usual[0]!,
+    workout_name,
+    count: 9 - i,
+  }));
+  server(() => ({ ...full, predicted: 0, usual: byCount }));
+  open();
+  await headline("Day C usually takes 65 min");
+  const names = ["Day 2", "Day 10", "Day A", "Day C"];
+  expect(screen.getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["All", ...names]);
+  expect(within(section("Usual length")).getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual(names);
+});
+
+test("without any plan the chart does not say it is against one", async () => {
+  server(() => ({ ...full, workouts: [workout(1, "Day B", 59, null)], predicted: 0, within: 0 }));
+  open();
+  await headline("Day A usually takes 65 min");
+  expect(screen.getByRole("figure", { name: "Workout length" })).toBeInTheDocument();
 });
 
 test.each([

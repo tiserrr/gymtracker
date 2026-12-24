@@ -12,7 +12,13 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from gymtracker.progress.bests import LoggedFact, SetFact, best_after_sessions
+from gymtracker.progress.bests import (
+    LoggedFact,
+    Marks,
+    SetFact,
+    best_after_sessions,
+    marks,
+)
 from gymtracker.progress.compare import as_figures, figure_of
 from gymtracker.progress.facts import (
     SetFigures,
@@ -95,24 +101,47 @@ def _facts(sessions: Sequence[LoggedSession]) -> list[LoggedFact]:
     return [logged for session in sessions for logged in session.sets]
 
 
-def _record_figures(fact: SetFact, best_kg: Decimal | None) -> SetFigures:
+def _set_by(fact: SetFact, before: Marks) -> SetFigures:
+    """The one figure that set a record without weight: the first of reps, time and distance
+    above the lift's best before it, the order in which `personal_bests` tries them."""
+    measures = (
+        ("reps", fact.reps, before.reps),
+        ("seconds", fact.seconds, before.seconds),
+        ("meters", fact.meters, before.meters),
+    )
+    return next(
+        as_figures((kind, Decimal(value)))
+        for kind, value, best in measures
+        if value is not None and best is not None and value > best
+    )
+
+
+def _record_figures(
+    logged: LoggedFact, lift: Sequence[LoggedFact], best_kg: Decimal | None
+) -> SetFigures:
     """The record set's, unless it is heavier than what the lift's best went to (the weaker
-    side of a one-sided lift): then that weight alone, as the reps were not done with it."""
-    if best_kg is None or best_kg == fact.kg:
+    side of a one-sided lift): then that weight alone, as the reps were not done with it.
+    `best_kg` is None for a record without weight."""
+    fact = logged.fact
+    if best_kg is None:
+        return _set_by(fact, marks([x.fact for x in lift if x.fact.session < fact.session]))
+    if best_kg == fact.kg:
         return figures_of(fact)
     return SetFigures(kg=best_kg, reps=None, seconds=None, meters=None)
 
 
 def _records(log: TrainingLog) -> list[RecordRow]:
+    lifts = logged_by_lift(_facts(log.sessions))
     bests = {
-        slug: best_after_sessions([logged.fact for logged in sets])
-        for slug, sets in logged_by_lift(_facts(log.sessions)).items()
+        slug: best_after_sessions([logged.fact for logged in sets]) for slug, sets in lifts.items()
     }
     rows = [
         RecordRow(
             slug=logged.fact.slug,
             name=log.lifts[logged.fact.slug].name,
-            figures=_record_figures(logged.fact, bests[logged.fact.slug][logged.fact.session]),
+            figures=_record_figures(
+                logged, lifts[logged.fact.slug], bests[logged.fact.slug][logged.fact.session]
+            ),
             day=session.day,
             session_id=session.id,
         )

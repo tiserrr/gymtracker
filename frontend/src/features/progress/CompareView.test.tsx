@@ -84,6 +84,22 @@ test("pounds say tons", async () => {
   expect(figure("Tons")).toHaveTextContent("37.1November 35.2, 1.9 more now");
 });
 
+test("in pounds the table has pounds, and the tiles add up in them", async () => {
+  wide();
+  server();
+  open(undefined, lb);
+  const table = await screen.findByRole("table", { name: "Heaviest set of each lift" });
+  expect(within(table).getAllByRole("row")[1]!.textContent).toBe("Shoulder press30.9 lb35.3 lb+4.4 lb");
+  expect(figure("Tons")).toHaveTextContent("37.1November 35.2, 1.9 more now");
+});
+
+test("in pounds the phone's row runs from pounds to pounds", async () => {
+  server();
+  open(undefined, lb);
+  const list = await screen.findByRole("list", { name: "Heaviest set of each lift" });
+  expect(within(list).getAllByRole("listitem")[0]!.textContent).toBe("Shoulder press30.9 to 35.3 lb+4.4 lb");
+});
+
 test("on a phone a row per lift: from, to and the change", async () => {
   server();
   open();
