@@ -21,6 +21,8 @@ import pytest
 from test_route_inventory import AUTHENTICATED, ApiRoute
 
 from conftest import SignedInClient, refusals
+from gymtracker.config import Settings
+from oauth_support import registered_agent
 from workouts_support import (
     MONDAY,
     create_plan,
@@ -33,6 +35,12 @@ from workouts_support import (
 )
 
 pytestmark = pytest.mark.usefixtures("seeded_library")
+
+
+@pytest.fixture
+def settings(settings: Settings) -> Settings:
+    return settings.model_copy(update={"agents_enabled": True})
+
 
 PAST = MONDAY - timedelta(days=28)  # in November; the clock says 10 December
 
@@ -89,6 +97,7 @@ class Owner:
             "/api/v1/plans",
             "/api/v1/sessions",
             f"/api/v1/progress/months/{ids['month']}",
+            f"/api/v1/oauth/requests/{ids['request_id']}",
         ]
         answers = []
         for path in paths:
@@ -104,7 +113,7 @@ class Owner:
 
 
 @pytest.fixture
-async def owner(signed_in_client: SignedInClient) -> Owner:
+async def owner(signed_in_client: SignedInClient, api: httpx2.AsyncClient) -> Owner:
     http = await signed_in_client("owner@example.org")
     exercise = await http.post("/api/v1/exercises", json=CUSTOM_EXERCISE)
     assert exercise.status_code == 201, exercise.text
@@ -128,12 +137,16 @@ async def owner(signed_in_client: SignedInClient) -> Owner:
             )
         ],
     )
+    # An agent asks to be let in. The request is A's once A has opened it.
+    request_id = await (await registered_agent(api)).ask()
+    assert (await http.get(f"/api/v1/oauth/requests/{request_id}")).status_code == 200
     ids = {
         "plan_id": plan["id"],
         "revision_id": plan["revision_id"],
         "session_id": session_id,
         "slug": slug,
         "month": f"{PAST:%Y-%m}",
+        "request_id": request_id,
     }
     return Owner(http=http, ids=ids, plan=plan)
 
@@ -152,6 +165,10 @@ def bodies(owner: Owner) -> dict[tuple[str, str], dict[str, Any]]:
         },
         ("POST", "/api/v1/plans/{plan_id}/revisions/{revision_id}/undo"): {"mode": "only_this"},
         ("PUT", "/api/v1/exercises/{slug}"): {**CUSTOM_EXERCISE, "name": "Taken over"},
+        ("POST", "/api/v1/oauth/requests/{request_id}/decision"): {
+            "allow": True,
+            "scopes": ["history:read"],
+        },
     }
 
 

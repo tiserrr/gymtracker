@@ -4,7 +4,7 @@ from datetime import datetime
 
 from mcp.shared.auth import InvalidRedirectUriError, OAuthClientInformationFull
 from pydantic import AnyUrl
-from sqlalchemy import exists, select
+from sqlalchemy import exists, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -67,6 +67,13 @@ async def add_registered_client(
     )
 
 
+async def remember_refusal(db: AsyncSession, client: OAuthClient, at: datetime) -> None:
+    """The agent's site no longer has a good document for it."""
+    await db.execute(
+        update(OAuthClient).where(OAuthClient.id == client.id).values(document_refused_at=at)
+    )
+
+
 async def save_document_client(
     db: AsyncSession,
     client_id: str,
@@ -77,7 +84,12 @@ async def save_document_client(
     expires_at: datetime,
 ) -> OAuthClient:
     """Keep what the agent's document says, in place of what it said before."""
-    said = {"name": name, "redirect_uris": redirect_uris, "metadata_expires_at": expires_at}
+    said = {
+        "name": name,
+        "redirect_uris": redirect_uris,
+        "metadata_expires_at": expires_at,
+        "document_refused_at": None,
+    }
     saved = await db.scalars(
         insert(OAuthClient)
         .values(client_id=client_id, kind="cimd", created_at=at, **said)

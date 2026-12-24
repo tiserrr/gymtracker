@@ -15,7 +15,7 @@ from gymtracker.db.engine import system_db
 from gymtracker.oauth.models import OAuthClient
 from gymtracker.oauth.provider import AgentOAuthProvider
 from gymtracker.ratelimit import RateLimiter
-from oauth_support import CALLBACK, REGISTER
+from oauth_support import CALLBACK, REGISTER, RESOURCE
 
 
 @pytest.fixture
@@ -45,8 +45,12 @@ async def test_registering(app: FastAPI, api: httpx2.AsyncClient) -> None:
     assert (row.kind, row.client_id, row.name) == ("dcr", body["client_id"], "Example Agent")
     assert row.redirect_uris == [CALLBACK, "http://localhost/"]
     assert row.metadata_expires_at is None
-    provider = AgentOAuthProvider(  # type: ignore[abstract]
-        app.state.client_documents, app.state.rate_limits, app.state.now(), "x"
+    provider = AgentOAuthProvider(
+        app.state.client_documents,
+        app.state.rate_limits,
+        app.state.now(),
+        "x",
+        resource=RESOURCE,
     )
     client = await provider.get_client(body["client_id"])
     assert client is not None

@@ -7,6 +7,7 @@ port is free, so there the port is ignored (RFC 8252 §7.3).
 
 import re
 from collections.abc import Iterable, Sequence
+from urllib.parse import parse_qsl, urlsplit
 
 from mcp.server.auth.provider import construct_redirect_uri
 from pydantic import AnyUrl, ValidationError
@@ -17,6 +18,9 @@ MAX_REDIRECT_LENGTH = 500
 # "http://localhost" or "http://127.0.0.1", then maybe a port, then the path, query or end. A
 # pattern on the text, not a parsed address: two parsers can disagree about where a host ends.
 _THIS_COMPUTER = re.compile(r"(http://(?:localhost|127\.0\.0\.1))(?::[0-9]{1,5})?(?=[/?]|\Z)")
+# What our answers add to the address. With one of them there already, an agent that takes the first
+# it finds would believe the wrong one.
+_OUR_NAMES = {"code", "state", "iss", "error", "error_description", "error_uri"}
 _WEB = re.compile(r"https://[^/?@]+(?=[/?])")
 
 
@@ -56,6 +60,8 @@ def checked_redirects(uris: Iterable[object]) -> list[str]:
         # "?flag", for one. Then the agent would not get back the address it registered.
         if construct_redirect_uri(text) != text:
             raise ValueError("the query of a redirect address must be plain name=value pairs")
+        if _OUR_NAMES & {name for name, _ in parse_qsl(urlsplit(text).query)}:
+            raise ValueError("the query of a redirect address must not hold what our answer adds")
         if len(text) > MAX_REDIRECT_LENGTH:
             raise ValueError("a redirect address is too long")
         kept.append(text)

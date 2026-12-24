@@ -34,6 +34,10 @@ PUBLIC_ROUTES = {
     ("POST", "/api/v1/demo"),
     # An agent introduces itself before anyone has connected it. It reads no session.
     ("POST", "/api/v1/oauth/register"),
+    # The agent's side of signing in. The person's side, `/oauth/requests`, needs a session.
+    ("GET", "/api/v1/oauth/authorize"),
+    ("POST", "/api/v1/oauth/token"),
+    ("POST", "/api/v1/oauth/revoke"),
 }
 # Outside `/api/v1` and switched off in production (`test_docs_disabled_in_prod`).
 DOCS_ROUTES = {"/api/docs", "/api/openapi.json", "/docs/oauth2-redirect"}
@@ -159,6 +163,11 @@ def test_nothing_is_mounted_outside_the_api_and_the_docs() -> None:
     outside = set(all_paths(_inventory_app())) - DOCS_ROUTES - WELL_KNOWN_ROUTES
 
     assert all(path.startswith(f"{API_PREFIX}/") for path in outside), outside
+
+
+@pytest.fixture
+def settings(settings: Settings) -> Settings:
+    return settings.model_copy(update={"agents_enabled": True})
 
 
 def _fill(path: str) -> str:

@@ -160,8 +160,23 @@ The library's handlers do the protocol checks; this task writes the rest of `Age
 - `async def verify_access_token(db, token, at) -> AccessGrant | None` with `AccessGrant(user_id, connection_id, client_name, scopes, resource, expires_at)`. Checked on every call, never cached. `last_used_at` moves at most once a minute.
 - Audit: `agent_connected`, `agent_revoked`, `agent_token_reuse`. The export gains `agent_connections`, without tokens.
 
-- [ ] **Step 1: Failing tests:** the whole flow; plain PKCE; wrong verifier; redirect mismatch does not redirect; wrong `resource` at authorize, at token, and missing; code twice; refresh changes the token; refresh reuse; two refreshes at once; a revoked connection fails at once, for both kinds of token; demo refused; scopes only shrink; `iss` in every redirect; someone else's request is 404; expired and already decided requests; form body accepted; no token in any log line.
-- [ ] **Steps 2 to 4.** **Step 5:** Commit `feat(oauth): authorization code flow, rotating tokens and revoking`.
+- [x] **Step 1: Failing tests:** the whole flow; plain PKCE; wrong verifier; redirect mismatch does not redirect; wrong `resource` at authorize, at token, and missing; code twice; refresh changes the token; refresh reuse; two refreshes at once; a revoked connection fails at once, for both kinds of token; demo refused; scopes only shrink; `iss` in every redirect; someone else's request is 404; expired and already decided requests; form body accepted; no token in any log line.
+- [x] **Steps 2 to 4.** **Step 5:** Commit `feat(oauth): authorization code flow, rotating tokens and revoking`.
+
+**As built** (where it differs from the text above, or adds to it):
+
+- Migration 0009, so Task 5 takes the next free number: `oauth_tokens.resource`, because `verify_access_token` has to say what a token is for, and `oauth_clients.document_refused_at`.
+- When an agent's site is down, `/token` and `/revoke` use the stored document. Not if the site answered with a bad one: ADR 0008.
+- `resource` is required at the token endpoint too, for a code and for a refresh, and `redirect_uri` at `/authorize`.
+- A demo account may not open a request either: it would own it, and the visitor's own account could not.
+- Errors of an agent that registered itself do not go back to it, but to our own page (owner's decision, ADR 0008): `/connect?error=request_invalid`, or `try_later` when the fault or the limit is ours. Those of an agent with a document go back, as above.
+- Other errors for Task 4's page: `/connect?error=unknown_agent` or `redirect_not_allowed`. For the person: 404 `request_not_found` (someone else's, expired or never there), 409 `request_decided`, 400 `invalid_scopes`, 403 `not_in_demo`.
+- `local_only` is about the address this request goes back to, not all that are registered: the warning matters whenever the answer goes to this computer.
+- Two refreshes at once: one wins, and the other counts as reuse, so the family ends. Task 11 should see whether real agents do this.
+- The limit of 60 a minute is per agent and network. Requests for access are limited too, and refreshes per person: ADR 0008. Only `application/x-www-form-urlencoded` is read.
+- Deleting an account first locks its requests and connections (`users/delete.py`), or it could deadlock with an agent's call.
+- The request log has no queries any more (`request_log.py`), and Caddy no longer logs them with its own errors (`deploy/Caddyfile`, `deploy/edge-site/gymtracker.caddy`).
+- Files added: `oauth/{consent,grants}.py`, `request_log.py`, `tests/security/test_request_log.py`.
 
 ---
 

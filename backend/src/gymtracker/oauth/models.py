@@ -29,6 +29,8 @@ class OAuthClient(Base):
     redirect_uris: Mapped[list[str]] = mapped_column(ARRAY(String))
     # When the document must be fetched again. Null for dcr: there is none.
     metadata_expires_at: Mapped[datetime | None]
+    # Its site answered, and not with a good document. Null again once it does.
+    document_refused_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
 
 
@@ -107,7 +109,8 @@ class StoredToken(Base):
     connection_id: Mapped[UUID] = mapped_column(
         ForeignKey("agent_connections.id", ondelete="CASCADE"), index=True
     )
-    family_id: Mapped[UUID] = mapped_column(index=True)
+    family_id: Mapped[UUID] = mapped_column(index=True)  # the id of the request it began with
+    resource: Mapped[str]  # the address of the server it was made for
     expires_at: Mapped[datetime]
     used_at: Mapped[datetime | None]
     revoked_at: Mapped[datetime | None]

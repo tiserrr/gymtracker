@@ -18,6 +18,10 @@ class AuditAction(StrEnum):
     consent_withdrawn = "consent_withdrawn"
     demo_created = "demo_created"
     plan_reverted = "plan_reverted"
+    # Agents. The target is the connection.
+    agent_connected = "agent_connected"
+    agent_revoked = "agent_revoked"
+    agent_token_reuse = "agent_token_reuse"  # a code or token used twice: probably copied
 
 
 async def record(

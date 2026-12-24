@@ -42,6 +42,7 @@ from oauth_support import (
     CALLBACK,
     DOCUMENT_URL,
     PUBLIC_ADDRESS,
+    RESOURCE,
     FakeWeb,
     Pieces,
     document,
@@ -288,9 +289,10 @@ async def test_strangers_slow_names_do_not_hold_up_connected_agents(
             documents.fetch(f"https://slow.example/{n}", caller="x", connected=False)
             for n in range(8)
         ]
-        assert await asyncio.gather(*slow) == [None] * 8
+        found = await asyncio.gather(*slow, return_exceptions=True)
+        assert [str(each) for each in found] == ["unreachable"] * 8
 
-        assert await documents.fetch(DOCUMENT_URL, caller="x", connected=True) is not None
+        await documents.fetch(DOCUMENT_URL, caller="x", connected=True)
         # Nor the names everything else looks up, such as the database's.
         async with asyncio.timeout(0.3):
             await asyncio.get_running_loop().run_in_executor(None, lambda: None)
@@ -319,11 +321,12 @@ async def test_a_redirect_is_not_followed(web: FakeWeb, status: int) -> None:
     assert len(web.requests) == 1
 
 
-@pytest.mark.parametrize("status", [201, 204, 404, 500])
+@pytest.mark.parametrize("status", [201, 204, 403, 404, 410, 429, 500, 503])
 async def test_any_status_but_200(web: FakeWeb, status: int) -> None:
+    """A site in trouble is told apart: it says nothing about the agent."""
     web.answer = lambda: json_answer(status=status)
 
-    assert await refused(web) == "bad_status"
+    assert await refused(web) == ("site_down" if status in (429, 500, 503) else "bad_status")
 
 
 async def test_a_document_of_64_kib_is_read_and_one_byte_more_is_not(web: FakeWeb) -> None:
@@ -559,8 +562,8 @@ class Ask:
         self._documents, self._clock = documents, clock
 
     async def __call__(self, client_id: str = DOCUMENT_URL, caller: str = "203.0.113.9") -> Any:
-        provider = AgentOAuthProvider(  # type: ignore[abstract]
-            self._documents, RateLimits(), self._clock(), caller
+        provider = AgentOAuthProvider(
+            self._documents, RateLimits(), self._clock(), caller, resource=RESOURCE
         )
         return await provider.get_client(client_id)
 
@@ -747,7 +750,8 @@ async def test_our_own_address_is_not_asked(web: FakeWeb, limits: RateLimits) ->
     """The server would call itself, with an id that makes it call itself again."""
     documents = ClientDocuments(limits, own_host="agent.example", transport=web)
 
-    assert await documents.fetch(DOCUMENT_URL, caller="x", connected=False) is None
+    with pytest.raises(DocumentRefused, match="bad_address"):
+        await documents.fetch(DOCUMENT_URL, caller="x", connected=False)
     assert web.requests == []
 
 

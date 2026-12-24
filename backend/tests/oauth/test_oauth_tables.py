@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from conftest import BACKEND_DIR, TEST_OWNER_URL, FakeClock, MakeUser
+from gymtracker.audit.service import AuditAction, record
 from gymtracker.db.base import Base
 from gymtracker.db.engine import async_url, system_db
 from gymtracker.demo.service import run_maintenance
@@ -75,6 +76,7 @@ def token(name: str, to: AgentConnection, expires: datetime) -> StoredToken:
         kind="access",
         connection_id=to.id,
         family_id=uuid4(),
+        resource="https://testserver/mcp",
         expires_at=expires,
     )
 
@@ -95,10 +97,12 @@ async def left(model: type[Base]) -> int:
 async def test_cleanup_keeps_what_is_still_needed(clock: FakeClock, make_user: MakeUser) -> None:
     now, user = clock(), (await make_user()).id
     past, soon = now - timedelta(seconds=1), now + timedelta(minutes=1)
+    long_past = now - timedelta(minutes=5)
     connected, asking = client(now - 9 * DAY), client(now - 9 * DAY)
     link = connection(user, connected)
-    waiting, old, almost = request(asking, soon), request(connected, past), request(connected, past)
-    await save(connected, asking, link, waiting, old, almost)
+    waiting, old = request(asking, soon), request(connected, long_past)
+    almost, unanswered = request(connected, past), request(connected, past)
+    await save(connected, asking, link, waiting, old, almost, unanswered)
     await save(code("spent", old, link, past), code("live", almost, link, soon))
     await save(token("spent", link, past), token("live", link, soon))
 
@@ -107,8 +111,12 @@ async def test_cleanup_keeps_what_is_still_needed(clock: FakeClock, make_user: M
 
     async with system_db() as db:
         assert set(await db.scalars(select(OAuthClient.id))) == {connected.id, asking.id}
-        # `almost` ran out right after it was approved: its code still has its minute.
-        assert set(await db.scalars(select(OAuthRequest.id))) == {waiting.id, almost.id}
+        # `almost` ran out just now: it may have been approved in its last second.
+        assert set(await db.scalars(select(OAuthRequest.id))) == {
+            waiting.id,
+            almost.id,
+            unanswered.id,
+        }
         assert set(await db.scalars(select(OAuthCode.code_hash))) == {b"live"}
         assert set(await db.scalars(select(StoredToken.token_hash))) == {b"live"}
     assert await left(AgentConnection) == 1
@@ -186,6 +194,29 @@ async def test_everything_of_a_person_goes_with_the_account(
     async with system_db() as db:
         assert await db.scalar(select(AgentConnection.user_id)) == bob.id
         assert await db.scalar(select(StoredToken.token_hash)) == b"bob"
+
+
+@pytest.mark.parametrize("held", [OAuthRequest, AgentConnection])
+async def test_deleting_the_account_waits_for_a_sign_in_under_way(
+    clock: FakeClock, make_user: MakeUser, held: type[Any]
+) -> None:
+    """A sign-in locks its request or connection, and then needs the person's row for the security
+    log. Were the person's row locked first here, each would wait for the other."""
+    ada, agent = await make_user("ada@example.org"), client(clock())
+    await save(agent, connection(ada.id, agent), request(agent, clock() + DAY, ada.id))
+
+    async def delete_account() -> None:
+        async with system_db() as db:
+            await hard_delete_user(db, ada.id, "ada@example.org")
+
+    async with system_db() as db:
+        await db.execute(select(held).with_for_update())
+        deleting = asyncio.create_task(delete_account())
+        await asyncio.sleep(0.3)
+        await record(db, AuditAction.agent_revoked, actor=ada.id)
+    await deleting
+
+    assert await left(User) == await left(AgentConnection) == await left(OAuthRequest) == 0
 
 
 async def test_one_live_connection_for_a_person_and_an_agent(

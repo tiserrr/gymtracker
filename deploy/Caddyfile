@@ -4,6 +4,17 @@
 # The security headers below are exactly the expected values in
 # backend/tests/security/test_headers.py; deploy/smoke.sh --headers compares them.
 {
+	# No request log is kept. Caddy does log its own trouble, such as an answer the API broke off,
+	# and names the request: without the part after the `?`, and without its headers.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp `\?.*` ""
+				request>headers delete
+			}
+		}
+	}
 	servers {
 		# Forwarded client addresses are believed only from the edge Caddy (its address is
 		# written to /opt/gymtracker/edge.env by remote-deploy.sh). From anyone else, including
@@ -67,7 +78,8 @@
 		file_server
 	}
 
-	# Caddy's own errors (a missing file under /media or /assets) start with fresh headers.
+	# Caddy's own errors (a missing file under /media or /assets) start with fresh headers. An
+	# error handled here is not logged; otherwise it would be, with the whole address and its query.
 	handle_errors {
 		import security_headers
 		respond "{err.status_code} {err.status_text}"

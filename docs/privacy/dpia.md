@@ -30,14 +30,14 @@ invented data instead.
 | Logged workouts and sets: weight, reps, time, distance, side, rest taken, start and end times, notes | The service itself | `workout_sessions`, `performed_sets` |
 | Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
-| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
+| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected or signed out, or one of its codes or tokens used twice), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
 | IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten at the latest 15 minutes after its window (15 minutes, or an hour for demos) has passed: housekeeping sweeps every limit, about every 10 minutes (`test_maintenance_sweeps_every_limiter`). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
 | Account id with the times of the last minute's requests | A limit of 600 requests a minute per signed-in user | The API's memory only, swept as the row above |
 | Refusal lines: that a sign-in failed, a request lacked its CSRF token, a limit was reached, or something was asked for that is not the caller's | Noticing abuse | Container logs on the server. A code and the route's pattern only, never an address, id or token (`test_nothing_about_the_caller_is_logged`). The request line beside it in the same log does hold the IP address (risk R6) |
 | Agent programs (stage 2, switched off until it is finished): the name and redirect addresses each one gives, its id (for some, the address of its public document), and when it was first seen. Nothing about a person | Knowing which agent is asking | `oauth_clients`. One that nobody connected is deleted a day after it registered, or a day after its document ran out (`test_cleanup_of_clients_nobody_connected`) |
-| Agent connections (stage 2, as above): which agent an account let in, what it may do, when it was connected, last used and disconnected | Letting the agent in, and showing and ending connections | `agent_connections`; kept until the account is deleted, also after disconnecting, because the plan changes an agent made name it |
-| Agent sign-ins under way, codes and tokens (stage 2, as above): the request (agent, account, permissions, redirect address, and the agent's own `state` text), and codes and tokens as SHA-256 hashes only | The sign-in itself | `oauth_requests` (30 minutes), `oauth_codes` (60 seconds), `oauth_tokens` (1 hour, or 30 days for a refresh token); then deleted by housekeeping, about every 10 minutes (`test_cleanup_keeps_what_is_still_needed`) |
-| IP address, or for IPv6 its /64 network, of whoever registers an agent or names an agent's document; and the document's address | Limits on both (ADR 0008) | The API's memory only, swept as the rows above; windows of 5 minutes to an hour |
+| Agent connections (stage 2, as above): which agent an account let in, what it may do, when it was connected, last used and disconnected | Letting the agent in, and showing and ending connections | `agent_connections`; kept until the account is deleted, also after disconnecting, because the plan changes an agent made name it. In the data download, without tokens (`test_the_export_names_the_connections`) |
+| Agent sign-ins under way, codes and tokens (stage 2, as above): the request (agent, account, permissions, redirect address, and the agent's own `state` text), and codes and tokens as SHA-256 hashes only | The sign-in itself | `oauth_requests` (30 minutes), `oauth_codes` (60 seconds), `oauth_tokens` (1 hour, or 30 days for a refresh token); then deleted by housekeeping, within about 15 minutes (`test_cleanup_keeps_what_is_still_needed`) |
+| IP address, or for IPv6 its /64 network, of whoever registers an agent, names an agent's document, asks for access or calls the token endpoints; and the document's address or the agent's id | Limits on all four (ADR 0008) | The API's memory only, swept as the rows above; windows of 1 minute to an hour |
 | Unsynced workouts, pain scores included, on the person's own device | Logging with no signal (spec §9.3) | The browser's IndexedDB, until the server has them; cleared on sign-out and account deletion. Withdrawing consent removes the pain scores |
 | The last answers for Today and the workouts prepared from the plan, on the person's own device. With consent they say the highest pain of an exercise's last session and that a lift is held because of pain | Starting a workout and seeing Today with no signal (spec §9.3) | The browser's IndexedDB, replaced by each newer answer; cleared and stripped as the row above |
 | The account as last seen on this device: email address and settings, with the account id, without the sign-in token | Knowing whose the data on the device is, and using the app with no signal | The browser's IndexedDB; cleared on sign-out and account deletion, and replaced when someone else signs in |
@@ -157,10 +157,20 @@ read a person's history, including pain scores, or change their plan.
   ([ADR 0003](../adr/0003-plans-as-documents.md)), which is what stage 2 builds on.
 - Built so far, switched off by `GT_AGENTS_ENABLED`: how an agent identifies itself
   ([ADR 0008](../adr/0008-authorization-server-library.md)). A code can only be sent to an address
-  the agent registered (`backend/tests/oauth/test_redirects.py`). The tables have no row-level
+  the agent registered (`backend/tests/oauth/test_redirects.py`). A mistake in
+  the request of an agent that registered itself is shown on our own page, so nobody can make a link
+  on our address that leads to theirs that way
+  (`test_mistakes_of_an_agent_nobody_vouches_for_stay_with_us`). The tables have no row-level
   security, because a token is read before its user is known; only `oauth/` and `agents/` may touch
   them (`test_agent_tables_only_in_oauth_and_agents`), and all of a person's rows go with the
   account (`test_everything_of_a_person_goes_with_the_account`).
+- Also built, and still switched off: the sign-in itself. The first signed-in person to open a request
+  owns it, for anyone else it is not there (`test_the_first_person_to_open_a_request_owns_it`,
+  `test_cross_user.py`); permissions can only shrink (`test_permissions_can_only_shrink`); demo accounts
+  are refused (`test_a_demo_cannot_connect_an_agent`). Tokens are stored as hashes
+  (`test_only_hashes_are_stored`) and checked on every call, so an ended connection ends at once
+  (`test_a_connection_ended_by_the_person_ends_at_once`). A code or refresh token used twice ends the
+  sign-in (`test_a_spent_refresh_token_revokes_the_family`).
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 
@@ -192,21 +202,29 @@ read a person's history, including pain scores, or change their plan.
 
 - The `mcp` package logs unexpected errors with their message. Only the type is kept
   (`backend/tests/oauth/test_library_log.py`). A refused agent document is logged by a fixed reason,
-  never its address or content (`test_logs_say_why_and_nothing_else`).
+  never its address or content (`test_logs_say_why_and_nothing_else`). No code, token, agent id or
+  `state` is logged in a whole sign-in (`test_nothing_secret_is_logged`).
 
 **After: low.**
 
 ### R6. Request logs kept without a limit
 
-uvicorn writes one line per request (client IP, method, path with its query, status) to the
-container's standard output, which Docker keeps on the server. Paths contain ids, and a query can
-name the period, span or month, the exercise looked at in Progress and, by id, the workout Time is
-filtered to; none of this holds health data or tokens. No workout name is sent in an address. The
-exercise library's search is the one query that holds what a person typed: the words searched for.
-Google's answer to a sign-in arrives as a query too, with a code that works once and the `state` of
-that sign-in. Docker's default log driver does not rotate, so these lines (with IP addresses) are
-kept until the container is recreated, which happens on every deploy but has no fixed limit.
+uvicorn writes one line per request (client IP, method, path, status) to the container's standard
+output, which Docker keeps on the server. Paths contain ids, never health data, tokens or anything a
+person typed. Docker's default log driver does not rotate, so these lines (with IP addresses) are kept
+until the container is recreated, which happens on every deploy but has no fixed limit.
 
+- The part of an address after the `?` is never written (owner's decision, 2026-12-24). It can hold the
+  words searched for in the exercise library, the exercise or workout looked at in Progress, the
+  one-time code of a Google sign-in, or which agent someone is connecting
+  (`backend/src/gymtracker/request_log.py`; `test_no_request_line_has_a_query` runs the real server).
+- Our site's settings turn on no request log, neither on our web server nor on the shared one in front
+  of it. Both do log errors of their own, such as an app that is restarting, with the whole address.
+  Our site's settings answer such errors themselves, and then they are not logged (`deploy/Caddyfile`,
+  `deploy/edge-site/gymtracker.caddy`, `test_the_web_servers_log_no_addresses`). An answer that breaks
+  off half-way is logged all the same: ours leaves out the query
+  (`test_our_web_server_cuts_the_query_from_its_own_warnings`), and the shared one may not, because
+  its log settings are for all its sites and are not in this repository.
 - Action before public launch: cap the container logs (Docker `json-file` with `max-size` and
   `max-file`) and state the resulting retention here and on the privacy page. Logged as a
   follow-up (`docs/superpowers/followups/2026-12-stage-1.md`, F-P1).
@@ -249,7 +267,7 @@ lift is held because of pain.
 | Sessions | 30 days after last use, or until sign-out |
 | Agent programs nobody connected | 24 hours after they registered, or after their document ran out (at most 24 hours after it was last fetched) |
 | Agent connections | While the account exists |
-| Agent sign-ins under way, codes, tokens | 30 minutes, 60 seconds, 1 hour (refresh tokens 30 days), then deleted within about 10 minutes |
+| Agent sign-ins under way, codes, tokens | 30 minutes, 60 seconds, 1 hour (refresh tokens 30 days), then deleted within about 15 minutes |
 | Demo accounts and their data | 24 hours (`test_demo_expires_and_is_deleted`) |
 | Security log | Kept; on account deletion its entries lose the link to the person (`actor` set to null, a random target id) |
 | Encrypted nightly dumps | 14 days on the server, 30 days on the owner's Mac |

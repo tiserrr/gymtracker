@@ -26,7 +26,7 @@ EXEMPT_PREFIXES = ("/api/v1/auth/email/", "/api/v1/auth/google/")
 EXEMPT_PATHS = ("/api/v1/demo",)  # exact: "/api/v1/demo-anything" is still protected
 # Called by agents, which have no session; one on a desktop may send an origin of its own. These
 # routes must never read the session cookie: then there is nothing to forge. Exact paths.
-NO_SESSION_PATHS = ("/api/v1/oauth/register",)
+NO_SESSION_PATHS = ("/api/v1/oauth/register", "/api/v1/oauth/token", "/api/v1/oauth/revoke")
 HEADER = "X-CSRF-Token"
 
 

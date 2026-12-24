@@ -72,7 +72,9 @@ def error_response(
 
 # Agents talk to these, and expect the errors of OAuth (RFC 6749 §5.2, RFC 7591 §3.2.2). What the
 # library refuses has that shape already; this is for what is refused before or after it.
-_OAUTH_ENDPOINTS = {"/api/v1/oauth/register"}
+_OAUTH_ENDPOINTS = {
+    f"/api/v1/oauth/{name}" for name in ("register", "authorize", "token", "revoke")
+}
 _OAUTH_CODES = {"rate_limited": "temporarily_unavailable", "internal_error": "server_error"}
 
 

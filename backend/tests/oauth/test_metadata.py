@@ -6,7 +6,7 @@ from fastapi import FastAPI
 
 from gymtracker.config import Settings
 from gymtracker.main import create_app
-from oauth_support import REGISTER
+from oauth_support import OAUTH, REGISTER
 
 METADATA = "/.well-known/oauth-authorization-server"
 
@@ -55,7 +55,16 @@ class TestSwitchedOff:
         return settings.model_copy(update={"agents_enabled": False})
 
     @pytest.mark.parametrize(
-        ("method", "path"), [("GET", METADATA), ("POST", REGISTER), ("GET", REGISTER)]
+        ("method", "path"),
+        [
+            ("GET", METADATA),
+            ("POST", REGISTER),
+            ("GET", REGISTER),
+            ("GET", f"{OAUTH}/authorize"),
+            ("POST", f"{OAUTH}/token"),
+            ("POST", f"{OAUTH}/revoke"),
+            ("GET", f"{OAUTH}/requests/00000000-0000-0000-0000-000000000000"),
+        ],
     )
     async def test_nothing_is_there(
         self, app: FastAPI, api: httpx2.AsyncClient, method: str, path: str

@@ -14,8 +14,13 @@ from gymtracker.oauth.scopes import OFFERED
 METADATA_PATH = "/.well-known/oauth-authorization-server"
 
 
+def issuer_of(settings: Settings) -> str:
+    """Who our answers say they come from. Agents compare it character for character."""
+    return settings.public_url.rstrip("/")
+
+
 def authorization_server_metadata(settings: Settings) -> OAuthMetadata:
-    issuer = settings.public_url.rstrip("/")
+    issuer = issuer_of(settings)
 
     def endpoint(name: str) -> AnyHttpUrl:
         return AnyHttpUrl(f"{issuer}/api/v1/oauth/{name}")

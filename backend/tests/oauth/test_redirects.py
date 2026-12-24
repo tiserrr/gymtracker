@@ -99,6 +99,10 @@ def test_registered_addresses_are_kept_as_a_browser_would_write_them() -> None:
         "https://agent.example/callback?flag",  # the library would drop or rewrite these when
         "https://agent.example/callback?a=1;b=2",  # it adds the code
         "https://agent.example/callback?a=",
+        "https://agent.example/callback?iss=https://other.example",  # our answer has these names,
+        "https://agent.example/callback?a=1&code=x",  # and many programs take the first one
+        "https://agent.example/callback?state=x",
+        "https://agent.example/callback?error=x",
         "javascript:alert(1)",
         "data:text/html,x",
         "agent-app://callback",

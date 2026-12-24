@@ -57,12 +57,21 @@ _MAX_AGE = re.compile(r"(?:^|[\s,])max-age=([0-9]{1,9})(?![0-9])", re.IGNORECASE
 _NOT_KEPT = re.compile(r"\bno-(?:store|cache)\b", re.IGNORECASE)
 
 
+# Reasons that say nothing about the agent: its site did not answer, or we may not ask now. With
+# every other reason its site did answer, or its name now leads somewhere it should not.
+_NO_ANSWER = {"unreachable", "site_down", "too_many"}
+
+
 class DocumentRefused(Exception):
     """`reason` is a fixed word, safe to log."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+    @property
+    def is_outage(self) -> bool:
+        return self.reason in _NO_ANSWER
 
 
 @dataclass(frozen=True)
@@ -241,6 +250,8 @@ async def _read(
         headers={"Host": host},
         extensions={"sni_hostname": host},
     ) as response:
+        if response.status_code >= 500 or response.status_code == 429:
+            raise DocumentRefused("site_down")
         if response.status_code != 200:
             raise DocumentRefused("bad_status")
         media_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -319,8 +330,8 @@ class ClientDocuments:
         once. A lock is forgotten when nobody holds or waits for it."""
         return self._locks.setdefault(url, asyncio.Lock())
 
-    async def fetch(self, url: str, *, caller: str, connected: bool) -> ClientMetadata | None:
-        """The document, or None if it is refused or a limit is reached. Logs only why."""
+    async def fetch(self, url: str, *, caller: str, connected: bool) -> ClientMetadata:
+        """The document, or `DocumentRefused`, also when a limit is reached. Logs only why."""
         try:
             if url.startswith(f"https://{self._own_host}/"):
                 raise DocumentRefused("bad_address")
@@ -331,7 +342,7 @@ class ClientDocuments:
                 return await fetch_client_metadata(url, http=http, resolve_host=resolve_host)
         except DocumentRefused as refusal:
             logger.warning("Client document refused: %s", refusal.reason)
-            return None
+            raise
 
     def _within_limits(self, url: str, caller: str, connected: bool) -> bool:
         limits = self._limits

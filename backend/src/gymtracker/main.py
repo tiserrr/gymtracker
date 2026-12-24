@@ -28,6 +28,7 @@ from gymtracker.oauth.library_log import quiet_library_logs
 from gymtracker.plans import routes as plan_routes
 from gymtracker.progress import routes as progress_routes
 from gymtracker.ratelimit import FIFTEEN_MINUTES, ONE_HOUR, RateLimiter, RateLimits
+from gymtracker.request_log import keep_queries_out_of_the_request_log
 from gymtracker.users import consent, delete, export, settings_routes
 from gymtracker.workouts import routes as workout_routes
 
@@ -51,6 +52,7 @@ def create_app(
     demos, sessions and sign-in links) runs; None turns it off, which most tests want.
     """
     settings = settings or get_settings()
+    keep_queries_out_of_the_request_log()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

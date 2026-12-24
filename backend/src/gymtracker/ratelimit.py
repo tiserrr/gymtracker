@@ -148,6 +148,17 @@ class RateLimits:
     # there is a limit over all callers too.
     register_client_per_ip: RateLimiter = field(default_factory=lambda: RateLimiter(10, ONE_HOUR))
     register_client_total: RateLimiter = field(default_factory=lambda: RateLimiter(300, ONE_HOUR))
+    # An agent that asks a person to let it in. Each is a row too, and needs no account.
+    agent_request_per_ip: RateLimiter = field(
+        default_factory=lambda: RateLimiter(30, FIFTEEN_MINUTES)
+    )
+    agent_request_total: RateLimiter = field(
+        default_factory=lambda: RateLimiter(1000, FIFTEEN_MINUTES)
+    )
+    # Exchanging, refreshing and revoking tokens, for one agent from one address.
+    agent_token_per_client: RateLimiter = field(default_factory=lambda: RateLimiter(60, ONE_MINUTE))
+    # Each refresh is two rows, one kept for 30 days, so this bounds what one person can store.
+    agent_refresh_per_user: RateLimiter = field(default_factory=lambda: RateLimiter(120, ONE_HOUR))
     # Documents fetched because someone named their address (`oauth/cimd.py` says why three).
     client_document_each: RateLimiter = field(default_factory=lambda: RateLimiter(3, FIVE_MINUTES))
     new_client_document_per_ip: RateLimiter = field(
