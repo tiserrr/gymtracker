@@ -58,6 +58,6 @@ dev = [
     "pytest-asyncio==1.5.0",
     "pytest-cov==7.1.0",
     "ruff==0.17.7",
-    "types-authlib==1.9.10.20261123",
+    "types-authlib==1.9.12.20261218",
     "types-pyyaml==6.0.12.20261206",
 ]
