@@ -51,7 +51,7 @@ full_coverage = ["training/week.py", "progress/plates.py", "progress/bests.py", 
 
 [dependency-groups]
 dev = [
-    "hypothesis==6.173.0",
+    "hypothesis==6.177.1",
     "mypy==2.4.1",
     "pip-audit==2.10.1",
     "pytest==9.2.0",
