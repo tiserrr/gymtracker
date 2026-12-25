@@ -2,7 +2,7 @@
 # Build context: the repository root (see deploy/docker-compose.yml).
 # Base images are pinned by digest; Dependabot (docker, /deploy) proposes updates.
 
-FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS build
+FROM node:23-slim@sha256:86191b94d2a163be41f3dc7fe5e5fcaca8ba2f1be7275d98a06343483c17414a AS build
 # The same pnpm major as CI (pnpm/action-setup, version 10).
 RUN npm install --global pnpm@10.34.10
 WORKDIR /frontend
