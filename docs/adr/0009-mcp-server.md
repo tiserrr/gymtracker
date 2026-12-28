@@ -65,12 +65,28 @@ Errors of a tool say in short English what to do next. Anything unexpected is `i
 
 Seven tools, all with the permission to read history (`mcp_server/tools_read.py`). They call the services the screens use, so there is no second calculation. What they decide themselves:
 
-- **A person's words are marked.** They arrive as `{"user_text": "..."}`, so an instruction hidden in a note can be told from our text. In a plan it works the other way round from a list of fields: every text is marked unless it is known to be ours, so a field added to plans later is marked from the first day. In a private exercise every field the person fills in counts, also equipment and muscles. So does an exercise slug the library does not know, because an import can bring any text there, and an id that is not a UUID. Marking alone stops nobody (spec §9.8): these tools can also change nothing.
+- **A person's words are marked.** They arrive as `{"user_text": "..."}`, so an instruction hidden in a note can be told from our text. In a plan it works the other way round from a list of fields: every text is marked unless it is known to be ours, so a field added to plans later is marked from the first day. In a private exercise every field the person fills in counts, also equipment and muscles. So does an exercise slug the library does not know, because an import can bring any text there, and an id that is not a UUID. Marking alone stops nobody (spec §9.8): the tools that change something need a permission of their own, a reason, and leave a change the person can see and undo.
 - **Pain needs the person's consent, read at each call.** Without it the scores are left out where the sets are loaded, before anything is worked out from them. A lift held back because of pain would tell as much as the score. Notes of sets and plans, and the reasons and body areas in a plan, are free text and go out, marked, whatever they say.
 - **An answer stays under 100 KB.** The library sends each one twice, as data and as text, and writes other alphabets as escapes to newer agents, so the size is measured the same way. Lists end early and texts are shortened only when they must be, ids and slugs never. The answer then has `cut`, which says what is missing and how to read on.
 - **What is missing, deleted or somebody else's gets the same error**, which says where to find the right name and never repeats what was sent.
 
 To make reading on possible, three optional arguments were added to those planned: `before` for workouts and for plan changes, and `workout_id` for a plan too long for one answer.
+
+### What the tools that change a plan do
+
+Five tools, all with the permission to edit plans (`mcp_server/tools_plan.py`): `create_plan`, `change_plan`, `swap_exercise`, `undo_plan_change` and `create_exercise`. They call the services of the app, so a change by an agent is a revision like any other, with the name the agent gave itself and a reason.
+
+- **All or nothing.** The answer is made before the transaction ends. If anything in it fails, the change is not kept.
+- **The version the agent read comes with every change** (`base_revision_id`). If the plan has moved on, nothing is done and the agent is told to read again. Undoing needs it too, although the app's undo does not: putting an earlier plan back takes away later changes, and an agent must not do that to one it has not seen.
+- **A call sent twice does nothing more.** The version sees to that for changes. `create_plan` returns the plan that is there when the content is the same, whatever the ids, and does not make it the followed one: the person may have gone back to another since. `create_exercise` finds the exercise it made before. Agents do repeat calls when an answer gets lost. So the tools may call themselves idempotent.
+- **Text comes in plain.** One that was read as `{"user_text": ...}` may be sent back as it is and means the same: an agent that copies part of a plan must not break it. A text that was shortened for the agent is refused when it is sent back, because the rest of it would be lost. So is the outline of a workout, which has a mark for that.
+- **Only exercises that exist.** The check looks at what is new in the plan. An exercise the person has deleted since may stay where it was, or the plan could no longer be changed.
+- **Replacing the followed plan is a choice of its own** (`make_active`, off by default). The answer names the plan that was replaced, which is kept.
+- **Later changes of the same things stop an undo.** That is an answer and not an error: it lists them, and the person decides.
+- **Bounds:** 500 operations and 150 KB in one change, 50 plans, 200 private exercises, and 100 changes in 24 hours for one person over all agents. Everything made here stays on the disk, and a revision holds the whole plan. In the app only the number of operations is limited, because a person works at the speed of a person. The size is checked before anything is worked out, because one process serves everybody.
+- **One change at a time for each person.** The row of their settings is locked first, so what was counted stays true. The plan is locked after it, as in the app.
+
+What a change did is worked out by comparing the plan before and after (`plans/describe.py`), not by reading the operations. Putting a whole plan back replaces every workout, and would otherwise read as if everything had changed. The lines are stored with the revision, as a key, slugs and figures, and worded when shown. Working them out for each reading would mean loading two whole plans for every line of the history.
 
 ### What is kept
 
@@ -85,7 +101,8 @@ To make reading on possible, three optional arguments were added to those planne
 
 - An update of `mcp` can change what we rely on: that it carries our record of the caller into the tasks it starts, that it answers 401, 403 and 421 as described, and what it logs. The tests in `backend/tests/mcp/` go through the real library over HTTP, and `test_every_logger_of_the_library` walks through all its loggers.
 - All of the library's log lines are reduced to their type and place in the code. That hides some help when something breaks. It also logs tool names, arguments and headers, and those must not be kept.
-- A tool makes its whole answer inside `tool_call`. The library checks the answer's type after the change is kept, so a mistake there would tell the agent of a failure that was none. Tests of the changing tools (Tasks 7 and 8) have to cover this.
+- A tool makes its whole answer inside `tool_call`. The library checks the answer's type after the change is kept, so a mistake there would tell the agent of a failure that was none. `test_a_failure_while_answering_keeps_nothing` covers the tools that change a plan; those that log workouts (Task 8) need the same.
 - Tools must use `tool_call`. A tool that opened the database by itself would skip permission, limit and activity. `.semgrep.yml` lets only `auth.py` use a transaction without a user, and `tests/mcp/test_inventory.py` holds the closed list of tools.
 - Waiting one at a time means that during a flood of wrong tokens, agents that share the flood's address may be asked to try again. Everyone else has a line of their own.
+- A plan the person does not follow cannot be read by an agent, also not one it just made. It has the answer of `create_plan`, and can change that plan only until somebody else does.
 - The limits live in the memory of one process ([ADR 0002](0002-single-process-rate-limits.md)).

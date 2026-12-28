@@ -17,6 +17,7 @@ from gymtracker.oauth.models import AgentConnection
 from mcp_support import NEW, OLD, error_text
 
 READ = "history:read"
+EDIT = "plans:write"
 TOOLS = {
     "get_profile": READ,
     "search_exercises": READ,
@@ -25,11 +26,42 @@ TOOLS = {
     "get_workout_history": READ,
     "get_exercise_progress": READ,
     "list_plan_changes": READ,
+    "create_plan": EDIT,
+    "change_plan": EDIT,
+    "swap_exercise": EDIT,
+    "undo_plan_change": EDIT,
+    "create_exercise": EDIT,
 }
+READS = {"readOnlyHint": True, "openWorldHint": False}
+# Idempotent: the same call again does nothing more (`test_a_call_sent_again_does_nothing_more`).
+CHANGES = {
+    "readOnlyHint": False,
+    "destructiveHint": True,
+    "idempotentHint": True,
+    "openWorldHint": False,
+}
+ANNOTATIONS = {
+    **dict.fromkeys(TOOLS, CHANGES),
+    **{name: READS for name, scope in TOOLS.items() if scope == READ},
+    "create_exercise": CHANGES | {"destructiveHint": False},  # it only adds
+}
+PLAN = {"plan_id": "none", "base_revision_id": "none", "reason": "Test"}
 ARGUMENTS: dict[str, dict[str, Any]] = {
     "get_exercise": {"slug": "plank"},
     "get_exercise_progress": {"slug": "plank"},
     "list_plan_changes": {"plan_id": "none"},
+    "create_plan": {"document": {}, "reason": "Test"},
+    "change_plan": {**PLAN, "ops": [{"op": "delete", "id": "none"}]},
+    "swap_exercise": {**PLAN, "item_id": "none", "new_slug": "plank"},
+    "undo_plan_change": {**PLAN, "revision_id": "none"},
+    "create_exercise": {
+        "name": "Odd",
+        "equipment": "other",
+        "body_region": "upper",
+        "measure": "reps",
+        "primary_muscles": ["chest"],
+        "reason": "Test",
+    },
 }
 
 
@@ -53,7 +85,7 @@ async def test_these_tools_and_no_others(
     ours = {name: tool for name, tool in tools.items() if not name.startswith("probe_")}
     assert set(ours) == set(TOOLS)
     for name, tool in ours.items():
-        assert tool["annotations"] == {"readOnlyHint": True, "openWorldHint": False}, name
+        assert tool["annotations"] == ANNOTATIONS[name], name
         assert len(tool["description"]) > 80, name
         assert tool["outputSchema"]["type"] == "object", name
         for argument, schema in tool["inputSchema"].get("properties", {}).items():
@@ -61,7 +93,7 @@ async def test_these_tools_and_no_others(
 
 
 def test_the_tests_own_tools_are_not_in_production() -> None:
-    assert [add.__name__ for add in mcp_server.TOOLS] == ["add_read_tools"]
+    assert [add.__name__ for add in mcp_server.TOOLS] == ["add_read_tools", "add_plan_tools"]
 
 
 @pytest.mark.parametrize(("tool", "scope"), TOOLS.items())

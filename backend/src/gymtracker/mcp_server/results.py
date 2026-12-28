@@ -67,9 +67,9 @@ def fits(answer: object) -> bool:
     return size_of(answer) <= MOST_BYTES
 
 
-def first_that_fit[T](items: Iterable[T]) -> list[T]:
+def first_that_fit[T](items: Iterable[T], room: int = LIST_BYTES) -> list[T]:
     """As many as fit in one answer, from the first on."""
-    room, kept = LIST_BYTES, []
+    kept = []
     for item in items:
         room -= size_of(item)
         if room < 0:

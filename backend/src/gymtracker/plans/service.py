@@ -1,7 +1,8 @@
 """Plans and their history: every change is a new revision, and undo is one too (spec §9.2).
 
 A revision stores the ops it applied, their inverse, the ids they touched and the document
-after them. The plan points at its newest revision. Nothing here ever edits an old revision.
+after them. The plan points at its newest revision. Nothing here ever edits an old revision, but
+for the mark that the person has seen it.
 
 Every function runs in the caller's `user_db` transaction, so row-level security limits it to
 the caller's own plans: another user's plan id is simply not found (404, never 403).
@@ -10,22 +11,25 @@ The caller may choose the id of the revision a request makes. When the answer to
 lost, the app sends it again with the same id: a revision that is there already is not made again.
 """
 
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import Result, Row, Select, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.audit.service import AuditAction, record
 from gymtracker.errors import ApiError
+from gymtracker.plans.describe import ChangeLine, describe
 from gymtracker.plans.document import PlanDocument
 from gymtracker.plans.models import Plan, PlanRevision
 from gymtracker.plans.ops import (
     AppliedOps,
+    MoveOp,
     Op,
     OpError,
     OpList,
@@ -36,6 +40,8 @@ from gymtracker.plans.ops import (
 )
 
 UndoMode = Literal["only_this", "restore_before"]
+LONGEST_REASON = 500
+MOST_UNSEEN = 50  # listed at once
 
 
 @dataclass(frozen=True)
@@ -57,7 +63,10 @@ class RevisionSummary(BaseModel):
     actor_label: str
     reason: str | None
     undoes_revision_id: UUID | None
-    touched_ids: list[str]  # ids the change touched, so the history can say what changed
+    touched_ids: list[str]  # ids the change touched
+    # What it did. Empty: nothing that differs, or the plan as it was made. None: not known, the
+    # change is from before this was kept.
+    summary: list[ChangeLine] | None = None
 
 
 # --- Reading ------------------------------------------------------------------------------
@@ -89,28 +98,59 @@ def document_of(revision: PlanRevision) -> PlanDocument:
 
 
 async def list_revisions(
-    db: AsyncSession, plan_id: UUID, *, newest: int | None = None, before: int | None = None
+    db: AsyncSession,
+    plan_id: UUID,
+    *,
+    newest: int | None = None,
+    before: int | None = None,
+    numbers: Collection[int] | None = None,
 ) -> list[RevisionSummary]:
     """Oldest first. `newest` keeps only that many of the latest, `before` those with a lower
-    number."""
-    # Not the documents each revision holds: a long history of them is big.
-    columns = [getattr(PlanRevision, name) for name in RevisionSummary.model_fields]
-    query = select(*columns).where(PlanRevision.plan_id == plan_id)
+    number, `numbers` only these."""
+    query = _summaries(plan_id).limit(newest)
+    if numbers is not None:
+        query = query.where(PlanRevision.number.in_(numbers))
     if before is not None:
         query = query.where(PlanRevision.number < before)
-    rows = (await db.execute(query.order_by(PlanRevision.number.desc()).limit(newest))).all()
-    return [RevisionSummary.model_validate(row, from_attributes=True) for row in reversed(rows)]
+    return _read(await db.execute(query))[::-1]
+
+
+async def unseen_agent_changes(db: AsyncSession, plan_id: UUID) -> list[RevisionSummary]:
+    """What agents changed and the person has not looked at yet. Newest first."""
+    query = _summaries(plan_id).where(
+        PlanRevision.actor_kind == "agent", PlanRevision.seen_at.is_(None)
+    )
+    return _read(await db.execute(query.limit(MOST_UNSEEN)))
+
+
+def _summaries(plan_id: UUID) -> Select[Any]:
+    """The newest first. Not the documents each revision holds: a long history of them is big."""
+    columns = [getattr(PlanRevision, name) for name in RevisionSummary.model_fields]
+    of_plan = select(*columns).where(PlanRevision.plan_id == plan_id)
+    return of_plan.order_by(PlanRevision.number.desc())
+
+
+def _read(rows: Result[Any]) -> list[RevisionSummary]:
+    return [RevisionSummary.model_validate(row, from_attributes=True) for row in rows]
 
 
 async def conflicts(db: AsyncSession, plan_id: UUID, revision_id: UUID) -> list[str]:
     """Ids that revision changed and a later revision changed again, or put something into
     (spec §9.2). These are what "undo only this" leaves as they are now."""
+    again = await changed_again(db, plan_id, revision_id)
+    return sorted({entity_id for ids in again.values() for entity_id in ids})
+
+
+async def changed_again(db: AsyncSession, plan_id: UUID, revision_id: UUID) -> dict[int, set[str]]:
+    """The later revisions behind `conflicts`, by number, each with the ids it changed again."""
     revision = await _revision_of(db, plan_id, revision_id)
-    later = await _later_revisions(db, revision)
-    later_ids: set[str] = set(changed_fields(op for row in later for op in _ops(row.ops)))
-    for row in later:
-        later_ids.update(row.touched_ids)  # includes children deleted with their parent
-    return sorted(set(revision.touched_ids) & later_ids)
+    found: dict[int, set[str]] = {}
+    for later in await _later_revisions(db, revision):
+        # `touched_ids` includes children deleted with their parent.
+        ids = set(changed_fields(_ops(later.ops))) | set(later.touched_ids)
+        if again := ids & set(revision.touched_ids):
+            found[later.number] = again
+    return found
 
 
 # --- Changing -----------------------------------------------------------------------------
@@ -133,6 +173,7 @@ async def create_plan(
         ops=[],
         inverse_ops=[],
         touched_ids=[],
+        summary=[],
         snapshot=doc.model_dump(mode="json"),
     )
     db.add(revision)
@@ -185,6 +226,7 @@ async def undo_revision(
     mode: UndoMode,
     *,
     actor: Actor,
+    reason: str | None = None,
     new_revision_id: UUID | None = None,
 ) -> PlanRevision:
     """Undo one revision, recorded as a new revision (history is never rewritten).
@@ -227,7 +269,7 @@ async def undo_revision(
             assert before is not None  # numbers run 1, 2, 3, ... without gaps
             ops = replace_document_ops(doc, document_of(before))
     except OpError as error:
-        raise _op_error(error) from None
+        raise _op_error(error) from error
 
     applied = _apply(doc, ops)
     revision = await _add_revision(
@@ -238,7 +280,7 @@ async def undo_revision(
         ops,
         applied,
         actor=actor,
-        reason=None,
+        reason=reason,
         undoes=target.id,
         revision_id=new_revision_id,
     )
@@ -252,13 +294,25 @@ async def undo_revision(
     return revision
 
 
+async def mark_seen(db: AsyncSession, plan_id: UUID, revision_id: UUID, at: datetime) -> None:
+    """The person looked at this change. The first time counts."""
+    revision = await _revision_of(db, plan_id, revision_id)
+    if revision.seen_at is None:
+        revision.seen_at = at
+        await db.flush()
+
+
+async def lock_plans(db: AsyncSession) -> None:
+    """Lock all of the user's plans (row-level security limits this to theirs), always in the same
+    order, so two activations at once queue up instead of both clearing and both setting."""
+    await db.execute(select(Plan.id).order_by(Plan.id).with_for_update())
+
+
 async def activate(db: AsyncSession, plan_id: UUID, at: datetime) -> Plan:
     """Make this the user's one active plan. The partial unique index backs this up.
 
     Starting a plan stamps `followed_since`; activating one that already is active keeps it."""
-    # Lock all of the user's plans (row-level security limits this to theirs), always in the
-    # same order, so two activations at once queue up instead of both clearing and both setting.
-    await db.execute(select(Plan.id).order_by(Plan.id).with_for_update())
+    await lock_plans(db)
     plan = await _editable_plan(db, plan_id)
     # Clear the others first: the unique index is checked row by row.
     await db.execute(
@@ -313,13 +367,14 @@ async def _made_before(
     )
 
 
-async def _later_revisions(db: AsyncSession, revision: PlanRevision) -> list[PlanRevision]:
-    rows = await db.scalars(
-        select(PlanRevision)
+async def _later_revisions(db: AsyncSession, revision: PlanRevision) -> Sequence[Row[Any]]:
+    """What they changed, without the whole document each of them holds."""
+    rows = await db.execute(
+        select(PlanRevision.number, PlanRevision.ops, PlanRevision.touched_ids)
         .where(PlanRevision.plan_id == revision.plan_id, PlanRevision.number > revision.number)
         .order_by(PlanRevision.number)
     )
-    return list(rows)
+    return rows.all()
 
 
 def _ops(stored: list[dict[str, Any]]) -> list[Op]:
@@ -327,6 +382,7 @@ def _ops(stored: list[dict[str, Any]]) -> list[Op]:
 
 
 def _op_error(error: OpError) -> ApiError:
+    """The app gets the code and the position. The cause stays with it, for tools."""
     detail = None if error.op_index is None else {"op_index": error.op_index}
     return ApiError(error.code, 422, detail)
 
@@ -335,7 +391,7 @@ def _apply(doc: PlanDocument, ops: list[Op]) -> AppliedOps:
     try:
         return apply_ops(doc, ops)
     except OpError as error:
-        raise _op_error(error) from None
+        raise _op_error(error) from error
 
 
 async def _add_revision(
@@ -351,6 +407,8 @@ async def _add_revision(
     undoes: UUID | None,
     revision_id: UUID | None,
 ) -> PlanRevision:
+    moved = {op.id for op in ops if isinstance(op, MoveOp)}
+    summary = describe(document_of(current), applied.doc, moved)
     revision = PlanRevision(
         id=revision_id or uuid4(),
         plan_id=plan.id,
@@ -362,6 +420,7 @@ async def _add_revision(
         ops=OpList.dump_python(ops, mode="json"),
         inverse_ops=OpList.dump_python(applied.inverse, mode="json"),
         touched_ids=sorted(applied.touched),
+        summary=[line.model_dump(mode="json") for line in summary],
         snapshot=applied.doc.model_dump(mode="json"),
         undoes_revision_id=undoes,
     )

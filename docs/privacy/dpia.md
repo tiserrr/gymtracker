@@ -26,11 +26,11 @@ invented data instead.
 | Session records: hashed token, CSRF token, created and last-used times, browser user agent | Keeping a person signed in; seeing which device a session belongs to | `auth_sessions`; deleted when they expire or on sign-out |
 | Settings: units, time zone, language, weight increments, time defaults | Showing the app the way the person asked | `user_settings` |
 | When the terms and the health-data consent were accepted | Proof of consent (GDPR Art. 7(1)) | `users` |
-| Plans, their full change history (who and when), custom exercises | The service itself | `plans`, `plan_revisions`, `exercises` |
+| Plans, their full change history (who and when; for a change by an agent also the reason it gave and when the person looked at it; what each change did, in short lines), custom exercises | The service itself | `plans`, `plan_revisions`, `exercises` |
 | Logged workouts and sets: weight, reps, time, distance, side, rest taken, start and end times, notes | The service itself | `workout_sessions`, `performed_sets` |
 | Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
-| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected or signed out, or one of its codes or tokens used twice), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
+| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected or signed out, one of its codes or tokens used twice, or a plan made or changed by it, as ids and a revision number only), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
 | IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten at the latest 15 minutes after its window (15 minutes, or an hour for demos) has passed: housekeeping sweeps every limit, about every 10 minutes (`test_maintenance_sweeps_every_limiter`). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
 | Account id with the times of the last minute's requests | A limit of 600 requests a minute per signed-in user | The API's memory only, swept as the row above |
 | Refusal lines: that a sign-in failed, a request lacked its CSRF token, a limit was reached, or something was asked for that is not the caller's | Noticing abuse | Container logs on the server. A code and the route's pattern only, never an address, id or token (`test_nothing_about_the_caller_is_logged`). The request line beside it in the same log does hold the IP address (risk R6) |
@@ -201,6 +201,17 @@ read a person's history, including pain scores, or change their plan.
   hold health details they chose to write: they go out with the history and the plan, without that
   consent. What a person wrote is marked as such (`test_whatever_a_person_wrote_is_marked`).
   What the agent's maker then does with the data is outside our control: the person chooses the agent.
+- The tools that change a plan, also still switched off (`backend/tests/mcp/test_tools_plan.py`). They
+  need the permission to edit plans (`test_only_with_the_permission_to_edit`) and a reason
+  (`test_no_reason_no_change`), and leave a revision with the agent's name that can be undone
+  (`test_a_change_has_the_agents_name_and_reason`). A change is made whole or not at all
+  (`test_a_failure_while_answering_keeps_nothing`), only to the version the agent has read
+  (`test_a_stale_base_says_what_to_read`), and only to the person's own plans
+  (`test_a_plan_that_is_not_there_or_not_theirs`). The plan the person follows is replaced only when
+  the agent asks for exactly that (`test_a_new_plan_leaves_the_followed_one_alone`). How much agents can
+  make is limited (`test_how_much_agents_can_make`). The reason is free text an agent writes, so it can
+  repeat a health detail the person told it. It is kept with the plan and never logged
+  (`test_nothing_that_was_sent_is_logged`).
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 

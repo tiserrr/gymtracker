@@ -598,6 +598,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plans/{plan_id}/revisions/{revision_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Revision Seen */
+        post: operations["mark_revision_seen_api_v1_plans__plan_id__revisions__revision_id__seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plans/{plan_id}/revisions/{revision_id}/undo": {
         parameters: {
             query?: never;
@@ -609,6 +626,26 @@ export interface paths {
         put?: never;
         /** Undo Revision */
         post: operations["undo_revision_api_v1_plans__plan_id__revisions__revision_id__undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plans/{plan_id}/unseen-agent-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unseen Agent Changes
+         * @description What agents changed and the person has not looked at yet. Newest first.
+         */
+        get: operations["unseen_agent_changes_api_v1_plans__plan_id__unseen_agent_changes_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -980,6 +1017,33 @@ export interface components {
             plates_total: number;
             /** Stacks */
             stacks: components["schemas"]["Stack"][];
+        };
+        /**
+         * ChangeLine
+         * @description One thing that changed. `values` holds figures as the plan has them: kilograms, seconds,
+         *     weekdays from 0 for Monday. Where sets differ from each other, `from` and `to` are lists, and
+         *     `sets` names the sets when it was not all of them.
+         */
+        ChangeLine: {
+            /**
+             * Exercises
+             * @default []
+             */
+            exercises: string[];
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "plan_renamed" | "plan_notes" | "plan_settings" | "substitutions" | "workout_added" | "workout_removed" | "workout_renamed" | "workout_day" | "workout_order" | "workout_notes" | "sections" | "exercise_added" | "exercise_removed" | "exercise_swapped" | "exercise_moved" | "exercise_moved_here" | "sets" | "sets_added" | "reps" | "target" | "weight" | "weight_kept" | "rest" | "side" | "warmup_on" | "warmup_off" | "warmup" | "progression" | "cues" | "notes" | "exercise_other" | "group_added" | "group_removed" | "group_made" | "group_split" | "group_kind" | "rounds" | "other" | "more";
+            /**
+             * Values
+             * @default {}
+             */
+            values: {
+                [key: string]: number | string | (number | string | null)[] | null;
+            };
+            /** Workout */
+            workout?: string | null;
         };
         /** ComparedToLast */
         ComparedToLast: {
@@ -2108,6 +2172,8 @@ export interface components {
             number: number;
             /** Reason */
             reason: string | null;
+            /** Summary */
+            summary?: components["schemas"]["ChangeLine"][] | null;
             /** Touched Ids */
             touched_ids: string[];
             /** Undoes Revision Id */
@@ -4135,6 +4201,36 @@ export interface operations {
             };
         };
     };
+    mark_revision_seen_api_v1_plans__plan_id__revisions__revision_id__seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+                revision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     undo_revision_api_v1_plans__plan_id__revisions__revision_id__undo_post: {
         parameters: {
             query?: never;
@@ -4158,6 +4254,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unseen_agent_changes_api_v1_plans__plan_id__unseen_agent_changes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionSummary"][];
                 };
             };
             /** @description Validation Error */

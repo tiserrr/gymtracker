@@ -44,11 +44,13 @@ from gymtracker.mcp_server.results import (
     marked,
     shorten,
     shortened,
+    size_of,
     tool_error,
     user_text,
 )
 from gymtracker.oauth.scopes import Scope
 from gymtracker.plans import service as plans
+from gymtracker.plans.describe import ChangeLine, render_en
 from gymtracker.plans.document import PlanDocument
 from gymtracker.plans.prediction import predict_plan, slugs_in
 from gymtracker.plans.service import RevisionSummary
@@ -72,6 +74,10 @@ def _left_out(value: object) -> bool:
     return value is None or value is False
 
 
+def _nothing(value: object) -> bool:
+    return not value
+
+
 # Not in the answer at all when there is nothing to say, which keeps long answers small.
 _MAYBE = Field(default=None, exclude_if=_left_out)
 
@@ -92,25 +98,25 @@ def _number(value: Decimal | None) -> float | None:
     return None if value is None else float(value)
 
 
-def _words_to_find(value: str) -> str:
+def words_to_find(value: str) -> str:
     """What to search for. Control characters are in no name, and the database refuses one."""
     return "".join(char if char.isprintable() else " " for char in value).strip()
 
 
-def _slug_to_find(value: str) -> str:
+def slug_to_find(value: str) -> str:
     """The slug exactly as sent: a near miss must not find another exercise. The database cannot
     even be asked about a zero character, so that finds nothing."""
     return "" if "\x00" in value else value
 
 
-def _id_of(value: str) -> UUID | None:
+def id_of(value: str) -> UUID | None:
     try:
         return UUID(value)
     except ValueError:
         return None
 
 
-def _no_such_exercise() -> AgentToolError:
+def no_such_exercise() -> AgentToolError:
     return tool_error(
         "exercise_not_found",
         "There is no exercise with this slug. Look it up with search_exercises, and use the slug "
@@ -118,14 +124,14 @@ def _no_such_exercise() -> AgentToolError:
     )
 
 
-async def _settings(db: AsyncSession) -> UserSettings:
+async def settings_of(db: AsyncSession) -> UserSettings:
     settings: UserSettings | None = await db.scalar(select(UserSettings))
     if settings is None:
         raise RuntimeError("user has no settings row")  # create_user always inserts one
     return settings
 
 
-async def _names(db: AsyncSession, slugs: Collection[str]) -> dict[str, Words]:
+async def names_of(db: AsyncSession, slugs: Collection[str]) -> dict[str, Words]:
     """The names of those the person can see in the library. A slug that is not in here is
     somebody's words (`_slug`)."""
     rows = (
@@ -168,7 +174,7 @@ async def get_profile() -> Profile:
     Talk to the person in their `units`. Without `active_plan_id` they follow no plan.
     """
     async with tool_call("get_profile", Scope.HISTORY_READ) as call:
-        settings = await _settings(call.db)
+        settings = await settings_of(call.db)
         plan = await plans.active_plan(call.db)
         planned = 0
         if plan is not None:
@@ -240,7 +246,7 @@ def _found(exercise: ExerciseSummary, aliases: list[str]) -> dict[str, Any]:
     }
 
 
-async def _known_values(
+async def known_values(
     db: AsyncSession, kind: Literal["muscle", "equipment"], wanted: str | None
 ) -> list[str]:
     """What the library calls the wanted muscle or equipment, whatever the case; [] for no wish.
@@ -279,9 +285,9 @@ async def search_exercises(
     async with tool_call("search_exercises", Scope.HISTORY_READ) as call:
         rows = await search(
             call.db,
-            q=_words_to_find(q or ""),
-            muscles=await _known_values(call.db, "muscle", muscle),
-            equipment=await _known_values(call.db, "equipment", equipment),
+            q=words_to_find(q or ""),
+            muscles=await known_values(call.db, "muscle", muscle),
+            equipment=await known_values(call.db, "equipment", equipment),
             pattern=None,
             lang=await locale_of(call.db),
             limit=limit + 1,
@@ -302,9 +308,9 @@ async def get_exercise(
     """One exercise in full: how to do it, what to watch for, and what can be done instead."""
     async with tool_call("get_exercise", Scope.HISTORY_READ) as call:
         try:
-            row = await find_exercise(call.db, _slug_to_find(slug))
+            row = await find_exercise(call.db, slug_to_find(slug))
         except ApiError:
-            raise _no_such_exercise() from None
+            raise no_such_exercise() from None
         detail = await exercise_detail(call.db, row, await locale_of(call.db))
 
         def words(lines: Iterable[str]) -> list[Words]:
@@ -333,6 +339,7 @@ _OTHER_WORKOUTS = (
     "another one in full."
 )
 
+OUTLINE = "only_an_outline"
 _NUMBERS = {"weight_kg", "increment_kg"}
 _OURS = {"type", "kind", "schedule", "side", "start_side", "started_on"}  # a few fixed words
 _SLUGS = {"exercise", "avoid", "use"}
@@ -364,9 +371,9 @@ class ActivePlan(BaseModel):
     cut: Cut
 
 
-def _id(value: str) -> Words:
+def id_words(value: str) -> Words:
     """Ids of the app are UUIDs, but an import can bring any text."""
-    return value if str(_id_of(value)) == value else marked(value)
+    return value if str(id_of(value)) == value else marked(value)
 
 
 def _for_agent(value: Any, names: dict[str, Words], key: str = "") -> Any:
@@ -376,7 +383,8 @@ def _for_agent(value: Any, names: dict[str, Words], key: str = "") -> Any:
         return {
             name: _for_agent(inner, names, name)
             for name, inner in value.items()
-            if inner not in (None, "", [])
+            # A warm-up without sets has to say so: left out, it means the usual ones.
+            if inner not in (None, "", []) or (key, name) == ("warmup", "sets")
         }
     if isinstance(value, list):
         return [_for_agent(inner, names, key) for inner in value]
@@ -386,11 +394,12 @@ def _for_agent(value: Any, names: dict[str, Words], key: str = "") -> Any:
         return float(value)
     if key in _SLUGS:
         return _slug(value, names)
-    return _id(value) if key == "id" else marked(value)
+    return id_words(value) if key == "id" else marked(value)
 
 
 def _outline(document: dict[str, Any], workout_id: str | None) -> dict[str, Any]:
-    """Of the workouts other than this one, only which they are and when."""
+    """Of the workouts other than this one, only which they are and when. The mark (`OUTLINE`) is
+    in no plan, so an outline that is sent back cannot take the place of the whole workout."""
     kept = ("id", "name", "weekday")
     if "workouts" not in document:
         return document
@@ -398,7 +407,7 @@ def _outline(document: dict[str, Any], workout_id: str | None) -> dict[str, Any]
         "workouts": [
             workout
             if workout["id"] in (workout_id, {"user_text": workout_id})
-            else {key: workout[key] for key in kept if key in workout}
+            else {key: workout[key] for key in kept if key in workout} | {OUTLINE: True}
             for workout in document["workouts"]
         ]
     }
@@ -432,7 +441,7 @@ async def get_active_plan(
                 "The plan has no workout with this id. Call get_active_plan without workout_id to "
                 "see which there are.",
             )
-        names = await _names(call.db, _every_slug(doc))
+        names = await names_of(call.db, every_slug(doc))
         prediction = await predict_plan(call.db, doc)
         document = _for_agent(doc.model_dump(mode="json"), names)
         outline = _outline(document, workout_id)
@@ -455,7 +464,7 @@ async def get_active_plan(
                     NamedExercise(slug=slug, name=name) for slug, name in sorted(names.items())
                 ],
                 predicted=[
-                    PredictedWorkout(workout_id=_id(key), seconds=workout.total_s)
+                    PredictedWorkout(workout_id=id_words(key), seconds=workout.total_s)
                     for key, workout in prediction.workouts.items()
                 ],
                 predicted_week_s=prediction.week_total_s,
@@ -469,7 +478,7 @@ async def get_active_plan(
         )
 
 
-def _every_slug(doc: PlanDocument) -> set[str]:
+def every_slug(doc: PlanDocument) -> set[str]:
     return slugs_in(doc) | {slug for swap in doc.substitutions for slug in (swap.avoid, swap.use)}
 
 
@@ -548,7 +557,7 @@ async def _finished_sessions(
         last = (
             await db.execute(
                 select(WorkoutSession.started_at, WorkoutSession.id).where(
-                    WorkoutSession.id == _id_of(before)
+                    WorkoutSession.id == id_of(before)
                 )
             )
         ).first()
@@ -593,7 +602,7 @@ async def get_workout_history(
     day. For how one exercise develops, get_exercise_progress says more in less.
     """
     async with tool_call("get_workout_history", Scope.HISTORY_READ) as call:
-        zone = ZoneInfo((await _settings(call.db)).timezone)
+        zone = ZoneInfo((await settings_of(call.db)).timezone)
         with_pain = await has_health_consent(call.db, call.grant.user_id)
         sessions = await _finished_sessions(call.db, zone, since, before, limit + 1)
         done: dict[UUID, list[PerformedSet]] = {row.id: [] for row in sessions[:limit]}
@@ -604,7 +613,7 @@ async def get_workout_history(
             .order_by(PerformedSet.started_at, PerformedSet.set_index)
         ):
             done[performed.session_id].append(performed)
-        names = await _names(call.db, {s.exercise_slug for sets in done.values() for s in sets})
+        names = await names_of(call.db, {s.exercise_slug for sets in done.values() for s in sets})
 
         def workout(row: Any, count: int) -> WorkoutDone:
             day = row.started_at.astimezone(zone).date()
@@ -733,14 +742,14 @@ async def get_exercise_progress(
     bests, and the next weight to reach. The same figures as on the person's Progress page.
     """
     async with tool_call("get_exercise_progress", Scope.HISTORY_READ) as call:
-        slug = _slug_to_find(slug)
+        slug = slug_to_find(slug)
         try:
             exercise = await known_exercise(call.db, slug)
         except ApiError:
-            raise _no_such_exercise() from None
+            raise no_such_exercise() from None
         with_pain = await has_health_consent(call.db, call.grant.user_id)
         log = await load_log(call.db, call.at, with_pain=with_pain)
-        names = await _names(call.db, [slug])
+        names = await names_of(call.db, [slug])
         page = lift_progress(log, slug, exercise, last_weeks(weeks, log.today))
 
         newest_first = list(zip(page.sessions, page.results, strict=True))[::-1]
@@ -790,6 +799,12 @@ class PlanChange(BaseModel):
     )
     reason: UserText | None = _MAYBE
     undoes_revision_id: UUID | None = _MAYBE
+    what_changed: list[UserText] = Field(
+        default=[],
+        exclude_if=_nothing,
+        description="Each thing in words. Not there for the plan as it was made, or when it is "
+        "not known.",
+    )
 
 
 class PlanChanges(BaseModel):
@@ -797,8 +812,32 @@ class PlanChanges(BaseModel):
     cut: Cut
 
 
-def _plan_change(revision: RevisionSummary, zone: ZoneInfo) -> PlanChange:
-    """One line of the list. What changed, in words, joins it here."""
+async def names_in(
+    db: AsyncSession, summaries: Iterable[Sequence[ChangeLine] | None]
+) -> dict[str, str]:
+    """The names behind the slugs of these changes, for `in_words`."""
+    slugs = {slug for lines in summaries for line in lines or () for slug in line.exercises}
+    return {
+        slug: name if isinstance(name, str) else name["user_text"]
+        for slug, name in (await names_of(db, slugs)).items()
+    }
+
+
+def in_words(
+    lines: Sequence[ChangeLine], names: dict[str, str], room: int = LIST_BYTES // 2
+) -> list[UserText]:
+    """What changed, for an agent. Marked as a whole, because names a person chose are in it.
+    Where many long names would take too much room, every line is cut."""
+    words = [marked(render_en(line, names)) for line in lines]
+    for longest in SHORTER:
+        if size_of(words) <= room:
+            break
+        words = shorten(words, longest)
+    return words
+
+
+def plan_change(revision: RevisionSummary, zone: ZoneInfo, names: dict[str, str]) -> PlanChange:
+    """One change, for a list."""
     by_agent = revision.actor_kind == "agent"
     return PlanChange(
         revision_id=revision.id,
@@ -808,6 +847,7 @@ def _plan_change(revision: RevisionSummary, zone: ZoneInfo) -> PlanChange:
         agent=marked(revision.actor_label) if by_agent else None,
         reason=user_text(revision.reason or None),
         undoes_revision_id=revision.undoes_revision_id,
+        what_changed=in_words(revision.summary or [], names),
     )
 
 
@@ -819,9 +859,10 @@ async def list_plan_changes(
         Field(ge=1, le=2**31 - 1, description="Only changes with a lower `number` than this."),
     ] = None,
 ) -> PlanChanges:
-    """Who changed a plan, when and why, newest first. The person can undo a change in the app."""
+    """Who changed a plan, what, when and why, newest first. The person can undo a change in the
+    app, and you can with undo_plan_change."""
     async with tool_call("list_plan_changes", Scope.HISTORY_READ) as call:
-        found = _id_of(plan_id)
+        found = id_of(plan_id)
         try:
             plan = await plans.get_plan(call.db, found) if found else None
         except ApiError:
@@ -832,9 +873,12 @@ async def list_plan_changes(
                 "There is no plan with this id. get_active_plan gives the id of the plan the "
                 "person follows.",
             )
-        zone = ZoneInfo((await _settings(call.db)).timezone)
+        zone = ZoneInfo((await settings_of(call.db)).timezone)
         revisions = await plans.list_revisions(call.db, plan.id, newest=limit + 1, before=before)
-        kept = first_that_fit(_plan_change(revision, zone) for revision in revisions[::-1][:limit])
+        names = await names_in(call.db, [revision.summary for revision in revisions])
+        kept = first_that_fit(
+            plan_change(revision, zone, names) for revision in revisions[::-1][:limit]
+        )
         return PlanChanges(
             changes=kept,
             cut="There are older changes. To read on, call list_plan_changes again with `before` "

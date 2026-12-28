@@ -316,8 +316,23 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 - `describe_ops(before, ops, names) -> list[ChangeLine]`, `ChangeLine(key, values, workout)`: keys for rest, reps, weight, sets added or removed, exercise added, removed, swapped or moved, workout added or renamed, superset made or split, warm-up on or off, and `other`. The app words them through `en.json`; `render_en` words them for agents.
 - `plan_revisions.seen_at`. `GET /plans/{id}/unseen-agent-changes`, `POST /plans/{id}/revisions/{revision}/seen`. The history gains `summary`.
 
-- [ ] **Step 1: Failing tests:** an agent's revision has its name and reason; no reason; stale base names `get_active_plan`; an unknown slug and someone else's private slug save nothing; a plan that already holds a deleted exercise can still be changed; undo with a conflict; `create_exercise` for "landmine press" points at the shared one, and makes "My odd lift"; every `ChangeLine` key; unseen lists agents only; two users for each tool and route.
-- [ ] **Steps 2 to 4**, `make gen-api`. **Step 5:** Commit `feat(mcp): tools that change a plan, with changes in words`.
+- [x] **Step 1: Failing tests:** an agent's revision has its name and reason; no reason; stale base names `get_active_plan`; an unknown slug and someone else's private slug save nothing; a plan that already holds a deleted exercise can still be changed; undo with a conflict; `create_exercise` for "landmine press" points at the shared one, and makes "My odd lift"; every `ChangeLine` key; unseen lists agents only; two users for each tool and route.
+- [x] **Steps 2 to 4**, `make gen-api`. **Step 5:** Commit `feat(mcp): tools that change a plan, with changes in words`.
+
+**As built** (where it differs from the text above, or adds to it). The reasons are in `docs/adr/0009-mcp-server.md`:
+
+- `undo_plan_change` needs `base_revision_id` too. Without it, a call sent twice, or `restore_before` by an agent that has not seen the newest changes, would take back more than the person agreed to.
+- It is `describe(before, after, moved)` and compares the two plans, not the operations: putting a whole plan back replaces everything, though little differs. A line holds slugs and figures, no names. `moved` settles which of two neighbours that traded places was the moved one. There are more keys than named above; past 40 lines the last says how many more there are.
+- The lines are stored in `plan_revisions.summary` when a revision is made. Reading them would otherwise mean loading two whole plans for each. Revisions from before have none: `summary` is null, and **Task 10** shows the sentence of today for them.
+- A call sent twice does nothing more. `create_plan` returns the plan that is there (`already_there`) when the content is the same whatever the ids, and never makes that one active.
+- Ids may be left out of what an agent sends, and are made. Text may come plain or as `{"user_text": ...}`. A text that was shortened for the agent is refused, and so is the outline of a workout: it now has `only_an_outline`.
+- `get_active_plan` now shows a warm-up without sets as such: left out, it came back as the usual one.
+- `create_exercise` takes muscles and equipment only in the words of the library, as the app's form does. Its `reason` is required but kept nowhere, and the description tells the agent to say it.
+- Bounds that were not planned: 500 operations and 150 KB in a change, 50 plans, 100 changes in 24 hours for a person over all agents. The constants are at the top of `tools_plan.py`.
+- Every change by an agent is in the security log (`agent_plan_change`), as the spec asks (§11): connection, plan and number of the revision.
+- `GET /plans/{id}/unseen-agent-changes` gives at most the newest 50. **Task 10** marks a change seen with the POST, also after it was undone: undoing does not do it.
+- An agent cannot read a plan the person does not follow, also not the one it just made.
+- `OpError` says why (`why`), which only the tools use. `apply_ops` makes its index once, not for every operation: 500 operations on a big plan held up the server for seconds. The app's answers are the same.
 
 ---
 

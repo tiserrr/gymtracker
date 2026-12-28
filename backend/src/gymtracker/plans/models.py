@@ -66,3 +66,8 @@ class PlanRevision(Base):
     touched_ids: Mapped[list[str]] = mapped_column(ARRAY(Text))
     snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)  # the PlanDocument after this change
     undoes_revision_id: Mapped[UUID | None] = mapped_column(ForeignKey("plan_revisions.id"))
+    # What the change did, as `ChangeLine`s. Kept, because working it out again takes two whole
+    # documents per change. None: made before these were kept.
+    summary: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
+    # When the person looked at a change an agent made; asked for agents' changes only.
+    seen_at: Mapped[datetime | None]

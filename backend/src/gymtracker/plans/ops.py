@@ -80,6 +80,7 @@ class MoveOp(_Op):
 
 Op = Annotated[InsertOp | UpdateOp | DeleteOp | MoveOp, Field(discriminator="op")]
 OpList = TypeAdapter(list[Op])
+MOST_OPS = 500  # in one change
 
 
 class OpError(Exception):
@@ -93,13 +94,21 @@ class OpError(Exception):
     invalid_document   every op applied, but the result breaks a plan-wide rule
                        (duplicate ids, two workouts on one weekday, a one-member superset)
 
-    `op_index` is the position of the failing op in the list (None for invalid_document).
+    `op_index` is the position of the failing op in the list (None for invalid_document). `why` says
+    more to someone who cannot look it up: what the model found wrong, or the fields an update of
+    that entity may set. It can hold what was sent, so it is not for logs.
     """
 
-    def __init__(self, code: str, op_index: int | None = None) -> None:
+    def __init__(
+        self,
+        code: str,
+        op_index: int | None = None,
+        why: ValidationError | list[str] | None = None,
+    ) -> None:
         super().__init__(code)
         self.code = code
         self.op_index = op_index
+        self.why = why
 
 
 @dataclass(frozen=True)
@@ -171,24 +180,28 @@ class _Node:
     siblings: list[dict[str, Any]]  # the list that holds it ([] for the plan)
 
 
-def _walk(tree: dict[str, Any]) -> Iterator[_Node]:
-    """Every entity, the plan first, then depth-first in document order."""
+def _walk(node: _Node) -> Iterator[_Node]:
+    """The entity and every one inside it, depth-first in document order."""
+    yield node
+    if node.kind not in CHILDREN:
+        return
+    key, child_type = CHILDREN[node.kind]
+    children: list[dict[str, Any]] = node.entity[key]
+    for child in children:
+        yield from _walk(_node(child, child_type, node.id, children))
 
-    def visit(node: _Node) -> Iterator[_Node]:
-        yield node
-        if node.kind not in CHILDREN:
-            return
-        key, child_type = CHILDREN[node.kind]
-        children: list[dict[str, Any]] = node.entity[key]
-        for child in children:
-            kind = child["type"] if child_type == "item" else child_type
-            yield from visit(_Node(child["id"], kind, child, node.id, children))
 
-    yield from visit(_Node(PLAN_ID, "plan", tree, None, []))
+def _node(
+    entity: dict[str, Any], child_type: str, parent_id: str, siblings: list[dict[str, Any]]
+) -> _Node:
+    kind = entity["type"] if child_type == "item" else child_type
+    return _Node(entity["id"], kind, entity, parent_id, siblings)
 
 
 def _index(tree: dict[str, Any]) -> dict[str, _Node]:
-    return {node.id: node for node in _walk(tree)}
+    """Every entity by its id. `_apply_one` keeps it up to date, so it is made once for all ops:
+    made anew for each, many ops on a big plan would hold up the whole server."""
+    return {node.id: node for node in _walk(_Node(PLAN_ID, "plan", tree, None, []))}
 
 
 def _id_list(entity: dict[str, Any]) -> list[str]:
@@ -214,26 +227,27 @@ def _ids_inside(entity: dict[str, Any]) -> set[str]:
 def apply_ops(doc: PlanDocument, ops: Iterable[Op]) -> AppliedOps:
     """Apply `ops` in order to a copy of `doc`. Raises `OpError`; `doc` is never changed."""
     tree = doc.model_dump(mode="json")
+    nodes = _index(tree)
     inverse: list[Op] = []
     touched: set[str] = set()
     for position, op in enumerate(ops):
         try:
-            undo_op, op_touched = _apply_one(tree, op)
+            undo_op, op_touched = _apply_one(nodes, op)
         except OpError as error:
-            raise OpError(error.code, op_index=position) from None
+            raise OpError(error.code, position, error.why) from None
         # Undo runs backwards: the last change is reversed first.
         inverse.insert(0, undo_op)
         touched |= op_touched
     try:
         result = PlanDocument.model_validate(tree)
-    except ValidationError:
-        raise OpError("invalid_document") from None
+    except ValidationError as error:
+        raise OpError("invalid_document", why=error) from None
     return AppliedOps(doc=result, inverse=inverse, touched=touched)
 
 
-def _apply_one(tree: dict[str, Any], op: Op) -> tuple[Op, set[str]]:
-    """Apply one op to `tree` in place. Returns the op that reverses it and the ids it touched."""
-    nodes = _index(tree)
+def _apply_one(nodes: dict[str, _Node], op: Op) -> tuple[Op, set[str]]:
+    """Apply one op in place, to the tree behind `nodes` and to `nodes`. Returns the op that
+    reverses it and the ids it touched."""
     match op:
         case InsertOp():
             parent = _existing(nodes, op.parent_id)
@@ -247,6 +261,8 @@ def _apply_one(tree: dict[str, Any], op: Op) -> tuple[Op, set[str]]:
             if op.index > len(children):
                 raise OpError("index_out_of_range")
             children.insert(op.index, entity)
+            new = _node(entity, child_type, parent.id, children)
+            nodes.update({node.id: node for node in _walk(new)})
             return DeleteOp(id=entity["id"]), _ids_inside(entity)
 
         case UpdateOp():
@@ -263,7 +279,10 @@ def _apply_one(tree: dict[str, Any], op: Op) -> tuple[Op, set[str]]:
             restore = InsertOp(
                 parent_id=node.parent_id, index=position, entity=copy.deepcopy(node.entity)
             )
-            return restore, _ids_inside(node.entity)
+            gone = _ids_inside(node.entity)
+            for entity_id in gone:
+                del nodes[entity_id]
+            return restore, gone
 
         case MoveOp():
             node = _movable(nodes, op.id)
@@ -277,6 +296,7 @@ def _apply_one(tree: dict[str, Any], op: Op) -> tuple[Op, set[str]]:
             back = MoveOp(id=op.id, parent_id=node.parent_id, index=old_position)
             del node.siblings[old_position]
             target.insert(op.index, node.entity)
+            node.parent_id, node.siblings = parent.id, target
             return back, {op.id}
 
     raise AssertionError(f"unhandled op {op!r}")  # pragma: no cover - the union is closed
@@ -312,15 +332,17 @@ def _as_child(entity: dict[str, Any], parent: _Node) -> tuple[str, dict[str, Any
     """
     expected = CHILDREN[parent.kind][1] if parent.kind in CHILDREN else None
     candidates = sorted(CHILD_VALIDATORS, key=lambda child_type: child_type != expected)
+    why: ValidationError | None = None
     for child_type in candidates:
         validator = CHILD_VALIDATORS[child_type]
         try:
             validated = validator.validate_python(entity)
-        except ValidationError:
+        except ValidationError as error:
+            why = why or error
             continue
         dumped: dict[str, Any] = validator.dump_python(validated, mode="json")
         return child_type, dumped
-    raise OpError("invalid_fields")
+    raise OpError("invalid_fields", why=why)
 
 
 def _position(node: _Node) -> int:
@@ -331,8 +353,9 @@ def _position(node: _Node) -> int:
 def _validated_update(node: _Node, fields: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Check an update against the entity's model. Returns (old values, new values), both as
     normalised JSON and with exactly the updated field names."""
-    if not fields or not set(fields) <= _updatable_fields(node.kind):
-        raise OpError("invalid_fields")
+    allowed = _updatable_fields(node.kind)
+    if not fields or not set(fields) <= allowed:
+        raise OpError("invalid_fields", why=sorted(allowed))
     candidate = {**node.entity, **fields}
     if node.kind == "plan":
         # Check the plan's own fields only; plan-wide rules (unique weekdays) are checked on the
@@ -340,8 +363,8 @@ def _validated_update(node: _Node, fields: dict[str, Any]) -> tuple[dict[str, An
         candidate["workouts"] = []
     try:
         updated = MODELS[node.kind].model_validate(candidate)
-    except ValidationError:
-        raise OpError("invalid_fields") from None
+    except ValidationError as error:
+        raise OpError("invalid_fields", why=error) from None
     new_json = updated.model_dump(mode="json")
     old_values = {name: copy.deepcopy(node.entity[name]) for name in fields}
     new_values = {name: new_json[name] for name in fields}
@@ -420,15 +443,16 @@ def trim_inverse_for_undo(
     Raises `OpError` if a kept op still cannot apply (the caller reports it).
     """
     tree = doc.model_dump(mode="json")
-    skipped = _kept_replacements(_index(tree), inverse, changed_later, forward)
+    nodes = _index(tree)
+    skipped = _kept_replacements(nodes, inverse, changed_later, forward)
     kept: list[Op] = []
     for op in inverse:
         if _entity_id(op) in skipped:
             continue
-        adjusted = _still_applicable(op, _index(tree), changed_later)
+        adjusted = _still_applicable(op, nodes, changed_later)
         if adjusted is None:
             continue
-        _apply_one(tree, adjusted)
+        _apply_one(nodes, adjusted)
         kept.append(adjusted)
     return kept
 

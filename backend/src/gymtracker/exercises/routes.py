@@ -1,48 +1,23 @@
 """Exercise library routes: search, detail, and a user's private custom exercises."""
 
-import secrets
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
 from sqlalchemy import select, text
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.auth.deps import CurrentUserDep, DbDep
 from gymtracker.errors import ApiError
+from gymtracker.exercises import service
 from gymtracker.exercises.models import Exercise, ExerciseSubstitution, ExerciseText
 from gymtracker.exercises.search import ExerciseSummary, search_exercises
+from gymtracker.exercises.service import FALLBACK_LANG, ExerciseIn
 from gymtracker.users.export import register_exporter
 from gymtracker.users.models import UserSettings
 
 router = APIRouter(tags=["exercises"])
-
-FALLBACK_LANG = "en"
-SLUG_ATTEMPTS = 5
-# A short list per field keeps custom exercises tidy.
-ShortText = Annotated[str, Field(min_length=1, max_length=200)]
-TextList = Annotated[list[ShortText], Field(max_length=30)]
-MuscleList = Annotated[list[ShortText], Field(max_length=10)]
-
-
-class ExerciseIn(BaseModel):
-    """What a user sends to create or replace a custom exercise."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: ShortText
-    equipment: ShortText
-    pattern: ShortText = "other"
-    body_region: Literal["upper", "lower", "core", "full"]
-    measure: Literal["weight_reps", "reps", "time", "distance", "intervals"]
-    is_unilateral: bool = False
-    primary_muscles: Annotated[list[ShortText], Field(min_length=1, max_length=10)]
-    secondary_muscles: MuscleList = []
-    aliases: TextList = []
-    instructions: TextList = []
-    cues: TextList = []
 
 
 class SubstitutionOut(BaseModel):
@@ -172,44 +147,8 @@ async def get_exercise(slug: str, db: DbDep) -> ExerciseDetail:
 
 @router.post("/exercises", status_code=201)
 async def create_exercise(body: ExerciseIn, db: DbDep, current: CurrentUserDep) -> ExerciseDetail:
-    lang = await locale_of(db)
-    for _ in range(SLUG_ATTEMPTS):
-        exercise = Exercise(
-            slug=f"custom-{secrets.token_hex(4)}",  # 8 hex characters
-            user_id=current.id,
-            category="custom",
-            source="user",
-            **body.model_dump(
-                include={"equipment", "pattern", "body_region", "measure", "is_unilateral"}
-            ),
-            primary_muscles=body.primary_muscles,
-            secondary_muscles=body.secondary_muscles,
-            body_areas=[],
-            images=[],
-        )
-        try:
-            # A savepoint, so a slug that is already taken does not abort the transaction.
-            async with db.begin_nested():
-                db.add(exercise)
-                await db.flush()
-            break
-        except IntegrityError:
-            continue
-    else:
-        raise ApiError("slug_unavailable", 503)
-    db.add(
-        ExerciseText(
-            exercise_id=exercise.id,
-            lang=FALLBACK_LANG,  # custom text is stored in English, the fallback for any locale
-            user_id=current.id,
-            name=body.name,
-            aliases=body.aliases,
-            instructions=body.instructions,
-            cues=body.cues,
-        )
-    )
-    await db.flush()
-    return await exercise_detail(db, exercise, lang)
+    exercise = await service.create_exercise(db, current.id, body)
+    return await exercise_detail(db, exercise, await locale_of(db))
 
 
 @router.put("/exercises/{slug}")
