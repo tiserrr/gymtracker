@@ -68,7 +68,7 @@ No code. Draw them with the redesign's own drawing code (`docs/design/redesign/s
 - Plan changed by an agent: on Today, and on Plan on a computer; the review with Undo; after Undo.
 - History with an agent's change, and a past workout with "Logged by Claude".
 
-- [ ] Approved by the owner, saved in `docs/design/redesign/screens/`, and named in the redesign spec §8 instead of "Not in the menu until their stage ships". Tasks 1 to 8 do not wait for this; Tasks 4, 9 and 10 do.
+- [x] Approved by the owner on 2026-12-28, saved in `docs/design/redesign/screens/`, and named in the redesign spec §8.1, with the wording. Tasks 1 to 8 do not wait for this; Tasks 4, 9 and 10 do.
 
 ---
 
@@ -187,6 +187,8 @@ The library's handlers do the protocol checks; this task writes the rest of `Age
 - `/connect` shows who is asking: the name, and "Verified address: claude.ai" or "This app did not verify its web address". When it only ever returns to this computer: "Continue only if you started this yourself." One switch per permission, all on, with one plain sentence each. A fixed line: "Agents can never delete your account, export your data or change how you sign in." Buttons Allow and Don't allow.
 - **Signing in first.** Sign-in cannot return to a page today. The request's id is kept in this browser for 30 minutes; once signed in (and past the terms), the app opens `/connect` with it, then forgets it. Only an id is kept, never an address, so this cannot send anyone to another site. An email link opened in a different browser cannot come back: the page says to return to the first one.
 - The browser is sent on only to the `redirect_to` the server gave.
+- **Editing and logging need reading** (owner's decision, 2026-12-28). The server refuses a decision with `plans:write` or `workouts:write` but without `history:read` (400 `invalid_scopes`). An agent that asks for one of them without reading is taken to ask for reading too, and the person sees that switch; otherwise nobody could approve it. The switches move together: redesign spec §8.1.
+- **An email link opened in another browser** (owner's decision, 2026-12-28). The sign-in link keeps a yes or no: was the person connecting an agent? No request id and no address. If yes, and this browser has no kept request, the page says to go back to the first browser. "Check your email" adds: "Open the link in this browser to finish connecting." This needs a migration (0010), so Task 5 takes the next free number, and a line in the privacy assessment.
 
 - [ ] **Step 1: Failing tests:** both kinds of client; a switch off sends fewer scopes; none on disables Allow; demo; expired; sign-in by email and by Google returns; the kept id expires. e2e with a small stand-in agent: connect, allow, exchange the code. Axe at 390 and 1440, 200% text.
 - [ ] **Steps 2 to 4.** **Step 5:** Commit `feat(web): connect an agent`.
@@ -289,7 +291,7 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 
 **Files:** Create `agents/{__init__,routes}.py`, `frontend/src/features/agents/`. Modify `AppShell`, `router.tsx`, Settings, `en.json`, `tests/security/test_cross_user.py`.
 
-- `GET /agents/connections`, `PATCH .../{id} {scopes}` (only fewer; applies to the next call), `DELETE .../{id}` (revokes everything, audited), `GET /agents/activity?connection_id&limit`.
+- `GET /agents/connections`, `PATCH .../{id} {scopes}` (only fewer, and never editing or logging without reading; applies to the next call), `DELETE .../{id}` (revokes everything, audited), `GET /agents/activity?connection_id&limit`.
 - "Agents" in the computer's menu, and a row in Settings on the phone. A connection: name, address, what it may do, last used, "Change permissions", "Disconnect" with a confirmation. Activity in words: "Changed Friday", "Read your workouts", each change linking to its review.
 - "How to connect": the address to copy, the steps for Claude and for any other agent.
 - A demo account sees the page with the reason it cannot connect.
@@ -366,6 +368,7 @@ One commit each, test first. Coordinate with the iPhone fixes, which touch Today
 3. The change notice is a line to tap, not a screen that opens by itself. The first spec had it open by itself; the redesign's rule of one calm thing at a time fits better.
 4. "Use rehab guides" is not shown until stage 3.
 5. One connection per person and app: claude.ai on two devices shares its permissions.
+6. Edit plans and Log workouts need Read history (owner's decision, 2026-12-28; Tasks 4 and 9).
 
 ## What changed on 2026-12-24
 

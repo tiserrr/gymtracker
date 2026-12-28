@@ -71,7 +71,7 @@ Sentence case everywhere. Capitals exist only on plate lettering and in the logo
 - Spacing 4, 8, 12, 16, 20, 24, 32, 40, 48. Phone side margin 20.
 - Desktop: menu 220 wide, content from 260 to 1400; above 1600 wide the content grows to at most 1320. Toolbar controls at the top right, 20 from the top, 36 high with a 44 px hit area.
 - The desktop layout starts at 1100 px. From 900 to 1099 the menu stays and content is one column. Under 900 px it is the phone layout, at most 600 wide and centred.
-- Phone: large title in the content; a floating capsule tab bar (62 high, 20 from each side) with Today, Plan, Progress and Exercises; on Today the Start button floats above it. Rehab joins the menu when stage 3 ships and Agents when stage 2 ships.
+- Phone: large title in the content; a floating capsule tab bar (62 high, 20 from each side) with Today, Plan, Progress and Exercises; on Today the Start button floats above it. Rehab joins the menu when stage 3 ships. Agents (stage 2) joins the computer's menu; on the phone it is the first row in Settings.
 - Radii: buttons and segments half their height; rows and photos 10; menus and toasts 14; settings groups 16; sheets 28.
 - Two layers only: flat content, and controls that float above it. No panels or cards in content. Grouped white rows exist only in Settings, Sounds and sheets.
 - Layout works with a top safe area of 0 and of 47 px, and at 375 × 667.
@@ -273,11 +273,39 @@ Built from the same pieces, checked against this list:
 | Undo conflict | Dialog: what changed since, "Undo anyway", "Restore the plan as it was", Cancel |
 | "Signing you in" | Sign-in layout with the plate and one line |
 | Demo banner | One line of text above the title and "Leave the demo", which signs out as today; no coloured bar |
-| Rehab and Agents | Not in the menu until their stage ships |
+| Rehab | Not in the menu until stage 3 ships |
+| Agents | Pictures and wording: §8.1. Not in the menu until stage 2 is switched on |
+| Change permissions of an agent, on desktop | The sheet of `agent-permissions-phone` in a 480 px dialog |
 | Desktop dialogs for Other day, Swap, Pain, Create, Delete, Edit | The phone sheet's content in a 480 px dialog |
 | Edit exercise on desktop | The right column of `week-desktop` |
 | Skipped exercise | Its row in All sets in `--ink-2` with "Skipped" and "Bring back" |
 | Confirm delete | Dialog; here only, a filled red button: white on `#AF2B20` |
+
+### 8.1 Agents (approved on 2026-12-28)
+
+Pictures in `docs/design/redesign/screens/`: `connect-*`, `agent-*`, `agents-*`, `settings-agents-phone`, `today-agent-change-*`, `week-agent-change-desktop`, `change-review-*`, `change-undone-*`, `plan-history-agent-*`, `past-workout-agent-*`.
+
+- **Connect** follows `setup-*`. With a warning, neither button is the dark one, so nothing pushes towards Allow. The two warnings are separate; each can appear alone. It names the account, for people with more than one. No switch on: Allow is disabled, "Choose at least one."
+- **Edit plans and Log workouts need Read history** (owner's decision). Turning Read history off turns the other two off, with the line "The other two need this." Turning one of them on turns Read history on. The same in Change permissions.
+- **Read history** says "See your plans, workouts, progress and pain scores." only when the person keeps pain scores, otherwise "See your plans, workouts and progress."
+- **Change permissions:** what was taken away shows as off and cannot be turned on here. All off: Save is disabled, "To remove everything, disconnect Claude."
+- **Agents in the demo:** "Agents can't connect to the demo. Sign in with your own account to connect one."
+- **The line on Today and Plan:** "Claude changed Friday"; "Claude changed Monday and Friday"; more, or the whole plan, "Claude changed your plan"; no weekdays, "Claude changed Day C"; several changes, "Claude made 3 changes"; several agents, "Your agents made 3 changes"; a new plan, "Claude made a new plan".
+- **The review** stands beside the week on the computer, with the changed rows marked, and is a sheet on the phone. Close leaves the line there; Undo and Keep both answer it.
+- Brass is not for agents. Another company's name is text only, never its logo.
+
+**Couldn't connect** is one page. Its button is "Go to Today", or "Sign in" when signed out, unless the table says otherwise. An unknown code uses the `try_later` text.
+
+| Case | Title | Text |
+|---|---|---|
+| `unknown_agent` | Couldn't connect | We could not check which app is asking. Go back to your agent and try again. If it happens again, the app may not work with GymTracker. |
+| `redirect_not_allowed` | Couldn't connect | The app asked us to send you to an address it has not registered. We stopped, to keep your account safe. Nothing was shared. |
+| `request_invalid` | Couldn't connect | The app sent a request we could not read. Go back to your agent and connect again. Nothing was shared. |
+| `try_later` | Couldn't connect | This did not work just now. Wait a few minutes, then connect again from your agent. |
+| Expired, or not there (404 `request_not_found`) | Couldn't connect | This request has expired or is no longer there. Go back to your agent and connect again. |
+| Already answered (409 `request_decided`) | You already answered this | To see or change what an agent may do, open Agents. To connect again, start from your agent. Button: "Open Agents" |
+| Demo account (403 `not_in_demo`) | The demo can't connect agents | Leave the demo and sign in with your own account. Then connect again from your agent. Button: "Leave the demo" |
+| Email link opened in another browser | Go back to the first browser | You are signed in here, but your agent is waiting in the browser where you started. Go back there and ask for a new sign-in link. Copy the link from the email and open it in that browser. |
 
 ## 9. Quality
 
