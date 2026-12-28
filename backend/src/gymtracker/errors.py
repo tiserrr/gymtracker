@@ -1,5 +1,6 @@
-"""One error shape for the whole API: `{"error": {"code": ..., "detail": ...}}`. Only the OAuth
-endpoints, which agents call, answer in OAuth's own: `{"error": "..."}`.
+"""One error shape for the whole API: `{"error": {"code": ..., "detail": ...}}`. Only what
+agents call answers in another: the OAuth endpoints in OAuth's own, `{"error": "..."}`, and the MCP
+server as JSON-RPC.
 
 Codes are stable snake_case strings. The frontend translates them; the server never
 sends user-facing prose.
@@ -28,6 +29,7 @@ _STATUS_CODES = {
     403: "forbidden",
     404: "not_found",
     405: "method_not_allowed",
+    408: "request_timeout",
     413: "body_too_large",
     429: "rate_limited",
 }
@@ -38,6 +40,12 @@ _LOGGED_CODES = {
     "csrf_failed",
     "rate_limited",
     "revision_id_taken",  # the id sent for a change is another user's
+    # An agent: with a token that is not good here, for another address, from a web page, or for
+    # something the person did not allow.
+    "agent_token_refused",
+    "foreign_host",
+    "foreign_origin",
+    "missing_permission",
     # A sign-in that failed.
     "link_invalid",
     "link_used",
@@ -77,6 +85,9 @@ _OAUTH_ENDPOINTS = {
 }
 _OAUTH_CODES = {"rate_limited": "temporarily_unavailable", "internal_error": "server_error"}
 
+MCP_PATH = "/mcp"
+_JSONRPC_INVALID_REQUEST, _JSONRPC_INTERNAL_ERROR = -32600, -32603
+
 
 def _answer(
     scope: Scope,
@@ -85,8 +96,14 @@ def _answer(
     detail: dict[str, Any] | None = None,
     headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
-    """The error in the shape this address speaks: ours, or for an OAuth endpoint OAuth's."""
-    if scope["path"] in _OAUTH_ENDPOINTS and scope["app"].state.settings.agents_enabled:
+    """The error in the shape this address speaks: ours, or what agents expect of it."""
+    agents_enabled = scope["app"].state.settings.agents_enabled
+    if scope["path"] == MCP_PATH and agents_enabled:
+        # Without an id: what is refused here was not read, or not to its end.
+        number = _JSONRPC_INTERNAL_ERROR if status >= 500 else _JSONRPC_INVALID_REQUEST
+        body = {"jsonrpc": "2.0", "id": None, "error": {"code": number, "message": code}}
+        return JSONResponse(body, status, dict(headers) if headers else None)
+    if scope["path"] in _OAUTH_ENDPOINTS and agents_enabled:
         oauth_code = _OAUTH_CODES.get(code, "invalid_request")
         return JSONResponse({"error": oauth_code}, status, dict(headers) if headers else None)
     return error_response(code, status, detail, headers)
@@ -117,10 +134,21 @@ def log_refusal(request: Request, code: str) -> None:
     logger.warning("Refused: %s at %s", code, route_pattern(request.scope))
 
 
-def _log_if_refusal(request: Request, code: str) -> None:
+def _is_refusal(code: str) -> bool:
     not_theirs = code.endswith("_not_found") and code not in _NOT_REFUSALS
-    if not_theirs or code in _LOGGED_CODES:
+    return not_theirs or code in _LOGGED_CODES
+
+
+def _log_if_refusal(request: Request, code: str) -> None:
+    if _is_refusal(code):
         log_refusal(request, code)
+
+
+def log_tool_refusal(tool: str, code: str) -> None:
+    """The same for an agent's tool call, which is answered inside a 200. `tool` is our name for
+    it, never what the agent sent."""
+    if _is_refusal(code):
+        logger.warning("Refused: %s in tool %s", code, tool)
 
 
 async def _handle_api_error(request: Request, exc: Exception) -> JSONResponse:

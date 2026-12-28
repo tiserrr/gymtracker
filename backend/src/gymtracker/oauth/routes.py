@@ -225,6 +225,7 @@ async def _export_connections(session: AsyncSession) -> list[dict[str, Any]]:
     caller = cast(func.current_setting("app.user_id"), Uuid)
     rows = await session.execute(
         select(
+            AgentConnection.id,
             OAuthClient.client_id,
             OAuthClient.name.label("client_name"),
             AgentConnection.scopes,

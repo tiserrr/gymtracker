@@ -159,6 +159,19 @@ class RateLimits:
     agent_token_per_client: RateLimiter = field(default_factory=lambda: RateLimiter(60, ONE_MINUTE))
     # Each refresh is two rows, one kept for 30 days, so this bounds what one person can store.
     agent_refresh_per_user: RateLimiter = field(default_factory=lambda: RateLimiter(120, ONE_HOUR))
+    # The MCP server (`mcp_server/`, ADR 0009). Wrong tokens from one address: past this, its tokens
+    # are looked up one at a time.
+    agent_token_refused_per_ip: RateLimiter = field(
+        default_factory=lambda: RateLimiter(60, ONE_MINUTE)
+    )
+    # Everything one connected agent sends. Above the limit on tool calls, so that an agent which
+    # calls too often meets that one first: its answer says what to do.
+    agent_requests_per_connection: RateLimiter = field(
+        default_factory=lambda: RateLimiter(300, ONE_MINUTE)
+    )
+    agent_calls_per_connection: RateLimiter = field(
+        default_factory=lambda: RateLimiter(120, ONE_MINUTE)
+    )
     # Documents fetched because someone named their address (`oauth/cimd.py` says why three).
     client_document_each: RateLimiter = field(default_factory=lambda: RateLimiter(3, FIVE_MINUTES))
     new_client_document_per_ip: RateLimiter = field(

@@ -19,8 +19,8 @@ rules:
   - id: gymtracker-system-db-only-in-auth
     message: >-
       system_db() opens a transaction with no user, so row-level security cannot narrow it to
-      the caller. Outside sign-in (people's and agents'), audit and demo housekeeping, use the
-      request's DbDep (user_db) instead.
+      the caller. Outside sign-in (people's and agents'), checking an agent's token, audit and demo
+      housekeeping, use the request's DbDep (user_db) instead.
     severity: ERROR
     languages: [python]
     paths:
@@ -30,6 +30,7 @@ rules:
         - backend/src/gymtracker/audit/
         - backend/src/gymtracker/demo/
         - backend/src/gymtracker/oauth/
+        - backend/src/gymtracker/mcp_server/auth.py
         - backend/src/gymtracker/db/engine.py
     pattern: gymtracker.db.engine.system_db()
 

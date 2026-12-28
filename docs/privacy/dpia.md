@@ -38,6 +38,8 @@ invented data instead.
 | Agent connections (stage 2, as above): which agent an account let in, what it may do, when it was connected, last used and disconnected | Letting the agent in, and showing and ending connections | `agent_connections`; kept until the account is deleted, also after disconnecting, because the plan changes an agent made name it. In the data download, without tokens (`test_the_export_names_the_connections`) |
 | Agent sign-ins under way, codes and tokens (stage 2, as above): the request (agent, account, permissions, redirect address, and the agent's own `state` text), and codes and tokens as SHA-256 hashes only | The sign-in itself | `oauth_requests` (30 minutes), `oauth_codes` (60 seconds), `oauth_tokens` (1 hour, or 30 days for a refresh token); then deleted by housekeeping, within about 15 minutes (`test_cleanup_keeps_what_is_still_needed`) |
 | IP address, or for IPv6 its /64 network, of whoever registers an agent, names an agent's document, asks for access or calls the token endpoints; and the document's address or the agent's id | Limits on all four (ADR 0008) | The API's memory only, swept as the rows above; windows of 1 minute to an hour |
+| What a connected agent did (stage 2, as above): a line per tool call with the connection, the tool's name, when, whether it worked, an error code, and the id of the plan revision or workout it made. Never what the agent sent or got | Showing the person what their agents do | `agent_activity`, under row-level security. 90 days, and at most the newest 20,000 lines for one person; goes with the account (`test_lines_are_kept_for_90_days_for_everyone`, `test_a_person_has_a_bounded_number_of_lines`, `test_the_lines_go_with_the_account`). In the data download |
+| The id of an agent's connection, with the times of its last minute's requests and tool calls; and the IP address, or for IPv6 its /64 network, of whoever sends a wrong token | Limits on agents (ADR 0009) | The API's memory only, swept as the rows above; windows of 1 minute |
 | Unsynced workouts, pain scores included, on the person's own device | Logging with no signal (spec §9.3) | The browser's IndexedDB, until the server has them; cleared on sign-out and account deletion. Withdrawing consent removes the pain scores |
 | The last answers for Today and the workouts prepared from the plan, on the person's own device. With consent they say the highest pain of an exercise's last session and that a lift is held because of pain | Starting a workout and seeing Today with no signal (spec §9.3) | The browser's IndexedDB, replaced by each newer answer; cleared and stripped as the row above |
 | The account as last seen on this device: email address and settings, with the account id, without the sign-in token | Knowing whose the data on the device is, and using the app with no signal | The browser's IndexedDB; cleared on sign-out and account deletion, and replaced when someone else signs in |
@@ -179,6 +181,14 @@ read a person's history, including pain scores, or change their plan.
   moment, so another page cannot trick someone into it with a double click
   (`Allow does not count just after`). Editing plans or logging workouts without reading history is
   refused by the server too (`test_changing_and_logging_need_reading`).
+- The MCP server, also still switched off, and without any tool ([ADR 0009](../adr/0009-mcp-server.md)).
+  Every request needs a token made for this server and no other, looked up each time
+  (`test_a_token_for_another_server_is_refused`,
+  `test_access_taken_away_ends_at_the_next_call`,
+  `test_a_request_held_open_does_not_outlive_its_access`). The session cookie never counts there (`test_the_session_cookie_is_never_read`). A tool reaches the
+  data only as the person who let the agent in, and only with the permission it needs
+  (`test_a_tool_sees_only_its_persons_rows`, `test_a_permission_the_person_did_not_give`). One connection gets 120 calls a minute
+  (`test_calls_of_one_connection_are_limited`). Every call that reaches a tool leaves a line for the person, also one that failed (`test_a_failing_tool_changes_nothing_and_still_leaves_its_line`).
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 
@@ -211,7 +221,10 @@ read a person's history, including pain scores, or change their plan.
 - The `mcp` package logs unexpected errors with their message. Only the type is kept
   (`backend/tests/oauth/test_library_log.py`). A refused agent document is logged by a fixed reason,
   never its address or content (`test_logs_say_why_and_nothing_else`). No code, token, agent id or
-  `state` is logged in a whole sign-in (`test_nothing_secret_is_logged`).
+  `state` is logged in a whole sign-in (`test_nothing_secret_is_logged`). At lower levels the
+  package logs what agents send, such as tool names, arguments and headers; all of its lines are cut to
+  their type (`test_every_logger_of_the_library`). Our own lines about a tool hold its name and an error
+  code (`test_no_log_line_says_who_or_what`).
 
 **After: low.**
 
@@ -275,6 +288,7 @@ lift is held because of pain.
 | Sessions | 30 days after last use, or until sign-out |
 | Agent programs nobody connected | 24 hours after they registered, or after their document ran out (at most 24 hours after it was last fetched) |
 | Agent connections | While the account exists |
+| What agents did (`agent_activity`) | 90 days, at most the newest 20,000 lines for one person; then deleted within about 15 minutes |
 | Agent sign-ins under way, codes, tokens | 30 minutes, 60 seconds, 1 hour (refresh tokens 30 days), then deleted within about 15 minutes |
 | Demo accounts and their data | 24 hours (`test_demo_expires_and_is_deleted`) |
 | Security log | Kept; on account deletion its entries lose the link to the person (`actor` set to null, a random target id) |

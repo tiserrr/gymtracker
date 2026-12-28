@@ -531,8 +531,12 @@ async def test_the_export_names_the_connections(
 
     export = await ada.get("/api/v1/me/export")
 
-    assert export.json()["agent_connections"] == [
+    connections = export.json()["agent_connections"]
+    async with system_db() as db:
+        connection_id = str((await db.scalars(select(AgentConnection.id))).one())
+    assert connections == [
         {
+            "id": connection_id,  # the lines of `agent_activity` name it
             "client_id": agent.client_id,
             "client_name": "Example Agent",
             "scopes": ["history:read"],

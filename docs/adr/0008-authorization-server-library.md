@@ -77,7 +77,7 @@ A refusal is written down (`oauth_clients.document_refused_at`) and holds until 
 
 ## Consequences
 
-- The package brings nine others into the API's image (`docs/licences.md`), some only for the MCP server that follows.
+- The package brings nine others into the API's image (`docs/licences.md`), some only for the MCP server ([ADR 0009](0009-mcp-server.md)).
 - An update of `mcp` can change a hook. The tests in `backend/tests/oauth/` go through the library's real handlers, so they would show it.
 - The new tables have no row-level security, because a token is read before its user is known. Only `oauth/` and `agents/` may touch them, and `test_identity_tables_access.py` enforces it.
 - An agent that only accepts a redirect address of its own scheme (`some-app://`) cannot connect.

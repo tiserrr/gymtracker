@@ -24,6 +24,8 @@ export interface Agent {
   answer: Promise<URLSearchParams>;
   /** Swap the code for tokens. */
   exchange: (code: string) => Promise<Response>;
+  /** Say hello to the MCP server, with a token or without. */
+  hello: (token?: string) => Promise<Response>;
   close: () => void;
 }
 
@@ -76,6 +78,25 @@ export async function startAgent(
           grant_type: "authorization_code",
           code,
           code_verifier: verifier,
+        }),
+      }),
+    hello: (token) =>
+      fetch(`${site}/mcp`, {
+        method: "POST",
+        headers: {
+          Accept: "application/json, text/event-stream",
+          "Content-Type": "application/json",
+          ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name, version: "1" },
+          },
         }),
       }),
     close: () => server.close(),

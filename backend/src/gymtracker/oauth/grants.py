@@ -138,7 +138,14 @@ async def verify_access_token(db: AsyncSession, token: str, at: datetime) -> Acc
         return None
     stored, connection, client_name = row
     if connection.last_used_at is None or connection.last_used_at <= at - LAST_USED_STEP:
-        connection.last_used_at = at
+        connection_id = await db.scalar(
+            update(AgentConnection)
+            .where(AgentConnection.id == connection.id, AgentConnection.revoked_at.is_(None))
+            .values(last_used_at=at)
+            .returning(AgentConnection.id)
+        )
+        if connection_id is None:  # ended, or deleted with the account, a moment ago
+            return None
     return AccessGrant(
         user_id=connection.user_id,
         connection_id=connection.id,
@@ -147,6 +154,17 @@ async def verify_access_token(db: AsyncSession, token: str, at: datetime) -> Acc
         resource=stored.resource,
         expires_at=stored.expires_at,
     )
+
+
+async def hold_connection(db: AsyncSession, grant: AccessGrant) -> bool:
+    """For the transaction a tool works in: its connection cannot end or be deleted before the
+    tool is done. False if that has happened already."""
+    held = await db.scalar(
+        select(AgentConnection.id)
+        .where(AgentConnection.id == grant.connection_id, AgentConnection.revoked_at.is_(None))
+        .with_for_update(read=True, key_share=True)
+    )
+    return held is not None
 
 
 async def _connection_of(db: AsyncSession, token_hash: bytes) -> UUID | None:

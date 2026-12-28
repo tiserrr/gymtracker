@@ -20,7 +20,7 @@ from gymtracker.db.engine import system_db
 from gymtracker.errors import error_response, log_refusal
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-PROTECTED_PREFIX = "/api/v1/"
+PROTECTED_PREFIX = "/api/v1/"  # so not `/mcp`, which takes a token and never the cookie
 # Reached before a session exists (or, for the demo, to create one), so there is no token yet.
 EXEMPT_PREFIXES = ("/api/v1/auth/email/", "/api/v1/auth/google/")
 EXEMPT_PATHS = ("/api/v1/demo",)  # exact: "/api/v1/demo-anything" is still protected

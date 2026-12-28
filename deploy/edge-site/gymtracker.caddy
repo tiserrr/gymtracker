@@ -11,12 +11,14 @@
 	}
 }
 
-# Plain http (ASVS 4.1.2): only the app's pages redirect to https. The API refuses instead of
-# redirecting, so a client that sent a request over http learns of its mistake rather than
-# silently repeating it (the session cookie is Secure and is never sent over http anyway).
+# Plain http (ASVS 4.1.2): only the app's pages redirect to https. The API and what agents
+# call refuse instead of redirecting, so a client that sent a request over http learns of its mistake
+# rather than silently repeating it. The session cookie is Secure and is never sent over http anyway,
+# but an agent's token would be.
 # Caddy still answers certificate challenges on port 80 before this block.
 http://{$GT_DOMAIN} {
-	handle /api/* {
+	@api path /api/* /mcp /mcp/* /.well-known/oauth-*
+	handle @api {
 		respond "HTTPS required" 403
 	}
 	handle {
