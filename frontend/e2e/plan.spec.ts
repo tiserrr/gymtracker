@@ -22,6 +22,11 @@ const minutesOf = (page: Page, workout: string) =>
 const dayOf = (page: Page, index: number) => page.locator(".week-column").nth(index);
 const ROW = ".week-item__open";
 
+/** What the week calls its Monday now: on Mondays it adds "today". In the browser's time zone,
+ * which a new account takes over. */
+const mondayNow = async (page: Page) =>
+  (await page.evaluate(() => new Date().getDay())) === 1 ? "Monday, today" : "Monday";
+
 test("plan on a computer, undo from history, edit on a phone", async ({ page }) => {
   await signUp(page, "e2e-plan");
 
@@ -53,7 +58,8 @@ test("plan on a computer, undo from history, edit on a phone", async ({ page }) 
   const bench = day.locator(ROW).filter({ hasText: "Bench Press" });
   await expect(bench).toBeVisible();
   // The server's prediction for the new exercise (an empty workout has only its weekday).
-  await expect(minutesOf(page, "Workout 1")).toHaveText(/^Monday\. [1-9]\d* min$/);
+  const monday = await mondayNow(page);
+  await expect(minutesOf(page, "Workout 1")).toHaveText(new RegExp(`^${monday}\\. [1-9]\\d* min$`));
   const before = await minutesOf(page, "Workout 1").textContent();
 
   // Three sets to four: the minutes go up.
@@ -85,7 +91,7 @@ test("plan on a computer, undo from history, edit on a phone", async ({ page }) 
   await page.setViewportSize({ width: 412, height: 915 });
   await page.goto(planUrl);
   await expect(page.getByRole("heading", { level: 2, name: "Workout 1" })).toBeVisible();
-  await expect(page.getByText(/^Monday\. About \d+ minutes$/)).toBeVisible();
+  await expect(page.getByText(new RegExp(`^${monday}\\. About \\d+ minutes$`))).toBeVisible();
   await expectNoAxeViolations(page);
   const row = page.locator(".week-row button").filter({ hasText: "Bench Press" });
   await row.click();
