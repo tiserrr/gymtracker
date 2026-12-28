@@ -32,6 +32,9 @@ import {
 } from "./queries";
 
 const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
+/** Over the request limit: the server is there, but does not answer the question now. */
+const limited = () => json({ error: { code: "rate_limited", detail: null } }, 429);
+
 const offline = () => {
   throw new TypeError("Failed to fetch");
 };
@@ -176,6 +179,20 @@ test("without signal, Today answers with what it said earlier the same day", asy
 
   stubFetch({ "GET /api/v1/today": offline });
   expect(await client.fetchQuery({ ...todayQuery, staleTime: 0 })).toEqual(today);
+});
+
+test("over the request limit, the app opens from what this phone has, as without signal", async () => {
+  const today = { plan_id: "plan-1", workouts: [], week: [], next: null, done_sessions: [] };
+  stubFetch({ "GET /api/v1/auth/me": () => json(fakeMe), "GET /api/v1/today": () => json(today) });
+  await client.fetchQuery(meQuery);
+  await client.fetchQuery(todayQuery);
+
+  const later = new QueryClient();
+  setQueryClient(later);
+  stubFetch({ "GET /api/v1/auth/me": limited, "GET /api/v1/today": limited });
+
+  expect(await later.fetchQuery(meQuery)).toMatchObject({ id: fakeMe.id, csrf_token: "" });
+  expect(await later.fetchQuery(todayQuery)).toMatchObject({ plan_id: "plan-1" });
 });
 
 test("without signal, a Today answer kept by an older version still opens", async () => {

@@ -282,9 +282,10 @@ async def test_failed_seeding_leaves_no_demo_behind(
 
     monkeypatch.setattr(service, "_seed_history", broken)
     async with new_client(app) as http:
-        with pytest.raises(RuntimeError, match="seeding broke"):
-            await http.post(DEMO)
+        failed = await http.post(DEMO)
 
+    assert failed.status_code == 500
+    assert failed.json()["error"]["code"] == "internal_error"
     async with owner_engine.connect() as conn:
         for table in ("users", "user_settings", "auth_sessions", "plans", "workout_sessions"):
             count = (await conn.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()

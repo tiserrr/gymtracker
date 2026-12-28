@@ -26,6 +26,8 @@ const apiEnv = [
   "GT_EMAIL_PER_IP_LIMIT=1000",
   // And more demos than the 5 an hour of production.
   "GT_DEMO_PER_IP_LIMIT=1000",
+  // Off in production until stage 2 is finished; its pages are tested all the same.
+  "GT_AGENTS_ENABLED=true",
   "GT_EMAIL_BACKEND=smtp",
   "GT_SMTP_HOST=localhost",
   `GT_SMTP_PORT=${SMTP_PORT}`,

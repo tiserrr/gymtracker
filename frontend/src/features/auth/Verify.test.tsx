@@ -1,7 +1,10 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { ME_KEY } from "../../api/client";
+import { rememberedUser } from "../../offline/db";
 import { expectInOrder, fakeMe, json, renderScreen, stubFetch } from "../../test/render";
+import { keepRequest } from "../connect/pendingConnect";
 import { Verify } from "./Verify";
 
 afterEach(() => {
@@ -101,4 +104,47 @@ test("while the link is checked it says so in one line", async () => {
 
   expect(await screen.findByRole("heading", { level: 1, name: "Signing you in" })).toBeVisible();
   expect(screen.getByRole("img", { name: "GymTracker" })).toBeVisible();
+});
+
+const connecting = (me: object) => ({
+  "GET /api/v1/auth/me": () => json(me),
+  "POST /api/v1/auth/email/verify": () => json({ ...me, connecting_agent: true }),
+});
+
+test.each([false, true])(
+  "opened in another browser than the agent waits in, it says where to go (new account: %s)",
+  async (needs_terms) => {
+    window.location.hash = "#token=link-token-other";
+    stubFetch(connecting({ ...fakeMe, needs_terms }));
+
+    renderScreen(<Verify />, "/auth/verify");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Go back to the first browser" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "You are signed in here, but your agent is waiting in the browser where you started. Go back there and ask for a new sign-in link. Copy the link from the email and open it in that browser.",
+      ),
+    ).toBeVisible();
+    // Today asks for the terms first, if need be.
+    expect(screen.getByRole("link", { name: "Go to Today" })).toHaveAttribute("href", "/");
+  },
+);
+
+test("in the browser the agent waits in, it goes on", async () => {
+  keepRequest("3f1c2b4a-0d5e-4f60-8a71-92b3c4d5e6f7");
+  window.location.hash = "#token=link-token-same";
+  stubFetch(connecting(fakeMe));
+  renderScreen(<Verify />, "/auth/verify");
+  expect(await screen.findByText("Home marker")).toBeInTheDocument();
+});
+
+test("the mark is of the link, so it is not kept with who is signed in", async () => {
+  window.location.hash = "#token=link-token-mark";
+  stubFetch(connecting(fakeMe));
+  const { queryClient } = renderScreen(<Verify />, "/auth/verify");
+  await screen.findByRole("heading", { name: "Go back to the first browser" });
+  expect(queryClient.getQueryData(ME_KEY)).toEqual(fakeMe);
+  expect(await rememberedUser()).not.toHaveProperty("connecting_agent");
 });

@@ -71,13 +71,16 @@ test("a resumed workout is this device's copy, with changes made during the sess
   expect(Object.keys(resumed.sets)).toEqual(["set-1"]);
 });
 
-test("a workout can start offline from the copy Today prepared", async () => {
+test.each([
+  ["offline", () => offline()],
+  ["over the request limit", () => json({ error: { code: "rate_limited", detail: null } }, 429)],
+])("a workout can start %s from the copy Today prepared", async (_, noAnswer) => {
   stubFetch({ "POST /api/v1/workouts/prepare": () => json(benchWorkout()) });
   await preparedWorkout("plan-1", "w-a");
   expect(await cachedPrepared("plan-1", "w-a")).toEqual(benchWorkout());
 
   setQueryClient(new QueryClient());
-  stubFetch({ "POST /api/v1/workouts/prepare": offline });
+  stubFetch({ "POST /api/v1/workouts/prepare": noAnswer });
   expect(await preparedWorkout("plan-1", "w-a")).toEqual(benchWorkout());
   await expect(preparedWorkout("plan-1", "w-b")).rejects.toThrow();
 });

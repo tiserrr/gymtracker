@@ -41,6 +41,13 @@ class Settings(BaseSettings):
     # Demos one IP may start in an hour. Only the e2e API raises it: the run starts more than five.
     demo_per_ip_limit: int = 5
     trusted_proxy_cidr: str = "172.30.77.0/24"
+    # Connecting AI agents (stage 2): off until every part of it is finished and reviewed.
+    agents_enabled: bool = False
+
+    @property
+    def mcp_resource_url(self) -> str:
+        """The address of the MCP server, and the exact audience of every agent token."""
+        return self.public_url.rstrip("/") + "/mcp"
 
 
 @lru_cache

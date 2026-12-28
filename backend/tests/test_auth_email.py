@@ -69,7 +69,7 @@ async def test_verify_signs_in_and_sets_cookie(
     }
     me = (await api.get("/api/v1/auth/me")).json()
     assert me["email"] == "ada@example.org"
-    assert me == verified.json()
+    assert me | {"connecting_agent": False} == verified.json()
     assert me["is_demo"] is False
     assert me["needs_terms"] is True
     assert me["health_consent"] is False

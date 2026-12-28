@@ -58,6 +58,7 @@ and publish no ports (spec §16). TLS ends at the edge Caddy. Details and comman
 | Module | What it owns |
 |---|---|
 | `auth/` | Emailed sign-in links, Google sign-in, sessions and their cookie, CSRF |
+| `oauth/` | How agents sign in: who an agent is, the person's answer (`consent.py`), codes and tokens (`grants.py`), on the handlers of the official `mcp` package ([ADR 0008](adr/0008-authorization-server-library.md)). Being built, and switched off (`GT_AGENTS_ENABLED`) |
 | `users/` | Settings, terms, health-data consent, export, account deletion |
 | `exercises/` | The library (seeded from free-exercise-db plus the exercises we wrote), search, custom exercises |
 | `plans/` | The plan document, id-addressed operations, revisions and undo ([ADR 0003](adr/0003-plans-as-documents.md)), time prediction for a plan |
@@ -67,7 +68,7 @@ and publish no ports (spec §16). TLS ends at the edge Caddy. Details and comman
 | `demo/` | Private demo copies with invented history, expiring after 24 hours |
 | `audit/` | The append-only security log |
 | `db/` | Engine, the per-request transaction that sets the user for row-level security, database roles |
-| `ratelimit.py`, `clientip.py`, `body_limit.py`, `errors.py` | Cross-cutting: rate limits ([ADR 0002](adr/0002-single-process-rate-limits.md)), the trusted client address, body size cap, one error shape |
+| `ratelimit.py`, `clientip.py`, `body_limit.py`, `errors.py`, `request_log.py` | Cross-cutting: rate limits ([ADR 0002](adr/0002-single-process-rate-limits.md)), the trusted client address, body size cap, one error shape, no queries in the request log |
 
 Every request that acts for a user opens one transaction and sets `app.user_id` for it alone
 (`set_config(..., true)`), so PostgreSQL's row-level security applies on top of the
@@ -163,10 +164,10 @@ sign-in links or tokens (`.semgrep.yml` rule `gymtracker-no-secrets-or-health-in
 
 | Log | Where | What | Kept |
 |---|---|---|---|
-| Security log (`audit_log` table) | PostgreSQL, so also in the encrypted backups | sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored: when, which account id, a target id | Kept; on account deletion the entries lose the link to the person. The API's role can add entries but never change or delete them |
+| Security log (`audit_log` table) | PostgreSQL, so also in the encrypted backups | sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; agent connected, signed out, or a code or token of it used twice: when, which account id, a target id | Kept; on account deletion the entries lose the link to the person. The API's role can add entries but never change or delete them |
 | Plan history (`plan_revisions`) | PostgreSQL | every plan change: operations, snapshot, who and when | As long as the plan |
-| API process log | the `api` container's standard output, kept by Docker on the server | uvicorn's request lines (client IP, method, path with its query, status), startup, unexpected errors by type | Until the container is recreated (every deploy); no size cap yet: follow-up F-P1 |
-| Web server log | the `web` container's standard output | Caddy start-up and errors (no request log) | As above |
+| API process log | the `api` container's standard output, kept by Docker on the server | uvicorn's request lines (client IP, method, path without its query, status), startup, refused requests by code and unexpected errors by type, both with the route's pattern only | Until the container is recreated (every deploy); no size cap yet: follow-up F-P1 |
+| Web server log | the `web` container's standard output | Caddy start-up and trouble with an answer, without the query of the address (no request log) | As above |
 | Backup job | `journalctl -u gymtracker-backup.service` on the server | start, finish, failures | systemd journal rotation |
 
 ## Decisions
@@ -178,3 +179,4 @@ sign-in links or tokens (`.semgrep.yml` rule `gymtracker-no-secrets-or-health-in
 - [0005](adr/0005-achievement-rules.md) How plates, blocks and records are earned
 - [0006](adr/0006-set-prefill-order.md) Where a set's starting figures come from
 - [0007](adr/0007-finished-stays-finished.md) A finished workout stays finished until a person reopens it
+- [0008](adr/0008-authorization-server-library.md) Agents sign in through the official `mcp` package, inside the API

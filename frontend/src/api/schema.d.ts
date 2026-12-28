@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/.well-known/oauth-authorization-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Metadata */
+        get: operations["metadata__well_known_oauth_authorization_server_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/email/start": {
         parameters: {
             query?: never;
@@ -340,6 +357,132 @@ export interface paths {
         get: operations["list_muscles_api_v1_muscles_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Authorize
+         * @description An agent sends the person's browser here to ask for access.
+         *
+         *     The library redirects to the agent only once the agent and the address are known to be good.
+         *     Otherwise it answers with JSON, and we show our own page: the address that was sent may be a
+         *     trap, so nobody is sent there. The same for a mistake of an agent that registered itself:
+         *     anyone can do that, and would have a link on our address that leads to theirs (ADR 0008).
+         */
+        get: operations["authorize_api_v1_oauth_authorize_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register
+         * @description An agent without a document registers itself (RFC 7591).
+         */
+        post: operations["register_api_v1_oauth_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Request
+         * @description Who is asking, and for what. The first person to open it owns it, so a demo account may
+         *     not: the request would be lost to the visitor's own account.
+         */
+        get: operations["read_request_api_v1_oauth_requests__request_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/requests/{request_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide
+         * @description The person's answer, given once. The browser then takes it to the agent.
+         */
+        post: operations["decide_api_v1_oauth_requests__request_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke
+         * @description An agent signs itself out (RFC 7009). Other devices with the same agent stay connected.
+         */
+        post: operations["revoke_api_v1_oauth_revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Token
+         * @description A code or a refresh token for new tokens.
+         */
+        post: operations["token_api_v1_oauth_token_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -875,6 +1018,21 @@ export interface components {
             session_id: string;
             /** Volume Kg */
             volume_kg: string;
+        };
+        /** Decision */
+        Decision: {
+            /** Allow */
+            allow: boolean;
+            /**
+             * Scopes
+             * @default []
+             */
+            scopes: components["schemas"]["Scope"][];
+        };
+        /** DecisionOut */
+        DecisionOut: {
+            /** Redirect To */
+            redirect_to: string;
         };
         /** DeleteAccountRequest */
         DeleteAccountRequest: {
@@ -1819,9 +1977,12 @@ export interface components {
         };
         /**
          * Providers
-         * @description Which ways in the sign-in page should offer.
+         * @description What is switched on, for the pages that work signed out: the ways in that sign-in offers,
+         *     and whether there is a Connect page for agents.
          */
         Providers: {
+            /** Agents */
+            agents: boolean;
             /** Demo */
             demo: boolean;
             /** Google */
@@ -1937,6 +2098,19 @@ export interface components {
             /** Min */
             min: number;
         };
+        /** RequestOut */
+        RequestOut: {
+            /** Client Host */
+            client_host: string | null;
+            /** Client Name */
+            client_name: string | null;
+            /** Local Only */
+            local_only: boolean;
+            /** Redirect Host */
+            redirect_host: string;
+            /** Scopes */
+            scopes: components["schemas"]["Scope"][];
+        };
         /** RevisionSummary */
         RevisionSummary: {
             /** Actor Kind */
@@ -1997,6 +2171,11 @@ export interface components {
              */
             started_at: string;
         };
+        /**
+         * Scope
+         * @enum {string}
+         */
+        Scope: "history:read" | "plans:write" | "workouts:write" | "rehab:read";
         /**
          * Section
          * @description A named part of a workout ("Warm-up", "Main"). `name` None: one unnamed block, no header.
@@ -2465,6 +2644,31 @@ export interface components {
             units: string;
         };
         /**
+         * SignedIn
+         * @description What spending a link answers. `connecting_agent`: the link was asked for on the way to
+         *     connecting an agent, which waits in the browser that asked.
+         */
+        SignedIn: {
+            /** Connecting Agent */
+            connecting_agent: boolean;
+            /** Csrf Token */
+            csrf_token: string;
+            /** Email */
+            email: string;
+            /** Health Consent */
+            health_consent: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Needs Terms */
+            needs_terms: boolean;
+            settings: components["schemas"]["SettingsOut"];
+        };
+        /**
          * Stack
          * @description One finished workout as a stack of blocks, one block per set.
          */
@@ -2486,6 +2690,11 @@ export interface components {
         };
         /** StartRequest */
         StartRequest: {
+            /**
+             * Connecting Agent
+             * @default false
+             */
+            connecting_agent: boolean;
             /** Email */
             email: string;
         };
@@ -2952,6 +3161,24 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    metadata__well_known_oauth_authorization_server_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     start_api_v1_auth_email_start_post: {
         parameters: {
             query?: never;
@@ -3002,7 +3229,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Me"];
+                    "application/json": components["schemas"]["SignedIn"];
                 };
             };
             /** @description Validation Error */
@@ -3515,6 +3742,144 @@ export interface operations {
                 content: {
                     "application/json": string[];
                 };
+            };
+        };
+    };
+    authorize_api_v1_oauth_authorize_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    register_api_v1_oauth_register_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_request_api_v1_oauth_requests__request_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_v1_oauth_requests__request_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Decision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_api_v1_oauth_revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    token_api_v1_oauth_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -1,6 +1,7 @@
 // The route tree, written out in code so it reads top to bottom.
 //
 //   /sign-in, /auth/verify, /privacy       public
+//   /connect                               an agent asks to be let in; sees to signing in itself
 //   (authed)                               must be signed in, else -> /sign-in
 //     /onboarding                          only while the terms are not yet accepted
 //     /workout/$sessionId                  terms accepted; full screen, dark, no menu (spec §2.1)
@@ -16,6 +17,7 @@ import {
   createRoute,
   createRouter,
   type ErrorComponentProps,
+  notFound,
   Outlet,
   redirect,
   type RouterHistory,
@@ -24,13 +26,20 @@ import {
 } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
-import { meQuery } from "./api/queries";
+import { meQuery, providersQuery } from "./api/queries";
 import { AppShell } from "./components/AppShell";
 import { EmptyState } from "./components/EmptyState";
 import { ErrorState } from "./components/ErrorState";
 import { Onboarding } from "./features/auth/Onboarding";
 import { SignIn } from "./features/auth/SignIn";
 import { Verify } from "./features/auth/Verify";
+import { ConnectScreen } from "./features/connect/ConnectScreen";
+import {
+  forgetRequest,
+  isRequestId,
+  keepRequest,
+  keptRequest,
+} from "./features/connect/pendingConnect";
 import { ExerciseDetail } from "./features/exercises/ExerciseDetail";
 import { ExerciseList } from "./features/exercises/ExerciseList";
 import { LaterPlaceholder } from "./features/placeholders/Placeholders";
@@ -105,6 +114,34 @@ const privacyRoute = createRoute({
   component: PrivacyPage,
 });
 
+/** What the address says, if it is text. Not yet whether it is an id or a code we know. */
+const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+
+// An agent sends the person's browser here (`oauth/routes.py`). Its request is asked for only once
+// someone is signed in and past the terms: until then it is nobody's, and its id would lie in the
+// server's log. So it waits in this browser, and "/", where every way of signing in ends, comes
+// back here with it.
+const connectRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/connect",
+  validateSearch: (search: Record<string, unknown>): { request?: string; error?: string } => ({
+    request: text(search.request),
+    error: text(search.error),
+  }),
+  beforeLoad: async ({ context: { queryClient }, search: { request, error }, preload }) => {
+    // Used now, or replaced by a newer one. Only pointing at a link here (or to "/") uses nothing.
+    if (!preload) forgetRequest();
+    if (!(await queryClient.ensureQueryData(providersQuery)).agents) throw notFound();
+    const me = await queryClient.ensureQueryData(meQuery);
+    if ((me && !me.needs_terms) || error !== undefined || !isRequestId(request)) return;
+    if (!preload) keepRequest(request);
+    throw redirect({ to: me ? "/onboarding" : "/sign-in" });
+  },
+  component: function Connect() {
+    return <ConnectScreen {...connectRoute.useSearch()} />;
+  },
+});
+
 // ---- Signed in
 
 const authedRoute = createRoute({
@@ -151,7 +188,18 @@ function shellPage<TPath extends string>(path: TPath, component: () => React.Rea
 }
 
 const shellPages = [
-  shellPage("/", TodayScreen),
+  createRoute({
+    getParentRoute: () => shellRoute,
+    path: "/",
+    beforeLoad: async ({ context: { queryClient } }) => {
+      const request = keptRequest();
+      if (!request) return;
+      // Without signal, or with agents switched off by now, there is nothing to answer there.
+      const providers = await queryClient.ensureQueryData(providersQuery).catch(() => null);
+      if (providers?.agents) throw redirect({ to: "/connect", search: { request }, replace: true });
+    },
+    component: TodayScreen,
+  }),
   shellPage("/plan", PlanHome),
   shellPage("/plans", () => <PlanList />),
   createRoute({
@@ -184,6 +232,7 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   verifyRoute,
   privacyRoute,
+  connectRoute,
   authedRoute.addChildren([
     onboardingRoute,
     workoutRoute,

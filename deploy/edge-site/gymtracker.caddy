@@ -3,6 +3,12 @@
 # and remote-deploy.sh swaps it in, validates and reloads the edge (restoring it on failure).
 {$GT_DOMAIN} {
 	reverse_proxy gymtracker-web:80
+
+	# While the app restarts, this Caddy answers itself. Unless the error is handled here, it is
+	# logged with the whole address, query included (docs/privacy/dpia.md, R6).
+	handle_errors {
+		respond "{err.status_code} {err.status_text}"
+	}
 }
 
 # Plain http (ASVS 4.1.2): only the app's pages redirect to https. The API refuses instead of

@@ -32,6 +32,7 @@ x-api-environment: &api-environment
   GT_GOOGLE_CLIENT_ID: ${GT_GOOGLE_CLIENT_ID:-}
   GT_GOOGLE_CLIENT_SECRET: ${GT_GOOGLE_CLIENT_SECRET:-}
   GT_DEMO_ENABLED: ${GT_DEMO_ENABLED:-}
+  GT_AGENTS_ENABLED: ${GT_AGENTS_ENABLED:-}
 
 services:
   postgres:

@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from conftest import TEST_APP_URL, TEST_OWNER_URL
-from gymtracker.auth.deps import current_user
+from gymtracker.auth.deps import current_user, session_user
 from gymtracker.config import Settings
 from gymtracker.main import API_PREFIX, create_app
 
@@ -32,9 +32,17 @@ PUBLIC_ROUTES = {
     ("GET", "/api/v1/auth/google/start"),
     ("GET", "/api/v1/auth/google/callback"),
     ("POST", "/api/v1/demo"),
+    # An agent introduces itself before anyone has connected it. It reads no session.
+    ("POST", "/api/v1/oauth/register"),
+    # The agent's side of signing in. The person's side, `/oauth/requests`, needs a session.
+    ("GET", "/api/v1/oauth/authorize"),
+    ("POST", "/api/v1/oauth/token"),
+    ("POST", "/api/v1/oauth/revoke"),
 }
 # Outside `/api/v1` and switched off in production (`test_docs_disabled_in_prod`).
 DOCS_ROUTES = {"/api/docs", "/api/openapi.json", "/docs/oauth2-redirect"}
+# Public by nature: how to sign in here, the same for everyone.
+WELL_KNOWN_ROUTES = {"/.well-known/oauth-authorization-server"}
 
 
 @dataclass(frozen=True)
@@ -52,9 +60,9 @@ class ApiRoute:
         return f"{self.method} {self.path}"
 
 
-def _depends_on_current_user(dependant: Dependant) -> bool:
+def _depends_on_a_session(dependant: Dependant) -> bool:
     return any(
-        sub.call is current_user or _depends_on_current_user(sub) for sub in dependant.dependencies
+        sub.call is session_user or _depends_on_a_session(sub) for sub in dependant.dependencies
     )
 
 
@@ -76,7 +84,7 @@ def api_routes(app: FastAPI) -> list[ApiRoute]:
                 ApiRoute(
                     method=method,
                     path=path,
-                    needs_sign_in=_depends_on_current_user(context.dependant),
+                    needs_sign_in=_depends_on_a_session(context.dependant),
                     has_body=context.body_field is not None,
                 )
             )
@@ -92,6 +100,7 @@ def _inventory_app() -> FastAPI:
             database_owner_url=TEST_OWNER_URL,
             public_url="https://testserver",
             secret_key=SecretStr("inventory"),
+            agents_enabled=True,  # so the routes behind the switch are checked too
         ),
         maintenance_interval_s=None,
     )
@@ -108,6 +117,7 @@ def test_inventory_sees_every_route_in_the_schema() -> None:
     in_schema = {
         (method.upper(), path)
         for path, operations in schema["paths"].items()
+        if path not in WELL_KNOWN_ROUTES
         for method in operations
     }
 
@@ -125,6 +135,23 @@ def test_every_route_is_public_by_choice_or_needs_sign_in() -> None:
     assert unlisted == [], "public without being listed in PUBLIC_ROUTES"
 
 
+def test_every_signed_in_route_but_signing_out_is_limited() -> None:
+    """`session_user` alone would leave a route without the per-user limit."""
+
+    def limited(dependant: Dependant) -> bool:
+        return any(sub.call is current_user or limited(sub) for sub in dependant.dependencies)
+
+    unlimited = {
+        (method, context.path_format)
+        for context in iter_route_contexts(_inventory_app().routes)
+        if getattr(context, "dependant", None) and _depends_on_a_session(context.dependant)
+        for method in context.methods or ()
+        if not limited(context.dependant)
+    }
+
+    assert unlimited == {("POST", "/api/v1/auth/logout")}
+
+
 def test_public_list_has_no_stale_or_protected_entries() -> None:
     """A listed route that was removed, or now needs a session, must leave the list too."""
     public = {(route.method, route.path) for route in ROUTES if not route.needs_sign_in}
@@ -133,9 +160,14 @@ def test_public_list_has_no_stale_or_protected_entries() -> None:
 
 
 def test_nothing_is_mounted_outside_the_api_and_the_docs() -> None:
-    outside = set(all_paths(_inventory_app())) - DOCS_ROUTES
+    outside = set(all_paths(_inventory_app())) - DOCS_ROUTES - WELL_KNOWN_ROUTES
 
     assert all(path.startswith(f"{API_PREFIX}/") for path in outside), outside
+
+
+@pytest.fixture
+def settings(settings: Settings) -> Settings:
+    return settings.model_copy(update={"agents_enabled": True})
 
 
 def _fill(path: str) -> str:

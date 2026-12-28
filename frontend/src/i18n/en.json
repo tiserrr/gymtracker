@@ -38,6 +38,7 @@
     "heading": "Check your email",
     "body": "We sent a sign-in link to {{email}}. Open it on this device. It works once and expires in 15 minutes.",
     "spam": "Nothing after a few minutes? Check your spam folder, or ask for another link.",
+    "connecting": "Open the link in this browser to finish connecting.",
     "again": "Use a different email"
   },
   "verify": {
@@ -60,6 +61,73 @@
     "timezone_hint": "Decides which day's workout is today",
     "submit": "Continue",
     "terms_new_tab": " (opens in a new tab)"
+  },
+  "connect": {
+    "title": "Connect {{name}}?",
+    "title_unverified": "Connect \"{{name}}\"?",
+    "no_name": "this app",
+    "verified": "Verified address: {{host}}",
+    "unverified": "This app did not verify its web address.",
+    "unverified_why": "Any app can use this name.",
+    "answer_goes_to": "The answer goes to <host>{{host}}</host>.",
+    "local": "Continue only if you started this yourself.",
+    "local_why": "The answer goes to an app on this device.",
+    "account": "Choose what it may do in the account {{email}}.",
+    "read": {
+      "label": "Read history",
+      "hint": "See your plans, workouts and progress.",
+      "hint_with_pain": "See your plans, workouts, progress and pain scores."
+    },
+    "edit": {
+      "label": "Edit plans",
+      "hint": "Change your plans and add exercises. You can undo plan changes."
+    },
+    "log": {
+      "label": "Log workouts",
+      "hint": "Save a workout you tell it about."
+    },
+    "needed_by_both": "The other two need this.",
+    "needed_by_one": "{{permission}} needs this.",
+    "choose_one": "Choose at least one.",
+    "never": "Agents can never delete your account, export your data or change how you sign in.",
+    "allow": "Allow",
+    "dont_allow": "Don't allow",
+    "to_today": "Go to Today",
+    "sign_in": "Sign in",
+    "failed": {
+      "unknown_agent": {
+        "title": "Couldn't connect",
+        "body": "We could not check which app is asking. Go back to your agent and try again. If it happens again, the app may not work with GymTracker."
+      },
+      "redirect_not_allowed": {
+        "title": "Couldn't connect",
+        "body": "The app asked us to send you to an address it has not registered. We stopped, to keep your account safe. Nothing was shared."
+      },
+      "request_invalid": {
+        "title": "Couldn't connect",
+        "body": "The app sent a request we could not read. Go back to your agent and connect again. Nothing was shared."
+      },
+      "try_later": {
+        "title": "Couldn't connect",
+        "body": "This did not work just now. Wait a few minutes, then connect again from your agent."
+      },
+      "request_not_found": {
+        "title": "Couldn't connect",
+        "body": "This request has expired or is no longer there. Go back to your agent and connect again."
+      },
+      "request_decided": {
+        "title": "You already answered this",
+        "body": "To see or change what an agent may do, open Agents. To connect again, start from your agent."
+      },
+      "not_in_demo": {
+        "title": "The demo can't connect agents",
+        "body": "Leave the demo and sign in with your own account. Then connect again from your agent."
+      },
+      "other_browser": {
+        "title": "Go back to the first browser",
+        "body": "You are signed in here, but your agent is waiting in the browser where you started. Go back there and ask for a new sign-in link. Copy the link from the email and open it in that browser."
+      }
+    }
   },
   "demo_banner": {
     "text": "This is a demo with invented data.",

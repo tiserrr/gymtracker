@@ -20,7 +20,9 @@ import httpx2
 import pytest
 from test_route_inventory import AUTHENTICATED, ApiRoute
 
-from conftest import SignedInClient
+from conftest import SignedInClient, refusals
+from gymtracker.config import Settings
+from oauth_support import registered_agent
 from workouts_support import (
     MONDAY,
     create_plan,
@@ -33,6 +35,12 @@ from workouts_support import (
 )
 
 pytestmark = pytest.mark.usefixtures("seeded_library")
+
+
+@pytest.fixture
+def settings(settings: Settings) -> Settings:
+    return settings.model_copy(update={"agents_enabled": True})
+
 
 PAST = MONDAY - timedelta(days=28)  # in November; the clock says 10 December
 
@@ -89,6 +97,7 @@ class Owner:
             "/api/v1/plans",
             "/api/v1/sessions",
             f"/api/v1/progress/months/{ids['month']}",
+            f"/api/v1/oauth/requests/{ids['request_id']}",
         ]
         answers = []
         for path in paths:
@@ -104,7 +113,7 @@ class Owner:
 
 
 @pytest.fixture
-async def owner(signed_in_client: SignedInClient) -> Owner:
+async def owner(signed_in_client: SignedInClient, api: httpx2.AsyncClient) -> Owner:
     http = await signed_in_client("owner@example.org")
     exercise = await http.post("/api/v1/exercises", json=CUSTOM_EXERCISE)
     assert exercise.status_code == 201, exercise.text
@@ -128,12 +137,16 @@ async def owner(signed_in_client: SignedInClient) -> Owner:
             )
         ],
     )
+    # An agent asks to be let in. The request is A's once A has opened it.
+    request_id = await (await registered_agent(api)).ask()
+    assert (await http.get(f"/api/v1/oauth/requests/{request_id}")).status_code == 200
     ids = {
         "plan_id": plan["id"],
         "revision_id": plan["revision_id"],
         "session_id": session_id,
         "slug": slug,
         "month": f"{PAST:%Y-%m}",
+        "request_id": request_id,
     }
     return Owner(http=http, ids=ids, plan=plan)
 
@@ -152,6 +165,10 @@ def bodies(owner: Owner) -> dict[tuple[str, str], dict[str, Any]]:
         },
         ("POST", "/api/v1/plans/{plan_id}/revisions/{revision_id}/undo"): {"mode": "only_this"},
         ("PUT", "/api/v1/exercises/{slug}"): {**CUSTOM_EXERCISE, "name": "Taken over"},
+        ("POST", "/api/v1/oauth/requests/{request_id}/decision"): {
+            "allow": True,
+            "scopes": ["history:read"],
+        },
     }
 
 
@@ -165,7 +182,10 @@ def url_for(route: ApiRoute, ids: dict[str, str]) -> str:
 
 @pytest.mark.parametrize("route", WITH_PATH_ID, ids=str)
 async def test_other_users_ids_are_not_found(
-    owner: Owner, intruder: httpx2.AsyncClient, route: ApiRoute
+    owner: Owner,
+    intruder: httpx2.AsyncClient,
+    route: ApiRoute,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     body = None
     if route.has_body:
@@ -173,10 +193,15 @@ async def test_other_users_ids_are_not_found(
         assert (route.method, route.path) in known, f"{route}: add a well-formed body to bodies()"
         body = known[(route.method, route.path)]
     before = await owner.snapshot()
+    caplog.clear()
 
     response = await intruder.request(route.method, url_for(route, owner.ids), json=body)
 
     assert response.status_code == 404, response.text
+    code = response.json()["error"]["code"]
+    # A month is a date, not something a person owns: asking for an empty one is no refusal.
+    expected = [] if code == "month_not_found" else [f"Refused: {code} at {route.path}"]
+    assert refusals(caplog) == expected
     assert await owner.snapshot() == before
 
 
@@ -226,7 +251,7 @@ async def test_prepare_with_another_users_plan_is_not_found(
 
 
 async def test_a_revision_id_of_another_user_gives_nothing_and_changes_nothing(
-    owner: Owner, intruder: httpx2.AsyncClient
+    owner: Owner, intruder: httpx2.AsyncClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The id a change gets is chosen by the app and comes in the body. On B's own plan, A's id is
     refused; it must not be answered as B's own change sent again."""
@@ -244,6 +269,7 @@ async def test_a_revision_id_of_another_user_gives_nothing_and_changes_nothing(
 
     assert response.status_code == 409
     assert response.json() == {"error": {"code": "revision_id_taken", "detail": None}}
+    assert refusals(caplog) == ["Refused: revision_id_taken at /api/v1/plans/{plan_id}"]
     assert await owner.snapshot() == before
     assert (await intruder.get(f"/api/v1/plans/{plan['id']}")).json() == plan
 
@@ -295,7 +321,10 @@ async def test_plates_with_another_users_exercise_is_not_found(
     ids=["finished", "finished-says-so", "reopened"],
 )
 async def test_sync_cannot_touch_another_users_session_or_plan(
-    owner: Owner, intruder: httpx2.AsyncClient, change: dict[str, Any]
+    owner: Owner,
+    intruder: httpx2.AsyncClient,
+    change: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     before = await owner.snapshot()
     # B reuses A's session id (with a newer edit time), names A's plan, and logs a set into
@@ -319,6 +348,12 @@ async def test_sync_cannot_touch_another_users_session_or_plan(
         foreign_plan["id"]: "unknown_plan",
         stray_set["id"]: "unknown_session",
     }
+    # Sync answers 200 and refuses item by item: one line per code, however many items.
+    assert refusals(caplog) == [
+        "Refused: id_conflict at /api/v1/sync",
+        "Refused: unknown_plan at /api/v1/sync",
+        "Refused: unknown_session at /api/v1/sync",
+    ]
     assert await owner.snapshot() == before
 
 

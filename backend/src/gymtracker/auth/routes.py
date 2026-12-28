@@ -18,6 +18,7 @@ from gymtracker.auth.deps import (
     LimitsDep,
     NowDep,
     SenderDep,
+    SessionUserDep,
     SettingsDep,
 )
 from gymtracker.auth.google import (
@@ -30,7 +31,7 @@ from gymtracker.auth.identities import IdentityConflict
 from gymtracker.clientip import client_ip
 from gymtracker.db.engine import system_db, user_db
 from gymtracker.email.templates import sign_in_email
-from gymtracker.errors import ApiError
+from gymtracker.errors import ApiError, log_refusal
 from gymtracker.ratelimit import enforce
 from gymtracker.users.models import User, UserSettings
 from gymtracker.users.service import find_or_create_user
@@ -54,6 +55,8 @@ Email = Annotated[
 
 class StartRequest(BaseModel):
     email: Email
+    # The person came from an agent that waits in this browser (the Connect page).
+    connecting_agent: bool = False
 
 
 class VerifyRequest(BaseModel):
@@ -79,6 +82,13 @@ class Me(BaseModel):
     health_consent: bool
     csrf_token: str
     settings: SettingsOut
+
+
+class SignedIn(Me):
+    """What spending a link answers. `connecting_agent`: the link was asked for on the way to
+    connecting an agent, which waits in the browser that asked."""
+
+    connecting_agent: bool
 
 
 async def build_me(db: AsyncSession, current: CurrentUser) -> Me:
@@ -113,7 +123,12 @@ async def start(
         (limits.email_start_per_email, body.email),
     )
     async with system_db() as session:
-        token = await magic_link.issue_link(session, body.email, at)
+        token = await magic_link.issue_link(
+            session,
+            body.email,
+            at,
+            connecting_agent=body.connecting_agent and settings.agents_enabled,
+        )
     link = magic_link.verify_url(settings.public_url, token)
     subject, text, html = sign_in_email(link)
     try:
@@ -132,11 +147,12 @@ async def verify(
     response: Response,
     at: NowDep,
     limits: LimitsDep,
-) -> Me:
+) -> SignedIn:
     """Spend a link: create the user if new, start a session, set the cookie."""
     enforce((limits.email_verify_per_ip, client_ip(request)))
     async with system_db() as session:
-        email = await magic_link.spend_link(session, body.token, at)
+        link = await magic_link.spend_link(session, body.token, at)
+        email = link.email
         user = await find_or_create_user(session, email=email, provider="email", subject=email)
         started = await sessions.create_session(
             session,
@@ -151,22 +167,31 @@ async def verify(
         )
     sessions.set_session_cookie(response, started.cookie)
     async with user_db(current.id) as session:
-        return await build_me(session, current)
+        me = await build_me(session, current)
+    return SignedIn(**me.model_dump(), connecting_agent=link.connecting_agent)
 
 
 class Providers(BaseModel):
-    """Which ways in the sign-in page should offer."""
+    """What is switched on, for the pages that work signed out: the ways in that sign-in offers,
+    and whether there is a Connect page for agents."""
 
     google: bool
     demo: bool
+    agents: bool
 
 
 @router.get("/providers")
 async def providers(request: Request, settings: SettingsDep) -> Providers:
-    return Providers(google=google_client(request) is not None, demo=settings.demo_enabled)
+    return Providers(
+        google=google_client(request) is not None,
+        demo=settings.demo_enabled,
+        agents=settings.agents_enabled,
+    )
 
 
-def _sign_in_failed(code: str) -> RedirectResponse:
+def _sign_in_failed(request: Request, code: str, reason: str | None = None) -> RedirectResponse:
+    """Back to the sign-in page with `code`. The log gets `reason` where the page is told less."""
+    log_refusal(request, reason or code)
     return RedirectResponse(f"/sign-in?error={code}", status_code=302)
 
 
@@ -181,11 +206,11 @@ async def google_start(request: Request, settings: SettingsDep, limits: LimitsDe
     if client is None:
         raise ApiError("google_not_configured", 404)
     if not limits.google_per_ip.hit(client_ip(request)):
-        return _sign_in_failed("rate_limited")
+        return _sign_in_failed(request, "rate_limited")
     try:
         return await redirect_to_google(client, request, settings)
     except GoogleSignInError as error:
-        return _sign_in_failed(error.code)
+        return _sign_in_failed(request, error.code)
 
 
 @router.get("/google/callback")
@@ -195,7 +220,7 @@ async def google_callback(request: Request, at: NowDep, limits: LimitsDep) -> Re
     if client is None:
         raise ApiError("google_not_configured", 404)
     if not limits.google_per_ip.hit(client_ip(request)):
-        return _sign_in_failed("rate_limited")
+        return _sign_in_failed(request, "rate_limited")
     try:
         profile = await read_profile(client, request)
         async with system_db() as session:
@@ -211,13 +236,13 @@ async def google_callback(request: Request, at: NowDep, limits: LimitsDep) -> Re
                 replacing=request.cookies.get(sessions.COOKIE_NAME),
             )
     except GoogleSignInError as error:
-        return _sign_in_failed(error.code)
-    except IdentityConflict:
-        return _sign_in_failed("sign_in_failed")
+        return _sign_in_failed(request, error.code)
+    except IdentityConflict as error:
+        return _sign_in_failed(request, "sign_in_failed", error.code)
     except ApiError as error:
         if error.code != "account_deleted":
             raise
-        return _sign_in_failed("sign_in_failed")
+        return _sign_in_failed(request, "sign_in_failed", error.code)
     response = RedirectResponse("/", status_code=302)
     sessions.set_session_cookie(response, started.cookie)
     return response
@@ -229,8 +254,8 @@ async def me(current: CurrentUserDep, session: DbDep) -> Me:
 
 
 @router.post("/logout", status_code=204, response_class=Response)
-async def logout(request: Request, current: CurrentUserDep) -> Response:
-    token = request.cookies[sessions.COOKIE_NAME]  # current_user already required it
+async def logout(request: Request, current: SessionUserDep) -> Response:
+    token = request.cookies[sessions.COOKIE_NAME]  # session_user already required it
     async with system_db() as session:
         await sessions.end_session(session, token, current.id)
     response = Response(status_code=204)

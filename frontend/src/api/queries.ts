@@ -26,6 +26,7 @@ import {
   fetchMe,
   getQueryClient,
   isNetworkError,
+  isNoAnswer,
   ME_KEY,
   type Me,
   showTo,
@@ -52,7 +53,7 @@ export const meQuery = queryOptions({
       return await fetchMe();
     } catch (error) {
       if (error instanceof ApiErrorClass && error.status === 401) return null;
-      const remembered = isNetworkError(error) ? await rememberedUser() : undefined;
+      const remembered = isNoAnswer(error) ? await rememberedUser() : undefined;
       if (remembered) {
         showTo(remembered);
         return remembered;
@@ -69,15 +70,21 @@ export const providersQuery = queryOptions({
   staleTime: Infinity,
 });
 
-export function startEmailSignIn(email: string): Promise<void> {
-  return api<void>("/api/v1/auth/email/start", { method: "POST", json: { email } });
+/** `connectingAgent`: an agent waits in this browser. The link remembers only that, yes or no. */
+export function startEmailSignIn(email: string, connectingAgent: boolean): Promise<void> {
+  const json: components["schemas"]["StartRequest"] = { email, connecting_agent: connectingAgent };
+  return api<void>("/api/v1/auth/email/start", { method: "POST", json });
 }
 
 /** Spend an emailed link; on success the session cookie is set and `Me` is cached. */
-export async function verifyEmailToken(token: string): Promise<Me> {
-  return signedInAs(
-    await api<Me>("/api/v1/auth/email/verify", { method: "POST", json: { token } }),
+export async function verifyEmailToken(
+  token: string,
+): Promise<{ me: Me; connectingAgent: boolean }> {
+  const { connecting_agent: connectingAgent, ...me } = await api<components["schemas"]["SignedIn"]>(
+    "/api/v1/auth/email/verify",
+    { method: "POST", json: { token } },
   );
+  return { me: await signedInAs(me), connectingAgent };
 }
 
 export async function startDemo(): Promise<Me> {
@@ -193,7 +200,7 @@ export const todayQuery = queryOptions({
       noteSource(["today"], false);
       return today;
     } catch (error) {
-      const kept = isNetworkError(error) ? await keptToday(date) : null;
+      const kept = isNoAnswer(error) ? await keptToday(date) : null;
       if (kept) {
         noteSource(["today"], true);
         return kept;
@@ -223,7 +230,7 @@ export const boardQuery = (chosen: Chosen | null) =>
         noteSource(queryKey, false);
         return shown;
       } catch (error) {
-        const kept = isNetworkError(error) ? await keptBoard(chosen) : null;
+        const kept = isNoAnswer(error) ? await keptBoard(chosen) : null;
         if (kept) {
           noteSource(queryKey, true);
           return kept;

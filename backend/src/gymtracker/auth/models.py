@@ -54,3 +54,5 @@ class LoginToken(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     expires_at: Mapped[datetime]
     used_at: Mapped[datetime | None]
+    # Asked for on the way to connecting an agent. Only yes or no: not which agent or request.
+    connecting_agent: Mapped[bool] = mapped_column(server_default=text("false"))

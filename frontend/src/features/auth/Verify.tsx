@@ -6,6 +6,8 @@ import { ApiErrorClass, NETWORK_ERROR } from "../../api/client";
 import { verifyEmailToken } from "../../api/queries";
 import { buttonClass } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
+import { CouldntConnect } from "../connect/CouldntConnect";
+import { keptRequest } from "../connect/pendingConnect";
 import { AuthLayout } from "./AuthLayout";
 
 /** Takes the token out of `#token=...` and removes it from the address bar and history. */
@@ -29,13 +31,18 @@ export function Verify() {
   const navigate = useNavigate();
   const token = useRef<string | null | undefined>(undefined);
   const [failure, setFailure] = useState<"link" | "network" | "rate_limited" | null>(null);
+  const [otherBrowser, setOtherBrowser] = useState(false);
 
   const attempt = useCallback(() => {
     const sent = token.current
       ? verifyEmailToken(token.current)
       : Promise.reject(new ApiErrorClass("link_invalid", 400));
     sent.then(
-      (me) => navigate({ to: me.needs_terms ? "/onboarding" : "/", replace: true }),
+      ({ me, connectingAgent }) => {
+        // The request waits in the browser the agent opened, and this is another one.
+        if (connectingAgent && keptRequest() === null) setOtherBrowser(true);
+        else void navigate({ to: me.needs_terms ? "/onboarding" : "/", replace: true });
+      },
       (error: unknown) => {
         // Offline or rate limited: the link was not spent, so the same one can be tried again.
         const code = error instanceof ApiErrorClass ? error.code : null;
@@ -53,6 +60,7 @@ export function Verify() {
     attempt();
   }, [attempt]);
 
+  if (otherBrowser) return <CouldntConnect reason="other_browser" />;
   return (
     <AuthLayout>
       {failure === "link" && (

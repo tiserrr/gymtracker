@@ -67,13 +67,13 @@ Counted with `pip-licenses` (run once, not a project dependency:
 `cd backend && uv run --with pip-licenses pip-licenses --from=mixed`), split into what the API
 needs at run time (`uv export --no-dev`) and the development tools.
 
-**Runtime (34 packages, all permissive):**
+**Runtime (44 packages, all permissive; `mcp` and what it needs were added on 2026-12-24):**
 
 | Licence | Packages |
 |---|---|
-| MIT (incl. MIT-0) | fastapi, pydantic, pydantic-core, pydantic-settings, sqlalchemy, alembic, mako, aiosmtplib, anyio, h11, pyyaml, annotated-doc, annotated-types, truststore, typing-inspection, cffi |
-| BSD-3-Clause / BSD | starlette, uvicorn, httpx2, httpcore2, idna, click, markupsafe, python-dotenv, pycparser, authlib, joserfc, itsdangerous |
-| Apache-2.0 | asyncpg, opentelemetry-api, tzdata |
+| MIT (incl. MIT-0) | fastapi, pydantic, pydantic-core, pydantic-settings, sqlalchemy, alembic, mako, aiosmtplib, anyio, h11, pyyaml, annotated-doc, annotated-types, truststore, typing-inspection, cffi, mcp, mcp-types, pyjwt, jsonschema, jsonschema-specifications, referencing, rpds-py, attrs |
+| BSD-3-Clause / BSD | starlette, uvicorn, httpx2, httpcore2, idna, click, markupsafe, python-dotenv, pycparser, authlib, joserfc, itsdangerous, sse-starlette |
+| Apache-2.0 | asyncpg, opentelemetry-api, tzdata, python-multipart |
 | Apache-2.0 or BSD-3-Clause | cryptography |
 | PSF-2.0 | typing-extensions |
 | MIT and PSF-2.0 | greenlet |

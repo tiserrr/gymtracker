@@ -23,7 +23,9 @@ from gymtracker.auth.sessions import prune_expired
 from gymtracker.clock import Clock
 from gymtracker.db.engine import set_current_user, system_db
 from gymtracker.demo.generator import build_demo_history
+from gymtracker.oauth.cleanup import prune_expired_sign_ins
 from gymtracker.plans.service import Actor, activate, create_plan
+from gymtracker.ratelimit import RateLimits
 from gymtracker.users.delete import hard_delete_user
 from gymtracker.users.models import User
 from gymtracker.users.service import create_user
@@ -34,7 +36,10 @@ logger = logging.getLogger(__name__)
 
 DEMO_LIFETIME = timedelta(hours=24)
 DEMO_EMAIL_DOMAIN = "demo.invalid"  # a reserved name: no mail to it can ever be delivered
-MAINTENANCE_INTERVAL_S = 15 * 60
+# Rate-limit keys must not outlive their window by more than 15 minutes (docs/privacy/dpia.md).
+# So one round at its longest and the pause after it stay below that together.
+MAINTENANCE_INTERVAL_S = 10 * 60
+MAINTENANCE_TIMEOUT_S = 4 * 60.0
 SETUP = Actor("system", "Demo setup")
 
 
@@ -140,22 +145,33 @@ async def cleanup_expired_demos(db: AsyncSession, now: datetime) -> int:
 
 
 async def run_maintenance(db: AsyncSession, now: datetime) -> None:
-    """One round of housekeeping: expired demos, then sessions and sign-in links past expiry."""
+    """One round of housekeeping: expired demos, then sessions, sign-in links and what
+    agents signed in with, past expiry."""
     removed = await cleanup_expired_demos(db, now)
     await prune_expired(db, now)
+    try:
+        # A savepoint: someone may connect an agent just as its unused client is deleted. That
+        # must not undo the rest of this round.
+        async with db.begin_nested():
+            await prune_expired_sign_ins(db, now)
+    except Exception as error:
+        logger.error("Cleaning up agent sign-ins failed: %s", type(error).__name__)
     if removed:
         logger.info("Deleted %d expired demo accounts", removed)
 
 
-async def maintenance_loop(interval_s: float, clock: Clock) -> None:
-    """Run `run_maintenance` now and then every `interval_s` seconds until cancelled.
+async def maintenance_loop(interval_s: float, clock: Clock, limits: RateLimits) -> None:
+    """Sweep the rate limits and run `run_maintenance`, now and then every `interval_s` seconds
+    until cancelled. The sweep comes first, so addresses are forgotten also while the database
+    is down, and a round that hangs is given up.
 
     A failed round is logged by its error type only (messages can carry addresses) and the
     next round tries again.
     """
     while True:
+        limits.sweep()
         try:
-            async with system_db() as db:
+            async with asyncio.timeout(MAINTENANCE_TIMEOUT_S), system_db() as db:
                 await run_maintenance(db, clock())
         except Exception as error:
             logger.error("Demo maintenance failed: %s", type(error).__name__)

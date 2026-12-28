@@ -35,9 +35,9 @@ with an id each (F-…); the rows below name them.
 | Id | Rating | Finding |
 |---|---|---|
 | F-P1 | medium | API request logs (with client IPs) have no size or time cap (16.2.3, privacy) |
-| F-P2 | low | Rate-limit keys (IP and email addresses) stay in the API's memory until a later check of the same key, a sweep above 10,000 keys, or a restart, rather than for one window (privacy) |
-| F-S1 | low | An unhandled exception answers Starlette's plain-text 500 without `Cache-Control: no-store` or the error envelope (16.5.1, 14.2.2); the body holds no data |
-| F-S2 | low | `BodySizeLimit` runs innermost, after the CSRF check's database lookup (2.4.1) |
+| F-P2 | low | Rate-limit keys (IP and email addresses) stay in the API's memory until a later check of the same key, a sweep above 10,000 keys, or a restart, rather than for one window (privacy). Closed in stage 2, Task 1 |
+| F-S1 | low | An unhandled exception answers Starlette's plain-text 500 without `Cache-Control: no-store` or the error envelope (16.5.1, 14.2.2); the body holds no data. Closed in stage 2, Task 1 |
+| F-S2 | low | `BodySizeLimit` runs innermost, after the CSRF check's database lookup (2.4.1). Closed in stage 2, Task 1 |
 | F-S3 | low | `GET /me/export` writes an audit entry, so a cross-site link can trigger an export download in the person's own browser (3.5.3); no data reaches the other site |
 | F-S4 | low | Google sign-in asks for the `profile` scope, which is not used (10.2.3 in spirit: least scope) |
 | F-S5 | low | The Google `state` cookie is signed by Starlette's `SessionMiddleware` (itsdangerous, HMAC-SHA1) (11.4.1); still unforgeable, but not the preferred hash |
@@ -62,7 +62,7 @@ with an id each (F-…); the rows below name them.
 | 2.3.2 | Business limits implemented as documented | done | `test_more_than_500_sets_rejected_422`, `test_demo_busy_when_too_many_live_demos`, `test_oversized_body_is_413` |
 | 2.3.3 | Operations are transactional (all or nothing) | done | `user_db` transaction per request (`db/engine.py`); `test_invalid_set_rejected_whole_request`, `test_failed_seeding_leaves_no_demo_behind` |
 | 2.3.4 | Locking for limited resources (no double booking) | done | `spend_link` row lock (`test_one_link_spent_twice_at_once_signs_in_once`); demo cap lock (`test_creation_lock_is_not_held_while_seeding`); racing first sign-ins (`test_concurrent_first_sign_ins_make_one_user`) |
-| 2.4.1 | Anti-automation against excessive calls | owner decision O5 | sign-in, Google and demo are rate limited (`test_email_start_rate_limited`, `test_google_routes_are_rate_limited`, `test_demo_rate_limited`); signed-in data routes have no per-user limit yet. Stage 2 adds MCP limits (spec §11); add a per-user API limit then |
+| 2.4.1 | Anti-automation against excessive calls | done | sign-in, Google and demo are rate limited (`test_email_start_rate_limited`, `test_google_routes_are_rate_limited`, `test_demo_rate_limited`); signed-in routes allow 600 requests a minute per user (`test_signed_in_routes_are_limited_per_user`). Stage 2 adds MCP limits (spec §11) |
 
 ## V3 Web Frontend Security
 
@@ -202,11 +202,11 @@ with an id each (F-…); the rows below name them.
 | 14.1.1 | Sensitive data identified and classified | done | spec §11 (health data: pain scores; personal: email, training data); privacy page (`frontend/src/features/privacy`) |
 | 14.1.2 | Protection requirements per level | done | spec §11: separate consent, withdrawal deletes, never in logs |
 | 14.2.1 | No sensitive data in URLs | done | the sign-in token travels in the URL fragment, never sent to a server (`test_start_sends_a_fragment_link_and_creates_no_user`); addresses and tokens are POSTed |
-| 14.2.2 | Sensitive data not cached by server components | done, with F-S1 | `Cache-Control: no-store` on every API answer the app produces, errors included (`test_api_no_store_header`, `test_signed_in_answers_are_not_stored`). Exception: an unhandled exception's plain-text 500 lacks the header (F-S1); it carries no data |
+| 14.2.2 | Sensitive data not cached by server components | done | `Cache-Control: no-store` on every API answer the app produces, errors included (`test_api_no_store_header`, `test_signed_in_answers_are_not_stored`, `test_unexpected_error_uses_the_envelope_and_logs_type_and_route_only`) |
 | 14.2.3 | No sensitive data to untrusted parties | done | no analytics or trackers; CSP `connect-src 'self'` |
 | 14.2.4 | Controls on sensitive data (retention, logging, access) | done | consent required (`test_pain_without_consent_dropped`), withdrawal clears (`test_consent_withdraw_clears_pain`), export and deletion (`test_export_contains_only_own_data`, `test_delete_account_removes_everything`) |
 | 14.3.1 | Client storage cleared when the session ends | done | sign-out, consent withdrawal and deletion clear the offline queue and caches (`frontend/src/offline`, Task 16 tests) |
-| 14.3.2 | `Cache-Control: no-store` on sensitive answers | done, with F-S1 | `test_api_no_store_header`; the unhandled-500 exception as in 14.2.2 |
+| 14.3.2 | `Cache-Control: no-store` on sensitive answers | done | `test_api_no_store_header`; unexpected errors as in 14.2.2 |
 | 14.3.3 | No sensitive data in browser storage | done (accepted) | offline logging keeps unsynced sets (pain scores included) in IndexedDB until they sync, and the last answers for Today and the prepared workouts (last session's highest pain, held for pain); cleared on sign-out, consent withdrawal and deletion (`frontend/src/offline/queue.test.ts`). Accepted for offline use (spec §9.3) and recorded as risk R7 in `docs/privacy/dpia.md` |
 
 ## V16 Security Logging and Error Handling
@@ -218,15 +218,15 @@ with an id each (F-…); the rows below name them.
 | 16.2.2 | Synchronised time, UTC | done | timestamps are `timestamptz` from the server clock in UTC (`clock.py`) |
 | 16.2.3 | Logs go only to documented places | done, with F-P1 | the places are listed in `docs/architecture.md`, "Logs"; the request log has no retention cap yet (F-P1) |
 | 16.2.4 | Logs readable by the log processor | done | plain stdout lines collected by Docker |
-| 16.2.5 | Sensitive data logged per its protection level | done | `test_token_not_in_logs`, `test_sign_in_audited_without_token_or_email`, `test_linking_an_identity_that_belongs_to_someone_else_is_refused`; semgrep rule `gymtracker-no-secrets-or-health-in-logs` |
-| 16.3.1 | All authentication operations logged, success and failure | owner decision O4 | sign-ins and sign-outs are audited (`test_logout_deletes_session_and_clears_cookie`); failed sign-ins are not. Add a count-only log line (no address, no token) |
-| 16.3.2 | Failed authorization attempts logged | owner decision O4 | cross-user 404s and CSRF refusals are not logged yet |
-| 16.3.3 | Security events and control bypass attempts logged | owner decision O4 | rate-limit refusals and CSRF refusals are not logged yet; identity conflicts are (`auth/identities.py`) |
-| 16.3.4 | Unexpected errors and control failures logged | done | uvicorn logs unhandled exceptions; a failed sign-in email is logged by type only (`auth/routes.py`) |
+| 16.2.5 | Sensitive data logged per its protection level | done | `test_token_not_in_logs`, `test_sign_in_audited_without_token_or_email`, `test_nothing_about_the_caller_is_logged`; semgrep rule `gymtracker-no-secrets-or-health-in-logs` |
+| 16.3.1 | All authentication operations logged, success and failure | done | sign-ins and sign-outs are audited (`test_logout_deletes_session_and_clears_cookie`); a failed one is a log line with its code (`test_a_failed_email_sign_in`) |
+| 16.3.2 | Failed authorization attempts logged | done | cross-user 404s (`test_other_users_ids_are_not_found`) and CSRF refusals (`test_a_write_without_the_csrf_token`) |
+| 16.3.3 | Security events and control bypass attempts logged | done | rate-limit and CSRF refusals (`test_refusals.py`) and identity conflicts (`test_google_identity_conflict_is_a_failed_sign_in`) |
+| 16.3.4 | Unexpected errors and control failures logged | done | an unexpected error by its type and route pattern (`errors.UnexpectedErrors`); a failed sign-in email is logged by type only (`auth/routes.py`) |
 | 16.4.1 | Log injection prevented | done | log calls use `%s` arguments and log no user-supplied text |
 | 16.4.2 | Logs protected from change | done | audit log append-only for the API role (`test_app_role_cannot_change_entries`, `test_app_role_cannot_delete_entries`) |
 | 16.4.3 | Logs sent to a separate system | owner decision O4 | encrypted nightly backups of the database (with `audit_log`) leave the server for the owner's Mac (`deploy/backup.sh`, `deploy/pull-backups.sh`); no separate log system in stage 1 |
-| 16.5.1 | Generic message on unexpected errors | done, with F-S1 | handled errors use one shape with stable codes, no stack traces (`test_api_error_uses_envelope`, `errors.py`); an unhandled exception gets Starlette's generic plain-text "Internal Server Error", also without a stack trace, but outside the envelope (F-S1) |
+| 16.5.1 | Generic message on unexpected errors | done | handled errors use one shape with stable codes, no stack traces (`test_api_error_uses_envelope`, `errors.py`); an unexpected one answers `internal_error` in the same shape (`errors.UnexpectedErrors`) |
 | 16.5.2 | Secure operation when external resources fail | done | Google unreachable → sign-in page (`test_google_unreachable_at_start_is_a_failed_sign_in`, `test_google_malformed_token_response_is_a_failed_sign_in`); mail outage still 202 (`auth/routes.py`) |
 | 16.5.3 | Fail securely, no fail-open | done | CSRF and session checks refuse on any doubt; a sync batch with an invalid item is rejected whole (`test_invalid_set_rejected_whole_request`) |
 

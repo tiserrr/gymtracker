@@ -27,6 +27,7 @@ test("reads as its picture: logo, heading, what to do, a different email", async
     screen.getByText(/^Nothing after a few minutes\?/),
     screen.getByRole("button", { name: "Use a different email" }),
   );
+  expect(screen.queryByText(/finish connecting/)).toBeNull();
   // The sign-in form is gone: one thing at a time.
   expect(screen.queryByRole("heading", { name: "One thing at a time." })).toBeNull();
   expect(screen.queryByRole("button", { name: "Try the demo" })).toBeNull();

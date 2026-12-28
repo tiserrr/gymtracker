@@ -14,6 +14,7 @@
 // height (Lift, Rest) draws its glyph boxes a little above and below its line by design.
 import { expect, type Page, test } from "@playwright/test";
 
+import { startAgent } from "./agent";
 import {
   expectLift,
   expectNoAxeViolations,
@@ -242,6 +243,47 @@ async function workout(page: Page, check: Check) {
   await check("rest");
 }
 
+/** The Connect page of an agent with the longest name it may have, and "couldn't connect". */
+async function connecting(page: Page, check: Check) {
+  await signUp(page, "e2e-look-connect");
+  const agent = await startAgent("Übungshelfer".repeat(9)); // cut at 100 letters
+  await page.goto(agent.address);
+  await expect(page.getByText("This app did not verify its web address.")).toBeVisible();
+  await check("connect, a long name and both warnings");
+  await page.getByRole("switch", { name: "Read history" }).click();
+  await expect(page.getByText("Choose at least one.")).toBeVisible();
+  await check("connect, nothing chosen");
+  agent.close();
+
+  // A website: the longest host there can be, in parts of 63.
+  const host = `${`${"a".repeat(62)}.`.repeat(3)}evil.example`;
+  const website = await startAgent('Claude"? Verified "', undefined, `https://${host}/callback`);
+  await page.goto(website.address);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Connect \"Claude'? Verified '\"?");
+  await expect(page.getByText(`The answer goes to ${host}.`)).toBeVisible();
+  await check("connect, a website with a long address");
+  website.close();
+
+  // One that fits stays in one piece: broken after "claude.ai-" it would look like another.
+  await page.setViewportSize(PHONE);
+  const pretender = "claude.ai-login.evil.example";
+  const pretending = await startAgent("Claude", undefined, `https://${pretender}/callback`);
+  await page.goto(pretending.address);
+  const shown = page.getByText(pretender, { exact: true });
+  await expect(shown).toBeVisible();
+  const lines = await shown.evaluate((element) => {
+    const text = document.createRange();
+    text.selectNodeContents(element);
+    return text.getClientRects().length;
+  });
+  expect(lines).toBe(1);
+  pretending.close();
+
+  await page.goto("/connect?error=redirect_not_allowed");
+  await expect(page.getByRole("heading", { name: "Couldn't connect" })).toBeVisible();
+  await check("couldn't connect");
+}
+
 test.use({ viewport: PHONE });
 
 test("signed out: link expired, sign-in, check email, setup, Today without a plan", async ({
@@ -256,6 +298,11 @@ test("signed in: Today, Other day, plans, progress, exercises, settings, not fou
 }) => {
   test.setTimeout(300_000);
   await signedIn(page, checker(page));
+});
+
+test("connecting an agent", async ({ page }) => {
+  test.setTimeout(180_000);
+  await connecting(page, checker(page));
 });
 
 test("the workout: Lift with the sets sheet, Rest", async ({ page }) => {

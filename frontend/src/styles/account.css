@@ -126,13 +126,9 @@
   line-height: 1.25rem;
 }
 
+/* Only code puts the focus on a heading, for screen readers: there is nothing to operate. */
 .auth__title:focus {
   outline: none;
-}
-
-.auth__title:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
 }
 
 /* Setup: grouped rows, then Continue. */
@@ -158,6 +154,99 @@
   padding-bottom: 0;
 }
 
+/* Connect an agent (connect-*): who asks, the switches, the answer. Its name is a stranger's
+   choice: a long one breaks, and marks piled on its letters cannot reach the lines around it. */
+.connect__title {
+  overflow: hidden;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+.connect__verified {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin: var(--space-2) 0 0 -3px;
+  overflow-wrap: anywhere;
+}
+
+.connect__verified .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.connect__warning {
+  margin-top: 14px;
+}
+
+.connect__warning-title {
+  overflow-wrap: anywhere; /* it may name a host, which can be 253 letters long */
+  font-weight: 600;
+}
+
+/* In one piece on a line of its own where it fits: broken after "claude.ai-" it would look like
+   another host. */
+.connect__host {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.connect__warning-body,
+.connect__account,
+.connect__never,
+.connect__none {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.connect__warning-body {
+  margin-top: 2px;
+}
+
+.connect__account {
+  margin: 6px 0 var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+.connect__account--apart {
+  margin-top: var(--space-5);
+}
+
+.grouped.connect__permissions .switch-row {
+  padding: 18px 0;
+}
+
+.connect__permissions .switch-row + .switch-row {
+  border-top: 0.5px solid var(--separator);
+}
+
+.connect__permissions .switch-row__text {
+  gap: 0;
+}
+
+.connect__permissions .switch-row__hint {
+  font-size: 0.875rem;
+}
+
+.connect__never {
+  margin: -4px 0 22px;
+}
+
+.connect__none {
+  color: var(--ink);
+}
+
+.connect__none:not(:empty) {
+  margin-bottom: var(--space-3);
+}
+
+.connect__answer {
+  display: grid;
+  gap: 10px;
+}
+
 @media (min-width: 900px) {
   .auth {
     display: grid;
@@ -171,6 +260,11 @@
 
   .auth__logo {
     margin-bottom: var(--space-8);
+  }
+
+  /* 36 below the logo, as drawn: its line brings 7 of its own. */
+  .connect__title {
+    margin-top: -11px;
   }
 
   .auth__lead {

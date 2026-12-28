@@ -7,7 +7,7 @@ Written 2026-12-10, **revised and approved by the owner on 2026-12-24** against 
 **Goal:** Any signed-in user can connect their own AI agent over MCP, choose what it may do, and let it read their training and change their plan. Every change an agent makes is visible with its reason and can be undone.
 
 **Architecture:** The FastAPI service gains three things:
-- **An OAuth 2.1 authorization server** in our own modules: Client ID Metadata Documents (CIMD) first, dynamic client registration (DCR) as a fallback, PKCE S256, resource indicators and the `iss` response parameter.
+- **An OAuth 2.1 authorization server** inside the API, on the handlers of the official `mcp` package (`mcp.server.auth`). The library checks requests, PKCE and clients and writes the answers; we write its provider (storage, rotation, revoking) and what it lacks. It covers: Client ID Metadata Documents (CIMD) first, dynamic client registration (DCR) as a fallback, PKCE S256, resource indicators and the `iss` response parameter.
 - **An MCP server** built with the official Python SDK (`MCPServer`, Streamable HTTP, stateless), in the same process at `/mcp`.
 - **Tools** that are thin adapters over the services the app uses, so the app and agents follow the same rules.
 
@@ -68,7 +68,7 @@ No code. Draw them with the redesign's own drawing code (`docs/design/redesign/s
 - Plan changed by an agent: on Today, and on Plan on a computer; the review with Undo; after Undo.
 - History with an agent's change, and a past workout with "Logged by Claude".
 
-- [ ] Approved by the owner, saved in `docs/design/redesign/screens/`, and named in the redesign spec §8 instead of "Not in the menu until their stage ships". Tasks 1 to 8 do not wait for this; Tasks 4, 9 and 10 do.
+- [x] Approved by the owner on 2026-12-28, saved in `docs/design/redesign/screens/`, and named in the redesign spec §8.1, with the wording. Tasks 1 to 8 do not wait for this; Tasks 4, 9 and 10 do.
 
 ---
 
@@ -85,18 +85,30 @@ Closes stage 1 follow-ups F-S1, F-S2, F-P2, O4 and O5.
 - One log line per refusal, with a code and the route pattern, no address, id or token: failed sign-in, CSRF, rate limit, not found on an owned object.
 - `Settings.agents_enabled: bool = False` and `Settings.mcp_resource_url` (a property, `public_url + "/mcp"`).
 
-- [ ] **Step 1: Failing tests** for each line above, including a sync that meets a 429 and keeps its sets.
-- [ ] **Steps 2 to 4:** FAIL, implement, PASS. **Step 5:** Commit `feat(api): limits, error shape and refusal log for outside callers`.
+- [x] **Step 1: Failing tests** for each line above, including a sync that meets a 429 and keeps its sets.
+- [x] **Steps 2 to 4:** FAIL, implement, PASS. **Step 5:** Commit `feat(api): limits, error shape and refusal log for outside callers`.
 
 ---
 
 ### Task 2: OAuth tables, metadata and how an agent identifies itself
 
-**Files:** Create `oauth/{__init__,models,scopes,metadata,clients,cimd,redirects,routes}.py`, `migrations/versions/0008_oauth.py`, `docs/adr/0008-built-in-authorization-server.md`. Modify `main.py`, `tests/security/test_identity_tables_access.py`, `tests/security/test_route_inventory.py`. Test `tests/oauth/test_{metadata,cimd,dcr,redirects}.py`. (Take the next free migration and ADR numbers if these are used.)
+**Files:** Create `oauth/{__init__,models,scopes,metadata,clients,cimd,redirects,routes}.py`, `migrations/versions/0008_oauth.py`, `docs/adr/0008-authorization-server-library.md`. Modify `pyproject.toml` (`mcp`), `main.py`, `deploy/docker-compose.yml` and `.env.example` (pass `GT_AGENTS_ENABLED`, default false), `tests/security/test_identity_tables_access.py`, `tests/security/test_route_inventory.py`. Test `tests/oauth/test_{metadata,cimd,dcr,redirects}.py`. (Take the next free migration and ADR numbers if these are used.)
+
+**The library, and what is ours** (owner's decision, 2026-12-24: a library, not our own protocol code; tried against `mcp` 2.4.1). Use the handler classes `AuthorizationHandler`, `TokenHandler`, `RegistrationHandler`, `RevocationHandler`, `MetadataHandler` and `ClientAuthenticator` behind our own routes, not `create_auth_routes`: that one fixes the addresses and offers client secrets. Never patch or copy library code. Ours, through its own hooks:
+
+| Missing in the library | Where we add it |
+|---|---|
+| CIMD on the server side | `provider.get_client` |
+| Any port on this computer; dropping unknown scopes | a subclass of `OAuthClientInformationFull` with its own `validate_redirect_uri` and `validate_scope` |
+| Our metadata (`none` only, CIMD, `iss`) | build `OAuthMetadata` ourselves |
+| Public clients only: it creates a secret unless a client asks for `none` | `provider.register_client` sets `none` and removes the secret before anything is stored or answered |
+| `iss` on error redirects; a page for a wrong client or redirect, where it answers JSON | the authorize route (Task 3) |
+| `resource` at the token endpoint, which it reads but does not check | the token route (Task 3) |
+| Quiet logs: it logs unexpected errors with message and traceback | a filter on the logger `mcp.server.auth` and its children that keeps only the exception's type; tested with an address in the message |
 
 **Tables**, without row-level security because they are read before the user is known. Only `oauth/` and `agents/` may touch them, and the source-reading test enforces it:
 
-- `oauth_clients`: id, client_id unique (an address, or `dcr-<uuid>`), kind `cimd|dcr`, name, redirect_uris, metadata_expires_at, created_at.
+- `oauth_clients`: id, client_id unique (an address for CIMD, the library's UUID for DCR), kind `cimd|dcr`, name, redirect_uris, metadata_expires_at, created_at.
 - `agent_connections`: id, user_id, client fk, scopes, created_at, last_used_at, revoked_at; one live row per user and client.
 - `oauth_requests`: id, client fk, user_id nullable, redirect_uri, scopes, state, code_challenge, resource, expires_at (30 minutes, so an emailed sign-in link has time), decided_at.
 - `oauth_codes`: code_hash, request fk, connection fk, expires_at (60 s), used_at.
@@ -111,7 +123,8 @@ class Scope(StrEnum): HISTORY_READ = "history:read"; PLANS_WRITE = "plans:write"
 OFFERED: tuple[Scope, ...]                  # the first three until stage 3
 def parse_scopes(raw: str | None) -> list[Scope]          # unknown or not offered: dropped; nothing left: all offered
 def redirect_allowed(sent: str, registered: Sequence[str]) -> bool
-async def resolve_client(db, client_id: str, *, http, resolve_host) -> OAuthClient   # OAuthError("invalid_client")
+class AgentClient(OAuthClientInformationFull): ...        # validate_redirect_uri, validate_scope
+class AgentOAuthProvider(OAuthAuthorizationServerProvider[...]): ...   # Task 2: get_client, register_client; Task 3: the rest
 async def fetch_client_metadata(url: str, *, http, resolve_host) -> ClientMetadata
 ```
 
@@ -120,14 +133,25 @@ async def fetch_client_metadata(url: str, *, http, resolve_host) -> ClientMetada
 - `POST /api/v1/oauth/register`: public clients only, 10 an hour per address, the same redirect rules.
 - Logos are not stored or shown: the page's security policy forbids foreign pictures, and a logo is easy to fake.
 
-- [ ] **Step 1: Failing tests:** the exact metadata; no `offline_access` or `rehab:read`; a valid document is fetched once within its time; refused without a connection for 127.0.0.1, 10.0.0.5, 100.64.0.1, 169.254.169.254, ::1, fd00::1 and an IPv4 address inside IPv6; refused for a redirect, 65 KiB, a timeout, wrong `client_id`, `http`; the address that was checked is the one connected to. `redirect_allowed`: `http://localhost:3118/callback` matches `http://localhost/callback`; another path, `https`, `localhost.evil.example` and an added query do not; an `https` address with another port does not. DCR: works, refuses `*`, limited. Cleanup keeps a client that has a connection. Everything is 404 with `agents_enabled` off.
-- [ ] **Steps 2 to 4:** FAIL, implement, PASS. ADR 0008: built in against a hosted provider. **Step 5:** Commit `feat(oauth): client identity, metadata and tables`.
+- [x] **Step 1: Failing tests:** the exact metadata; no `offline_access` or `rehab:read`; a valid document is fetched once within its time; refused without a connection for 127.0.0.1, 10.0.0.5, 100.64.0.1, 169.254.169.254, ::1, fd00::1 and an IPv4 address inside IPv6; refused for a redirect, 65 KiB, a timeout, wrong `client_id`, `http`; the address that was checked is the one connected to. `redirect_allowed`: `http://localhost:3118/callback` matches `http://localhost/callback`; another path, `https`, `localhost.evil.example` and an added query do not; an `https` address with another port does not. DCR: works, refuses `*`, limited. Cleanup keeps a client that has a connection. Everything is 404 with `agents_enabled` off. An unexpected error in a library handler logs its type only.
+- [x] **Steps 2 to 4:** FAIL, implement, PASS. ADR 0008: the official package inside the API, against our own protocol code, Authlib (its server side supports Flask and Django, not FastAPI) and a hosted provider; what is ours and why. **Step 5:** Commit `feat(oauth): client identity, metadata and tables`.
+
+**As built** (where it differs from the text above, or adds to it):
+
+- The foreign key to a client is `oauth_client_id`, because `client_id` is what the agent calls itself.
+- The log filter is a handler on `mcp.server.auth` that rewrites the record: Python applies a logger's filters only to what is logged on that very logger, not on its children.
+- Limits on fetching documents, and on everything the other side sends (96 KiB): ADR 0008. Connected agents have limits of their own. Registering also has a limit for all callers, 300 an hour, and takes JSON only. IPv6 callers count by /64 network.
+- A redirect address whose query the library would change is refused at registration.
+- Clients known by a document are cleaned up too, a day after it ran out. A request that has run out stays while it has a code.
+- Files added: `oauth/{cleanup,library_log,provider}.py`.
 
 ---
 
 ### Task 3: Codes, tokens and revoking
 
-**Files:** Create `oauth/{authorize,token,grants}.py`. Modify `oauth/routes.py`, `audit/service.py`, `users/export.py` registration. Test `tests/oauth/test_{flow,tokens}.py`, `tests/security/test_cross_user.py`.
+The library's handlers do the protocol checks; this task writes the rest of `AgentOAuthProvider` and the thin routes around the handlers. The tests go through the routes, so they hold whoever does a check.
+
+**Files:** Create `oauth/{provider,grants}.py` (or extend Task 2's). Modify `oauth/routes.py`, `audit/service.py`, `users/export.py` registration. Test `tests/oauth/test_{flow,tokens}.py`, `tests/security/test_cross_user.py`.
 
 - `GET /api/v1/oauth/authorize`: checks client, redirect, S256 and `resource`. A wrong client or redirect goes to `/connect?error=...` and **never** to the address sent. Other errors go back to the agent with `error`, `state` and `iss`. Success stores a request and goes to `/connect?request=<id>`.
 - `GET /api/v1/oauth/requests/{id}` (signed in) gives client name, `client_host` (null for DCR), `redirect_host`, `local_only` and scopes. `POST .../decision {allow, scopes}` (CSRF, `forbid_demo`): the first signed-in user to open a request owns it; scopes can only shrink, at least one; it can be decided once.
@@ -136,8 +160,23 @@ async def fetch_client_metadata(url: str, *, http, resolve_host) -> ClientMetada
 - `async def verify_access_token(db, token, at) -> AccessGrant | None` with `AccessGrant(user_id, connection_id, client_name, scopes, resource, expires_at)`. Checked on every call, never cached. `last_used_at` moves at most once a minute.
 - Audit: `agent_connected`, `agent_revoked`, `agent_token_reuse`. The export gains `agent_connections`, without tokens.
 
-- [ ] **Step 1: Failing tests:** the whole flow; plain PKCE; wrong verifier; redirect mismatch does not redirect; wrong `resource` at authorize, at token, and missing; code twice; refresh changes the token; refresh reuse; two refreshes at once; a revoked connection fails at once, for both kinds of token; demo refused; scopes only shrink; `iss` in every redirect; someone else's request is 404; expired and already decided requests; form body accepted; no token in any log line.
-- [ ] **Steps 2 to 4.** **Step 5:** Commit `feat(oauth): authorization code flow, rotating tokens and revoking`.
+- [x] **Step 1: Failing tests:** the whole flow; plain PKCE; wrong verifier; redirect mismatch does not redirect; wrong `resource` at authorize, at token, and missing; code twice; refresh changes the token; refresh reuse; two refreshes at once; a revoked connection fails at once, for both kinds of token; demo refused; scopes only shrink; `iss` in every redirect; someone else's request is 404; expired and already decided requests; form body accepted; no token in any log line.
+- [x] **Steps 2 to 4.** **Step 5:** Commit `feat(oauth): authorization code flow, rotating tokens and revoking`.
+
+**As built** (where it differs from the text above, or adds to it):
+
+- Migration 0009, so Task 5 takes the next free number: `oauth_tokens.resource`, because `verify_access_token` has to say what a token is for, and `oauth_clients.document_refused_at`.
+- When an agent's site is down, `/token` and `/revoke` use the stored document. Not if the site answered with a bad one: ADR 0008.
+- `resource` is required at the token endpoint too, for a code and for a refresh, and `redirect_uri` at `/authorize`.
+- A demo account may not open a request either: it would own it, and the visitor's own account could not.
+- Errors of an agent that registered itself do not go back to it, but to our own page (owner's decision, ADR 0008): `/connect?error=request_invalid`, or `try_later` when the fault or the limit is ours. Those of an agent with a document go back, as above.
+- Other errors for Task 4's page: `/connect?error=unknown_agent` or `redirect_not_allowed`. For the person: 404 `request_not_found` (someone else's, expired or never there), 409 `request_decided`, 400 `invalid_scopes`, 403 `not_in_demo`.
+- `local_only` is about the address this request goes back to, not all that are registered: the warning matters whenever the answer goes to this computer.
+- Two refreshes at once: one wins, and the other counts as reuse, so the family ends. Task 11 should see whether real agents do this.
+- The limit of 60 a minute is per agent and network. Requests for access are limited too, and refreshes per person: ADR 0008. Only `application/x-www-form-urlencoded` is read.
+- Deleting an account first locks its requests and connections (`users/delete.py`), or it could deadlock with an agent's call.
+- The request log has no queries any more (`request_log.py`), and Caddy no longer logs them with its own errors (`deploy/Caddyfile`, `deploy/edge-site/gymtracker.caddy`).
+- Files added: `oauth/{consent,grants}.py`, `request_log.py`, `tests/security/test_request_log.py`.
 
 ---
 
@@ -148,9 +187,27 @@ async def fetch_client_metadata(url: str, *, http, resolve_host) -> ClientMetada
 - `/connect` shows who is asking: the name, and "Verified address: claude.ai" or "This app did not verify its web address". When it only ever returns to this computer: "Continue only if you started this yourself." One switch per permission, all on, with one plain sentence each. A fixed line: "Agents can never delete your account, export your data or change how you sign in." Buttons Allow and Don't allow.
 - **Signing in first.** Sign-in cannot return to a page today. The request's id is kept in this browser for 30 minutes; once signed in (and past the terms), the app opens `/connect` with it, then forgets it. Only an id is kept, never an address, so this cannot send anyone to another site. An email link opened in a different browser cannot come back: the page says to return to the first one.
 - The browser is sent on only to the `redirect_to` the server gave.
+- **Editing and logging need reading** (owner's decision, 2026-12-28). The server refuses a decision with `plans:write` or `workouts:write` but without `history:read` (400 `invalid_scopes`). An agent that asks for one of them without reading is taken to ask for reading too, and the person sees that switch; otherwise nobody could approve it. The switches move together: redesign spec §8.1.
+- **An email link opened in another browser** (owner's decision, 2026-12-28). The sign-in link keeps a yes or no: was the person connecting an agent? No request id and no address. If yes, and this browser has no kept request, the page says to go back to the first browser. "Check your email" adds: "Open the link in this browser to finish connecting." This needs a migration (0010), so Task 5 takes the next free number, and a line in the privacy assessment.
 
-- [ ] **Step 1: Failing tests:** both kinds of client; a switch off sends fewer scopes; none on disables Allow; demo; expired; sign-in by email and by Google returns; the kept id expires. e2e with a small stand-in agent: connect, allow, exchange the code. Axe at 390 and 1440, 200% text.
-- [ ] **Steps 2 to 4.** **Step 5:** Commit `feat(web): connect an agent`.
+- [x] **Step 1: Failing tests:** both kinds of client; a switch off sends fewer scopes; none on disables Allow; demo; expired; sign-in by email and by Google returns; the kept id expires. e2e with a small stand-in agent: connect, allow, exchange the code. Axe at 390 and 1440, 200% text.
+- [x] **Steps 2 to 4.** **Step 5:** Commit `feat(web): connect an agent`.
+
+**As built** (where it differs from the text above, or adds to it):
+
+- `GET /auth/providers` says whether agents are on (`agents`). While they are off, `/connect` is the ordinary "nothing at this address" page, and the sign-in link keeps no mark.
+- The request is asked for only once the person is signed in and past the terms, and never in a demo: the first to open it owns it. In a demo the page says why, and offers to leave.
+- Every way of signing in ends at `/`, so that is where a kept id sends the app to `/connect`. The page forgets the id as soon as it opens; only pointing at a link does not. Without signal the id goes on waiting and Today opens.
+- Allow counts only when the question has been in view for 0.7 s, counted anew whenever the window comes to the front: another page could lay a window over it, ask for a double click and close itself after the first. Don't allow counts at once.
+- Names made only of characters that are drawn as nothing count as no name (`clean_name`).
+- The name of an agent without a verified address stands in quotation marks (owner's decision, 2026-12-28). Everything inside it that could look like one is shown as an apostrophe: apart from letters, digits, emoji and everyday punctuation, that is every sign, because too many of them do (`connect/quotable.ts`).
+- If the answer of such an agent goes to a website, the page says where: "The answer goes to example.com." (owner's decision, 2026-12-28). `redirects.py` therefore takes only hosts of plain letters, digits, dots, hyphens and underscores, or an IPv6 address; other alphabets arrive as "xn--...". `https://localhost` and the other names of this computer count as an app on this device.
+- The headings that take the focus for screen readers show no outline.
+- `/connect?error=` can only choose among the server's four codes. "Go back to the first browser" is part of the sign-in link page, so no address can show it. It also shows when the kept id ran out in the same browser before the link was opened: what it advises works there too. And when someone asks for two links, connects with the first and then opens the second: then nothing waits any more, and Go to Today is the way on.
+- An agent that asks for one of the two writing permissions sees "Edit plans needs this." or "Log workouts needs this." under Read history. An agent without a name is "this app".
+- `make gen-api` describes the agent routes too: the placeholder settings of `export_openapi.py` turn agents on.
+- The browser tests run with agents on. `NOT_BUILT` in `e2e/all-screens.spec.ts` lists the approved pictures of Tasks 9 and 10; each task takes its own out.
+- Files added: `connect/CouldntConnect.tsx`, `src/test/app.tsx`, `e2e/agent.ts` (the stand-in agent), migration `0010_login_token_mark.py`.
 
 ---
 
@@ -158,7 +215,7 @@ async def fetch_client_metadata(url: str, *, http, resolve_host) -> ClientMetada
 
 ### Task 5: The MCP server
 
-**Files:** Create `mcp_server/{__init__,server,auth,results,activity}.py`, `mcp_server/instructions.md`, `migrations/versions/0009_agent_activity.py`. Modify `main.py`, `deploy/Caddyfile` (`/mcp`, `/.well-known/oauth-*` to the API), `deploy/edge-site/gymtracker.caddy` (plain http on both refused, as for `/api`), `deploy/docker-compose.yml`, `frontend/vite.config.ts` (proxy, and the service worker leaves both alone). Test `tests/mcp/test_server.py`.
+**Files:** Create `mcp_server/{__init__,server,auth,results,activity}.py`, `mcp_server/instructions.md`, `migrations/versions/0011_agent_activity.py`. Modify `main.py`, `deploy/Caddyfile` (`/mcp`, `/.well-known/oauth-*` to the API), `deploy/edge-site/gymtracker.caddy` (plain http on both refused, as for `/api`), `deploy/docker-compose.yml`, `frontend/vite.config.ts` (proxy, and the service worker leaves both alone). Test `tests/mcp/test_server.py`.
 
 Checked against `mcp` 2.4.1:
 
@@ -206,7 +263,7 @@ All need `history:read`. Weights are kg. Each has a docstring written for an age
 
 ### Task 7: Tools that change a plan, and changes in words
 
-**Files:** Create `plans/describe.py`, `mcp_server/tools_plan.py`, `exercises/service.py` (creation moved out of the route), `migrations/versions/0010_revision_seen.py`. Modify `plans/{service,routes}.py`, `exercises/routes.py`. Test `tests/test_describe.py`, `tests/mcp/test_tools_plan.py`. `describe.py` has 100% coverage.
+**Files:** Create `plans/describe.py`, `mcp_server/tools_plan.py`, `exercises/service.py` (creation moved out of the route), `migrations/versions/0012_revision_seen.py`. Modify `plans/{service,routes}.py`, `exercises/routes.py`. Test `tests/test_describe.py`, `tests/mcp/test_tools_plan.py`. `describe.py` has 100% coverage.
 
 All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)`.
 
@@ -231,7 +288,7 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 
 ### Task 8: Logging a dictated workout, and the closed list of tools
 
-**Files:** Create `mcp_server/tools_log.py`, `migrations/versions/0011_session_source.py`, `tests/security/test_mcp_cross_user.py`. Modify `workouts/{models,sync,finish}.py`, `progress/{log,time_view}.py`. Test `tests/mcp/test_tools_log.py`.
+**Files:** Create `mcp_server/tools_log.py`, `migrations/versions/0013_session_source.py`, `tests/security/test_mcp_cross_user.py`. Modify `workouts/{models,sync,finish}.py`, `progress/{log,time_view}.py`. Test `tests/mcp/test_tools_log.py`.
 
 - `log_workout(date, workout_name, items: [{slug, sets}], duration_min?, plan_id?, workout_id?, reason, second_that_day=false)` needs `workouts:write` and makes one finished workout through `sync`. The date is the user's own day, not in the future, at most a year back. Slugs must exist. Pain is stored only with consent, and the answer says when it was left out.
 - `workout_sessions` gains `logged_by` (null: the app) and `times_known` (default true). A dictated workout has `times_known = false`: it counts everywhere except in the learned pace and the Time view, because its set times are made up. With `duration_min` its length is shown.
@@ -250,10 +307,11 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 
 **Files:** Create `agents/{__init__,routes}.py`, `frontend/src/features/agents/`. Modify `AppShell`, `router.tsx`, Settings, `en.json`, `tests/security/test_cross_user.py`.
 
-- `GET /agents/connections`, `PATCH .../{id} {scopes}` (only fewer; applies to the next call), `DELETE .../{id}` (revokes everything, audited), `GET /agents/activity?connection_id&limit`.
+- `GET /agents/connections`, `PATCH .../{id} {scopes}` (only fewer, and never editing or logging without reading; applies to the next call), `DELETE .../{id}` (revokes everything, audited), `GET /agents/activity?connection_id&limit`.
 - "Agents" in the computer's menu, and a row in Settings on the phone. A connection: name, address, what it may do, last used, "Change permissions", "Disconnect" with a confirmation. Activity in words: "Changed Friday", "Read your workouts", each change linking to its review.
 - "How to connect": the address to copy, the steps for Claude and for any other agent.
 - A demo account sees the page with the reason it cannot connect.
+- From Task 4: "You already answered this" on `/connect` was drawn with "Open Agents". It says "Go to Today" until this page exists: change the button and its test (`CouldntConnect.tsx`). `lacks_reading` (`oauth/scopes.py`) is the rule for `PATCH`, and `agents` in `GET /auth/providers` says whether to show the menu entry.
 
 - [ ] Failing tests, implement, PASS, axe at 390 and 1440. Commit `feat(web): agents page`.
 
@@ -327,6 +385,7 @@ One commit each, test first. Coordinate with the iPhone fixes, which touch Today
 3. The change notice is a line to tap, not a screen that opens by itself. The first spec had it open by itself; the redesign's rule of one calm thing at a time fits better.
 4. "Use rehab guides" is not shown until stage 3.
 5. One connection per person and app: claude.ai on two devices shares its permissions.
+6. Edit plans and Log workouts need Read history (owner's decision, 2026-12-28; Tasks 4 and 9).
 
 ## What changed on 2026-12-24
 
@@ -339,4 +398,5 @@ One commit each, test first. Coordinate with the iPhone fixes, which touch Today
 | Dictated times were made up and counted | Marked, and left out of pace and Time | They would have spoiled both |
 | Sign-in could not return | It does | Connecting while signed out would have got lost |
 | One pull request, live at once | Five, behind a switch | A merge deploys |
+| Our own sign-in protocol code | The official `mcp` package's handlers | Owner's decision, and what the spec §9.8 asks |
 | Old look, old numbers, `httpx`, `respx` | Redesign look, next free numbers, `httpx2` | The project moved on |

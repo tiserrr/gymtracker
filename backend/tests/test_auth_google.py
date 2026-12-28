@@ -14,7 +14,7 @@ from joserfc.jwk import KeySet, RSAKey
 from pydantic import SecretStr
 from sqlalchemy import func, select
 
-from conftest import FakeClock, MakeUser, SignIn
+from conftest import FakeClock, MakeUser, SignIn, refusals
 from gymtracker.audit.models import AuditLog
 from gymtracker.auth import routes as auth_routes
 from gymtracker.auth.identities import IdentityConflict
@@ -187,7 +187,10 @@ async def test_google_known_identity_wins_over_a_changed_email(
 
 
 async def test_google_unverified_email_rejected(
-    api: httpx2.AsyncClient, google: FakeGoogle, make_user: MakeUser
+    api: httpx2.AsyncClient,
+    google: FakeGoogle,
+    make_user: MakeUser,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     victim = await make_user("ada@example.org")
     flow = await begin(api)
@@ -201,6 +204,7 @@ async def test_google_unverified_email_rejected(
         # No link was added to the existing account.
         assert await db.scalar(select(func.count()).select_from(AuthIdentity)) == 0
         assert (await db.scalars(select(User.id))).one() == victim.id
+    assert refusals(caplog) == ["Refused: google_email_unverified at /api/v1/auth/google/callback"]
 
 
 async def test_google_state_mismatch_rejected(api: httpx2.AsyncClient, google: FakeGoogle) -> None:
@@ -234,15 +238,20 @@ async def test_google_wrong_audience_rejected(api: httpx2.AsyncClient, google: F
     assert done.headers["location"] == "/sign-in?error=sign_in_failed"
 
 
-async def test_google_user_cancelling_is_a_failed_sign_in(api: httpx2.AsyncClient) -> None:
+async def test_google_user_cancelling_is_a_failed_sign_in(
+    api: httpx2.AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
     flow = await begin(api)
 
     done = await api.get(CALLBACK, params={"error": "access_denied", "state": flow["state"]})
 
     assert done.headers["location"] == "/sign-in?error=sign_in_failed"
+    assert refusals(caplog) == ["Refused: sign_in_failed at /api/v1/auth/google/callback"]
 
 
-async def test_google_deleted_account_rejected(api: httpx2.AsyncClient, google: FakeGoogle) -> None:
+async def test_google_deleted_account_rejected(
+    api: httpx2.AsyncClient, google: FakeGoogle, caplog: pytest.LogCaptureFixture
+) -> None:
     await finish(api, google, await begin(api))
     api.cookies.clear()
     async with system_db() as db:
@@ -252,6 +261,7 @@ async def test_google_deleted_account_rejected(api: httpx2.AsyncClient, google: 
 
     assert done.headers["location"] == "/sign-in?error=sign_in_failed"
     assert (await api.get("/api/v1/auth/me")).status_code == 401
+    assert refusals(caplog) == ["Refused: account_deleted at /api/v1/auth/google/callback"]
 
 
 async def test_google_state_cookie_is_signed_short_lived_and_scoped(
@@ -287,7 +297,7 @@ async def test_providers_reports_google_when_configured(api: httpx2.AsyncClient)
     response = await api.get("/api/v1/auth/providers")
 
     assert response.status_code == 200
-    assert response.json() == {"google": True, "demo": True}
+    assert response.json() == {"google": True, "demo": True, "agents": False}
 
 
 async def test_providers_reports_what_is_switched_off(settings: Settings) -> None:
@@ -297,7 +307,17 @@ async def test_providers_reports_what_is_switched_off(settings: Settings) -> Non
     async with httpx2.AsyncClient(transport=transport, base_url="https://testserver") as http:
         response = await http.get("/api/v1/auth/providers")
 
-    assert response.json() == {"google": False, "demo": False}
+    assert response.json() == {"google": False, "demo": False, "agents": False}
+
+
+async def test_providers_says_when_agents_can_connect(settings: Settings) -> None:
+    """Without it the Connect page is not there, like any address nobody made."""
+    on = settings.model_copy(update={"agents_enabled": True})
+    transport = httpx2.ASGITransport(app=create_app(on, maintenance_interval_s=None))
+    async with httpx2.AsyncClient(transport=transport, base_url="https://testserver") as http:
+        response = await http.get("/api/v1/auth/providers")
+
+    assert response.json()["agents"] is True
 
 
 async def test_google_unreachable_at_start_is_a_failed_sign_in(
@@ -351,7 +371,10 @@ async def test_google_callback_passes_other_api_errors_through(
 
 
 async def test_google_identity_conflict_is_a_failed_sign_in(
-    api: httpx2.AsyncClient, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+    api: httpx2.AsyncClient,
+    google: FakeGoogle,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     async def conflict(*_: Any, **__: Any) -> User:
         raise IdentityConflict
@@ -361,9 +384,12 @@ async def test_google_identity_conflict_is_a_failed_sign_in(
     done = await finish(api, google, await begin(api))
 
     assert done.headers["location"] == "/sign-in?error=sign_in_failed"
+    assert refusals(caplog) == ["Refused: identity_conflict at /api/v1/auth/google/callback"]
 
 
-async def test_google_routes_are_rate_limited(api: httpx2.AsyncClient, google: FakeGoogle) -> None:
+async def test_google_routes_are_rate_limited(
+    api: httpx2.AsyncClient, google: FakeGoogle, caplog: pytest.LogCaptureFixture
+) -> None:
     for _ in range(GOOGLE_LIMIT):
         assert (await api.get(START)).headers["location"].startswith(ISSUER)
 
@@ -373,6 +399,10 @@ async def test_google_routes_are_rate_limited(api: httpx2.AsyncClient, google: F
     for refused in (refused_start, refused_callback):
         assert refused.status_code == 302
         assert refused.headers["location"] == "/sign-in?error=rate_limited"
+    assert refusals(caplog) == [
+        "Refused: rate_limited at /api/v1/auth/google/start",
+        "Refused: rate_limited at /api/v1/auth/google/callback",
+    ]
 
 
 @pytest.mark.parametrize("missing", ["google_client_id", "google_client_secret"])

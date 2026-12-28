@@ -13,6 +13,7 @@ from gymtracker.auth.models import LoginToken
 from gymtracker.auth.sessions import clear_session_cookie
 from gymtracker.db.engine import user_db
 from gymtracker.errors import ApiError
+from gymtracker.oauth.cleanup import lock_sign_ins
 from gymtracker.users.models import User
 
 router = APIRouter(prefix="/me", tags=["me"])
@@ -28,6 +29,7 @@ async def hard_delete_user(db: AsyncSession, user_id: UUID, email: str) -> None:
     PostgreSQL itself, so row-level security does not block them. Used by account deletion
     and by the demo cleanup, so both leave nothing behind in the same way.
     """
+    await lock_sign_ins(db, user_id)
     # Sign-in links are keyed by email address, not by user, so no foreign key reaches them.
     await db.execute(delete(LoginToken).where(LoginToken.email == email))
     # The audit entry names a random id, so it can never be tied back to the person.

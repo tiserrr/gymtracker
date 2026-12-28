@@ -4,8 +4,8 @@
 security (see `rls.py`) only lets that user's rows through.
 
 `system_db()` opens a transaction with no user. Rows protected by row-level security are then
-invisible, so it only reaches the identity and audit tables, which have no policy. Only
-`auth/`, `audit/`, demo cleanup and seeding use it.
+invisible, so it only reaches the identity, agent sign-in and audit tables, which have no
+policy. Only `auth/`, `oauth/`, `audit/`, demo cleanup and seeding use it.
 
 The engine always connects as the `gymtracker_app` role, which cannot bypass row-level security.
 """
