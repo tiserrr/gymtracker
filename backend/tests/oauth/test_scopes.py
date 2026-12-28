@@ -18,6 +18,9 @@ def test_rehab_exists_but_is_not_offered_yet() -> None:
         ("workouts:write history:read", [Scope.HISTORY_READ, Scope.WORKOUTS_WRITE]),
         ("history:read history:read", [Scope.HISTORY_READ]),
         ("history:read offline_access admin rehab:read", [Scope.HISTORY_READ]),
+        # Changing and logging need reading, so an agent that forgets to ask is taken to have asked.
+        ("plans:write", [Scope.HISTORY_READ, Scope.PLANS_WRITE]),
+        ("workouts:write offline_access", [Scope.HISTORY_READ, Scope.WORKOUTS_WRITE]),
         ("offline_access rehab:read", list(OFFERED)),  # nothing left: everything on offer
         ("", list(OFFERED)),
         (None, list(OFFERED)),

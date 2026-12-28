@@ -17,6 +17,7 @@ _PLACEHOLDER_SETTINGS = Settings(
     database_owner_url="postgresql://unused@localhost/unused",
     public_url="http://localhost:5173",
     secret_key=SecretStr("schema-export-only"),
+    agents_enabled=True,  # the web app has their pages, and asks the server if they are on
 )
 
 

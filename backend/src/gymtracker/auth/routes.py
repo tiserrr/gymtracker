@@ -55,6 +55,8 @@ Email = Annotated[
 
 class StartRequest(BaseModel):
     email: Email
+    # The person came from an agent that waits in this browser (the Connect page).
+    connecting_agent: bool = False
 
 
 class VerifyRequest(BaseModel):
@@ -80,6 +82,13 @@ class Me(BaseModel):
     health_consent: bool
     csrf_token: str
     settings: SettingsOut
+
+
+class SignedIn(Me):
+    """What spending a link answers. `connecting_agent`: the link was asked for on the way to
+    connecting an agent, which waits in the browser that asked."""
+
+    connecting_agent: bool
 
 
 async def build_me(db: AsyncSession, current: CurrentUser) -> Me:
@@ -114,7 +123,12 @@ async def start(
         (limits.email_start_per_email, body.email),
     )
     async with system_db() as session:
-        token = await magic_link.issue_link(session, body.email, at)
+        token = await magic_link.issue_link(
+            session,
+            body.email,
+            at,
+            connecting_agent=body.connecting_agent and settings.agents_enabled,
+        )
     link = magic_link.verify_url(settings.public_url, token)
     subject, text, html = sign_in_email(link)
     try:
@@ -133,11 +147,12 @@ async def verify(
     response: Response,
     at: NowDep,
     limits: LimitsDep,
-) -> Me:
+) -> SignedIn:
     """Spend a link: create the user if new, start a session, set the cookie."""
     enforce((limits.email_verify_per_ip, client_ip(request)))
     async with system_db() as session:
-        email = await magic_link.spend_link(session, body.token, at)
+        link = await magic_link.spend_link(session, body.token, at)
+        email = link.email
         user = await find_or_create_user(session, email=email, provider="email", subject=email)
         started = await sessions.create_session(
             session,
@@ -152,19 +167,26 @@ async def verify(
         )
     sessions.set_session_cookie(response, started.cookie)
     async with user_db(current.id) as session:
-        return await build_me(session, current)
+        me = await build_me(session, current)
+    return SignedIn(**me.model_dump(), connecting_agent=link.connecting_agent)
 
 
 class Providers(BaseModel):
-    """Which ways in the sign-in page should offer."""
+    """What is switched on, for the pages that work signed out: the ways in that sign-in offers,
+    and whether there is a Connect page for agents."""
 
     google: bool
     demo: bool
+    agents: bool
 
 
 @router.get("/providers")
 async def providers(request: Request, settings: SettingsDep) -> Providers:
-    return Providers(google=google_client(request) is not None, demo=settings.demo_enabled)
+    return Providers(
+        google=google_client(request) is not None,
+        demo=settings.demo_enabled,
+        agents=settings.agents_enabled,
+    )
 
 
 def _sign_in_failed(request: Request, code: str, reason: str | None = None) -> RedirectResponse:

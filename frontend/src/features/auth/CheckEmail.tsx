@@ -5,6 +5,8 @@ import { Button } from "../../components/Button";
 
 interface CheckEmailProps {
   email: string;
+  /** An agent waits in this browser, so only a link opened here can finish connecting it. */
+  connecting: boolean;
   onUseAnother: () => void;
 }
 
@@ -12,7 +14,7 @@ interface CheckEmailProps {
  * The same message for every address: it never says whether an account exists. Its heading
  * takes the focus, so a screen reader hears that the form was sent.
  */
-export function CheckEmail({ email, onUseAnother }: CheckEmailProps) {
+export function CheckEmail({ email, connecting, onUseAnother }: CheckEmailProps) {
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -22,6 +24,7 @@ export function CheckEmail({ email, onUseAnother }: CheckEmailProps) {
         {t("check_email.heading")}
       </h1>
       <p className="auth__message">{t("check_email.body", { email })}</p>
+      {connecting && <p className="auth__message">{t("check_email.connecting")}</p>}
       <p className="auth__hint">{t("check_email.spam")}</p>
       <Button variant="secondary" block onClick={onUseAnother}>
         {t("check_email.again")}

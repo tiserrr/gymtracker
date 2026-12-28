@@ -5,7 +5,7 @@ from mcp.shared.auth import InvalidRedirectUriError
 from pydantic import AnyUrl
 
 from gymtracker.oauth.clients import AgentClient
-from gymtracker.oauth.redirects import checked_redirects, redirect_allowed
+from gymtracker.oauth.redirects import checked_redirects, redirect_allowed, shown_host, stays_here
 
 LOCAL = "http://localhost/callback"
 WEB = "https://agent.example/callback"
@@ -52,6 +52,59 @@ def test_allowed(sent: str, registered: str) -> None:
 )
 def test_not_allowed(sent: str, registered: str) -> None:
     assert not redirect_allowed(sent, [registered])
+
+
+@pytest.mark.parametrize(
+    ("host", "kept"),
+    [
+        ("agent.example", "agent.example"),
+        ("my-agent_1.example:8443", "my-agent_1.example:8443"),
+        ("[2001:db8::1]", "[2001:db8::1]"),
+        # The Connect page names the host, so letters that only look like others must show.
+        ("cl\u0430ude.example", "xn--clude-5ve.example"),  # a Cyrillic letter
+        ("\uff23LAUDE.example", "claude.example"),
+    ],
+)
+def test_a_host_is_kept_in_plain_letters(host: str, kept: str) -> None:
+    assert checked_redirects([f"https://{host}/callback"]) == [f"https://{kept}/callback"]
+
+
+@pytest.mark.parametrize("char", list("\"'(),;!$&+=~`{}"))
+def test_a_host_cannot_hold_a_sentence(char: str) -> None:
+    with pytest.raises(ValueError, match="redirect address"):
+        checked_redirects([f"https://claude.ai{char}verified{char}.evil.example/callback"])
+
+
+@pytest.mark.parametrize(
+    ("uri", "here"),
+    [
+        ("http://localhost:3118/callback", True),
+        ("http://127.0.0.1/callback", True),
+        ("https://localhost:8443/callback", True),
+        ("https://localhost./callback", True),
+        ("https://app.localhost/callback", True),
+        ("https://127.1.2.3/callback", True),
+        ("https://[::1]/callback", True),
+        ("https://localhost.evil.example/callback", False),
+        ("https://evil.example/localhost", False),
+        ("https://192.0.2.1/callback", False),
+        ("https://[2001:db8::1]/callback", False),
+    ],
+)
+def test_does_the_answer_stay_on_this_computer(uri: str, here: bool) -> None:
+    assert stays_here(uri) is here
+
+
+@pytest.mark.parametrize(
+    ("uri", "host"),
+    [
+        ("https://agent.example:8443/callback", "agent.example"),
+        ("https://agent.example./callback", "agent.example"),
+        ("https://[2001:db8::1]/callback", "2001:db8::1"),
+    ],
+)
+def test_the_host_a_person_is_shown(uri: str, host: str) -> None:
+    assert shown_host(uri) == host
 
 
 def test_nothing_registered_allows_nothing() -> None:

@@ -7,6 +7,7 @@ port is free, so there the port is ignored (RFC 8252 §7.3).
 
 import re
 from collections.abc import Iterable, Sequence
+from ipaddress import ip_address
 from urllib.parse import parse_qsl, urlsplit
 
 from mcp.server.auth.provider import construct_redirect_uri
@@ -21,12 +22,29 @@ _THIS_COMPUTER = re.compile(r"(http://(?:localhost|127\.0\.0\.1))(?::[0-9]{1,5})
 # What our answers add to the address. With one of them there already, an agent that takes the first
 # it finds would believe the wrong one.
 _OUR_NAMES = {"code", "state", "iss", "error", "error_description", "error_uri"}
-_WEB = re.compile(r"https://[^/?@]+(?=[/?])")
+# The Connect page names the host, so it holds only what real hosts do. `AnyUrl` has already written
+# other alphabets as "xn--...".
+_WEB = re.compile(r"https://(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?(?=[/?])")
 
 
-def is_local(uri: str) -> bool:
-    """Does this address lead back to the person's own computer?"""
+def _is_local(uri: str) -> bool:
+    """Is this a program on the person's own computer, which may use any port?"""
     return _THIS_COMPUTER.match(uri) is not None
+
+
+def shown_host(uri: str) -> str:
+    """The host as the Connect page names it, in plain letters."""
+    return (urlsplit(uri).hostname or "").removesuffix(".")
+
+
+def stays_here(uri: str) -> bool:
+    """Does the answer stay on the person's own computer? Only for what the person is told: `https`
+    and the other names of this computer count too, but do not make the port free."""
+    host = shown_host(uri)
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost" or host.endswith(".localhost")
 
 
 def _without_local_port(uri: str) -> str:
@@ -52,7 +70,7 @@ def checked_redirects(uris: Iterable[object]) -> list[str]:
             text = str(AnyUrl(str(uri)))
         except ValidationError:
             raise ValueError("a redirect address is not an address") from None
-        if not (is_local(text) or _WEB.match(text)):
+        if not (_is_local(text) or _WEB.match(text)):
             raise ValueError("redirect addresses are https, or http on localhost or 127.0.0.1")
         if "#" in text or "*" in text:
             raise ValueError("a redirect address must not contain # or *")

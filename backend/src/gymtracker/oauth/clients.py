@@ -1,5 +1,6 @@
 """An agent as the library sees it (`AgentClient`), and as it is kept (`oauth_clients`)."""
 
+import re
 from datetime import datetime
 
 from mcp.shared.auth import InvalidRedirectUriError, OAuthClientInformationFull
@@ -13,6 +14,11 @@ from gymtracker.oauth.redirects import redirect_allowed
 from gymtracker.oauth.scopes import parse_scopes
 
 MAX_NAME_LENGTH = 100
+# Drawn as nothing at all, though Python calls them printable: Hangul and Khmer fillers, the empty
+# braille pattern, the grapheme joiner and the variation selectors.
+_DRAWN_AS_NOTHING = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
+)
 
 
 class AgentClient(OAuthClientInformationFull):
@@ -34,6 +40,7 @@ def clean_name(name: str | None) -> str | None:
     """A name chosen by a stranger, fit to show a person: no line breaks, and no invisible
     characters, which can turn the reading direction around. Null when nothing is left."""
     visible = "".join(char for char in name or "" if char.isprintable())
+    visible = _DRAWN_AS_NOTHING.sub("", visible)
     return visible.strip()[:MAX_NAME_LENGTH] or None
 
 

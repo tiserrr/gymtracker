@@ -190,8 +190,24 @@ The library's handlers do the protocol checks; this task writes the rest of `Age
 - **Editing and logging need reading** (owner's decision, 2026-12-28). The server refuses a decision with `plans:write` or `workouts:write` but without `history:read` (400 `invalid_scopes`). An agent that asks for one of them without reading is taken to ask for reading too, and the person sees that switch; otherwise nobody could approve it. The switches move together: redesign spec §8.1.
 - **An email link opened in another browser** (owner's decision, 2026-12-28). The sign-in link keeps a yes or no: was the person connecting an agent? No request id and no address. If yes, and this browser has no kept request, the page says to go back to the first browser. "Check your email" adds: "Open the link in this browser to finish connecting." This needs a migration (0010), so Task 5 takes the next free number, and a line in the privacy assessment.
 
-- [ ] **Step 1: Failing tests:** both kinds of client; a switch off sends fewer scopes; none on disables Allow; demo; expired; sign-in by email and by Google returns; the kept id expires. e2e with a small stand-in agent: connect, allow, exchange the code. Axe at 390 and 1440, 200% text.
-- [ ] **Steps 2 to 4.** **Step 5:** Commit `feat(web): connect an agent`.
+- [x] **Step 1: Failing tests:** both kinds of client; a switch off sends fewer scopes; none on disables Allow; demo; expired; sign-in by email and by Google returns; the kept id expires. e2e with a small stand-in agent: connect, allow, exchange the code. Axe at 390 and 1440, 200% text.
+- [x] **Steps 2 to 4.** **Step 5:** Commit `feat(web): connect an agent`.
+
+**As built** (where it differs from the text above, or adds to it):
+
+- `GET /auth/providers` says whether agents are on (`agents`). While they are off, `/connect` is the ordinary "nothing at this address" page, and the sign-in link keeps no mark.
+- The request is asked for only once the person is signed in and past the terms, and never in a demo: the first to open it owns it. In a demo the page says why, and offers to leave.
+- Every way of signing in ends at `/`, so that is where a kept id sends the app to `/connect`. The page forgets the id as soon as it opens; only pointing at a link does not. Without signal the id goes on waiting and Today opens.
+- Allow counts only when the question has been in view for 0.7 s, counted anew whenever the window comes to the front: another page could lay a window over it, ask for a double click and close itself after the first. Don't allow counts at once.
+- Names made only of characters that are drawn as nothing count as no name (`clean_name`).
+- The name of an agent without a verified address stands in quotation marks (owner's decision, 2026-12-28). Everything inside it that could look like one is shown as an apostrophe: apart from letters, digits, emoji and everyday punctuation, that is every sign, because too many of them do (`connect/quotable.ts`).
+- If the answer of such an agent goes to a website, the page says where: "The answer goes to example.com." (owner's decision, 2026-12-28). `redirects.py` therefore takes only hosts of plain letters, digits, dots, hyphens and underscores, or an IPv6 address; other alphabets arrive as "xn--...". `https://localhost` and the other names of this computer count as an app on this device.
+- The headings that take the focus for screen readers show no outline.
+- `/connect?error=` can only choose among the server's four codes. "Go back to the first browser" is part of the sign-in link page, so no address can show it. It also shows when the kept id ran out in the same browser before the link was opened: what it advises works there too. And when someone asks for two links, connects with the first and then opens the second: then nothing waits any more, and Go to Today is the way on.
+- An agent that asks for one of the two writing permissions sees "Edit plans needs this." or "Log workouts needs this." under Read history. An agent without a name is "this app".
+- `make gen-api` describes the agent routes too: the placeholder settings of `export_openapi.py` turn agents on.
+- The browser tests run with agents on. `NOT_BUILT` in `e2e/all-screens.spec.ts` lists the approved pictures of Tasks 9 and 10; each task takes its own out.
+- Files added: `connect/CouldntConnect.tsx`, `src/test/app.tsx`, `e2e/agent.ts` (the stand-in agent), migration `0010_login_token_mark.py`.
 
 ---
 
@@ -199,7 +215,7 @@ The library's handlers do the protocol checks; this task writes the rest of `Age
 
 ### Task 5: The MCP server
 
-**Files:** Create `mcp_server/{__init__,server,auth,results,activity}.py`, `mcp_server/instructions.md`, `migrations/versions/0009_agent_activity.py`. Modify `main.py`, `deploy/Caddyfile` (`/mcp`, `/.well-known/oauth-*` to the API), `deploy/edge-site/gymtracker.caddy` (plain http on both refused, as for `/api`), `deploy/docker-compose.yml`, `frontend/vite.config.ts` (proxy, and the service worker leaves both alone). Test `tests/mcp/test_server.py`.
+**Files:** Create `mcp_server/{__init__,server,auth,results,activity}.py`, `mcp_server/instructions.md`, `migrations/versions/0011_agent_activity.py`. Modify `main.py`, `deploy/Caddyfile` (`/mcp`, `/.well-known/oauth-*` to the API), `deploy/edge-site/gymtracker.caddy` (plain http on both refused, as for `/api`), `deploy/docker-compose.yml`, `frontend/vite.config.ts` (proxy, and the service worker leaves both alone). Test `tests/mcp/test_server.py`.
 
 Checked against `mcp` 2.4.1:
 
@@ -247,7 +263,7 @@ All need `history:read`. Weights are kg. Each has a docstring written for an age
 
 ### Task 7: Tools that change a plan, and changes in words
 
-**Files:** Create `plans/describe.py`, `mcp_server/tools_plan.py`, `exercises/service.py` (creation moved out of the route), `migrations/versions/0010_revision_seen.py`. Modify `plans/{service,routes}.py`, `exercises/routes.py`. Test `tests/test_describe.py`, `tests/mcp/test_tools_plan.py`. `describe.py` has 100% coverage.
+**Files:** Create `plans/describe.py`, `mcp_server/tools_plan.py`, `exercises/service.py` (creation moved out of the route), `migrations/versions/0012_revision_seen.py`. Modify `plans/{service,routes}.py`, `exercises/routes.py`. Test `tests/test_describe.py`, `tests/mcp/test_tools_plan.py`. `describe.py` has 100% coverage.
 
 All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)`.
 
@@ -272,7 +288,7 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 
 ### Task 8: Logging a dictated workout, and the closed list of tools
 
-**Files:** Create `mcp_server/tools_log.py`, `migrations/versions/0011_session_source.py`, `tests/security/test_mcp_cross_user.py`. Modify `workouts/{models,sync,finish}.py`, `progress/{log,time_view}.py`. Test `tests/mcp/test_tools_log.py`.
+**Files:** Create `mcp_server/tools_log.py`, `migrations/versions/0013_session_source.py`, `tests/security/test_mcp_cross_user.py`. Modify `workouts/{models,sync,finish}.py`, `progress/{log,time_view}.py`. Test `tests/mcp/test_tools_log.py`.
 
 - `log_workout(date, workout_name, items: [{slug, sets}], duration_min?, plan_id?, workout_id?, reason, second_that_day=false)` needs `workouts:write` and makes one finished workout through `sync`. The date is the user's own day, not in the future, at most a year back. Slugs must exist. Pain is stored only with consent, and the answer says when it was left out.
 - `workout_sessions` gains `logged_by` (null: the app) and `times_known` (default true). A dictated workout has `times_known = false`: it counts everywhere except in the learned pace and the Time view, because its set times are made up. With `duration_min` its length is shown.
@@ -295,6 +311,7 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 - "Agents" in the computer's menu, and a row in Settings on the phone. A connection: name, address, what it may do, last used, "Change permissions", "Disconnect" with a confirmation. Activity in words: "Changed Friday", "Read your workouts", each change linking to its review.
 - "How to connect": the address to copy, the steps for Claude and for any other agent.
 - A demo account sees the page with the reason it cannot connect.
+- From Task 4: "You already answered this" on `/connect` was drawn with "Open Agents". It says "Go to Today" until this page exists: change the button and its test (`CouldntConnect.tsx`). `lacks_reading` (`oauth/scopes.py`) is the rule for `PATCH`, and `agents` in `GET /auth/providers` says whether to show the menu entry.
 
 - [ ] Failing tests, implement, PASS, axe at 390 and 1440. Commit `feat(web): agents page`.
 

@@ -7,6 +7,7 @@ import { providersQuery, startDemo, startEmailSignIn } from "../../api/queries";
 import { Button, buttonClass } from "../../components/Button";
 import { Field } from "../../components/Field";
 import { Icon } from "../../components/Icon";
+import { keptRequest } from "../connect/pendingConnect";
 import { AuthLayout } from "./AuthLayout";
 import { CheckEmail } from "./CheckEmail";
 import { signInErrorKey } from "./errorMessage";
@@ -33,11 +34,12 @@ export function SignIn() {
   const search = useLocation({ select: (location) => location.search as { error?: unknown } });
   const providers = useQuery(providersQuery);
   const [email, setEmail] = useState("");
-  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ to: string; connecting: boolean } | null>(null);
 
   const emailLink = useMutation({
-    mutationFn: startEmailSignIn,
-    onSuccess: (_, address) => setSentTo(address),
+    mutationFn: ({ to, connecting }: { to: string; connecting: boolean }) =>
+      startEmailSignIn(to, connecting),
+    onSuccess: (_, asked) => setSent(asked),
   });
   const demo = useMutation({
     mutationFn: startDemo,
@@ -46,19 +48,20 @@ export function SignIn() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    emailLink.mutate(email.trim());
+    emailLink.mutate({ to: email.trim(), connecting: keptRequest() !== null });
   };
 
   const googleFailure = googleFailureKey(search.error);
 
   return (
     <AuthLayout>
-      {sentTo ? (
+      {sent ? (
         <CheckEmail
-          email={sentTo}
+          email={sent.to}
+          connecting={sent.connecting}
           onUseAnother={() => {
             emailLink.reset();
-            setSentTo(null);
+            setSent(null);
           }}
         />
       ) : (

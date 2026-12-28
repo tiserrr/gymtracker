@@ -297,7 +297,7 @@ async def test_providers_reports_google_when_configured(api: httpx2.AsyncClient)
     response = await api.get("/api/v1/auth/providers")
 
     assert response.status_code == 200
-    assert response.json() == {"google": True, "demo": True}
+    assert response.json() == {"google": True, "demo": True, "agents": False}
 
 
 async def test_providers_reports_what_is_switched_off(settings: Settings) -> None:
@@ -307,7 +307,17 @@ async def test_providers_reports_what_is_switched_off(settings: Settings) -> Non
     async with httpx2.AsyncClient(transport=transport, base_url="https://testserver") as http:
         response = await http.get("/api/v1/auth/providers")
 
-    assert response.json() == {"google": False, "demo": False}
+    assert response.json() == {"google": False, "demo": False, "agents": False}
+
+
+async def test_providers_says_when_agents_can_connect(settings: Settings) -> None:
+    """Without it the Connect page is not there, like any address nobody made."""
+    on = settings.model_copy(update={"agents_enabled": True})
+    transport = httpx2.ASGITransport(app=create_app(on, maintenance_interval_s=None))
+    async with httpx2.AsyncClient(transport=transport, base_url="https://testserver") as http:
+        response = await http.get("/api/v1/auth/providers")
+
+    assert response.json()["agents"] is True
 
 
 async def test_google_unreachable_at_start_is_a_failed_sign_in(

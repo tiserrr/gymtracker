@@ -11,6 +11,7 @@
 // Each picture is taken at its own size: `-phone` 390 wide at 1.5× (as the pictures are drawn),
 // `-desktop` 1440 wide, as tall as the approved picture, so the floating tab bar and Start land
 // where they do in the picture. Data is invented (see `screens.ts`).
+import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -19,6 +20,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 // The list the approved pictures are drawn from; a plain script, without types.
 // @ts-expect-error no declaration file
 import { LIST } from "../../docs/design/redesign/source/list.mjs";
+import { startAgent } from "./agent";
 import {
   apiPost,
   createExercise,
@@ -26,6 +28,7 @@ import {
   followPlan,
   overlappingText,
   planOf,
+  readSignInLink,
   signUp,
   syncDone,
   typeWeight,
@@ -63,6 +66,34 @@ import {
   workToFinish,
 } from "./screens";
 
+/** Drawn and approved, and not built yet. The task that builds one takes it out of here. */
+const NOT_BUILT = [
+  // Stage 2 Task 9, the Agents page.
+  "agents-desktop",
+  "agents-phone",
+  "agents-empty-desktop",
+  "agents-empty-phone",
+  "agent-desktop",
+  "agent-phone",
+  "agent-permissions-phone",
+  "agent-disconnect-desktop",
+  "agent-disconnect-phone",
+  "settings-agents-phone",
+  // Stage 2 Task 10, what an agent changed or logged.
+  "today-agent-change-desktop",
+  "today-agent-change-phone",
+  "week-agent-change-desktop",
+  "change-review-desktop",
+  "change-review-phone",
+  "change-review-several-desktop",
+  "change-review-several-phone",
+  "change-undone-desktop",
+  "change-undone-phone",
+  "plan-history-agent-desktop",
+  "plan-history-agent-phone",
+  "past-workout-agent-desktop",
+  "past-workout-agent-phone",
+];
 const APPROVED = (LIST as [string, ...unknown[]][]).map(([name]) => name);
 
 /** Opens one screen: `bring` puts a page in its state and asserts what only that state shows. */
@@ -899,6 +930,85 @@ const desktopWorkout: Group = {
   },
 };
 
+// ---- Stage 2: connecting an agent -----------------------------------------------------------
+
+/** The account of the pictures, who keeps pain scores. Changed in the browser only. */
+async function picturedAccount(page: Page) {
+  await page.route("**/api/v1/auth/me", async (route) => {
+    const response = await route.fetch();
+    const me = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({
+      response,
+      json: response.ok() ? { ...me, email: "name@example.com", health_consent: true } : me,
+    });
+  });
+}
+
+const connecting: Group = {
+  title: "connecting an agent",
+  screens: [
+    "connect-desktop",
+    "connect-phone",
+    "connect-warning-desktop",
+    "connect-warning-phone",
+    "connect-failed-desktop",
+    "connect-failed-phone",
+    "connect-other-browser-desktop",
+    "connect-other-browser-phone",
+  ],
+  async run(show, browser) {
+    const page = await open(browser, "connect-phone");
+    await setUp(page);
+    await expect(page).toHaveURL(/\/$/);
+    await picturedAccount(page);
+    const agent = await startAgent("Training helper");
+    // Both warnings are the truth about the stand-in agent.
+    await page.goto(agent.address);
+    await show("connect-warning-phone", async () => {
+      await expect(page.getByRole("heading", { name: 'Connect "Training helper"?' })).toBeVisible();
+      return sized(page, "connect-warning-phone");
+    });
+    await show("connect-warning-desktop", () => sized(page, "connect-warning-desktop"));
+    // An agent its own site vouches for needs a public site: here only the answer says so.
+    await page.route("**/api/v1/oauth/requests/*", async (route) => {
+      const response = await route.fetch();
+      const asked = (await response.json()) as Record<string, unknown>;
+      const claude = { client_name: "Claude", client_host: "claude.ai", local_only: false };
+      await route.fulfill({ response, json: { ...asked, ...claude } });
+    });
+    await page.reload();
+    for (const name of ["connect-desktop", "connect-phone"]) {
+      await show(name, async () => {
+        await expect(page.getByText("Verified address: claude.ai")).toBeVisible();
+        return sized(page, name);
+      });
+    }
+    agent.close();
+    await page.goto(`/connect?request=${randomUUID()}`);
+    for (const name of ["connect-failed-desktop", "connect-failed-phone"]) {
+      await show(name, async () => {
+        await expect(page.getByRole("heading", { name: "Couldn't connect" })).toBeVisible();
+        return sized(page, name);
+      });
+    }
+
+    // The link of a person who was connecting, opened where no request waits.
+    const email = `screens-connect-${Date.now()}@example.test`;
+    const there = await open(browser, "connect-other-browser-phone");
+    await there.request.post("/api/v1/auth/email/start", { data: { email, connecting_agent: true } });
+    const link = new URL(await readSignInLink(there, email));
+    await there.goto(link.pathname + link.search + link.hash);
+    for (const name of ["connect-other-browser-phone", "connect-other-browser-desktop"]) {
+      await show(name, async () => {
+        await expect(
+          there.getByRole("heading", { name: "Go back to the first browser" }),
+        ).toBeVisible();
+        return sized(there, name);
+      });
+    }
+  },
+};
+
 // ---- The list and the run ---------------------------------------------------------------------
 
 const onTheirOwn = [
@@ -911,12 +1021,13 @@ const onTheirOwn = [
   supersetToFinish,
   noPlate,
   desktopWorkout,
+  connecting,
 ];
 const onTheDemo = [today, exercise, views("desktop"), views("phone"), liftsAndMonth];
 
 test("every approved picture has a screen here, and every screen a picture", () => {
   const screens = [...onTheirOwn, ...onTheDemo].flatMap((group) => group.screens);
-  expect([...screens].sort()).toEqual([...APPROVED].sort());
+  expect([...screens, ...NOT_BUILT].sort()).toEqual([...APPROVED].sort());
 });
 
 // Each test opens its own windows.

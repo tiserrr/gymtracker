@@ -426,10 +426,40 @@ async def test_permissions_can_only_shrink(agent: Agent, ada: httpx2.AsyncClient
     unknown = await decide(ada, request_id, ["everything"])
     assert unknown.status_code == 422
 
-    code = query_of(
-        (await decide(ada, request_id, ["plans:write", "plans:write"])).json()["redirect_to"]
-    )["code"]
-    assert (await agent.exchange(code)).json()["scope"] == "plans:write"
+    twice = ["history:read", "history:read"]
+    code = query_of((await decide(ada, request_id, twice)).json()["redirect_to"])["code"]
+    assert (await agent.exchange(code)).json()["scope"] == "history:read"
+
+
+@pytest.mark.parametrize(
+    "scopes", [["plans:write"], ["workouts:write"], ["plans:write", "workouts:write"]]
+)
+async def test_changing_and_logging_need_reading(
+    agent: Agent, ada: httpx2.AsyncClient, scopes: list[str]
+) -> None:
+    request_id = await agent.ask()
+
+    refused = await decide(ada, request_id, scopes)
+
+    assert refused.status_code == 400
+    assert refused.json()["error"]["code"] == "invalid_scopes"
+    assert await count(AgentConnection) == await count(OAuthCode) == 0
+    # It is not used up: the person can still answer.
+    assert (await decide(ada, request_id, ["history:read", *scopes])).status_code == 200
+
+
+@pytest.mark.parametrize("scope", ["plans:write", "workouts:write"])
+async def test_an_agent_that_forgets_reading_is_taken_to_ask_for_it(
+    agent: Agent, ada: httpx2.AsyncClient, scope: str
+) -> None:
+    """Otherwise nobody could let it in. The person sees the switch, and the token says so."""
+    request_id = await agent.ask(scope=scope)
+
+    asked = (await ada.get(f"{OAUTH}/requests/{request_id}")).json()["scopes"]
+    code = query_of((await decide(ada, request_id, asked)).json()["redirect_to"])["code"]
+
+    assert asked == ["history:read", scope]
+    assert (await agent.exchange(code)).json()["scope"] == f"history:read {scope}"
 
 
 async def test_connecting_again_replaces_the_permissions(
@@ -437,11 +467,11 @@ async def test_connecting_again_replaces_the_permissions(
 ) -> None:
     """One connection for a person and an agent: two devices share it."""
     first = await agent.connect(ada, ["history:read"])
-    await agent.connect(ada, ["plans:write"])
+    await agent.connect(ada, ["history:read", "plans:write"])
 
     refreshed = await agent.refresh(first["refresh_token"])
 
-    assert refreshed.json()["scope"] == "plans:write"
+    assert refreshed.json()["scope"] == "history:read plans:write"
     assert await count(AgentConnection) == 1
 
 

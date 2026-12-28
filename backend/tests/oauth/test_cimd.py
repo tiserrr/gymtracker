@@ -507,6 +507,7 @@ async def test_the_redirect_rules_hold(web: FakeWeb, redirects: object) -> None:
     [
         ("  Example\nAgent\x00 ", "ExampleAgent"),
         ("Agent\u202egnp.exe", "Agentgnp.exe"),  # turns the reading direction around
+        ("\u3164\u2800\u115f\u1160\uffa0\u034f\u17b4\ufe0f\U000e0100", None),  # looks like nothing
         ("a" * 500, "a" * 100),
         ("\n", None),
         (None, None),

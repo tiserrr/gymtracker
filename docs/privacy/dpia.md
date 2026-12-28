@@ -21,7 +21,7 @@ invented data instead.
 
 | Data | Why | Where it lives |
 |---|---|---|
-| Email address | Sign-in (emailed link, or the address Google confirms) | `users`, `auth_identities`; while a link is pending also `login_tokens` (pruned once expired) |
+| Email address | Sign-in (emailed link, or the address Google confirms) | `users`, `auth_identities`; while a link is pending also `login_tokens` (pruned once expired). That row also says yes or no: was the person connecting an agent when they asked for the link (stage 2, switched off until it is finished)? Not which agent, and not which request |
 | Google account id (`sub`) | Sign-in with Google | `auth_identities` |
 | Session records: hashed token, CSRF token, created and last-used times, browser user agent | Keeping a person signed in; seeing which device a session belongs to | `auth_sessions`; deleted when they expire or on sign-out |
 | Settings: units, time zone, language, weight increments, time defaults | Showing the app the way the person asked | `user_settings` |
@@ -42,6 +42,7 @@ invented data instead.
 | The last answers for Today and the workouts prepared from the plan, on the person's own device. With consent they say the highest pain of an exercise's last session and that a lift is held because of pain | Starting a workout and seeing Today with no signal (spec §9.3) | The browser's IndexedDB, replaced by each newer answer; cleared and stripped as the row above |
 | The account as last seen on this device: email address and settings, with the account id, without the sign-in token | Knowing whose the data on the device is, and using the app with no signal | The browser's IndexedDB; cleared on sign-out and account deletion, and replaced when someone else signs in |
 | The sound choices (what plays, how loud, the mute). Not tied to an account | Sounding the way this device was set | The browser's `localStorage`; stays on the device, also after sign-out |
+| The id of the request of an agent that someone is connecting, kept while they sign in first (stage 2, as above). A random id only, no name and no address | Coming back to the question after signing in | The browser's `localStorage`; forgotten once used, and not used after 30 minutes (`frontend/src/features/connect/pendingConnect.ts`) |
 | The last month whose page was announced on Today and opened or closed, with the account id, on the person's own device. Which month only, no figures | Saying "Your November is ready" once | The browser's `localStorage`; cleared on sign-out and account deletion, and when someone else signs in |
 
 **Health data categories.** Stage 1 stores one: **pain scores** per set. Stage 4 adds **heart
@@ -171,6 +172,13 @@ read a person's history, including pain scores, or change their plan.
   (`test_only_hashes_are_stored`) and checked on every call, so an ended connection ends at once
   (`test_a_connection_ended_by_the_person_ends_at_once`). A code or refresh token used twice ends the
   sign-in (`test_a_spent_refresh_token_revokes_the_family`).
+- The page where the person decides (`frontend/src/features/connect/`) says whether the agent's address
+  is verified. When it is not, the page warns, puts the name in quotation marks and names the website
+  the answer goes to. The browser goes only where the server's answer sends it, never where an address
+  or anything kept in the browser says (`ConnectScreen.test.tsx`). Allow does not count in the first
+  moment, so another page cannot trick someone into it with a double click
+  (`Allow does not count just after`). Editing plans or logging workouts without reading history is
+  refused by the server too (`test_changing_and_logging_need_reading`).
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 

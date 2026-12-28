@@ -70,15 +70,21 @@ export const providersQuery = queryOptions({
   staleTime: Infinity,
 });
 
-export function startEmailSignIn(email: string): Promise<void> {
-  return api<void>("/api/v1/auth/email/start", { method: "POST", json: { email } });
+/** `connectingAgent`: an agent waits in this browser. The link remembers only that, yes or no. */
+export function startEmailSignIn(email: string, connectingAgent: boolean): Promise<void> {
+  const json: components["schemas"]["StartRequest"] = { email, connecting_agent: connectingAgent };
+  return api<void>("/api/v1/auth/email/start", { method: "POST", json });
 }
 
 /** Spend an emailed link; on success the session cookie is set and `Me` is cached. */
-export async function verifyEmailToken(token: string): Promise<Me> {
-  return signedInAs(
-    await api<Me>("/api/v1/auth/email/verify", { method: "POST", json: { token } }),
+export async function verifyEmailToken(
+  token: string,
+): Promise<{ me: Me; connectingAgent: boolean }> {
+  const { connecting_agent: connectingAgent, ...me } = await api<components["schemas"]["SignedIn"]>(
+    "/api/v1/auth/email/verify",
+    { method: "POST", json: { token } },
   );
+  return { me: await signedInAs(me), connectingAgent };
 }
 
 export async function startDemo(): Promise<Me> {

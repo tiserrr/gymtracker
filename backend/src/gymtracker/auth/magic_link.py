@@ -18,19 +18,25 @@ def verify_url(public_url: str, token: str) -> str:
     return f"{public_url.rstrip('/')}/auth/verify#token={token}"
 
 
-async def issue_link(db: AsyncSession, email: str, now: datetime) -> str:
+async def issue_link(
+    db: AsyncSession, email: str, now: datetime, *, connecting_agent: bool = False
+) -> str:
     """Store a new link for `email` and return its token (only the hash is stored)."""
     token, token_hash = new_token()
     db.add(
         LoginToken(
-            token_hash=token_hash, email=email, created_at=now, expires_at=now + LINK_LIFETIME
+            token_hash=token_hash,
+            email=email,
+            created_at=now,
+            expires_at=now + LINK_LIFETIME,
+            connecting_agent=connecting_agent,
         )
     )
     return token
 
 
-async def spend_link(db: AsyncSession, token: str, now: datetime) -> str:
-    """Mark the link used and return its email address.
+async def spend_link(db: AsyncSession, token: str, now: datetime) -> LoginToken:
+    """Mark the link used and return it: whose it is, and what it was asked for.
 
     Raises `link_invalid` (we never issued it), `link_used` or `link_expired`, all 400. The row
     is locked while we look, so two requests spending the same link cannot both succeed.
@@ -45,4 +51,4 @@ async def spend_link(db: AsyncSession, token: str, now: datetime) -> str:
     if now > row.expires_at:
         raise ApiError("link_expired", 400)
     row.used_at = now
-    return row.email
+    return row

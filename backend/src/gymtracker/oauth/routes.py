@@ -34,8 +34,8 @@ from gymtracker.oauth.consent import allow, open_request
 from gymtracker.oauth.metadata import METADATA_PATH, authorization_server_metadata, issuer_of
 from gymtracker.oauth.models import AgentConnection, OAuthClient
 from gymtracker.oauth.provider import AgentOAuthProvider
-from gymtracker.oauth.redirects import is_local
-from gymtracker.oauth.scopes import Scope
+from gymtracker.oauth.redirects import shown_host, stays_here
+from gymtracker.oauth.scopes import Scope, lacks_reading
 from gymtracker.ratelimit import RateLimits, enforce
 from gymtracker.users.export import register_exporter
 
@@ -138,8 +138,8 @@ async def read_request(request_id: UUID, current: CurrentUserDep, at: NowDep) ->
         return RequestOut(
             client_name=client.name,
             client_host=urlsplit(client.client_id).hostname if client.kind == "cimd" else None,
-            redirect_host=urlsplit(request.redirect_uri).hostname or "",
-            local_only=is_local(request.redirect_uri),
+            redirect_host=shown_host(request.redirect_uri),
+            local_only=stays_here(request.redirect_uri),
             scopes=[Scope(scope) for scope in request.scopes],
         )
 
@@ -163,8 +163,9 @@ async def decide(
         request, _ = await open_request(db, request_id, current.id, at)
         if body.allow:
             granted = [scope for scope in request.scopes if scope in body.scopes]
-            if not granted or len(granted) != len(set(body.scopes)):
-                raise ApiError("invalid_scopes", 400)  # none, or one the agent did not ask for
+            not_asked_for = len(granted) != len(set(body.scopes))
+            if not granted or not_asked_for or lacks_reading(granted):
+                raise ApiError("invalid_scopes", 400)
             answer = {"code": await allow(db, request, current.id, granted, at)}
         else:
             answer = {"error": "access_denied"}

@@ -21,7 +21,8 @@ const warn=[['This app did not verify its web address.','Any app can use this na
 // With a warning neither button is the dark one, so nothing pushes towards Allow.
 const conn=(m,name,who,careful)=>auth(`<div style="margin-bottom:${m?26:36}px">${m?brand(38,44):logoBig(84)}</div><h1 class="lt" style="letter-spacing:-.025em">Connect ${name}?</h1>${who}<p class="d i2" style="margin:${careful?20:6}px 0 20px">Choose what it may do in the account name@example.com.</p>${perms()}<p class="d i2" style="margin:-4px 0 22px">${NEVER}</p>${btn('Allow',careful?'':'p','width:100%')}${btn("Don't allow",'','width:100%;margin-top:10px')}`,m,heroP(440));
 SC.coM=()=>conn(1,'Claude',verified);SC.coD=()=>conn(0,'Claude',verified);
-SC.cwM=()=>conn(1,'Training helper',warn,1);SC.cwD=()=>conn(0,'Training helper',warn,1);
+// Nobody vouches for this name, so it stands between quotation marks (owner's decision, 2026-12-28).
+SC.cwM=()=>conn(1,'"Training helper"',warn,1);SC.cwD=()=>conn(0,'"Training helper"',warn,1);
 
 // ---- Couldn't connect: one page, its words depend on the reason ----
 const stop=(m,h,b,a)=>auth(`<div style="margin-bottom:${m?22:40}px">${m?brand(38,44):logoBig(84)}</div>${m?`<div class="pc" style="margin-bottom:22px">${heroP(200)}</div>`:''}<h1 class="lt">${h}</h1><p style="margin:8px 0 26px;font-size:17px;line-height:24px">${b}</p>${btn(a,'p','width:100%')}`,m,heroP(440));

@@ -95,6 +95,14 @@ async def test_the_answer_claims_only_what_is_kept(api: httpx2.AsyncClient) -> N
     }
 
 
+async def test_registering_for_changes_alone_registers_for_reading_too(
+    api: httpx2.AsyncClient,
+) -> None:
+    response = await api.post(REGISTER, json=request(scope="plans:write"))
+
+    assert response.json()["scope"] == "history:read plans:write"
+
+
 @pytest.mark.parametrize(
     "redirects",
     [
