@@ -5,8 +5,10 @@ tasks, so they register a hook here instead of this module knowing about them.
 """
 
 from collections.abc import Awaitable, Callable
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.audit.service import AuditAction, record
@@ -48,8 +50,13 @@ async def withdraw_health_consent(current: CurrentUserDep) -> Response:
     return Response(status_code=204)
 
 
+async def has_health_consent(db: AsyncSession, user_id: UUID) -> bool:
+    """As it is now: read again each time, never remembered."""
+    given_at = await db.scalar(select(User.health_consent_at).where(User.id == user_id))
+    return given_at is not None
+
+
 async def require_health_consent(current: CurrentUserDep, session: DbDep) -> None:
     """Dependency: refuse with 403 `health_consent_required` unless consent has been given."""
-    user = await session.get_one(User, current.id)
-    if user.health_consent_at is None:
+    if not await has_health_consent(session, current.id):
         raise ApiError("health_consent_required", 403)

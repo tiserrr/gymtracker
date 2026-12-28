@@ -20,7 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.plans import service as plans
 from gymtracker.plans.document import PlanDocument, Workout
-from gymtracker.plans.models import Plan
 from gymtracker.plans.prediction import predict_plan
 from gymtracker.training.week import Planned, State, week
 from gymtracker.users.models import UserSettings
@@ -114,15 +113,15 @@ async def today(db: AsyncSession, now: datetime) -> Today:
             )
             .where(
                 WorkoutSession.status == "finished",
-                WorkoutSession.started_at >= _midnight(monday, timezone),
-                WorkoutSession.started_at < _midnight(monday + timedelta(days=7), timezone),
+                WorkoutSession.started_at >= local_midnight(monday, timezone),
+                WorkoutSession.started_at < local_midnight(monday + timedelta(days=7), timezone),
             )
             .order_by(WorkoutSession.started_at, WorkoutSession.id)
         )
     ).all()
     done_sessions = [row.id for row in sessions]
 
-    plan = await db.scalar(select(Plan).where(Plan.is_active))  # archiving deactivates
+    plan = await plans.active_plan(db)
     if plan is None:
         return Today(
             plan_id=None,
@@ -190,6 +189,6 @@ async def today(db: AsyncSession, now: datetime) -> Today:
     )
 
 
-def _midnight(day: date, timezone: ZoneInfo) -> datetime:
+def local_midnight(day: date, timezone: ZoneInfo) -> datetime:
     """The start of this calendar day in the user's zone, as an instant."""
     return datetime.combine(day, time(), tzinfo=timezone).astimezone(UTC)

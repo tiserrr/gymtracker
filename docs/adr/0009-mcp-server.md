@@ -61,6 +61,17 @@ A tool that needs a permission the person did not give answers with an error tha
 
 Errors of a tool say in short English what to do next. Anything unexpected is `internal_error`, and only its type is logged. Our own refusals before a tool runs (too large, too many) have the shape of JSON-RPC, without an id, because the request was not read.
 
+### What the tools that read answer
+
+Seven tools, all with the permission to read history (`mcp_server/tools_read.py`). They call the services the screens use, so there is no second calculation. What they decide themselves:
+
+- **A person's words are marked.** They arrive as `{"user_text": "..."}`, so an instruction hidden in a note can be told from our text. In a plan it works the other way round from a list of fields: every text is marked unless it is known to be ours, so a field added to plans later is marked from the first day. In a private exercise every field the person fills in counts, also equipment and muscles. So does an exercise slug the library does not know, because an import can bring any text there, and an id that is not a UUID. Marking alone stops nobody (spec §9.8): these tools can also change nothing.
+- **Pain needs the person's consent, read at each call.** Without it the scores are left out where the sets are loaded, before anything is worked out from them. A lift held back because of pain would tell as much as the score. Notes of sets and plans, and the reasons and body areas in a plan, are free text and go out, marked, whatever they say.
+- **An answer stays under 100 KB.** The library sends each one twice, as data and as text, and writes other alphabets as escapes to newer agents, so the size is measured the same way. Lists end early and texts are shortened only when they must be, ids and slugs never. The answer then has `cut`, which says what is missing and how to read on.
+- **What is missing, deleted or somebody else's gets the same error**, which says where to find the right name and never repeats what was sent.
+
+To make reading on possible, three optional arguments were added to those planned: `before` for workouts and for plan changes, and `workout_id` for a plan too long for one answer.
+
 ### What is kept
 
 `agent_activity` has a line per call that reaches a tool: which connection, which tool, when, whether it worked, an error code, and the plan revision or workout it made. Never what the agent sent or got.
@@ -75,6 +86,6 @@ Errors of a tool say in short English what to do next. Anything unexpected is `i
 - An update of `mcp` can change what we rely on: that it carries our record of the caller into the tasks it starts, that it answers 401, 403 and 421 as described, and what it logs. The tests in `backend/tests/mcp/` go through the real library over HTTP, and `test_every_logger_of_the_library` walks through all its loggers.
 - All of the library's log lines are reduced to their type and place in the code. That hides some help when something breaks. It also logs tool names, arguments and headers, and those must not be kept.
 - A tool makes its whole answer inside `tool_call`. The library checks the answer's type after the change is kept, so a mistake there would tell the agent of a failure that was none. Tests of the changing tools (Tasks 7 and 8) have to cover this.
-- Tools must use `tool_call`. A tool that opened the database by itself would skip permission, limit and activity. `.semgrep.yml` lets only `auth.py` use a transaction without a user, and Task 6 adds the list of tools that a test compares.
+- Tools must use `tool_call`. A tool that opened the database by itself would skip permission, limit and activity. `.semgrep.yml` lets only `auth.py` use a transaction without a user, and `tests/mcp/test_inventory.py` holds the closed list of tools.
 - Waiting one at a time means that during a flood of wrong tokens, agents that share the flood's address may be asked to try again. Everyone else has a line of their own.
 - The limits live in the memory of one process ([ADR 0002](0002-single-process-rate-limits.md)).

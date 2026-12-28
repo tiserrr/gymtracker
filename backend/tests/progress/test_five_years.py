@@ -4,98 +4,30 @@ seconds, with as many queries as for a month, one lift or forty.
 The history is invented and inserted in bulk: three workouts a week, 24 sets each.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import httpx2
 import pytest
-from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from conftest import FakeClock, SignedInClient
-from gymtracker.exercises.models import Exercise
-from gymtracker.workouts.models import PerformedSet, WorkoutSession
 from workouts_support import (
     PREPARE,
-    ROW,
-    SQUAT,
     activate,
     counted_queries,
     create_plan,
+    history,
+    library,
     plan_document,
 )
 
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
-LAST_MONDAY = datetime(2026, 11, 30, 18, 0, tzinfo=UTC)
 FIVE_YEARS, ONE_MONTH = 260, 4  # weeks
 LIMIT_S = 2.0
 ATTEMPTS = 3  # the fastest counts: a busy machine only ever makes a request slower
-
-
-async def library(owner_engine: AsyncEngine) -> list[str]:
-    """40 exercises of the library, the plan's squat and row first."""
-    async with owner_engine.connect() as conn:
-        found = await conn.scalars(
-            select(Exercise.slug)
-            .where(Exercise.slug.not_in([SQUAT, ROW]))
-            # Weighted ones first: they have the plates to work out.
-            .order_by(Exercise.measure != "weight_reps", Exercise.slug)
-            .limit(38)
-        )
-        slugs = [SQUAT, ROW, *found]
-    assert len(slugs) == 40
-    return slugs
-
-
-async def history(owner_engine: AsyncEngine, user_id: UUID, weeks: int, slugs: list[str]) -> None:
-    """Mondays, Wednesdays and Fridays up to last week: eight exercises of three sets, taken
-    in turn from `slugs`, each a little heavier over time."""
-    sessions, sets = [], []
-    for number in range(weeks * 3):
-        week, weekday = divmod(number, 3)
-        at = LAST_MONDAY - timedelta(weeks=weeks - 1 - week) + timedelta(days=2 * weekday)
-        session_id = uuid4()
-        sessions.append(
-            {
-                "id": session_id,
-                "user_id": user_id,
-                "workout_id": f"day-{'abc'[weekday]}",
-                "workout_name": f"Day {'ABC'[weekday]}",
-                "snapshot": {"sections": [{"id": "main", "name": "Main"}]},
-                "status": "finished",
-                "started_at": at,
-                "ended_at": at + timedelta(hours=1),
-                "predicted_s": 3600,
-                "client_updated_at": at,
-                "server_updated_at": at,
-            }
-        )
-        for n in range(24):
-            item = (number * 8 + n // 3) % len(slugs)
-            started = at + timedelta(minutes=2 * n)
-            sets.append(
-                {
-                    "id": uuid4(),
-                    "user_id": user_id,
-                    "session_id": session_id,
-                    "item_id": f"item-{item}",
-                    "section_id": "main",
-                    "exercise_slug": slugs[item],
-                    "set_index": n % 3,
-                    "kind": "working",
-                    "weight_kg": 20 + 5 * (number // 30),
-                    "reps": 6 + n % 3,
-                    "started_at": started,
-                    "completed_at": started + timedelta(seconds=40),
-                    "client_updated_at": started,
-                }
-            )
-    async with owner_engine.begin() as conn:
-        await conn.execute(insert(WorkoutSession), sessions)
-        await conn.execute(insert(PerformedSet), sets)
-        await conn.execute(text("ANALYZE workout_sessions, performed_sets"))
 
 
 async def measure(http: httpx2.AsyncClient, plan_id: str) -> dict[str, tuple[int, float]]:

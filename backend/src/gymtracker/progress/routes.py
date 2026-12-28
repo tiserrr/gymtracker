@@ -5,11 +5,9 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Path, Query
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.auth.deps import DbDep, NowDep
 from gymtracker.errors import ApiError
-from gymtracker.exercises.models import Exercise
 from gymtracker.plans.document import Id
 from gymtracker.progress import (
     compare,
@@ -22,7 +20,6 @@ from gymtracker.progress import (
     wall,
 )
 from gymtracker.progress.compare import Comparison, Span
-from gymtracker.progress.facts import logged_by_lift
 from gymtracker.progress.log import load_log, load_section_times
 from gymtracker.progress.periods import Period, PeriodKey
 from gymtracker.progress.periods import period as period_of
@@ -34,16 +31,6 @@ from gymtracker.progress.trend import ExerciseProgress, Strength
 from gymtracker.progress.wall import WallView
 
 router = APIRouter(prefix="/progress", tags=["progress"])
-
-
-async def _known_exercise(db: AsyncSession, slug: str) -> Exercise | None:
-    """The library row of a lift the caller may ask about. None for a deleted custom exercise:
-    it has no row, but the caller's sets keep its history visible. Any other slug without a
-    row (also someone else's custom exercise) is 404 `exercise_not_found`."""
-    exercise = await queries.find_exercise(db, slug)
-    if exercise is None and not await queries.has_own_sets(db, slug):
-        raise ApiError("exercise_not_found", 404)
-    return exercise
 
 
 @router.get("/strength")
@@ -62,7 +49,7 @@ async def wall_view(
     week, sets per muscle and balance. `slug` only fills `lift_sets`; an unknown one is 404
     `exercise_not_found`."""
     if slug is not None:
-        await _known_exercise(db, slug)
+        await queries.known_exercise(db, slug)
     log = await load_log(db, at)
     return wall.wall(log, period_of(period, log.today), slug)
 
@@ -75,7 +62,7 @@ async def plates(
     every plate won, the plates won each month of the period, and the next workouts and
     weight-lifted plates. An unknown `slug` is 404 `exercise_not_found`."""
     if slug is not None:
-        await _known_exercise(db, slug)
+        await queries.known_exercise(db, slug)
     log = await load_log(db, at)
     return plates_view.plates_view(log, period_of(period, log.today), slug)
 
@@ -128,34 +115,27 @@ async def exercise_progress(
     last: Annotated[date | None, Query(alias="to")] = None,
     period: PeriodKey | None = None,
 ) -> ExerciseProgress:
-    """Every finished session of one exercise, working sets only, with personal records.
+    """Every finished session of one exercise, working sets only, with its personal bests.
 
     `period`, or `from` and `to` (calendar days in the user's time zone, both inclusive), cut
     the points, sessions, rep bests, results and records counted; giving both ways is 422
     `invalid_input`. An exercise in the library the user never trained is 200 with no points. A
     slug with no library row (or someone else's custom exercise) is 404 `exercise_not_found`,
     unless the user has logged sets for it (a deleted custom exercise): then the history is
-    served. `records`, the per-point `records` flags, a session's `record`, `goal` and
-    `pace_weeks` are all-time; a one-sided exercise is flagged per side. `held` is about today:
-    a held lift has no `goal` and no `pace_weeks`.
+    served. A session's `record`, `goal` and `pace_weeks` are all-time. `held` is about today: a
+    held lift has no `goal` and no `pace_weeks`.
     """
     if period is not None and (first is not None or last is not None):
         raise ApiError("invalid_input", 422, {"fields": ["query.period"]})
-    exercise = await _known_exercise(db, slug)
+    exercise = await queries.known_exercise(db, slug)
     log = await load_log(db, at)
     if period is not None:
         span = period_of(period, log.today)
-        if span.first is not None:  # "all" cuts nothing, as giving no days does
-            first, last = span.first, span.last
     elif first is None and last is None:
         span = Period(None, log.today)
     else:  # a Period without a first day is "all", so give the open end a day of its own
         span = Period(first or date.min, last or date.max)
-    sets = [x for session in log.sessions for x in session.sets]
-    series = queries.exercise_series(
-        logged_by_lift(sets).get(slug, []), exercise, log.records, first, last
-    )
-    return trend.exercise_page(log, slug, span, series)
+    return trend.lift_progress(log, slug, exercise, span)
 
 
 @router.get("/board")

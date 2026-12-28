@@ -19,6 +19,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from gymtracker.exercises.models import Exercise
 from gymtracker.progress.bests import LoggedFact, SetFact, best_after_sessions, marks
 from gymtracker.progress.facts import (
     SetFigures,
@@ -37,7 +38,7 @@ from gymtracker.progress.held import Held
 from gymtracker.progress.log import LoggedSession, TrainingLog
 from gymtracker.progress.periods import Period, monday
 from gymtracker.progress.plates import in_units, weight_goal
-from gymtracker.progress.queries import ExerciseSeries
+from gymtracker.progress.queries import ExerciseSeries, exercise_series
 
 Result = Literal["first", "better", "same", "less"]
 
@@ -430,3 +431,14 @@ def exercise_page(
         best=_best_of_lift(log, slug),
         has_plate=plate is not None,
     )
+
+
+def lift_progress(
+    log: TrainingLog, slug: str, exercise: Exercise | None, p: Period
+) -> ExerciseProgress:
+    """Everything about one lift. `exercise` is its library row (`queries.known_exercise`). As in
+    `TrainingLog.within`, a period without a first day cuts nothing."""
+    first, last = (None, None) if p.first is None else (p.first, p.last)
+    logged = [x for session in log.sessions for x in session.sets if x.fact.slug == slug]
+    series = exercise_series(logged, exercise, log.records, first, last)
+    return exercise_page(log, slug, p, series)

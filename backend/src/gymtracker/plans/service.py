@@ -74,6 +74,11 @@ async def get_plan(db: AsyncSession, plan_id: UUID, *, for_update: bool = False)
     return plan
 
 
+async def active_plan(db: AsyncSession) -> Plan | None:
+    """The plan the caller follows. Never an archived one: archiving ends following it."""
+    return await db.scalar(select(Plan).where(Plan.is_active))
+
+
 async def current_revision(db: AsyncSession, plan: Plan) -> PlanRevision:
     assert plan.current_revision_id is not None  # set when the plan is created
     return await db.get_one(PlanRevision, plan.current_revision_id)
@@ -83,11 +88,18 @@ def document_of(revision: PlanRevision) -> PlanDocument:
     return PlanDocument.model_validate(revision.snapshot)
 
 
-async def list_revisions(db: AsyncSession, plan_id: UUID) -> list[RevisionSummary]:
-    rows = await db.scalars(
-        select(PlanRevision).where(PlanRevision.plan_id == plan_id).order_by(PlanRevision.number)
-    )
-    return [RevisionSummary.model_validate(row, from_attributes=True) for row in rows]
+async def list_revisions(
+    db: AsyncSession, plan_id: UUID, *, newest: int | None = None, before: int | None = None
+) -> list[RevisionSummary]:
+    """Oldest first. `newest` keeps only that many of the latest, `before` those with a lower
+    number."""
+    # Not the documents each revision holds: a long history of them is big.
+    columns = [getattr(PlanRevision, name) for name in RevisionSummary.model_fields]
+    query = select(*columns).where(PlanRevision.plan_id == plan_id)
+    if before is not None:
+        query = query.where(PlanRevision.number < before)
+    rows = (await db.execute(query.order_by(PlanRevision.number.desc()).limit(newest))).all()
+    return [RevisionSummary.model_validate(row, from_attributes=True) for row in reversed(rows)]
 
 
 async def conflicts(db: AsyncSession, plan_id: UUID, revision_id: UUID) -> list[str]:

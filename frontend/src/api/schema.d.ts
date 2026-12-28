@@ -669,16 +669,15 @@ export interface paths {
         };
         /**
          * Exercise Progress
-         * @description Every finished session of one exercise, working sets only, with personal records.
+         * @description Every finished session of one exercise, working sets only, with its personal bests.
          *
          *     `period`, or `from` and `to` (calendar days in the user's time zone, both inclusive), cut
          *     the points, sessions, rep bests, results and records counted; giving both ways is 422
          *     `invalid_input`. An exercise in the library the user never trained is 200 with no points. A
          *     slug with no library row (or someone else's custom exercise) is 404 `exercise_not_found`,
          *     unless the user has logged sets for it (a deleted custom exercise): then the history is
-         *     served. `records`, the per-point `records` flags, a session's `record`, `goal` and
-         *     `pace_weeks` are all-time; a one-sided exercise is flagged per side. `held` is about today:
-         *     a held lift has no `goal` and no `pace_weeks`.
+         *     served. A session's `record`, `goal` and `pace_weeks` are all-time. `held` is about today: a
+         *     held lift has no `goal` and no `pace_weeks`.
          */
         get: operations["exercise_progress_api_v1_progress_exercises__slug__get"];
         put?: never;
@@ -1256,7 +1255,6 @@ export interface components {
             pace_weeks: number | null;
             /** Points */
             points: components["schemas"]["Point"][];
-            records: components["schemas"]["Records"];
             /** Records Count */
             records_count: number;
             /** Rep Bests */
@@ -1862,7 +1860,7 @@ export interface components {
          * @description One session of the exercise (or one side of it, for a one-sided exercise).
          *
          *     A field is None when it does not apply: a bodyweight set has no kilograms, a set held for
-         *     time has no reps. `records` lists what this point beat among all the points before it.
+         *     time has no reps.
          */
         Point: {
             /** Best Distance M */
@@ -1882,8 +1880,6 @@ export interface components {
             heaviest_kg: string | null;
             /** Max Pain */
             max_pain: number | null;
-            /** Records */
-            records: ("heaviest" | "e1rm" | "volume")[];
             /**
              * Session Id
              * Format: uuid
@@ -2013,16 +2009,6 @@ export interface components {
              */
             last: string;
         };
-        /** Record */
-        Record: {
-            /**
-             * Date
-             * Format: date
-             */
-            date: string;
-            /** Value */
-            value: string;
-        };
         /** RecordRow */
         RecordRow: {
             /**
@@ -2040,15 +2026,6 @@ export interface components {
             session_id: string;
             /** Slug */
             slug: string;
-        };
-        /**
-         * Records
-         * @description The best ever of each kind over the whole series, or None where it does not apply.
-         */
-        Records: {
-            e1rm: components["schemas"]["Record"] | null;
-            heaviest: components["schemas"]["Record"] | null;
-            volume: components["schemas"]["Record"] | null;
         };
         /** RecordsView */
         RecordsView: {

@@ -20,7 +20,10 @@ def monday(day: date) -> date:
     return day - timedelta(days=day.weekday())  # weekday(): 0 is Monday
 
 
+def last_weeks(weeks: int, today: date) -> Period:
+    return Period(first=monday(today) - timedelta(weeks=weeks - 1), last=today)
+
+
 def period(key: PeriodKey, today: date) -> Period:
     weeks = _WEEKS.get(key)
-    first = None if weeks is None else monday(today) - timedelta(weeks=weeks - 1)
-    return Period(first=first, last=today)
+    return Period(None, today) if weeks is None else last_weeks(weeks, today)

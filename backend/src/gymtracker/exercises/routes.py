@@ -1,6 +1,7 @@
 """Exercise library routes: search, detail, and a user's private custom exercises."""
 
 import secrets
+from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Response
@@ -57,12 +58,12 @@ class ExerciseDetail(ExerciseSummary):
     substitutions: list[SubstitutionOut]
 
 
-async def _locale(db: AsyncSession) -> str:
+async def locale_of(db: AsyncSession) -> str:
     """The signed-in user's language; row-level security leaves only their settings row."""
     return await db.scalar(select(UserSettings.locale)) or FALLBACK_LANG
 
 
-async def _find(db: AsyncSession, slug: str) -> Exercise:
+async def find_exercise(db: AsyncSession, slug: str) -> Exercise:
     """A shared exercise or the caller's own. Someone else's custom exercise is simply absent."""
     exercise = await db.scalar(select(Exercise).where(Exercise.slug == slug))
     if exercise is None:
@@ -71,7 +72,7 @@ async def _find(db: AsyncSession, slug: str) -> Exercise:
 
 
 async def _find_own(db: AsyncSession, slug: str) -> Exercise:
-    exercise = await _find(db, slug)
+    exercise = await find_exercise(db, slug)
     if exercise.user_id is None:
         raise ApiError("not_editable", 403)
     return exercise
@@ -108,7 +109,7 @@ async def _text_for(db: AsyncSession, exercise_id: Any, lang: str) -> ExerciseTe
     return found
 
 
-async def _detail(db: AsyncSession, exercise: Exercise, lang: str) -> ExerciseDetail:
+async def exercise_detail(db: AsyncSession, exercise: Exercise, lang: str) -> ExerciseDetail:
     texts = await _text_for(db, exercise.id, lang)
     swaps = await db.execute(
         select(ExerciseSubstitution.reason, Exercise.slug, ExerciseText)
@@ -151,14 +152,14 @@ async def list_exercises(
     pattern: str | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[ExerciseSummary]:
+) -> Sequence[ExerciseSummary]:
     return await search_exercises(
         db,
         q=q,
         muscles=muscle or [],
         equipment=equipment or [],
         pattern=pattern,
-        lang=await _locale(db),
+        lang=await locale_of(db),
         limit=limit,
         offset=offset,
     )
@@ -166,12 +167,12 @@ async def list_exercises(
 
 @router.get("/exercises/{slug}")
 async def get_exercise(slug: str, db: DbDep) -> ExerciseDetail:
-    return await _detail(db, await _find(db, slug), await _locale(db))
+    return await exercise_detail(db, await find_exercise(db, slug), await locale_of(db))
 
 
 @router.post("/exercises", status_code=201)
 async def create_exercise(body: ExerciseIn, db: DbDep, current: CurrentUserDep) -> ExerciseDetail:
-    lang = await _locale(db)
+    lang = await locale_of(db)
     for _ in range(SLUG_ATTEMPTS):
         exercise = Exercise(
             slug=f"custom-{secrets.token_hex(4)}",  # 8 hex characters
@@ -208,13 +209,13 @@ async def create_exercise(body: ExerciseIn, db: DbDep, current: CurrentUserDep) 
         )
     )
     await db.flush()
-    return await _detail(db, exercise, lang)
+    return await exercise_detail(db, exercise, lang)
 
 
 @router.put("/exercises/{slug}")
 async def update_exercise(slug: str, body: ExerciseIn, db: DbDep) -> ExerciseDetail:
     exercise = await _find_own(db, slug)
-    lang = await _locale(db)
+    lang = await locale_of(db)
     for field in ("equipment", "pattern", "body_region", "measure", "is_unilateral"):
         setattr(exercise, field, getattr(body, field))
     exercise.primary_muscles = body.primary_muscles
@@ -225,7 +226,7 @@ async def update_exercise(slug: str, body: ExerciseIn, db: DbDep) -> ExerciseDet
     texts.instructions = body.instructions
     texts.cues = body.cues
     await db.flush()
-    return await _detail(db, exercise, lang)
+    return await exercise_detail(db, exercise, lang)
 
 
 @router.delete("/exercises/{slug}", status_code=204, response_class=Response)
@@ -259,7 +260,7 @@ async def _export_custom_exercises(db: AsyncSession) -> list[dict[str, Any]]:
             select(Exercise).where(Exercise.user_id.is_not(None)).order_by(Exercise.slug)
         )
     ).all()
-    return [(await _detail(db, exercise, FALLBACK_LANG)).model_dump() for exercise in mine]
+    return [(await exercise_detail(db, exercise, FALLBACK_LANG)).model_dump() for exercise in mine]
 
 
 register_exporter("custom_exercises", _export_custom_exercises)

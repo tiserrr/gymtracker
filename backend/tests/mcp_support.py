@@ -1,7 +1,8 @@
 """Raw calls to the MCP server, as agents of both generations make them, and tools to call.
 
 No client library: what goes over the wire is written out, so a test does not only show that the
-`mcp` package understands itself. Production has no tools until Task 6, so these are ours.
+`mcp` package understands itself. The tools here are for testing the server itself; the real ones
+are in `mcp_server/tools_read.py`.
 """
 
 import asyncio

@@ -7,12 +7,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx2
-from sqlalchemy import event
+from sqlalchemy import event, insert, select, text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from gymtracker.db import engine as db_engine
+from gymtracker.exercises.models import Exercise
+from gymtracker.workouts.models import PerformedSet, WorkoutSession
 
 PLANS = "/api/v1/plans"
 SYNC = "/api/v1/sync"
@@ -273,3 +276,72 @@ def counted_queries() -> Iterator[list[str]]:
         yield statements
     finally:
         event.remove(sync_engine, "before_cursor_execute", record)
+
+
+# --- A long history, inserted in bulk -------------------------------------------------------
+
+LAST_MONDAY = datetime(2026, 11, 30, 18, 0, tzinfo=UTC)
+
+
+async def library(owner_engine: AsyncEngine) -> list[str]:
+    """40 exercises of the library, the plan's squat and row first."""
+    async with owner_engine.connect() as conn:
+        found = await conn.scalars(
+            select(Exercise.slug)
+            .where(Exercise.slug.not_in([SQUAT, ROW]))
+            # Weighted ones first: they have the plates to work out.
+            .order_by(Exercise.measure != "weight_reps", Exercise.slug)
+            .limit(38)
+        )
+        slugs = [SQUAT, ROW, *found]
+    assert len(slugs) == 40
+    return slugs
+
+
+async def history(owner_engine: AsyncEngine, user_id: UUID, weeks: int, slugs: list[str]) -> None:
+    """Mondays, Wednesdays and Fridays up to last week: eight exercises of three sets, taken
+    in turn from `slugs`, each a little heavier over time."""
+    sessions, sets = [], []
+    for number in range(weeks * 3):
+        week, weekday = divmod(number, 3)
+        at = LAST_MONDAY - timedelta(weeks=weeks - 1 - week) + timedelta(days=2 * weekday)
+        session_id = uuid4()
+        sessions.append(
+            {
+                "id": session_id,
+                "user_id": user_id,
+                "workout_id": f"day-{'abc'[weekday]}",
+                "workout_name": f"Day {'ABC'[weekday]}",
+                "snapshot": {"sections": [{"id": "main", "name": "Main"}]},
+                "status": "finished",
+                "started_at": at,
+                "ended_at": at + timedelta(hours=1),
+                "predicted_s": 3600,
+                "client_updated_at": at,
+                "server_updated_at": at,
+            }
+        )
+        for n in range(24):
+            item = (number * 8 + n // 3) % len(slugs)
+            started = at + timedelta(minutes=2 * n)
+            sets.append(
+                {
+                    "id": uuid4(),
+                    "user_id": user_id,
+                    "session_id": session_id,
+                    "item_id": f"item-{item}",
+                    "section_id": "main",
+                    "exercise_slug": slugs[item],
+                    "set_index": n % 3,
+                    "kind": "working",
+                    "weight_kg": 20 + 5 * (number // 30),
+                    "reps": 6 + n % 3,
+                    "started_at": started,
+                    "completed_at": started + timedelta(seconds=40),
+                    "client_updated_at": started,
+                }
+            )
+    async with owner_engine.begin() as conn:
+        await conn.execute(insert(WorkoutSession), sessions)
+        await conn.execute(insert(PerformedSet), sets)
+        await conn.execute(text("ANALYZE workout_sessions, performed_sets"))

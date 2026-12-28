@@ -51,8 +51,9 @@ invented data instead.
 rate** (Apple Watch import) and optional **body measurements** (body weight and others). All are
 special-category data (GDPR Art. 9) and follow the same rules: separate explicit consent,
 withdrawal deletes them, never in logs. A free-text set note could contain health details the
-person chooses to write; it is treated as personal data, kept only in their account, and never
-logged.
+person chooses to write, and so could the notes in a plan or the reason for a swap.
+They are treated as personal data, kept in the account, and never logged. They leave it only in the
+person's own export, and to an agent the person connected (section 4, R3).
 
 **Who else handles it (processors).**
 
@@ -181,7 +182,7 @@ read a person's history, including pain scores, or change their plan.
   moment, so another page cannot trick someone into it with a double click
   (`Allow does not count just after`). Editing plans or logging workouts without reading history is
   refused by the server too (`test_changing_and_logging_need_reading`).
-- The MCP server, also still switched off, and without any tool ([ADR 0009](../adr/0009-mcp-server.md)).
+- The MCP server, also still switched off ([ADR 0009](../adr/0009-mcp-server.md)).
   Every request needs a token made for this server and no other, looked up each time
   (`test_a_token_for_another_server_is_refused`,
   `test_access_taken_away_ends_at_the_next_call`,
@@ -189,6 +190,17 @@ read a person's history, including pain scores, or change their plan.
   data only as the person who let the agent in, and only with the permission it needs
   (`test_a_tool_sees_only_its_persons_rows`, `test_a_permission_the_person_did_not_give`). One connection gets 120 calls a minute
   (`test_calls_of_one_connection_are_limited`). Every call that reaches a tool leaves a line for the person, also one that failed (`test_a_failing_tool_changes_nothing_and_still_leaves_its_line`).
+- The tools that read, also still switched off (`backend/tests/mcp/test_tools_read.py`). With the
+  permission to read history an agent gets the person's units, time zone, exercises, the plan they
+  follow and its changes, finished workouts with their notes, and progress. Never the email address.
+  The list of tools is closed (`test_these_tools_and_no_others`), and nobody else's data is in any
+  answer (`test_every_tool_shows_only_the_persons_own`). Pain scores, and what the app works out from
+  them, only with the consent of section 1, read again at each call; without it an answer is the same
+  as for someone who never logged pain (`test_pain_only_with_consent`). The notes of sets and
+  plans, the reasons for a swap and the body areas a plan protects are the person's own words and can
+  hold health details they chose to write: they go out with the history and the plan, without that
+  consent. What a person wrote is marked as such (`test_whatever_a_person_wrote_is_marked`).
+  What the agent's maker then does with the data is outside our control: the person chooses the agent.
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 

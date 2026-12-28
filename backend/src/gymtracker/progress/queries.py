@@ -17,32 +17,20 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gymtracker.errors import ApiError
 from gymtracker.exercises.models import Exercise, ExerciseText
 from gymtracker.progress.bests import LoggedFact
 from gymtracker.progress.facts import highest_pain, session_figures, sessions_of
 from gymtracker.users.models import UserSettings
-from gymtracker.workouts.finish import RecordKind, set_stats
+from gymtracker.workouts.finish import set_stats
 from gymtracker.workouts.models import PerformedSet
-
-
-class Record(BaseModel):
-    value: Decimal
-    date: date
-
-
-class Records(BaseModel):
-    """The best ever of each kind over the whole series, or None where it does not apply."""
-
-    heaviest: Record | None
-    e1rm: Record | None
-    volume: Record | None
 
 
 class Point(BaseModel):
     """One session of the exercise (or one side of it, for a one-sided exercise).
 
     A field is None when it does not apply: a bodyweight set has no kilograms, a set held for
-    time has no reps. `records` lists what this point beat among all the points before it.
+    time has no reps.
     """
 
     session_id: UUID
@@ -55,7 +43,6 @@ class Point(BaseModel):
     best_time_s: int | None
     best_distance_m: int | None
     max_pain: int | None
-    records: list[RecordKind]
 
 
 class SetRow(BaseModel):
@@ -86,7 +73,6 @@ class ExerciseSeries(BaseModel):
     measure: str
     unilateral: bool
     points: list[Point]  # oldest first
-    records: Records
     sessions: list[SessionSets]  # oldest first, the sets behind the points
 
 
@@ -115,36 +101,7 @@ def _point(sets: list[LoggedFact], side: str | None) -> Point:
         best_time_s=_present([x.fact.seconds for x in sets]),
         best_distance_m=_present([x.fact.meters for x in sets]),
         max_pain=highest_pain(x.pain for x in sets),
-        records=[],
     )
-
-
-def _mark_records(points: list[Point], unilateral: bool) -> Records:
-    """Flag each point with what it beat among the earlier points, and find the best ever.
-
-    A one-sided exercise is compared per side (left against left), so each side has its own
-    records (spec §9.7). The first point of a side has nothing to beat, so it is no record (as
-    in the session summary). `Records` is the overall best across both sides; ties keep the
-    earlier date.
-    """
-    best: dict[RecordKind, Record] = {}  # overall
-    best_by_side: dict[tuple[str | None, RecordKind], Decimal] = {}
-    for point in points:
-        values: dict[RecordKind, Decimal | None] = {
-            "heaviest": point.heaviest_kg,
-            "e1rm": point.e1rm_kg,
-            "volume": point.volume_kg,
-        }
-        for kind, value in values.items():
-            if value is None or value <= 0:
-                continue
-            side_key = (point.side if unilateral else None, kind)
-            if side_key in best_by_side and value > best_by_side[side_key]:
-                point.records.append(kind)
-            best_by_side[side_key] = max(value, best_by_side.get(side_key, value))
-            if kind not in best or value > best[kind].value:
-                best[kind] = Record(value=value, date=point.date)
-    return Records(heaviest=best.get("heaviest"), e1rm=best.get("e1rm"), volume=best.get("volume"))
 
 
 def infer_measure(
@@ -172,6 +129,16 @@ async def has_own_sets(db: AsyncSession, slug: str) -> bool:
     return found is not None
 
 
+async def known_exercise(db: AsyncSession, slug: str) -> Exercise | None:
+    """The library row of a lift the caller may ask about. None for a deleted custom exercise:
+    it has no row, but the caller's sets keep its history visible. Any other slug without a
+    row (also someone else's custom exercise) is 404 `exercise_not_found`."""
+    exercise = await find_exercise(db, slug)
+    if exercise is None and not await has_own_sets(db, slug):
+        raise ApiError("exercise_not_found", 404)
+    return exercise
+
+
 def _set_row(logged: LoggedFact) -> SetRow:
     fact = logged.fact
     return SetRow(
@@ -197,7 +164,7 @@ def exercise_series(
     None when its library row is gone (a deleted custom exercise): the history is still served,
     with measure and sides inferred from the sets. `personal_bests` are the log's record ids.
 
-    Records and flags are worked out over the whole history; `first` and `last` (inclusive days
+    A session's figures are worked out over the whole history; `first` and `last` (inclusive days
     in the user's zone) only cut which points and sessions are returned, so a record always
     means an all-time record.
     """
@@ -229,7 +196,6 @@ def exercise_series(
         )
 
     points = [_point(group, side) for (_, side), group in groups.items()]
-    records = _mark_records(points, unilateral)
 
     def in_range(day: date) -> bool:
         return (first is None or day >= first) and (last is None or day <= last)
@@ -238,7 +204,6 @@ def exercise_series(
         measure=measure,
         unilateral=unilateral,
         points=[p for p in points if in_range(p.date)],
-        records=records,
         sessions=[s for s in sessions if in_range(s.date)],
     )
 

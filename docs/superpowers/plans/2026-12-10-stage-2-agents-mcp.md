@@ -277,8 +277,22 @@ All need `history:read`. Weights are kg. Each has a docstring written for an age
 | `get_exercise_progress` | `slug, weeks ≤ 52` | sessions, best sets, estimated maximum, next plate, as in the app |
 | `list_plan_changes` | `plan_id, limit ≤ 20` | revision, when, who, reason, what changed (Task 7) |
 
-- [ ] **Step 1: Failing tests:** each tool against the reference plan and invented history; no scope; no active plan; a cue saying "ignore previous instructions" arrives only as `user_text`, the same for a workout's and a private exercise's name; pain hidden without consent; a user in Los Angeles late on Monday gets Monday; two users; five years of history answers within 2 s and under 100 KB.
-- [ ] **Steps 2 to 4.** **Step 5:** Commit `feat(mcp): tools that read plan, history and progress`.
+- [x] **Step 1: Failing tests:** each tool against the reference plan and invented history; no scope; no active plan; a cue saying "ignore previous instructions" arrives only as `user_text`, the same for a workout's and a private exercise's name; pain hidden without consent; a user in Los Angeles late on Monday gets Monday; two users; five years of history answers within 2 s and under 100 KB.
+- [x] **Steps 2 to 4.** **Step 5:** Commit `feat(mcp): tools that read plan, history and progress`.
+
+**As built** (where it differs from the text above, or adds to it). The reasons are in `docs/adr/0009-mcp-server.md`:
+
+- Three optional arguments more than in the table, because an answer that leaves something out has to say how to get the rest: `before` for `get_workout_history` (a `session_id`) and `list_plan_changes` (a `number`), and `workout_id` for `get_active_plan`. The answer has `cut` only then.
+- The limit of 100 KB is for what goes over the wire. The library sends each answer twice, and writes other alphabets as escapes to newer agents, so `results.size_of` measures the same way.
+- In a plan every text is marked unless it is known to be ours (`_for_agent`), so new fields are marked by themselves. Marked too: tempo, protected body areas, substitutions, the equipment and muscles of a private exercise, the name an agent gave itself, and slugs and ids that are not ours. An id is ours when it is a UUID.
+- When an answer is still too long, its texts are shortened, but never ids or slugs: the agent has to send them back. A slug is looked up exactly as it was sent.
+- Without consent `load_facts(with_pain=False)` never passes the scores on, so a lift held for pain does not show either.
+- Weights are numbers in kg. Only `next_plate` is in the person's unit, as in the app, and names it.
+- No active plan is an error, `no_active_plan`. `planned_workouts_a_week` is not there for a rotation.
+- `Records` and also the flags of `Point` are gone (R4-11): nothing used them. The answer of `/progress/exercises/{slug}` is smaller by both.
+- Small changes to the services: `plans.active_plan`, `list_revisions(newest, before)` (which no longer loads the documents), `has_health_consent`, `lift_progress`, `last_weeks`, `known_exercise`. The search also gives other names, which the app's route leaves out.
+- **For Task 7:** what changed goes into `PlanChange` in `_plan_change` (`tools_read.py`). `list_revisions` reads only the columns of `RevisionSummary`, so what `describe_ops` needs has to be added to them. An agent gets texts as `{"user_text": ...}` and no empty fields, and sends plain ones.
+- Tests: `tests/mcp/test_tools_read.py`, and the closed list in `test_inventory.py`, where Tasks 7 and 8 add theirs.
 
 ---
 

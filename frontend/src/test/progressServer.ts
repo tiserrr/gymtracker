@@ -40,7 +40,6 @@ export function liftProgress(over: Partial<Lift> = {}): Lift {
     measure: "weight_reps",
     unilateral: false,
     points: [],
-    records: { heaviest: null, e1rm: null, volume: null },
     sessions: [],
     rep_bests: [],
     held: null,
@@ -94,7 +93,6 @@ export function liftOf(
       best_time_s: entry.seconds ?? null,
       best_distance_m: null,
       max_pain: entry.pain ?? null,
-      records: [],
     })),
     sessions: dates.map((date) => {
       const sets = entries.filter((entry) => entry.date === date);

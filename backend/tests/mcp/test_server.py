@@ -570,12 +570,6 @@ async def test_the_rest_of_the_api_answers_as_before(api: httpx2.AsyncClient) ->
     assert (await api.get("/nowhere")).json()["error"]["code"] == "not_found"
 
 
-def test_production_has_no_tools_yet() -> None:
-    from gymtracker.mcp_server.server import TOOLS
-
-    assert TOOLS == ()
-
-
 async def test_an_error_at_the_door_is_logged_by_type_only(
     app: FastAPI,
     ada: httpx2.AsyncClient,

@@ -190,7 +190,7 @@ async def _live_sets(db: AsyncSession, session_id: UUID) -> Sequence[PerformedSe
     ).all()
 
 
-def _group_by_item(sets: Sequence[PerformedSet]) -> dict[tuple[str, str], list[PerformedSet]]:
+def group_by_item(sets: Sequence[PerformedSet]) -> dict[tuple[str, str], list[PerformedSet]]:
     """Sets per (item, exercise), in the order the items were first done."""
     groups: dict[tuple[str, str], list[PerformedSet]] = {}
     for performed in sets:
@@ -301,7 +301,7 @@ async def summarize(db: AsyncSession, session_id: UUID) -> SessionSummary:
     earlier = logged_by_lift(before)
 
     items = []
-    for (_, slug), item_sets in _group_by_item(sets).items():
+    for (_, slug), item_sets in group_by_item(sets).items():
         working = [s for s in item_sets if s.kind == "working"]
         today = set_stats((s.weight_kg, s.reps) for s in working)
         history = sessions_of(earlier.get(slug, []))
@@ -386,7 +386,7 @@ async def _learn_pace(db: AsyncSession, user_id: UUID, session: WorkoutSession) 
     except ValidationError:
         return  # validated on sync; an old or odd snapshot just teaches nothing
     settings = prediction_settings(await db.scalar(select(UserSettings)))
-    for (item_id, slug), item_sets in _group_by_item(await _live_sets(db, session.id)).items():
+    for (item_id, slug), item_sets in group_by_item(await _live_sets(db, session.id)).items():
         planned = _planned_item(snapshot, item_id)
         if planned is None or planned.exercise != slug:
             continue  # nothing was predicted for this exercise here (added, or swapped)

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from conftest import SignedInClient
 from gymtracker.db.engine import user_db
 from gymtracker.exercises.models import Exercise
-from gymtracker.exercises.routes import _detail
+from gymtracker.exercises.routes import exercise_detail
 from gymtracker.exercises.search import search_exercises
 from gymtracker.exercises.seed import NameOverride, load_library
 from gymtracker.users.export import RESERVED_NAMES, register_exporter
@@ -106,6 +106,12 @@ async def test_search_filters_by_muscle_and_equipment(signed_in_client: SignedIn
     assert "Barbell Bench Press - Medium Grip" in two
     assert await names(http, q="squat", muscle="chest") == []
     assert "Plank" in await names(http, pattern="static")
+
+
+async def test_the_list_leaves_out_what_only_agents_get(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    [found] = (await http.get("/api/v1/exercises", params={"q": "db rdl"})).json()
+    assert "aliases" not in found
 
 
 async def test_muscles_and_equipment_lists(signed_in_client: SignedInClient) -> None:
@@ -229,11 +235,11 @@ async def test_other_language_falls_back_to_english(
         assert [row.name for row in mine] == ["Sled Drag"]
         exercise = await db.scalar(select(Exercise).where(Exercise.slug == slug))
         assert exercise is not None
-        detail = await _detail(db, exercise, "uk")
+        detail = await exercise_detail(db, exercise, "uk")
         assert detail.name == "Sled Drag"
         squat = await db.scalar(select(Exercise).where(Exercise.slug == "barbell_squat"))
         assert squat is not None
-        swaps = (await _detail(db, squat, "uk")).substitutions
+        swaps = (await exercise_detail(db, squat, "uk")).substitutions
         assert "Goblet Squat" in [swap.name for swap in swaps]
         assert all(swap.reason for swap in swaps)
 
