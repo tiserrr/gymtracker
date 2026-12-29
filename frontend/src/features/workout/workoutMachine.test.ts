@@ -5,6 +5,7 @@ import {
   preparedItem,
   repsSet,
   supersetWorkout,
+  swapTo,
 } from "../../test/workoutFixtures";
 import {
   canAddSet,
@@ -168,7 +169,7 @@ test("swap keeps logged sets and changes slug for remaining", () => {
   state = reduce(state, { type: "REST_SKIP" }, T0 + 60_000);
   state = reduce(
     state,
-    { type: "SWAP", itemId: "i-bench", slug: "dumbbell_bench_press" },
+    swapTo("i-bench", "dumbbell_bench_press", workout),
     T0 + 61_000,
   );
 
@@ -192,7 +193,7 @@ test("swap to a bodyweight substitute clears the weight of the sets still to do"
   const workout = benchWorkout({ substitutes: [{ ...pushups, measure: "reps" }] });
   let state = done(start(workout), T0 + 30_000);
   state = reduce(state, { type: "REST_SKIP" }, T0 + 60_000);
-  state = reduce(state, { type: "SWAP", itemId: "i-bench", slug: "pushups" }, T0 + 61_000);
+  state = reduce(state, swapTo("i-bench", "pushups", workout), T0 + 61_000);
 
   // Bench was 52.5 kg x 8; push-ups have no weight and start from the range minimum.
   expect(currentStep(state)).toMatchObject({
@@ -216,12 +217,12 @@ test("swap to a weighted substitute asks for a new weight, and swapping back res
   const workout = benchWorkout({ substitutes: [dumbbells] });
   let state = reduce(
     start(workout),
-    { type: "SWAP", itemId: "i-bench", slug: "dumbbell_bench_press" },
+    swapTo("i-bench", "dumbbell_bench_press", workout),
     T0 + 1_000,
   );
   expect(currentStep(state)?.values).toMatchObject({ kg: null, reps: 8 });
 
-  state = reduce(state, { type: "SWAP", itemId: "i-bench", slug: "bench_press" }, T0 + 2_000);
+  state = reduce(state, swapTo("i-bench", "bench_press", workout), T0 + 2_000);
   expect(currentStep(state)?.values).toMatchObject({ kg: "52.500", reps: 8 });
 });
 
@@ -433,9 +434,9 @@ test("an exercise gone from the library has a readable name, also after a swap b
   const name = (state: WorkoutState) => state.blocks[0]!.members[0]!.name;
   let state = start(gone);
   expect(name(state)).toBe("Cable row");
-  state = reduce(state, { type: "SWAP", itemId: "i-row", slug: "one_arm_row" }, T0 + 1_000);
+  state = reduce(state, swapTo("i-row", "one_arm_row", gone), T0 + 1_000);
   expect(name(state)).toBe("One arm row");
-  state = reduce(state, { type: "SWAP", itemId: "i-row", slug: "cable_row" }, T0 + 2_000);
+  state = reduce(state, swapTo("i-row", "cable_row", gone), T0 + 2_000);
   expect(name(state)).toBe("Cable row");
 });
 

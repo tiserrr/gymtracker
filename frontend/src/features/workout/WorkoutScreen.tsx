@@ -26,6 +26,8 @@ import { isUnsaved } from "../../offline/unsaved";
 import { FinishSummary, NothingLogged } from "./FinishSummary";
 import { LiftField } from "./LiftField";
 import { RestField, restClock, useSpokenRest } from "./RestField";
+import { fromPrepared } from "./exerciseList";
+import { firstEachSide } from "./exerciseSwap";
 import { SwapSheet } from "./SwapSheet";
 import { AllSets, skipWithUndo, type UiEvent } from "./AllSets";
 import { useRestTimer } from "./useRestTimer";
@@ -292,7 +294,11 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           name={step.name}
           substitutes={state.prepared.items.find((i) => i.item_id === step.itemId)?.substitutes ?? []}
           onPick={(slug) => {
-            dispatch({ type: "SWAP", itemId: step.itemId, slug });
+            const exercise = fromPrepared([state.prepared]).find((e) => e.slug === slug);
+            if (exercise) {
+              const to = { exercise, eachSide: firstEachSide(exercise) };
+              dispatch({ type: "SWAP", itemId: step.itemId, to });
+            }
             setCover(null);
           }}
           onCancel={() => setCover("all-sets")}

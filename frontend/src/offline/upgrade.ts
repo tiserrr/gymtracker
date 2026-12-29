@@ -25,14 +25,14 @@ type KeptItem = Omit<Kept<PreparedItem, "marks" | "substitute_marks">, "substitu
 type KeptPrepared = Omit<Kept<PreparedWorkout, "totals" | "stacks" | "pace">, "items"> & {
   items: KeptItem[];
 };
-type KeptMember = Omit<Kept<Member, "skipped">, "sets"> & { sets: Kept<PlannedSet, "adjusted">[] };
+type KeptMember = Omit<Kept<Member, "skipped" | "eachSide" | "typedKg" | "before">, "sets"> & { sets: Kept<PlannedSet, "adjusted">[] };
 type KeptBlock = Omit<Block, "members"> & {
   members: KeptMember[];
   /** Older versions skipped a whole block, a superset with both its exercises. */
   skipped?: Member["skipped"];
 };
 type KeptWorkout = Omit<
-  Kept<StoredWorkout, "restSetId" | "rewardedSetId">,
+  Kept<StoredWorkout, "restSetId" | "rewardedSetId" | "exercises">,
   "blocks" | "plannedChanges"
 > & {
   blocks: KeptBlock[];
@@ -88,11 +88,15 @@ export function readPrepared(kept: unknown): PreparedWorkout {
   };
 }
 
+/** An older version's swap kept the planned lift's weight as the plan's: it was never the new one's. */
+const withoutPlanWeight = (set: PlannedSet): PlannedSet => ({ ...set, planWeightKg: null });
+
 /**
  * A kept workout (without its sets); older versions kept no `restSetId` and no `rewardedSetId`
  * (they played no reward, so none has been shown), or did not mark a planned set the user changed:
  * each one then counts as changed, so its figures stay exactly as kept. What they kept as skipped
- * goes to each exercise of the block, and is no longer a change to offer for the plan.
+ * goes to each exercise of the block, and is no longer a change to offer for the plan. Without
+ * `exercises` it is from a version that could only swap to a substitute.
  */
 export function readWorkout(kept: unknown): StoredWorkout {
   const state = kept as KeptWorkout;
@@ -100,16 +104,24 @@ export function readWorkout(kept: unknown): StoredWorkout {
     // Those versions gave a running rest to the last set logged; it keeps going there.
     restSetId: state.phase === "rest" ? state.lastSetId : null,
     rewardedSetId: null,
+    exercises: {},
     ...state,
     prepared: readPrepared(state.prepared),
     plannedChanges: state.plannedChanges.filter((change) => change.type !== "skip"),
     blocks: state.blocks.map(({ skipped = null, ...block }) => ({
       ...block,
-      members: block.members.map((m) => ({
-        skipped,
-        ...m,
-        sets: m.sets.map((set) => ({ adjusted: true, ...set })),
-      })),
+      members: block.members.map((m) => {
+        const sets = m.sets.map((set) => ({ adjusted: true, ...set }));
+        const oldSwap = !state.exercises && m.slug !== m.plannedSlug;
+        return {
+          skipped,
+          eachSide: null,
+          typedKg: null,
+          before: null,
+          ...m,
+          sets: oldSwap ? sets.map(withoutPlanWeight) : sets,
+        };
+      }),
     })),
   };
 }

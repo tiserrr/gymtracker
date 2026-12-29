@@ -31,7 +31,7 @@ import {
   lastTimeFor,
   liveSets,
   type LoggedSet,
-  preparedItemOf,
+  factsOf,
   reduce,
   stepKey,
   type WorkoutEvent,
@@ -138,7 +138,6 @@ export function AllSets({ state, units, onEvent, onSwap, onSkip }: AllSetsProps)
   const setRows = (block: Block, itemIndex: number, memberIndex: number) => {
     const exercise = block.members[memberIndex]!;
     const steps = [...blockSteps(block, itemIndex)].filter((c) => c.memberIndex === memberIndex);
-    const stepKg = Number(preparedItemOf(state, exercise)?.step_kg ?? "2.5");
     return (
       <ol className="allsets__sets" aria-label={t("workout.sets_caption", { name: exercise.name })}>
         {steps.map((cursor) => {
@@ -147,7 +146,11 @@ export function AllSets({ state, units, onEvent, onSwap, onSkip }: AllSetsProps)
           const done = logged.get(key);
           const now = sameStep(state.cursor, cursor);
           const open = done !== undefined && editing === done.id;
-          const last = lastTimeFor(state, exercise, set, cursor.side);
+          // A set logged before a swap was another exercise: its own measure and step, and no
+          // "last time" of the one now in its place.
+          const facts = factsOf(state, done?.slug ?? exercise.slug);
+          const same = !done || done.slug === exercise.slug;
+          const last = same ? lastTimeFor(state, exercise, set, cursor.side) : undefined;
           return (
             <li
               key={key}
@@ -177,9 +180,9 @@ export function AllSets({ state, units, onEvent, onSwap, onSkip }: AllSetsProps)
               {open && (
                 <SetEditor
                   key={done.id}
-                  set={{ ...done, measure: exercise.measure }}
+                  set={{ ...done, measure: facts.measure }}
                   units={units}
-                  stepKg={stepKg}
+                  stepKg={Number(facts.stepKg)}
                   onSave={(values) => {
                     onEvent({ type: "SET_EDIT", setId: done.id, values });
                     setEditing(null);

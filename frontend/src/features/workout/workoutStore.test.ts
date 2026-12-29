@@ -22,7 +22,18 @@ import { userDeleted } from "../../test/deletes";
 import { setMeta } from "../../test/meta";
 import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
 import { serverHas } from "../../test/syncServer";
-import { benchWorkout, substitute } from "../../test/workoutFixtures";
+import {
+  benchWorkout,
+  exerciseItem,
+  listedExercise,
+  prepared,
+  preparedItem,
+  repsSet,
+  substitute,
+  supersetWorkout,
+  swapTo,
+} from "../../test/workoutFixtures";
+import type { Workout } from "../plan/ops";
 import { performedSnapshot, planOps } from "./planOps";
 import {
   createWorkout,
@@ -1053,9 +1064,9 @@ describe("a workout read back from the server", () => {
   }
 
   test("swapped, with a set added and one taken away: the same sets are to do", () => {
-    const swap = { type: "SWAP", itemId: "i-bench", slug: "dumbbell_bench" } as const;
     const added = { type: "ADD_SET", setKey: "00000000-0000-4000-8000-0000000000aa" } as const;
     const workout = benchWorkout({ substitutes: [substitute("dumbbell_bench", "Dumbbell bench")] });
+    const swap = swapTo("i-bench", "dumbbell_bench", workout);
     const longer = elsewhere(workout, swap, added);
     expect(longer.here.blocks).toEqual(longer.there.blocks);
     expect(planOps(longer.here).ops).toEqual(planOps(longer.there).ops);
@@ -1068,11 +1079,145 @@ describe("a workout read back from the server", () => {
   test("swapped after a set was logged: that set stays, the rest go on with the swap", () => {
     const workout = benchWorkout({ substitutes: [substitute("dumbbell_bench", "Dumbbell bench")] });
     const swapped = createWorkout({ sessionId: SESSION, planId: "plan-1", prepared: workout });
-    const swap = { type: "SWAP", itemId: "i-bench", slug: "dumbbell_bench" } as const;
+    const swap = swapTo("i-bench", "dumbbell_bench", workout);
     const snapshot = { ...performedSnapshot(reduce(swapped, swap, T0)) };
     const state = restoreSession({ ...detail("active", [serverSet(0, 2)]), snapshot }, workout);
     expect(currentStep(state)).toMatchObject({ slug: "dumbbell_bench", number: 2 });
     expect(Object.values(state.sets)[0]!.slug).toBe("bench_press");
+  });
+
+  // ---- Any exercise, one side at a time or not, and added ones (Review Focus 3)
+
+  const ROW = listedExercise("dumbbell_row", "Dumbbell row", { is_unilateral: true });
+  const PRESS = listedExercise("machine_press", "Machine press");
+  const PLANK = listedExercise("plank", "Plank", { measure: "time" });
+  const LIST = [ROW, PRESS, PLANK];
+  const NEW = "00000000-0000-4000-8000-0000000000bb";
+  const swap = (itemId: string, exercise: typeof ROW, eachSide: boolean, kg?: string) =>
+    ({ type: "SWAP", itemId, to: { exercise, eachSide, kg } }) as const;
+  const add: WorkoutEvent = {
+    type: "ADD_EXERCISE",
+    itemId: NEW,
+    choice: { exercise: ROW, eachSide: true, kg: "20.000" },
+    sets: 3,
+  };
+  const DONE = "log";
+
+  /** Done on one phone (`DONE`: the next set, without its rest) and read back on another. */
+  function movedOver(
+    prepared: PreparedWorkout,
+    steps: (WorkoutEvent | typeof DONE)[],
+    list = LIST,
+    from?: Workout,
+  ) {
+    let now = T0;
+    let there = createWorkout({ sessionId: SESSION, planId: "plan-1", prepared });
+    const send = (event: WorkoutEvent) => (there = reduce(there, event, (now += 1_000)));
+    send({ type: "START" });
+    steps.forEach((step, i) => {
+      if (step !== DONE) return send(step);
+      send({ type: "SET_DONE", setId: `00000000-0000-4000-8000-0000000001${10 + i}` });
+      if (there.phase === "rest") send({ type: "REST_SKIP" });
+    });
+    const snapshot = { ...(from ?? performedSnapshot(there)) };
+    const sent = Object.values(there.sets).map((set) => ({ ...set, stepKey: null }));
+    const here = restoreSession({ ...detail("active", []), snapshot }, prepared, undefined, sent, list);
+    return { there, here };
+  }
+  const uneven = () =>
+    prepared(
+      [
+        exerciseItem("i-raise", "raise", [
+          ...[1, 2, 3, 4].map((i) => repsSet(`r${i}`, 60, { side: "right" })),
+          ...[1, 2, 3].map((i) => repsSet(`l${i}`, 60, { side: "left" })),
+        ]),
+      ],
+      [preparedItem("i-raise", "raise", "Raise")],
+    );
+  /** What is still to do, and what is logged at which step. */
+  const toDo = (state: WorkoutState) => ({
+    cursor: state.cursor,
+    step: currentStep(state),
+    steps: Object.values(state.sets).map((set) => set.stepKey),
+  });
+
+  test("opened on another device: swapped and added exercises have their names, sides and sets", () => {
+    const { there, here } = movedOver(benchWorkout(), [swap("i-bench", ROW, true, "22.500"), add]);
+    expect(here.blocks).toEqual(there.blocks);
+    expect(here.exercises).toEqual(there.exercises);
+    expect(here.plannedChanges).toEqual(there.plannedChanges);
+    expect(planOps(here)).toEqual(planOps(there));
+  });
+
+  test("a round done with both arms before a swap to one arm is not asked for again", () => {
+    const steps = [DONE, DONE, swap("m-a", ROW, true)] as const;
+    const { there, here } = movedOver(supersetWorkout(), [...steps]);
+    expect(toDo(here)).toEqual(toDo(there));
+    expect(currentStep(here)).toMatchObject({ slug: "dumbbell_row", number: 2, side: "right" });
+  });
+
+  test("right x4, left x3 swapped after three rights: no logged set is asked for again", () => {
+    const { there, here } = movedOver(uneven(), [DONE, DONE, DONE, swap("i-raise", PRESS, false)]);
+    expect(toDo(here)).toEqual(toDo(there));
+    expect(currentStep(here)).toMatchObject({ slug: "machine_press", number: 4, side: null });
+  });
+
+  test("one side logged, then swapped: its other side is not asked for", () => {
+    const each = [1, 2].map((i) => repsSet(`p${i}`, 60, { side: "each" }));
+    const curls = prepared([exerciseItem("i-a", "curl", each)], [preparedItem("i-a", "curl", "Curl")]);
+    const { there, here } = movedOver(curls, [DONE, swap("i-a", PRESS, false)]);
+    expect(toDo(here)).toEqual(toDo(there));
+    expect(currentStep(here)).toMatchObject({ number: 2 });
+  });
+
+  test("swapped before the first set, opened on another device: the warm-ups have no weight", () => {
+    const warm = benchWorkout({ warmups: [{ kg: "20.000", reps: 10 }] });
+    const { there, here } = movedOver(warm, [swap("i-bench", ROW, true)]);
+    expect(here.blocks).toEqual(there.blocks);
+    expect(currentStep(here)).toMatchObject({ kind: "warmup", typeWeight: true, values: { kg: null } });
+    // And are gone for an exercise in time, but for one logged.
+    const timed = movedOver(warm, [swap("i-bench", PLANK, false)]);
+    expect(currentStep(timed.here)).toMatchObject({ kind: "working", slug: "plank" });
+    const after = movedOver(warm, [DONE, swap("i-bench", PLANK, false)]);
+    expect(toDo(after.here)).toEqual(toDo(after.there));
+  });
+
+  test("an added exercise opened on another device goes on from its first set", () => {
+    const { there, here } = movedOver(benchWorkout(), [add, DONE, DONE, DONE, DONE]);
+    expect(toDo(here)).toEqual(toDo(there));
+    expect(currentStep(here)).toMatchObject({ slug: "dumbbell_row", number: 1, side: "left" });
+  });
+
+  test("an added exercise survives two round trips: equal snapshots, every id at most 64 characters", () => {
+    const more: WorkoutEvent = { type: "ADD_SET", setKey: "00000000-0000-4000-8000-0000000000cc", blockId: NEW };
+    const { there, here } = movedOver(benchWorkout(), [add, more]);
+    const first = performedSnapshot(there);
+    expect(performedSnapshot(here)).toEqual(first);
+    const again = movedOver(benchWorkout(), [], LIST, performedSnapshot(here)).here;
+    expect(performedSnapshot(again)).toEqual(first);
+    const ids = JSON.stringify(first).match(/"id":"([^"]*)"/g)!;
+    for (const id of ids) expect(id.length - 7).toBeLessThanOrEqual(64);
+  });
+
+  test("a workout swapped by the version before opens without the planned lift's weight", () => {
+    // It sent the plan's sets as they were, with only the exercise changed.
+    const old = structuredClone(benchWorkout().session_template.workout);
+    const item = old.sections![0]!.items![0]!;
+    if (item.type === "exercise") item.exercise = "machine_press";
+    const { here } = movedOver(benchWorkout(), [], LIST, old as Workout);
+    expect(currentStep(here)).toMatchObject({
+      slug: "machine_press",
+      values: { kg: null, reps: 8 },
+      name: "Machine press",
+    });
+  });
+
+  test("without the list there, the name comes from the slug and nothing is lost", () => {
+    const steps = [swap("i-bench", PLANK, false), add];
+    const { there, here } = movedOver(benchWorkout(), steps, []);
+    expect(here.blocks.map((b) => b.members[0]!.name)).toEqual(["Plank", "Dumbbell row"]);
+    expect(here.blocks[0]!.members[0]!.measure).toBe("time");
+    expect(performedSnapshot(here)).toEqual(performedSnapshot(there));
   });
 
   test("the next set starts from the set logged before it, as on the phone that logged it", () => {

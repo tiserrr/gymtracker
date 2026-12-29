@@ -2,7 +2,7 @@ import type { Today } from "../api/queries";
 import { createWorkout, currentStep, reduce, settleLoaded } from "../features/workout/workoutMachine";
 import { saveChange } from "../features/workout/workoutStore";
 import { fakeMe } from "../test/render";
-import { benchWorkout, exerciseSummary } from "../test/workoutFixtures";
+import { benchWorkout, exerciseSummary, listedExercise } from "../test/workoutFixtures";
 import { cachedPrepared, db, type PreparedRecord, type SessionRecord, type SetRecord } from "./db";
 import keptPrepared from "./kept/prepared.json";
 import keptToday from "./kept/today.json";
@@ -10,6 +10,7 @@ import keptSets from "./kept/sets.json";
 import keptWorkout from "./kept/workout.json";
 import keptBeforeMemberSkip from "./kept/workout-before-member-skip.json";
 import keptBeforePrefill from "./kept/workout-before-prefill.json";
+import keptBeforeSwapAny from "./kept/workout-before-swap-any.json";
 import { listWorkouts, loadSession, pending, renameSet } from "./queue";
 import { toSessionUpsert, toSetUpsert } from "./sync";
 import { giveOwners, OWNERS_GIVEN, readKeptToday, readPrepared, readSet, readToday, readWorkout } from "./upgrade";
@@ -261,4 +262,38 @@ test("a kept change that was not a skip stays; one left unlogged by the finish s
   });
   expect(read.plannedChanges).toEqual([{ type: "add_set", itemId: "i-curl" }]);
   expect(read.blocks[1]!.members.map((m) => m.skipped)).toEqual(["unlogged", "unlogged"]);
+});
+
+// ---- Swapping to any exercise (the adjust-today plan, Task 4)
+//
+// `kept/workout-before-swap-any.json` is a workout as the version before it kept it: the curl was
+// swapped for the hammer curl, a substitute, and is on screen. The plan's 20 kg were for the curl.
+
+test("an old swap in progress opens with its exercise, and no weight of the planned one", () => {
+  const sets = { [keptSets[0]!.id]: { ...readSet(keptSets[0]!.set), itemId: "i-bench", stepKey: "i-bench:p1|both" } };
+  const opened = settleLoaded({ ...readWorkout(keptBeforeSwapAny.state), sets });
+  expect(currentStep(opened)).toMatchObject({ slug: "hammer_curl", name: "Hammer curl", number: 1 });
+  expect(currentStep(opened)!.values.kg).toBeNull();
+  expect(opened.exercises).toEqual({});
+
+  // It goes on: its next set follows the one logged, and swapping back gives the plan's sets.
+  const typed = reduce(opened, { type: "ADJUST", field: "kg", value: "12.500" }, T0 + 1e6);
+  const curl = listedExercise("curl", "Curl");
+  const back = reduce(typed, { type: "SWAP", itemId: "i-curl", to: { exercise: curl, eachSide: false } }, T0 + 2e6);
+  expect(currentStep(back)).toMatchObject({ slug: "curl", name: "Curl" });
+  expect(back.plannedChanges).toEqual([]);
+});
+
+test("a new swap with a typed weight is the same after a reload", async () => {
+  const start = reduce(
+    createWorkout({ sessionId: "s-swap", planId: PLAN_ID, prepared: benchWorkout(), owner: fakeMe.id }),
+    { type: "START" },
+    T0,
+  );
+  // As heavy as the plan's own weight, 50 kg: it is still the one typed.
+  const to = { exercise: listedExercise("machine_press", "Machine press"), eachSide: true, kg: "50.000" };
+  const swapped = reduce(start, { type: "SWAP", itemId: "i-bench", to }, T0 + 1_000);
+  await saveChange(null, swapped);
+  expect(await loadSession("s-swap")).toEqual(swapped);
+  expect(currentStep((await loadSession("s-swap"))!)!.values.kg).toBe("50.000");
 });

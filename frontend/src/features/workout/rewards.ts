@@ -30,6 +30,7 @@ import {
 import { toDisplay, type Units } from "../../lib/units";
 import type { ListedExercise } from "./exerciseList";
 import {
+  factsOf,
   type LoggedSet,
   liveSets,
   type PreparedWorkout,
@@ -66,8 +67,6 @@ export type PlateView =
   | { kind: "plain" }
   | { kind: "work"; done: number; total: number };
 
-/** Reasons a weight was held (spec §5.3): such a lift has no goal. */
-export const HELD: ReadonlySet<string> = new Set(["hold_pain", "deload"]);
 /** The stacks a prepared workout carries, as the server sends them. */
 const STACKS = 5;
 const NOTHING: Reward = { plates: [], goal: null, goalBefore: null, blocks: [], records: [] };
@@ -106,37 +105,10 @@ interface Lift {
   held: boolean;
 }
 
-/**
- * Where a lift stood before today. A set counts for the exercise done (ADR row 14), so a slug is
- * looked up as a planned exercise first, then as a substitute. Unknown: no marks, no plates.
- */
+/** Where a lift stood before today. A set counts for the exercise done (ADR row 14). */
 function liftOf(state: WorkoutState, slug: string): Lift {
-  for (const block of state.blocks) {
-    for (const member of block.members) {
-      const item = state.prepared.items[member.preparedIndex];
-      if (!item) continue;
-      if (member.plannedSlug === slug) {
-        return {
-          slug,
-          name: item.exercise?.name ?? slug,
-          equipment: item.exercise?.equipment ?? "",
-          marks: item.marks,
-          held: HELD.has(item.suggestion.reason),
-        };
-      }
-      const substitute = item.substitutes.find((s) => s.slug === slug);
-      if (substitute) {
-        return {
-          slug,
-          name: substitute.name,
-          equipment: substitute.equipment,
-          marks: item.substitute_marks[slug] ?? null,
-          held: substitute.held !== null,
-        };
-      }
-    }
-  }
-  return { slug, name: slug, equipment: "", marks: null, held: false };
+  const { name, equipment, marks, held } = factsOf(state, slug);
+  return { slug, name, equipment, marks, held };
 }
 
 /** The sets that count: live working sets, in the order done (warm-ups never count). */
@@ -398,8 +370,7 @@ export interface Beaten {
 
 /**
  * Finish's "Beat last time" (spec §4.4, §5.5): each exercise of the workout whose best working
- * set today is better than the best set of its last session, in the order first done. An
- * exercise swapped in has no last time here (the prepared workout has the planned one's).
+ * set today is better than the best set of its last session, in the order first done.
  */
 export function beatLastTime(state: WorkoutState): Beaten[] {
   const byItem = new Map<string, LoggedSet[]>();
@@ -409,15 +380,13 @@ export function beatLastTime(state: WorkoutState): Beaten[] {
   }
   const beaten: Beaten[] = [];
   for (const sets of byItem.values()) {
-    const { itemId, slug } = sets[0]!;
-    const member = state.blocks.flatMap((b) => b.members).find((m) => m.itemId === itemId);
-    const lastSets =
-      member?.plannedSlug === slug ? (state.prepared.items[member.preparedIndex]?.last?.sets ?? []) : [];
-    const lastBest = bestSet(lastSets);
+    const { slug } = sets[0]!;
+    const facts = factsOf(state, slug);
+    const lastBest = bestSet(facts.last);
     const last = lastBest && figuresOf(lastBest);
     const today = figuresOf(bestSet(sets)!);
     if (last && better(today, last)) {
-      beaten.push({ slug, name: liftOf(state, slug).name, last, today });
+      beaten.push({ slug, name: facts.name, last, today });
     }
   }
   return beaten;

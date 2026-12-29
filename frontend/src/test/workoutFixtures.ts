@@ -1,6 +1,9 @@
 // Invented workouts for the workout logging tests. Built the way `POST /workouts/prepare`
 // answers, so the reducer and the screens are tested against the real response shape.
 import type { components } from "../api/schema";
+import { fromPrepared } from "../features/workout/exerciseList";
+import type { WorkoutEvent } from "../features/workout/workoutMachine";
+import { readableSlug } from "../features/today/workoutList";
 
 type Schemas = components["schemas"];
 export type PreparedWorkout = Schemas["PreparedWorkout"];
@@ -212,3 +215,17 @@ export function supersetWorkout(
 
 /** "bench_press" -> "Bench press". */
 const readable = (slug: string) => (slug[0]!.toUpperCase() + slug.slice(1)).replaceAll("_", " ");
+
+/**
+ * The event that swaps to this exercise as today's sheet would: what the prepared workout knows of
+ * it (a substitute), else one never done.
+ */
+export function swapTo(
+  itemId: string,
+  slug: string,
+  workout?: Pick<PreparedWorkout, "items">,
+): Extract<WorkoutEvent, { type: "SWAP" }> {
+  const known = workout && fromPrepared([workout]).find((e) => e.slug === slug);
+  const exercise = known ?? listedExercise(slug, readableSlug(slug));
+  return { type: "SWAP", itemId, to: { exercise, eachSide: exercise.is_unilateral } };
+}

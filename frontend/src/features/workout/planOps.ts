@@ -8,13 +8,17 @@
 //   is applied.
 //
 // Only changes that can be said safely become ops:
-//   swapped exercise   -> update the item's (or group member's) `exercise`
+//   swapped exercise   -> update the item's (or group member's) `exercise`, and of every set its
+//                         side, weight and (for another kind of exercise) target; worked out from
+//                         the whole plan item, so what was logged before the swap changes nothing
 //   added/removed sets -> insert at the end / delete the plan's set; for a group, update `rounds`
+//   added exercise     -> insert at the end of the last section, once a set of it is logged
 //   moved exercise     -> moves inside its own section, to the order the user did them in
 // What was skipped or left out is never offered, nor what was changed about it before: that was
 // about today (adjust-today design §9). In a superset this goes for the exercise skipped only.
 // Set counts are left out in a deload week: today's workout has fewer sets than the plan, so
-// "the plan minus a set" cannot be told apart from the deload.
+// "the plan minus a set" cannot be told apart from the deload. A swap that changes sides or the kind
+// of target is not offered then either: today's sets are not the plan's.
 import {
   MAX_GROUP_ROUNDS,
   type PlanItem,
@@ -22,23 +26,48 @@ import {
   type SetPrescription,
   type Workout,
 } from "../plan/ops";
-import type { Block, Member, WorkoutState } from "./workoutMachine";
+import { convertSides, targetFor } from "./exerciseSwap";
+import {
+  addedBlocks,
+  type Block,
+  isBrought,
+  liveSets,
+  type Member,
+  type PlannedSet,
+  type PlanSide,
+  type Target,
+  type WorkoutState,
+} from "./workoutMachine";
 
 function blocksById(state: Pick<WorkoutState, "blocks">): Map<string, Block> {
   return new Map(state.blocks.map((b) => [b.id, b]));
 }
 
-/** The working sets of an exercise block, as plan set prescriptions. */
-function prescriptions(block: Block, planned: SetPrescription[]): SetPrescription[] {
-  const byId = new Map(planned.map((s) => [s.id, s]));
-  return block.members[0]!.sets.flatMap((s): SetPrescription[] => {
-    if (s.kind !== "working") return [];
-    if (s.prescriptionId !== null)
-      return byId.has(s.prescriptionId) ? [byId.get(s.prescriptionId)!] : [];
-    return [
-      { id: s.key, rest_s: s.restS, side: s.planSide, target: s.target, weight_kg: s.planWeightKg },
-    ];
-  });
+/** A working set as it is now; its id is the plan's, or its own if it was added. */
+const asPrescription = (s: PlannedSet): SetPrescription => ({
+  id: s.prescriptionId ?? s.key,
+  rest_s: s.restS,
+  side: s.planSide,
+  target: s.target,
+  weight_kg: s.planWeightKg,
+});
+
+const working = (m: Member): PlannedSet[] => m.sets.filter((s) => s.kind === "working");
+
+/** The side of a plan set once its exercise is done one side at a time, or not. */
+const sideFor = (side: PlanSide, eachSide: boolean): PlanSide => (eachSide ? (side ?? "each") : null);
+
+/** What a swap makes of a set of the plan (null sides: a swap of an older version, which kept them). */
+function swappedSet<T extends { side?: PlanSide; target: Target; weight_kg?: string | null }>(
+  m: Member,
+  set: T,
+): { side: PlanSide; target: Target; weight_kg: string | null } {
+  const side = set.side ?? null;
+  return {
+    side: m.eachSide === null ? side : sideFor(side, m.eachSide),
+    target: targetFor(m.measure, set.target),
+    weight_kg: m.typedKg,
+  };
 }
 
 /** A group's rounds as performed, within what a plan allows (1 to 20), so it always validates. */
@@ -49,26 +78,43 @@ function rounds(block: Block): number {
 function performedItem(item: PlanItem, block: Block | undefined): PlanItem {
   if (!block) return item;
   if (item.type === "exercise") {
-    return { ...item, exercise: block.members[0]!.slug, sets: prescriptions(block, item.sets) };
+    return { ...item, exercise: block.members[0]!.slug, sets: working(block.members[0]!).map(asPrescription) };
   }
   return {
     ...item,
     rounds: rounds(block),
-    members: item.members.map((m) => ({
-      ...m,
-      exercise: block.members.find((b) => b.itemId === m.id)?.slug ?? m.exercise,
-    })),
+    members: item.members.map((m) => {
+      const done = block.members.find((b) => b.itemId === m.id);
+      if (!done || !isBrought(done)) return m;
+      return { ...m, exercise: done.slug, ...swappedSet(done, m) };
+    }),
   };
+}
+
+/** An exercise added to this workout, as an item of the plan. */
+function addedItem(block: Block): PlanItem {
+  const [m] = block.members;
+  return {
+    type: "exercise",
+    id: block.id,
+    exercise: m!.slug,
+    sets: working(m!).map(asPrescription),
+  } as PlanItem;
 }
 
 export function performedSnapshot(state: Pick<WorkoutState, "blocks" | "prepared">): Workout {
   const blocks = blocksById(state);
   const workout = state.prepared.session_template.workout;
+  const sections = workout.sections ?? [];
+  const added = addedBlocks(state).map(addedItem);
   return {
     ...workout,
-    sections: (workout.sections ?? []).map((section) => ({
+    sections: sections.map((section, i) => ({
       ...section,
-      items: (section.items ?? []).map((item) => performedItem(item, blocks.get(item.id))),
+      items: [
+        ...(section.items ?? []).map((item) => performedItem(item, blocks.get(item.id))),
+        ...(i === sections.length - 1 ? added : []),
+      ],
     })),
   };
 }
@@ -76,7 +122,9 @@ export function performedSnapshot(state: Pick<WorkoutState, "blocks" | "prepared
 /** One change the offer lists: exactly what the ops express, in words for the dialog. */
 export type ExpressedChange =
   | { type: "add_set" | "remove_set" | "move"; itemId: string }
-  | { type: "swap"; itemId: string; from: string; to: string };
+  | { type: "add_exercise"; itemId: string; slug: string }
+  /** `sides`: whether it is now done one side at a time; null: as it was. */
+  | { type: "swap"; itemId: string; from: string; to: string; sides: "each" | "both" | null };
 
 export interface PlanOffer {
   ops: PlanOp[];
@@ -86,15 +134,75 @@ export interface PlanOffer {
 /** Skipped, or left out before the workout: about today, not about the plan. */
 const isLeftOut = (m: Member) => m.skipped === "user";
 
-function itemOps(item: PlanItem, block: Block, countSets: boolean): PlanOffer {
+const sameTarget = (a: Target, b: Target) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The fields of a plan set or group member that a swap changes. */
+function changedFields(
+  m: Member,
+  set: { side?: PlanSide; target: Target; weight_kg?: string | null },
+): Record<string, unknown> {
+  const now = swappedSet(m, set);
+  return {
+    ...(now.side !== (set.side ?? null) && { side: now.side }),
+    ...(!sameTarget(now.target, set.target) && { target: now.target }),
+    ...(now.weight_kg !== (set.weight_kg ?? null) && { weight_kg: now.weight_kg }),
+  };
+}
+
+/** The sets of the plan that go with the side they were for: those of a swap to both arms. */
+function setsWithoutSide(item: PlanItem, m: Member): Set<string> {
+  if (item.type !== "exercise" || m.eachSide !== false) return new Set();
+  const stay = convertSides(
+    item.sets,
+    (s) => s.side ?? null,
+    (s) => s,
+    false,
+  );
+  const ids = new Set(stay.map((s) => s.id));
+  return new Set(item.sets.filter((s) => !ids.has(s.id)).map((s) => s.id));
+}
+
+/** A swap as ops; null when it cannot be offered (a deload week, with other sides or targets). */
+function swapOffer(item: PlanItem, m: Member, deload: boolean): PlanOffer | null {
+  const sets = item.type === "exercise" ? item.sets : item.members.filter((x) => x.id === m.itemId);
+  const fields = sets.map((s) => changedFields(m, s));
+  const otherSides = fields.some((f) => "side" in f);
+  if (deload && (otherSides || fields.some((f) => "target" in f))) return null;
+  const gone = setsWithoutSide(item, m);
+  const ops: PlanOp[] =
+    item.type === "exercise"
+      ? [
+          { op: "update", id: item.id, fields: { exercise: m.slug } },
+          ...sets.flatMap((s, i): PlanOp[] =>
+            gone.has(s.id) || Object.keys(fields[i]!).length === 0
+              ? []
+              : [{ op: "update", id: s.id, fields: fields[i]! }],
+          ),
+        ]
+      : [{ op: "update", id: m.itemId, fields: { exercise: m.slug, ...fields[0] } }];
+  const sides = !otherSides ? null : m.eachSide ? "each" : "both";
+  const change = { type: "swap", itemId: m.itemId, from: m.plannedSlug, to: m.slug, sides } as const;
+  return { ops, changes: [change] };
+}
+
+/** The set as added to the plan: of a swapped exercise, as that is done, also if logged before. */
+function addedSet(m: Member, s: PlannedSet): SetPrescription {
+  const set = asPrescription(s);
+  if (!isBrought(m)) return set;
+  const side = m.before?.find((b) => b.key === s.key)?.planSide ?? s.planSide;
+  return { ...set, ...swappedSet(m, { ...set, side }) };
+}
+
+function itemOps(item: PlanItem, block: Block, deload: boolean): PlanOffer {
   const ops: PlanOp[] = [];
   const changes: ExpressedChange[] = [];
   for (const m of block.members) {
-    if (m.slug === m.plannedSlug || isLeftOut(m)) continue;
-    ops.push({ op: "update", id: m.itemId, fields: { exercise: m.slug } });
-    changes.push({ type: "swap", itemId: m.itemId, from: m.plannedSlug, to: m.slug });
+    if (!isBrought(m) || isLeftOut(m)) continue;
+    const offer = swapOffer(item, m, deload);
+    ops.push(...(offer?.ops ?? []));
+    changes.push(...(offer?.changes ?? []));
   }
-  if (!countSets) return { ops, changes };
+  if (deload) return { ops, changes };
   if (item.type === "group") {
     const done = rounds(block);
     if (done !== item.rounds) {
@@ -103,24 +211,24 @@ function itemOps(item: PlanItem, block: Block, countSets: boolean): PlanOffer {
     }
     return { ops, changes };
   }
-  const kept = new Set(block.members[0]!.sets.map((s) => s.prescriptionId));
-  const remaining = item.sets.filter((s) => kept.has(s.id));
-  if (remaining.length < item.sets.length) changes.push({ type: "remove_set", itemId: item.id });
-  for (const s of item.sets) if (!kept.has(s.id)) ops.push({ op: "delete", id: s.id });
-  const added = block.members[0]!.sets.filter((s) => s.added);
+  const m = block.members[0]!;
+  const now = new Set(m.sets.map((s) => s.prescriptionId));
+  // Where sets go with their side, which of them were also taken out by hand cannot be told.
+  const gone = setsWithoutSide(item, m);
+  const stays = (s: SetPrescription) => (gone.size > 0 ? !gone.has(s.id) : now.has(s.id));
+  const remaining = item.sets.filter(stays);
+  if (gone.size === 0 && remaining.length < item.sets.length) {
+    changes.push({ type: "remove_set", itemId: item.id });
+  }
+  for (const s of item.sets) if (!stays(s)) ops.push({ op: "delete", id: s.id });
+  const added = m.sets.filter((s) => s.added);
   if (added.length > 0) changes.push({ type: "add_set", itemId: item.id });
   added.forEach((s, i) =>
     ops.push({
       op: "insert",
       parent_id: item.id,
       index: remaining.length + i,
-      entity: {
-        id: s.key,
-        rest_s: s.restS,
-        side: s.planSide,
-        target: s.target,
-        weight_kg: s.planWeightKg,
-      },
+      entity: addedSet(m, s),
     }),
   );
   return { ops, changes };
@@ -173,7 +281,6 @@ function movedOrder(state: WorkoutState, leftOut: Set<string>): { ids: string[];
 /** The plan ops for this session's changes, and the changes they express (for the offer). */
 export function planOps(state: WorkoutState): PlanOffer {
   const blocks = blocksById(state);
-  const countSets = !state.prepared.deload_week;
   const leftOut = new Set(state.blocks.filter((b) => b.members.every(isLeftOut)).map((b) => b.id));
   const order = movedOrder(state, leftOut);
   const moves: PlanOp[] = [];
@@ -194,10 +301,21 @@ export function planOps(state: WorkoutState): PlanOffer {
     for (const item of items) {
       const block = blocks.get(item.id);
       if (!block || leftOut.has(item.id)) continue;
-      const offer = itemOps(item, block, countSets);
+      const offer = itemOps(item, block, state.prepared.deload_week);
       edits.push(...offer.ops);
       changes.push(...offer.changes);
     }
   }
+  const last = state.prepared.session_template.workout.sections?.at(-1);
+  const logged = new Set(liveSets(state).map((s) => s.itemId));
+  addedBlocks(state)
+    .filter((b) => last && logged.has(b.id) && !leftOut.has(b.id))
+    .forEach((block, i) => {
+      const [m] = block.members;
+      const entity = { ...addedItem(block), sets: working(m!).map((s) => addedSet(m!, s)) };
+      const index = (last!.items ?? []).length + i;
+      edits.push({ op: "insert", parent_id: last!.id, index, entity });
+      changes.push({ type: "add_exercise", itemId: block.id, slug: m!.slug });
+    });
   return { ops: [...moves, ...edits], changes };
 }

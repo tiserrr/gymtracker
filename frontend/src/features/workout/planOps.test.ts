@@ -1,4 +1,4 @@
-import { exerciseItem, prepared, preparedItem, repsSet, supersetWorkout } from "../../test/workoutFixtures";
+import { exerciseItem, prepared, preparedItem, repsSet, supersetWorkout, swapTo, listedExercise } from "../../test/workoutFixtures";
 import { performedSnapshot, planOps } from "./planOps";
 import { createWorkout, reduce, type WorkoutEvent, type WorkoutState } from "./workoutMachine";
 
@@ -32,9 +32,10 @@ test("no changes, no ops", () => {
 });
 
 test("a swap updates the exercise", () => {
-  const state = workoutAfter([{ type: "SWAP", itemId: "i-curl", slug: "hammer_curl" }]);
+  const state = workoutAfter([swapTo("i-curl", "hammer_curl")]);
   expect(planOps(state).ops).toEqual([
     { op: "update", id: "i-curl", fields: { exercise: "hammer_curl" } },
+    { op: "update", id: "p3", fields: { weight_kg: null } }, // it was for the old lift
   ]);
 });
 
@@ -44,7 +45,7 @@ test("a skipped exercise is never offered, nor its swap or set changes", () => {
 
   const changedFirst = workoutAfter([
     { type: "ADD_SET", setKey: "new-set" },
-    { type: "SWAP", itemId: "i-bench", slug: "push_up" },
+    swapTo("i-bench", "push_up"),
     { type: "MOVE_ITEM", itemId: "i-bench", toIndex: 1 },
     { type: "SKIP_ITEM", itemId: "i-bench" },
   ]);
@@ -110,8 +111,8 @@ test("a move past an exercise that is then skipped is not offered", () => {
 
 test("one half of a superset skipped: its swap is not offered, the partner's and the rounds are", () => {
   const events: WorkoutEvent[] = [
-    { type: "SWAP", itemId: "m-a", slug: "band_pull_apart" },
-    { type: "SWAP", itemId: "m-b", slug: "cable_raise" },
+    swapTo("m-a", "band_pull_apart"),
+    swapTo("m-b", "cable_raise"),
     { type: "ADD_SET", setKey: "r3" },
     { type: "SKIP_ITEM", itemId: "m-a" },
   ];
@@ -120,7 +121,7 @@ test("one half of a superset skipped: its swap is not offered, the partner's and
     createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: supersetWorkout(2) }),
   );
   expect(planOps(half).ops).toEqual([
-    { op: "update", id: "m-b", fields: { exercise: "cable_raise" } },
+    { op: "update", id: "m-b", fields: { exercise: "cable_raise", weight_kg: null } },
     { op: "update", id: "g-1", fields: { rounds: 3 } },
   ]);
   const whole = reduce(half, { type: "SKIP_ITEM", itemId: "m-b" }, T0);
@@ -163,7 +164,7 @@ test("set counts are not offered in a deload week (the plan has more sets than t
 
 test("the snapshot records swaps and added sets as performed", () => {
   const state = workoutAfter([
-    { type: "SWAP", itemId: "i-curl", slug: "hammer_curl" },
+    swapTo("i-curl", "hammer_curl"),
     { type: "ADD_SET", setKey: "new-set" },
   ]);
   const snapshot = performedSnapshot(state);
@@ -179,13 +180,13 @@ test("the snapshot records swaps and added sets as performed", () => {
 test("the offer lists exactly what the ops express: a deload week drops the added set", () => {
   const state = workoutAfter(
     [
-      { type: "SWAP", itemId: "i-curl", slug: "hammer_curl" },
+      swapTo("i-curl", "hammer_curl"),
       { type: "ADD_SET", setKey: "new-set" },
     ],
     { deload_week: true },
   );
   expect(planOps(state).changes).toEqual([
-    { type: "swap", itemId: "i-curl", from: "curl", to: "hammer_curl" },
+    { type: "swap", itemId: "i-curl", from: "curl", to: "hammer_curl", sides: null },
   ]);
 });
 
@@ -236,4 +237,151 @@ test("the snapshot keeps a group's rounds within what a plan allows (1 to 20)", 
   };
   expect(roundsIn(0)).toBe(1);
   expect(roundsIn(25)).toBe(20);
+});
+
+// ---- Any exercise, one side at a time or not, and added ones (adjust-today design §7 to §9)
+
+const ROW = listedExercise("dumbbell_row", "Dumbbell row", { is_unilateral: true });
+const PRESS = listedExercise("machine_press", "Machine press");
+const PLANK = listedExercise("plank", "Plank", { measure: "time" });
+const swap = (itemId: string, exercise: typeof ROW, eachSide: boolean, kg?: string) =>
+  ({ type: "SWAP", itemId, to: { exercise, eachSide, kg } }) as const;
+const ADD: WorkoutEvent = {
+  type: "ADD_EXERCISE",
+  itemId: "new",
+  choice: { exercise: ROW, eachSide: true, kg: "20.000" },
+  sets: 3,
+};
+const doneSet = (setId: string): WorkoutEvent => ({ type: "SET_DONE", setId });
+const NO_REST: WorkoutEvent = { type: "REST_SKIP" };
+
+/** Right x4, then left x3, as separate sets, after these events. */
+function unevenAfter(events: WorkoutEvent[], extra = {}) {
+  const sets = [
+    ...[1, 2, 3, 4].map((i) => repsSet(`r${i}`, 60, { side: "right" })),
+    ...[1, 2, 3].map((i) => repsSet(`l${i}`, 60, { side: "left" })),
+  ];
+  const workout = prepared(
+    [exerciseItem("i-raise", "raise", sets)],
+    [preparedItem("i-raise", "raise", "Raise")],
+    extra,
+  );
+  const created = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: workout });
+  let now = T0;
+  return [{ type: "START" } as const, ...events].reduce<WorkoutState>(
+    (state, event) => reduce(state, event, (now += 1_000)),
+    created,
+  );
+}
+
+test("a swap to one side updates the exercise, and side and weight of every plan set", () => {
+  // Also of the set already logged with the bench press: it is the plan that changes.
+  const state = workoutAfter([doneSet("a"), NO_REST, swap("i-bench", ROW, true, "20.000")]);
+  const fields = { side: "each", weight_kg: "20.000" };
+  expect(planOps(state)).toEqual({
+    ops: [
+      { op: "update", id: "i-bench", fields: { exercise: "dumbbell_row" } },
+      { op: "update", id: "p1", fields },
+      { op: "update", id: "p2", fields },
+    ],
+    changes: [
+      { type: "swap", itemId: "i-bench", from: "bench_press", to: "dumbbell_row", sides: "each" },
+    ],
+  });
+});
+
+test("a swap to time also replaces the targets", () => {
+  const target = { kind: "time", min_s: 30, max_s: 45 };
+  expect(planOps(workoutAfter([swap("i-curl", PLANK, false)])).ops[1]).toEqual({
+    op: "update",
+    id: "p3",
+    fields: { target, weight_kg: null },
+  });
+});
+
+test.each([
+  ["at once", []],
+  ["after all four rights", ["a", "b", "c", "d"].flatMap((id) => [doneSet(id), NO_REST])],
+])("right x4, left x3 to two-arm %s saves four sets, none listed as removed", (_, first) => {
+  const { ops, changes } = planOps(unevenAfter([...first, swap("i-raise", PRESS, false)]));
+  const fields = { side: null, weight_kg: null };
+  expect(ops).toEqual([
+    { op: "update", id: "i-raise", fields: { exercise: "machine_press" } },
+    ...["r1", "r2", "r3", "r4"].map((id) => ({ op: "update", id, fields })),
+    ...["l1", "l2", "l3"].map((id) => ({ op: "delete", id })),
+  ]);
+  expect(changes.map((c) => c.type)).toEqual(["swap"]);
+});
+
+test("a deload week does not offer a swap that changes sides or targets", () => {
+  const lighter = { deload_week: true };
+  for (const other of [swap("i-bench", ROW, true), swap("i-bench", PLANK, false)]) {
+    expect(planOps(workoutAfter([other], lighter))).toEqual({ ops: [], changes: [] });
+  }
+  expect(planOps(workoutAfter([swap("i-bench", PRESS, false)], lighter)).changes).toHaveLength(1);
+});
+
+test("a set added to a swapped exercise is saved as that is done, also when logged before it", () => {
+  const add: WorkoutEvent = { type: "ADD_SET", setKey: "more", blockId: "i-curl" };
+  const both = [
+    [add, swap("i-curl", ROW, true, "20.000")],
+    [swap("i-curl", ROW, true, "20.000"), add],
+  ].map((events) => planOps(workoutAfter(events)).ops.at(-1));
+  for (const op of both) {
+    expect(op).toMatchObject({
+      op: "insert",
+      parent_id: "i-curl",
+      index: 1,
+      entity: { id: "more", side: "each", weight_kg: "20.000" },
+    });
+  }
+});
+
+test("an added exercise is inserted at the end of the last section once a set is logged", () => {
+  const none = { ops: [], changes: [] };
+  expect(planOps(workoutAfter([ADD]))).toEqual(none);
+
+  const only = ["i-bench", "i-curl", "i-raise"].map((itemId) => ({ type: "SKIP_ITEM", itemId }) as const);
+  const logged = [ADD, ...only, doneSet("a")];
+  const { ops, changes } = planOps(workoutAfter(logged));
+  expect(ops).toEqual([
+    {
+      op: "insert",
+      parent_id: "s-main",
+      index: 3,
+      entity: {
+        type: "exercise",
+        id: "new",
+        exercise: "dumbbell_row",
+        sets: [0, 1, 2].map((i) => ({
+          id: `new:${i}`,
+          rest_s: 90,
+          side: "each",
+          target: { kind: "reps", min: 8, max: 12 },
+          weight_kg: "20.000",
+        })),
+      },
+    },
+  ]);
+  expect(changes).toEqual([{ type: "add_exercise", itemId: "new", slug: "dumbbell_row" }]);
+  expect(planOps(workoutAfter([...logged, { type: "SKIP_ITEM", itemId: "new" }]))).toEqual(none);
+});
+
+test("performedSnapshot: added in the last section, left-out ones stay, sides as done", () => {
+  const state = workoutAfter([
+    ADD,
+    { type: "SKIP_ITEM", itemId: "i-curl" },
+    swap("i-bench", ROW, true, "20.000"),
+  ]);
+  const items = performedSnapshot(state).sections![0]!.items!;
+  expect(items.map((item) => item.id)).toEqual(["i-bench", "i-curl", "i-raise", "new"]);
+  const [bench, , , added] = items;
+  expect(bench).toMatchObject({
+    exercise: "dumbbell_row",
+    sets: [
+      { id: "p1", side: "each", weight_kg: "20.000", rest_s: 90 },
+      { id: "p2", side: "each", weight_kg: "20.000" },
+    ],
+  });
+  expect(added).toMatchObject({ exercise: "dumbbell_row", sets: [{ id: "new:0", side: "each" }, {}, {}] });
 });

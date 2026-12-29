@@ -52,7 +52,7 @@ import {
   type Stack,
 } from "./rewards";
 import { before, plateWords, wonLabel } from "./RewardStage";
-import { finishRewardKey, finishTimeS, liveSets, type WorkoutState } from "./workoutMachine";
+import { factsOf, finishRewardKey, finishTimeS, liveSets, type WorkoutState } from "./workoutMachine";
 import { saveChange } from "./workoutStore";
 
 type SessionSummary = components["schemas"]["SessionSummary"];
@@ -133,9 +133,10 @@ class NotSynced extends Error {}
 function namesBySlug(state: WorkoutState): Map<string, string> {
   const names = new Map<string, string>();
   for (const item of state.prepared.items) {
-    if (item.exercise) names.set(item.exercise.slug, item.exercise.name);
     for (const substitute of item.substitutes) names.set(substitute.slug, substitute.name);
   }
+  for (const { slug, name } of Object.values(state.exercises)) names.set(slug, name);
+  for (const { exercise } of state.prepared.items) if (exercise) names.set(exercise.slug, exercise.name);
   return names;
 }
 
@@ -143,18 +144,21 @@ function changeText(
   t: TFunction,
   change: ExpressedChange,
   state: WorkoutState,
-  names: Map<string, string>,
 ) {
+  const called = (slug: string) => factsOf(state, slug).name;
   const block = state.blocks.find(
     (b) => b.id === change.itemId || b.members.some((m) => m.itemId === change.itemId),
   );
-  const name = joinNames(t, block?.members.map((m) => names.get(m.plannedSlug) ?? m.name) ?? []);
+  const name = joinNames(t, block?.members.map((m) => called(m.plannedSlug)) ?? []);
   switch (change.type) {
-    case "swap":
-      return t("summary.change_swap", {
-        from: names.get(change.from) ?? change.from,
-        to: names.get(change.to) ?? change.to,
-      });
+    case "swap": {
+      const names = { from: called(change.from), to: called(change.to) };
+      if (change.sides === "each") return t("summary.change_swap_each", names);
+      if (change.sides === "both") return t("summary.change_swap_both", names);
+      return t("summary.change_swap", names);
+    }
+    case "add_exercise":
+      return t("summary.change_add_exercise", { name: called(change.slug) });
     case "add_set":
       return t("summary.change_add_set", { name });
     case "remove_set":
@@ -168,7 +172,6 @@ function changeText(
 function SaveChanges({ state }: { state: WorkoutState }) {
   const { t } = useTranslation();
   const { ops, changes } = planOps(state);
-  const names = namesBySlug(state);
   const save = useMutation({
     mutationFn: () =>
       api(`/api/v1/plans/${state.planId}`, {
@@ -184,7 +187,7 @@ function SaveChanges({ state }: { state: WorkoutState }) {
   if (!state.planId || ops.length === 0 || dismissed) return null;
 
   // Exactly the changes the ops express, once each.
-  const lines = [...new Set(changes.map((c) => changeText(t, c, state, names)))];
+  const lines = [...new Set(changes.map((c) => changeText(t, c, state)))];
   const failed = save.error instanceof ApiErrorClass && save.error.code === "plan_changed";
 
   return (

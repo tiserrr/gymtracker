@@ -31,7 +31,7 @@ import { RewardStage } from "./RewardStage";
 import { setsDone, sinceLastRest, stackOf } from "./rewards";
 import { removeWithUndo, type UiEvent } from "./AllSets";
 import { SetEditor } from "./SetEditor";
-import { type LoggedSet, oneMoreBlock, type StepView, type WorkoutState } from "./workoutMachine";
+import { factsOf, oneMoreBlock, type StepView, type WorkoutState } from "./workoutMachine";
 
 /** A little longer than the landing (800 ms, spec §2.8), so it ends before it is taken away. */
 const LANDING_MS = 1000;
@@ -234,8 +234,8 @@ export function RestField({ state, next, units, healthConsent, remainingS, onEve
       {editing && logged && (
         <Sheet title={t("workout.edit_set")} onClose={() => setEditing(false)}>
           <SetEditor
-            set={{ ...logged, measure: measureOf(state, logged) }}
-            stepKg={stepKgOf(state, logged)}
+            set={{ ...logged, measure: factsOf(state, logged.slug).measure }}
+            stepKg={Number(factsOf(state, logged.slug).stepKg)}
             units={units}
             onSave={(values) => {
               onEvent({ type: "SET_EDIT", setId: logged.id, values });
@@ -264,16 +264,4 @@ export function RestField({ state, next, units, healthConsent, remainingS, onEve
       )}
     </section>
   );
-}
-
-/** The weight step of the set's exercise, as the plan prepared it. */
-function stepKgOf(state: WorkoutState, set: LoggedSet): number {
-  const item = state.prepared.items.find((i) => i.item_id === set.itemId);
-  return Number(item?.step_kg ?? "2.5");
-}
-
-/** The measure of the set's exercise (a swap's own, if it was swapped). */
-function measureOf(state: WorkoutState, set: LoggedSet): string {
-  const exercise = state.blocks.flatMap((b) => b.members).find((m) => m.itemId === set.itemId);
-  return exercise?.measure ?? "weight_reps";
 }
