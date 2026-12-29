@@ -30,6 +30,11 @@ export function dismissNotice(id: number): void {
   emit();
 }
 
+/** Take the note away if it offers an action (Undo) that no longer fits what is on screen. */
+export function dismissUndo(): void {
+  if (current?.onAction) clearNotices();
+}
+
 /** Take away whatever note shows (between tests). */
 export function clearNotices(): void {
   current = null;

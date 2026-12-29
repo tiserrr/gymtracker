@@ -150,8 +150,6 @@ function changeText(
   );
   const name = joinNames(t, block?.members.map((m) => names.get(m.plannedSlug) ?? m.name) ?? []);
   switch (change.type) {
-    case "skip":
-      return t("summary.change_skip", { name });
     case "swap":
       return t("summary.change_swap", {
         from: names.get(change.from) ?? change.from,
@@ -456,7 +454,7 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
       {cover === "all-sets" && (
         // The toasts sit inside the sheet while it is open, so Tab reaches Undo.
         <Sheet title={t("workout.all_sets")} side onClose={() => setCover(null)}>
-          <AllSets state={state} units={units} onEvent={onEvent} onSwap={() => undefined} />
+          <AllSets state={state} units={units} onEvent={onEvent} onSwap={() => undefined} onSkip={() => undefined} />
           <Notices />
         </Sheet>
       )}
@@ -499,7 +497,7 @@ export function NothingLogged({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const skipped = state.blocks.filter((block) => block.skipped !== null);
+  const skipped = state.blocks.flatMap((block) => block.members).filter((m) => m.skipped !== null);
   const [choosing, setChoosing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const bringBack = (itemId: string) => {
@@ -521,7 +519,7 @@ export function NothingLogged({
             size="workout"
             block
             onClick={() =>
-              skipped.length === 1 ? bringBack(skipped[0]!.id) : setChoosing(true)
+              skipped.length === 1 ? bringBack(skipped[0]!.itemId) : setChoosing(true)
             }
           >
             {t("workout.bring_back")}
@@ -543,14 +541,14 @@ export function NothingLogged({
       {choosing && (
         <Sheet title={t("workout.bring_back")} onClose={() => setChoosing(false)}>
           <div className="allsets__actions">
-            {skipped.map((block) => (
+            {skipped.map((exercise) => (
               <button
-                key={block.id}
+                key={exercise.itemId}
                 type="button"
                 className="allsets__action"
-                onClick={() => bringBack(block.id)}
+                onClick={() => bringBack(exercise.itemId)}
               >
-                <span>{joinNames(t, block.members.map((m) => m.name))}</span>
+                <span>{exercise.name}</span>
                 <Icon name="chevron-right" />
               </button>
             ))}

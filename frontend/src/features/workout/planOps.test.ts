@@ -1,6 +1,6 @@
-import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
+import { exerciseItem, prepared, preparedItem, repsSet, supersetWorkout } from "../../test/workoutFixtures";
 import { performedSnapshot, planOps } from "./planOps";
-import { createWorkout, reduce, type WorkoutEvent } from "./workoutMachine";
+import { createWorkout, reduce, type WorkoutEvent, type WorkoutState } from "./workoutMachine";
 
 const T0 = Date.UTC(2026, 11, 7, 18, 0, 0);
 
@@ -31,15 +31,63 @@ test("no changes, no ops", () => {
   expect(planOps(workoutAfter([])).ops).toEqual([]);
 });
 
-test("a skipped exercise is deleted, a swap updates the exercise", () => {
-  const state = workoutAfter([
-    { type: "SKIP_ITEM" },
-    { type: "SWAP", itemId: "i-curl", slug: "hammer_curl" },
-  ]);
+test("a swap updates the exercise", () => {
+  const state = workoutAfter([{ type: "SWAP", itemId: "i-curl", slug: "hammer_curl" }]);
   expect(planOps(state).ops).toEqual([
-    { op: "delete", id: "i-bench" },
     { op: "update", id: "i-curl", fields: { exercise: "hammer_curl" } },
   ]);
+});
+
+test("a skipped exercise is never offered, nor its swap or set changes", () => {
+  const skipped = workoutAfter([{ type: "SKIP_ITEM", itemId: "i-bench" }]);
+  expect(planOps(skipped)).toEqual({ ops: [], changes: [] });
+
+  const changedFirst = workoutAfter([
+    { type: "ADD_SET", setKey: "new-set" },
+    { type: "SWAP", itemId: "i-bench", slug: "push_up" },
+    { type: "MOVE_ITEM", itemId: "i-bench", toIndex: 1 },
+    { type: "SKIP_ITEM", itemId: "i-bench" },
+  ]);
+  expect(planOps(changedFirst)).toEqual({ ops: [], changes: [] });
+});
+
+test("skipping does not disturb the order offered for moved exercises", () => {
+  const moved: WorkoutEvent = { type: "MOVE_ITEM", itemId: "i-bench", toIndex: 2 };
+  const plain = planOps(workoutAfter([moved]));
+  expect(plain.changes).toEqual([{ type: "move", itemId: "i-bench" }]);
+  for (const itemId of ["i-curl", "i-raise"]) {
+    expect(planOps(workoutAfter([moved, { type: "SKIP_ITEM", itemId }]))).toEqual(plain);
+  }
+  // Only the skipped one was moved back: the other move stays.
+  const both = workoutAfter([
+    moved, // curl, raise, bench
+    { type: "MOVE_ITEM", itemId: "i-curl", toIndex: 1 }, // raise, curl, bench
+    { type: "SKIP_ITEM", itemId: "i-curl" },
+  ]);
+  expect(planOps(both).ops).toEqual(plain.ops);
+  expect(planOps(both).changes).toEqual(plain.changes);
+});
+
+test("one half of a superset skipped: its swap is not offered, the partner's and the rounds are", () => {
+  const events: WorkoutEvent[] = [
+    { type: "SWAP", itemId: "m-a", slug: "band_pull_apart" },
+    { type: "SWAP", itemId: "m-b", slug: "cable_raise" },
+    { type: "ADD_SET", setKey: "r3" },
+    { type: "SKIP_ITEM", itemId: "m-a" },
+  ];
+  const half = events.reduce<WorkoutState>(
+    (state, event) => reduce(state, event, T0),
+    createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: supersetWorkout(2) }),
+  );
+  expect(planOps(half).ops).toEqual([
+    { op: "update", id: "m-b", fields: { exercise: "cable_raise" } },
+    { op: "update", id: "g-1", fields: { rounds: 3 } },
+  ]);
+  const whole = reduce(half, { type: "SKIP_ITEM", itemId: "m-b" }, T0);
+  expect(planOps(whole)).toEqual({ ops: [], changes: [] });
+  // It stays in the snapshot, so the superset keeps its two exercises.
+  const item = performedSnapshot(whole).sections![0]!.items![0]!;
+  expect(item.type === "group" && item.members).toHaveLength(2);
 });
 
 test("an added set is inserted at the end, a removed one deleted", () => {

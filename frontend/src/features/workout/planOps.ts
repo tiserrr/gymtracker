@@ -8,10 +8,11 @@
 //   is applied.
 //
 // Only changes that can be said safely become ops:
-//   skipped on purpose -> delete the item
 //   swapped exercise   -> update the item's (or group member's) `exercise`
 //   added/removed sets -> insert at the end / delete the plan's set; for a group, update `rounds`
 //   moved exercise     -> moves inside its own section, to the order the user did them in
+// What was skipped or left out is never offered, nor what was changed about it before: that was
+// about today (adjust-today design §9). In a superset this goes for the exercise skipped only.
 // Set counts are left out in a deload week: today's workout has fewer sets than the plan, so
 // "the plan minus a set" cannot be told apart from the deload.
 import {
@@ -21,7 +22,7 @@ import {
   type SetPrescription,
   type Workout,
 } from "../plan/ops";
-import type { Block, WorkoutState } from "./workoutMachine";
+import type { Block, Member, WorkoutState } from "./workoutMachine";
 
 function blocksById(state: Pick<WorkoutState, "blocks">): Map<string, Block> {
   return new Map(state.blocks.map((b) => [b.id, b]));
@@ -74,7 +75,7 @@ export function performedSnapshot(state: Pick<WorkoutState, "blocks" | "prepared
 
 /** One change the offer lists: exactly what the ops express, in words for the dialog. */
 export type ExpressedChange =
-  | { type: "skip" | "add_set" | "remove_set" | "move"; itemId: string }
+  | { type: "add_set" | "remove_set" | "move"; itemId: string }
   | { type: "swap"; itemId: string; from: string; to: string };
 
 export interface PlanOffer {
@@ -82,11 +83,14 @@ export interface PlanOffer {
   changes: ExpressedChange[];
 }
 
+/** Skipped, or left out before the workout: about today, not about the plan. */
+const isLeftOut = (m: Member) => m.skipped === "user";
+
 function itemOps(item: PlanItem, block: Block, countSets: boolean): PlanOffer {
   const ops: PlanOp[] = [];
   const changes: ExpressedChange[] = [];
   for (const m of block.members) {
-    if (m.slug === m.plannedSlug) continue;
+    if (m.slug === m.plannedSlug || isLeftOut(m)) continue;
     ops.push({ op: "update", id: m.itemId, fields: { exercise: m.slug } });
     changes.push({ type: "swap", itemId: m.itemId, from: m.plannedSlug, to: m.slug });
   }
@@ -135,46 +139,51 @@ function moveOps(sectionId: string, current: string[], wanted: string[]): PlanOp
   return ops;
 }
 
+/**
+ * The items in the order the user moved them to, without the moves of what was then left out:
+ * those keep their place in the plan. The moves are made again, one by one, from the plan's order.
+ */
+function movedOrder(state: WorkoutState, leftOut: Set<string>): { ids: string[]; moved: Set<string> } {
+  const sections = state.prepared.session_template.workout.sections ?? [];
+  const ids = sections.flatMap((section) => (section.items ?? []).map((item) => item.id));
+  const moved = new Set<string>();
+  for (const change of state.plannedChanges) {
+    if (change.type !== "move" || leftOut.has(change.itemId)) continue;
+    const from = ids.indexOf(change.itemId);
+    if (from === -1) continue; // not one of the plan's items
+    ids.splice(from, 1);
+    ids.splice(change.toIndex, 0, change.itemId);
+    moved.add(change.itemId);
+  }
+  return { ids, moved };
+}
+
 /** The plan ops for this session's changes, and the changes they express (for the offer). */
 export function planOps(state: WorkoutState): PlanOffer {
   const blocks = blocksById(state);
   const countSets = !state.prepared.deload_week;
-  const movedByUser = new Set(
-    state.plannedChanges.flatMap((c) => (c.type === "move" ? [c.itemId] : [])),
-  );
-  const deletes: PlanOp[] = [];
+  const leftOut = new Set(state.blocks.filter((b) => b.members.every(isLeftOut)).map((b) => b.id));
+  const order = movedOrder(state, leftOut);
   const moves: PlanOp[] = [];
   const edits: PlanOp[] = [];
   const changes: ExpressedChange[] = [];
   for (const section of state.prepared.session_template.workout.sections ?? []) {
     const items = section.items ?? [];
-    const kept = items.filter((item) => blocks.get(item.id)?.skipped !== "user");
-    for (const item of items) {
-      if (kept.includes(item)) continue;
-      deletes.push({ op: "delete", id: item.id });
-      changes.push({ type: "skip", itemId: item.id });
-    }
-    const doneOrder = state.blocks
-      .filter((b) => b.sectionId === section.id && b.skipped !== "user")
-      .map((b) => b.id);
-    const sectionMoves = moveOps(
-      section.id,
-      kept.map((item) => item.id),
-      doneOrder,
-    );
+    const planned = items.map((item) => item.id);
+    const wanted = order.ids.filter((id) => planned.includes(id));
+    const sectionMoves = moveOps(section.id, planned, wanted);
     moves.push(...sectionMoves);
     // The ops may shift neighbours too; the dialog names only what the user moved.
     if (sectionMoves.length > 0) {
-      for (const id of doneOrder)
-        if (movedByUser.has(id)) changes.push({ type: "move", itemId: id });
+      for (const id of wanted) if (order.moved.has(id)) changes.push({ type: "move", itemId: id });
     }
-    for (const item of kept) {
+    for (const item of items) {
       const block = blocks.get(item.id);
-      if (!block) continue;
+      if (!block || leftOut.has(item.id)) continue;
       const offer = itemOps(item, block, countSets);
       edits.push(...offer.ops);
       changes.push(...offer.changes);
     }
   }
-  return { ops: [...deletes, ...moves, ...edits], changes };
+  return { ops: [...moves, ...edits], changes };
 }

@@ -13,6 +13,7 @@ import {
   preparedItem,
   repsSet,
   substitute,
+  supersetWorkout,
 } from "../../test/workoutFixtures";
 import { AllSets, type UiEvent } from "./AllSets";
 import { createWorkout, reduce, type WorkoutEvent, type WorkoutState } from "./workoutMachine";
@@ -109,10 +110,12 @@ function Live({
   initial,
   onEvent,
   onSwap,
+  onSkip,
 }: {
   initial: WorkoutState;
   onEvent: (event: UiEvent) => void;
   onSwap: () => void;
+  onSkip: () => void;
 }) {
   const [state, setState] = useState(initial);
   return (
@@ -121,6 +124,7 @@ function Live({
         state={state}
         units="kg"
         onSwap={onSwap}
+        onSkip={onSkip}
         onEvent={(event) => {
           onEvent(event);
           setState((now) => apply(now, withIds(event)));
@@ -134,8 +138,9 @@ function Live({
 function renderLive(initial: WorkoutState) {
   const onEvent = vi.fn<(event: UiEvent) => void>();
   const onSwap = vi.fn();
-  render(<Live initial={initial} onEvent={onEvent} onSwap={onSwap} />);
-  return { onEvent, onSwap, user: userEvent.setup() };
+  const onSkip = vi.fn();
+  render(<Live initial={initial} onEvent={onEvent} onSwap={onSwap} onSkip={onSkip} />);
+  return { onEvent, onSwap, onSkip, user: userEvent.setup() };
 }
 
 const setsOf = (name: string) =>
@@ -278,23 +283,42 @@ test("with no set of the exercise logged, there is no last set to note", () => {
   expect(within(change).getByRole("button", { name: "Add a note to the last set" })).toBeDisabled();
 });
 
-test("Skip exercise skips the one named above; its row then says Skipped with Bring back", async () => {
-  const { onEvent, user } = renderLive(logged(started(), "a"));
-
-  await user.click(
-    within(screen.getByRole("group", { name: "Change Romanian deadlift" })).getByRole("button", {
-      name: "Skip exercise",
-    }),
+test("Skip exercise is the screen's to do; a skipped one says so, with Bring back", async () => {
+  const { onEvent, onSkip, user } = renderLive(
+    apply(logged(started(), "a"), { type: "SKIP_ITEM", itemId: "i-rdl" }),
   );
-  expect(onEvent).toHaveBeenCalledWith({ type: "SKIP_ITEM", itemId: "i-rdl" });
-  expect(screen.getByRole("group", { name: "Change Shoulder press" })).toBeInTheDocument();
 
-  const skipped = screen.getByRole("heading", { name: "Romanian deadlift" }).closest("section")!;
+  const change = screen.getByRole("group", { name: "Change Shoulder press" });
+  await user.click(within(change).getByRole("button", { name: "Skip exercise" }));
+  // The sheet closes and the toast shows over the workout, so the screen does it.
+  expect(onSkip).toHaveBeenCalledTimes(1);
+  expect(onEvent).not.toHaveBeenCalled();
+
+  const skipped = screen
+    .getByRole("heading", { name: "Romanian deadlift" })
+    .closest<HTMLElement>(".allsets__member")!;
   expect(within(skipped).getByText("Skipped")).toBeInTheDocument();
-  expect(skipped).toHaveClass("allsets__exercise--skipped");
+  expect(skipped).toHaveClass("allsets__member--skipped");
   await user.click(within(skipped).getByRole("button", { name: "Bring back" }));
   expect(onEvent).toHaveBeenCalledWith({ type: "UNSKIP_ITEM", itemId: "i-rdl" });
   expect(screen.getByRole("group", { name: "Change Romanian deadlift" })).toBeInTheDocument();
+});
+
+test("each skipped member of a superset has its own Bring back", async () => {
+  const state = apply(
+    createWorkout({ sessionId: "s-2", planId: "p-1", prepared: supersetWorkout() }),
+    { type: "START" },
+    { type: "SKIP_ITEM", itemId: "m-a" },
+    { type: "SKIP_ITEM", itemId: "m-b" },
+  );
+  const { onEvent, user } = renderLive(state);
+  const member = (name: string) =>
+    within(screen.getByRole("heading", { name }).closest<HTMLElement>(".allsets__member")!);
+
+  await user.click(member("Lateral raise").getByRole("button", { name: "Bring back" }));
+  expect(onEvent).toHaveBeenCalledWith({ type: "UNSKIP_ITEM", itemId: "m-b" });
+  expect(member("Lateral raise").queryByText("Skipped")).not.toBeInTheDocument();
+  expect(member("Face pull").getByText("Skipped")).toBeInTheDocument();
 });
 
 test("Do this exercise later moves it after the next; once a set is logged it is off", async () => {
@@ -343,7 +367,10 @@ test("Swap exercise opens the swap", async () => {
 test("each change acts once, also when tapped twice before the screen is drawn again", () => {
   const onEvent = vi.fn();
   const onSwap = vi.fn();
-  render(<AllSets state={started()} units="kg" onEvent={onEvent} onSwap={onSwap} />);
+  const onSkip = vi.fn();
+  render(
+    <AllSets state={started()} units="kg" onEvent={onEvent} onSwap={onSwap} onSkip={onSkip} />,
+  );
 
   for (const name of [
     "Swap exercise",
@@ -359,8 +386,8 @@ test("each change acts once, also when tapped twice before the screen is drawn a
     });
   }
   expect(onSwap).toHaveBeenCalledTimes(1);
+  expect(onSkip).toHaveBeenCalledTimes(1);
   expect(onEvent.mock.calls.map(([event]) => (event as UiEvent).type)).toEqual([
-    "SKIP_ITEM",
     "MOVE_ITEM",
     "ADD_SET",
     "REMOVE_SET",
@@ -370,7 +397,7 @@ test("each change acts once, also when tapped twice before the screen is drawn a
 test("Bring back acts once", () => {
   const onEvent = vi.fn();
   const skipped = apply(started(), { type: "SKIP_ITEM", itemId: "i-press" });
-  render(<AllSets state={skipped} units="kg" onEvent={onEvent} onSwap={vi.fn()} />);
+  render(<AllSets state={skipped} units="kg" onEvent={onEvent} onSwap={vi.fn()} onSkip={vi.fn()} />);
 
   const button = screen.getByRole("button", { name: "Bring back" });
   act(() => {
@@ -422,42 +449,23 @@ test("Finish workout now asks first when sets are open", async () => {
 test("with nothing logged the workout has nothing to change: no change group, no finish", () => {
   const empty = apply(started(), { type: "FINISH" });
   expect(empty.phase).toBe("empty");
-  render(<AllSets state={empty} units="kg" onEvent={vi.fn()} onSwap={vi.fn()} />);
+  render(<AllSets state={empty} units="kg" onEvent={vi.fn()} onSwap={vi.fn()} onSkip={vi.fn()} />);
   expect(screen.queryByRole("group")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Finish workout now" })).not.toBeInTheDocument();
 });
 
-test("a superset's changes are named after both exercises", () => {
-  const member = (id: string, exercise: string) => ({
-    id,
-    exercise,
-    cues: "",
-    side: null,
-    target: { kind: "reps" as const, min: 12, max: 15 },
-    weight_kg: "20.000",
-  });
-  const superset = prepared(
-    [
-      {
-        type: "group",
-        id: "g-1",
-        kind: "superset",
-        rounds: 2,
-        rest_after_round_s: 60,
-        members: [member("m-a", "face_pull"), member("m-b", "lateral_raise")],
-      },
-    ],
-    [
-      preparedItem("m-a", "face_pull", "Face pull", { group_id: "g-1" }),
-      preparedItem("m-b", "lateral_raise", "Lateral raise", { group_id: "g-1" }),
-    ],
+test("in a superset the changes are named after the exercise on screen, and its last set", async () => {
+  const state = logged(
+    apply(createWorkout({ sessionId: "s-2", planId: "p-1", prepared: supersetWorkout(2) }), {
+      type: "START",
+    }),
+    "a1",
   );
-  const state = apply(createWorkout({ sessionId: "s-2", planId: "p-1", prepared: superset }), {
-    type: "START",
-  });
   renderLive(state);
 
-  expect(screen.getByRole("group", { name: "Change Face pull + Lateral raise" })).toBeInTheDocument();
+  const change = screen.getByRole("group", { name: "Change Lateral raise" });
+  // The set just logged was face pull's: this exercise has none to note yet.
+  expect(within(change).getByRole("button", { name: "Add a note to the last set" })).toBeDisabled();
   expect(setsOf("Face pull")).toHaveLength(2);
   expect(setsOf("Lateral raise")).toHaveLength(2);
 });

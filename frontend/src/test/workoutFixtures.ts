@@ -152,3 +152,38 @@ export function benchWorkout(extra: Partial<PreparedItem> = {}): PreparedWorkout
     ],
   );
 }
+
+/** A superset of face pull (`m-a`) and lateral raise (`m-b`), 60 s of rest after each round. */
+export function supersetWorkout(
+  rounds = 3,
+  { after = [], ...extra }: Partial<PreparedWorkout> & { after?: ExerciseItem[] } = {},
+): PreparedWorkout {
+  const member = (id: string, exercise: string) => ({
+    id,
+    exercise,
+    cues: "",
+    side: null,
+    target: { kind: "reps" as const, min: 12, max: 15 },
+    weight_kg: "20.000",
+  });
+  const group: GroupItem = {
+    type: "group",
+    id: "g-1",
+    kind: "superset",
+    rounds,
+    rest_after_round_s: 60,
+    members: [member("m-a", "face_pull"), member("m-b", "lateral_raise")],
+  };
+  return prepared(
+    [group, ...after],
+    [
+      preparedItem("m-a", "face_pull", "Face pull", { group_id: "g-1" }),
+      preparedItem("m-b", "lateral_raise", "Lateral raise", { group_id: "g-1" }),
+      ...after.map((item) => preparedItem(item.id, item.exercise, readable(item.exercise))),
+    ],
+    { prediction: { total_s: 600, by_item: { "g-1": 600 }, by_section: {} }, ...extra },
+  );
+}
+
+/** "bench_press" -> "Bench press". */
+const readable = (slug: string) => (slug[0]!.toUpperCase() + slug.slice(1)).replaceAll("_", " ");

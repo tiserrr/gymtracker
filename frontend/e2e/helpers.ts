@@ -73,14 +73,14 @@ export async function expectLift(page: Page) {
   await expect(page.getByRole("button", { name: "Set done" })).toBeVisible();
 }
 
-/** Skips the exercise on screen `count` times through All sets, then closes it. */
+/** Skips the exercise on screen `count` times; All sets closes after each one. */
 export async function skipExercises(page: Page, count: number) {
-  await page.getByRole("button", { name: "All sets" }).click();
   const sheet = page.getByRole("dialog", { name: "All sets" });
   for (let i = 0; i < count; i++) {
+    await page.getByRole("button", { name: "All sets" }).click();
     await sheet.getByRole("button", { name: "Skip exercise" }).click();
+    await expect(sheet).toHaveCount(0);
   }
-  await sheet.getByRole("button", { name: "Close" }).click();
 }
 
 // ---- Invented plans and exercises, made through the API as the app would ---------------------

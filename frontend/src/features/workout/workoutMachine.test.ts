@@ -4,13 +4,16 @@ import {
   prepared,
   preparedItem,
   repsSet,
+  supersetWorkout,
 } from "../../test/workoutFixtures";
 import {
   changedSets,
   createWorkout,
   currentStep,
+  isOut,
   MAX_GROUP_ROUNDS,
   reduce,
+  timeLeftS,
   type WorkoutEvent,
   type WorkoutState,
 } from "./workoutMachine";
@@ -233,7 +236,7 @@ test("finish with unlogged items marks them skipped", () => {
   expect(state.status).toBe("finished");
   expect(state.phase).toBe("done");
   expect(state.endedAt).toBe(T0 + 60_000);
-  expect(state.blocks.map((b) => [b.id, b.skipped])).toEqual([
+  expect(state.blocks.map((b) => [b.id, b.members[0]!.skipped])).toEqual([
     ["i-bench", null],
     ["i-curl", "unlogged"],
   ]);
@@ -307,7 +310,7 @@ test("adjusting changes the set about to be logged", () => {
   expect(state.sets[state.lastSetId!]).toMatchObject({ kg: "55.000", reps: 7 });
 });
 
-test("skipping an exercise moves on and is offered as a plan change", () => {
+test("skipping an exercise moves on and is no change to the plan", () => {
   const workout = prepared(
     [
       exerciseItem("i-bench", "bench_press", [repsSet("p1", 90)]),
@@ -318,8 +321,9 @@ test("skipping an exercise moves on and is offered as a plan change", () => {
   const state = reduce(start(workout), { type: "SKIP_ITEM" }, T0 + 1_000);
 
   expect(currentStep(state)?.slug).toBe("curl");
-  expect(state.blocks[0]!.skipped).toBe("user");
-  expect(state.plannedChanges).toEqual([{ type: "skip", itemId: "i-bench" }]);
+  expect(state.blocks[0]!.members[0]!.skipped).toBe("user");
+  expect(isOut(state.blocks[0]!)).toBe(true);
+  expect(state.plannedChanges).toEqual([]);
 });
 
 test("adding and removing sets changes what is left to do", () => {
@@ -430,4 +434,85 @@ test("an exercise gone from the library has a readable name, also after a swap b
   expect(name(state)).toBe("One arm row");
   state = reduce(state, { type: "SWAP", itemId: "i-row", slug: "cable_row" }, T0 + 2_000);
   expect(name(state)).toBe("Cable row");
+});
+
+// ---- Skipping one exercise (adjust-today design §5): in a superset the partner goes on
+
+test("skipping one half of a superset leaves the partner with its rounds and rest", () => {
+  const skipped = reduce(start(supersetWorkout()), { type: "SKIP_ITEM", itemId: "m-a" }, T0 + 1_000);
+  expect(skipped.blocks[0]!.members.map((m) => m.skipped)).toEqual(["user", null]);
+  expect(isOut(skipped.blocks[0]!)).toBe(false);
+
+  const first = done(skipped, T0 + 30_000);
+  expect([first.phase, first.restEndsAt! - first.restStartedAt!]).toEqual(["rest", 60_000]);
+  expect(logAll(skipped).sets.map((s) => s.slug)).toEqual([
+    "lateral_raise",
+    "lateral_raise",
+    "lateral_raise",
+  ]);
+});
+
+test("skipping the last member of a round still gives the round's rest", () => {
+  const skipped = reduce(start(supersetWorkout()), { type: "SKIP_ITEM", itemId: "m-b" }, T0 + 1_000);
+  const first = done(skipped, T0 + 30_000);
+
+  expect(first.sets[first.lastSetId!]!.slug).toBe("face_pull");
+  expect([first.phase, first.restEndsAt! - first.restStartedAt!]).toEqual(["rest", 60_000]);
+});
+
+test("skip mid-round: the partner's set of this round comes next", () => {
+  let state = done(start(supersetWorkout()), T0 + 30_000);
+  state = reduce(done(state, T0 + 60_000), { type: "REST_SKIP" }, T0 + 70_000);
+  expect(currentStep(state)).toMatchObject({ slug: "face_pull", number: 2 });
+
+  // Without an id: the exercise on screen.
+  state = reduce(state, { type: "SKIP_ITEM" }, T0 + 80_000);
+  expect(currentStep(state)).toMatchObject({ slug: "lateral_raise", number: 2 });
+});
+
+test("a half brought back catches up its rounds, each with its rest", () => {
+  let state = reduce(start(supersetWorkout()), { type: "SKIP_ITEM", itemId: "m-a" }, T0 + 1_000);
+  for (const at of [1, 2]) {
+    state = reduce(done(state, T0 + at * 60_000), { type: "REST_SKIP" }, T0 + at * 60_000 + 1_000);
+  }
+  state = reduce(state, { type: "UNSKIP_ITEM", itemId: "m-a" }, T0 + 200_000);
+  expect(currentStep(state)).toMatchObject({ slug: "face_pull", number: 1 });
+
+  // Lateral raise has done rounds 1 and 2 already: face pull rests after each of them.
+  state = done(state, T0 + 210_000);
+  expect(state.phase).toBe("rest");
+  state = done(reduce(state, { type: "REST_SKIP" }, T0 + 220_000), T0 + 230_000);
+  expect(state.phase).toBe("rest");
+  // Round 3 is done together again.
+  state = done(reduce(state, { type: "REST_SKIP" }, T0 + 240_000), T0 + 250_000);
+  expect([state.phase, currentStep(state)!.slug]).toEqual(["lift", "lateral_raise"]);
+});
+
+test("skipping a started exercise leaves out only the sets not logged", () => {
+  let state = reduce(done(start(supersetWorkout()), T0 + 30_000), { type: "SKIP_ITEM", itemId: "m-a" }, T0 + 31_000);
+  expect(Object.values(state.sets).map((s) => [s.slug, s.removed])).toEqual([["face_pull", false]]);
+  const { sets, state: finished } = logAll(state, T0 + 60_000);
+  expect(sets.map((s) => s.slug)).toEqual([
+    "face_pull",
+    "lateral_raise",
+    "lateral_raise",
+    "lateral_raise",
+  ]);
+  expect(finished.status).toBe("finished");
+  state = reduce(finished, { type: "UNSKIP_ITEM", itemId: "m-a" }, T0 + 900_000);
+  expect(currentStep(state)).toMatchObject({ slug: "face_pull", number: 2 });
+});
+
+test("the lift after a skip starts at the skip, not when the skipped one began", () => {
+  const skipped = reduce(start(supersetWorkout()), { type: "SKIP_ITEM", itemId: "m-a" }, T0 + 45_000);
+  expect(skipped.liftStartedAt).toBe(T0 + 45_000);
+  // Skipping what is not on screen changes nothing for the lift under way.
+  const other = reduce(start(supersetWorkout()), { type: "SKIP_ITEM", itemId: "m-b" }, T0 + 45_000);
+  expect(other.liftStartedAt).toBe(T0);
+});
+
+test("time left leaves out the half that is skipped", () => {
+  const state = start(supersetWorkout());
+  expect(timeLeftS(state)).toBe(600);
+  expect(timeLeftS(reduce(state, { type: "SKIP_ITEM", itemId: "m-b" }, T0))).toBe(300);
 });

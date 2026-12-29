@@ -23,6 +23,7 @@ import {
   preparedItem,
   repsSet,
   substitute,
+  supersetWorkout,
 } from "../../test/workoutFixtures";
 import {
   beatLastTime,
@@ -33,6 +34,7 @@ import {
   liftPlate,
   type Reward,
   sessionReward,
+  setsDone,
   sinceLastRest,
   withFolds,
 } from "./rewards";
@@ -413,6 +415,14 @@ test("the work plate counts sets done of the whole workout", () => {
   // A skipped exercise leaves the count.
   state = reduce(state, { type: "SKIP_ITEM", itemId: "i-rdl" }, T0 + 4 * MIN);
   expect(liftPlate(state, step(state), "kg")).toEqual({ kind: "work", done: 1, total: 2 });
+});
+
+test("sets of a skipped member do not count towards the total", () => {
+  let state = reduce(begin(supersetWorkout()), { type: "SET_DONE", setId: "a1" }, T0 + MIN);
+  expect(setsDone(state)).toEqual({ kind: "work", done: 1, total: 6 });
+  // The set logged stays; the two not done leave, the partner's three stay.
+  state = reduce(state, { type: "SKIP_ITEM", itemId: "m-a" }, T0 + 2 * MIN);
+  expect(setsDone(state)).toEqual({ kind: "work", done: 1, total: 4 });
 });
 
 test("work, not a goal, without plates for the equipment or without known totals", () => {

@@ -14,6 +14,7 @@ import { buttonClass } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
 import { Notices } from "../../components/Notices";
 import { Sheet } from "../../components/Sheet";
+import { dismissUndo } from "../../lib/notices";
 import { play, unlock } from "../../lib/sound/player";
 import { setThemeColor } from "../../lib/themeColor";
 import { formatClock } from "../../lib/time";
@@ -26,13 +27,14 @@ import { FinishSummary, NothingLogged } from "./FinishSummary";
 import { LiftField } from "./LiftField";
 import { RestField, restClock, useSpokenRest } from "./RestField";
 import { SwapSheet } from "./SwapSheet";
-import { AllSets, type UiEvent } from "./AllSets";
+import { AllSets, skipWithUndo, type UiEvent } from "./AllSets";
 import { useRestTimer } from "./useRestTimer";
 import { useWakeLock } from "./useWakeLock";
 import {
   currentStep,
   endedElsewhere,
   reduce,
+  type StepView,
   type WorkoutEvent,
   type WorkoutState,
 } from "./workoutMachine";
@@ -107,10 +109,28 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const [restOver, setRestOver] = useState(false);
 
   useEffect(() => {
+    // An Undo still showing from an earlier visit knows the workout only as it was then: used
+    // now, it would save that over what is done here.
+    dismissUndo();
+  }, []);
+
+  useEffect(() => {
     // Opening the workout: make sure the queue holds it and every set so far (versions the
     // server already has stay synced), then send whatever waits.
     void saveChange(null, initial).then(syncNow, () => undefined);
   }, [initial]);
+
+  // After Undo its button, which had the focus, is gone: the focus goes to the title of the screen
+  // that shows then (Lift, or Rest), once it is there.
+  const titleNext = useRef(false);
+  const focusTitle = () => {
+    titleNext.current = true;
+  };
+  useEffect(() => {
+    if (!titleNext.current) return;
+    titleNext.current = false;
+    document.querySelector<HTMLElement>(".workout h1")?.focus();
+  });
 
   useWakeLock(state.status === "active");
   const restEndsAt = state.phase === "rest" ? (state.restEndsAt ?? null) : null;
@@ -171,8 +191,20 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
     play("set");
   };
 
+  /** Skip the exercise on screen: All sets closes over the next one, with Undo in a toast. */
+  const skip = (exercise: StepView) => {
+    setCover(null);
+    skipWithUndo(t, onEvent, exercise, focusTitle);
+  };
+
   const allSets = (
-    <AllSets state={state} units={units} onEvent={onEvent} onSwap={() => setCover("swap")} />
+    <AllSets
+      state={state}
+      units={units}
+      onEvent={onEvent}
+      onSwap={() => setCover("swap")}
+      onSkip={() => step && skip(step)}
+    />
   );
 
   return (

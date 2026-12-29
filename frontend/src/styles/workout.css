@@ -892,8 +892,8 @@ body:has(.workout) {
 }
 
 /* A skipped exercise reads quieter, with "Skipped" and Bring back (spec §8). */
-.allsets__exercise--skipped .allsets__name,
-.allsets__exercise--skipped .allsets__figures,
+.allsets__member--skipped .allsets__name,
+.allsets__member--skipped .allsets__figures,
 .allsets__skipped {
   color: var(--ink-2);
 }

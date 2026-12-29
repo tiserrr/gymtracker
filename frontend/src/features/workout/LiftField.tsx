@@ -175,7 +175,9 @@ export function LiftField({
   const block = state.blocks[step.cursor.itemIndex];
   const partners =
     block?.group && step.kind === "working"
-      ? block.members.filter((_, i) => i !== step.cursor.memberIndex).map((m) => m.name)
+      ? block.members
+          .filter((m, i) => i !== step.cursor.memberIndex && !m.skipped)
+          .map((m) => m.name)
       : [];
   const held = heldReason(step, healthConsent);
 
@@ -225,7 +227,7 @@ export function LiftField({
     <section className="lift" aria-labelledby={headingId}>
       <WorkoutTop state={state} />
 
-      <h1 id={headingId} className="lift__name">
+      <h1 id={headingId} tabIndex={-1} className="lift__name">
         {step.name}
       </h1>
       <p className="lift__set">{liftLine(t, step, partners)}</p>

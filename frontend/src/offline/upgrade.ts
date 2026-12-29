@@ -7,6 +7,7 @@ import type {
   Block,
   LoggedSet,
   Member,
+  PlannedChange,
   PlannedSet,
   PreparedItem,
   PreparedWorkout,
@@ -24,11 +25,19 @@ type KeptItem = Omit<Kept<PreparedItem, "marks" | "substitute_marks">, "substitu
 type KeptPrepared = Omit<Kept<PreparedWorkout, "totals" | "stacks">, "items"> & {
   items: KeptItem[];
 };
+type KeptMember = Omit<Kept<Member, "skipped">, "sets"> & { sets: Kept<PlannedSet, "adjusted">[] };
 type KeptBlock = Omit<Block, "members"> & {
-  members: (Omit<Member, "sets"> & { sets: Kept<PlannedSet, "adjusted">[] })[];
+  members: KeptMember[];
+  /** Older versions skipped a whole block, a superset with both its exercises. */
+  skipped?: Member["skipped"];
 };
-type KeptWorkout = Omit<Kept<StoredWorkout, "restSetId" | "rewardedSetId">, "blocks"> & {
+type KeptWorkout = Omit<
+  Kept<StoredWorkout, "restSetId" | "rewardedSetId">,
+  "blocks" | "plannedChanges"
+> & {
   blocks: KeptBlock[];
+  /** Older versions offered a skip as a change to the plan. */
+  plannedChanges: (PlannedChange | { type: "skip"; itemId: string })[];
 };
 
 /** A kept Today answer; older versions kept no week, or not which sessions it counts. */
@@ -77,7 +86,8 @@ export function readPrepared(kept: unknown): PreparedWorkout {
 /**
  * A kept workout (without its sets); older versions kept no `restSetId` and no `rewardedSetId`
  * (they played no reward, so none has been shown), or did not mark a planned set the user changed:
- * each one then counts as changed, so its figures stay exactly as kept.
+ * each one then counts as changed, so its figures stay exactly as kept. What they kept as skipped
+ * goes to each exercise of the block, and is no longer a change to offer for the plan.
  */
 export function readWorkout(kept: unknown): StoredWorkout {
   const state = kept as KeptWorkout;
@@ -87,9 +97,11 @@ export function readWorkout(kept: unknown): StoredWorkout {
     rewardedSetId: null,
     ...state,
     prepared: readPrepared(state.prepared),
-    blocks: state.blocks.map((block) => ({
+    plannedChanges: state.plannedChanges.filter((change) => change.type !== "skip"),
+    blocks: state.blocks.map(({ skipped = null, ...block }) => ({
       ...block,
       members: block.members.map((m) => ({
+        skipped,
         ...m,
         sets: m.sets.map((set) => ({ adjusted: true, ...set })),
       })),

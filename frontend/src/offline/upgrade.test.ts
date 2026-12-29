@@ -1,5 +1,5 @@
 import type { Today } from "../api/queries";
-import { createWorkout, reduce } from "../features/workout/workoutMachine";
+import { createWorkout, currentStep, reduce, settleLoaded } from "../features/workout/workoutMachine";
 import { saveChange } from "../features/workout/workoutStore";
 import { fakeMe } from "../test/render";
 import { benchWorkout, exerciseSummary } from "../test/workoutFixtures";
@@ -8,6 +8,7 @@ import keptPrepared from "./kept/prepared.json";
 import keptToday from "./kept/today.json";
 import keptSets from "./kept/sets.json";
 import keptWorkout from "./kept/workout.json";
+import keptBeforeMemberSkip from "./kept/workout-before-member-skip.json";
 import keptBeforePrefill from "./kept/workout-before-prefill.json";
 import { listWorkouts, loadSession, pending, renameSet } from "./queue";
 import { toSessionUpsert, toSetUpsert } from "./sync";
@@ -213,4 +214,45 @@ test("fixing a set of a workout kept before the marks leaves the user's figures 
 test("a planned set kept by this version is read as it is", () => {
   const current = createWorkout({ owner: fakeMe.id, sessionId: SESSION, planId: PLAN_ID, prepared: benchWorkout() });
   expect(readWorkout(current)).toEqual({ ...current });
+});
+
+// ---- Skipping one exercise of a superset (the adjust-today plan, Task 1)
+//
+// `kept/workout-before-member-skip.json` is a workout as the version before it kept it, in the
+// middle: a bench set logged, a superset skipped (noted on the block, and as a change for the
+// plan), and the curl after it on screen with its weight typed in.
+
+test("a workout kept with a skipped superset opens with both members skipped", () => {
+  const read = readWorkout(keptBeforeMemberSkip.state);
+  expect(read.blocks.map((b) => b.members.map((m) => m.skipped))).toEqual([
+    [null],
+    ["user", "user"],
+    [null],
+  ]);
+  for (const block of read.blocks) expect(block).not.toHaveProperty("skipped");
+  expect(read.plannedChanges).toEqual([]);
+  // Reading it again changes nothing.
+  expect(readWorkout(read)).toEqual(read);
+});
+
+test("the same exercise is on screen after the update, with its figures, and the workout goes on", () => {
+  const sets = { [keptSets[0]!.id]: { ...readSet(keptSets[0]!.set), itemId: "i-bench", stepKey: "i-bench:p1|both" } };
+  const open = settleLoaded({ ...readWorkout(keptBeforeMemberSkip.state), sets });
+  expect(currentStep(open)).toMatchObject({ slug: "curl", number: 1, values: { kg: "22.500" } });
+
+  // One half comes back alone; the exercise on screen keeps its own figures.
+  const back = reduce(open, { type: "UNSKIP_ITEM", itemId: "m-b" }, T0 + 1e6);
+  expect(currentStep(back)).toMatchObject({ slug: "lateral_raise", number: 1 });
+  expect(back.blocks[2]!.members[0]!.sets[0]!.values.kg).toBe("22.500");
+});
+
+test("a kept change that was not a skip stays; one left unlogged by the finish stays so", () => {
+  const { state } = keptBeforeMemberSkip;
+  const read = readWorkout({
+    ...state,
+    plannedChanges: [{ type: "skip", itemId: "g-1" }, { type: "add_set", itemId: "i-curl" }],
+    blocks: state.blocks.map((b) => (b.skipped ? { ...b, skipped: "unlogged" } : b)),
+  });
+  expect(read.plannedChanges).toEqual([{ type: "add_set", itemId: "i-curl" }]);
+  expect(read.blocks[1]!.members.map((m) => m.skipped)).toEqual(["unlogged", "unlogged"]);
 });
