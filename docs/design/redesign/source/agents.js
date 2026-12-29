@@ -108,24 +108,48 @@ const AB=[['Goal','Get stronger, and do ten pull-ups by summer.','Claude, today'
 const LIM=['Pain and limits','The right wrist gets sore in long planks.','Claude, today'];
 const introB='What your agents know about you, so you never have to say it twice. Change or clear anything.';
 const ask={Goal:'What do you want from training?',Experience:'How long have you trained, and what do you lift?','Days and time':'Which days, and for how long?','Where you train':'A gym, or at home? What is there?','Likes and dislikes':'What do you enjoy? What will you never do?'};
-const ans=(m,[h,t,by],empty)=>`<div class="row" style="align-items:${m?'center':'baseline'};padding:${m?14:18}px 0"><div class="g" ${m?'':'style="display:grid;grid-template-columns:200px 1fr;gap:20px"'}><h2 class="d i2">${h}</h2><div>${empty?`<p class="b i2" style="margin-top:${m?2:0}px">${ask[h]}</p>`:`<p class="b" style="line-height:24px;margin-top:${m?2:0}px">${t}</p><p class="s i2" style="margin-top:4px">${by}</p>`}</div></div>${m?ic('right',16):btn(empty?'Write':'Change','sm','',`${empty?'Write':'Change'}: ${h}`)}</div>`;
-const answers=(m,empty)=>`<div>${AB.map(a=>ans(m,a,empty)).join('')}</div>`;
-const limits=(m,on)=>`<section style="margin-top:${m?30:0}px"><h2 class="t3" style="margin-bottom:10px">Pain and limits</h2><div class="gr" style="margin-bottom:12px">${row(`<div class="g"><p class="b">Keep pain and limits</p><p class="s i2">Health data. Your agents can read it and plan around it. Turning this off deletes it.</p></div>${sw(on,'Keep pain and limits')}`,'r72')}${on?row(`<div class="g"><p class="b" style="line-height:24px">${LIM[1]}</p><p class="s i2" style="margin-top:4px">${LIM[2]}</p></div>${ic('right',16)}`,'r72'):''}</div></section>`;
+// "New" stands before the writer until the person has opened the page.
+const byline=(by,fresh)=>`<p class="s i2" style="margin-top:4px">${fresh&&by==='Claude, today'?'<b class="x" style="color:var(--ink);margin-right:8px">New</b>':''}${by}</p>`;
+const ans=(m,[h,t,by],empty,fresh)=>`<div class="row" style="align-items:${m?'center':'baseline'};padding:${m?14:18}px 0"><div class="g" ${m?'':'style="display:grid;grid-template-columns:200px 1fr;gap:20px"'}><h2 class="d i2">${h}</h2><div>${empty?`<p class="b i2" style="margin-top:${m?2:0}px">${ask[h]}</p>`:`<p class="b" style="line-height:24px;margin-top:${m?2:0}px">${t}</p>${byline(by,fresh)}`}</div></div>${m?ic('right',16):btn(empty?'Write':'Change','sm','',`${empty?'Write':'Change'}: ${h}`)}</div>`;
+const answers=(m,empty,fresh)=>`<div>${AB.map(a=>ans(m,a,empty,fresh)).join('')}</div>`;
+const askLimits='Does anything hurt? Is there something you should avoid?';
+// on: false, true or 'empty' (switched on, nothing written yet)
+const limits=(m,on,fresh)=>`<section style="margin-top:${m?30:0}px"><h2 class="t3" style="margin-bottom:10px">Pain and limits</h2><div class="gr" style="margin-bottom:12px">${row(`<div class="g"><p class="b">Keep pain and limits</p><p class="s i2">Health data, such as an injury. Agents you connect can read it, so the company behind them receives it. Turning this off deletes it here, not what they already received.</p></div>${sw(!!on,'Keep pain and limits')}`,'r72')}${on?row(`<div class="g">${on==='empty'?`<p class="b i2" style="line-height:24px">${askLimits}</p>`:`<p class="b" style="line-height:24px">${LIM[1]}</p>${byline(LIM[2],fresh)}`}</div>${ic('right',16)}`,'r72'):''}</div></section>`;
 const start=`<p class="d i2" style="margin-top:4px">Ask your agent to create a program. It asks you about these and saves what you agree to. You can also write them yourself.</p>`;
-const abM=(on,empty)=>phone('Settings',btn(ic('back',22),'ic k l','','Back to Settings'),`<h1 class="lt">About you</h1>${empty?start:`<p class="d i2" style="margin-top:4px">${introB}</p>`}<div style="margin-top:10px">${answers(1,empty)}</div>${limits(1,on)}`);
-const abD=(on,empty)=>deskA('Settings',btn('Back to Settings','sm'),`<h1 class="lt">About you</h1><div style="max-width:640px;margin-bottom:14px">${empty?start:`<p class="d i2" style="margin-top:4px">${introB}</p>`}</div><div style="display:grid;grid-template-columns:680px 1fr;gap:80px"><div>${answers(0,empty)}</div><div style="padding-top:14px">${limits(0,on)}</div></div>`);
+const abM=(on,empty,fresh)=>phone('Settings',btn(ic('back',22),'ic k l','','Back to Settings'),`<h1 class="lt">About you</h1>${empty?start:`<p class="d i2" style="margin-top:4px">${introB}</p>`}<div style="margin-top:10px">${answers(1,empty,fresh)}</div>${limits(1,on,fresh)}`);
+const abD=(on,empty,fresh)=>deskA('Settings',btn('Back to Settings','sm'),`<h1 class="lt">About you</h1><div style="max-width:640px;margin-bottom:14px">${empty?start:`<p class="d i2" style="margin-top:4px">${introB}</p>`}</div><div style="display:grid;grid-template-columns:680px 1fr;gap:80px"><div>${answers(0,empty,fresh)}</div><div style="padding-top:14px">${limits(0,on,fresh)}</div></div>`);
 SC.abM=()=>abM(true);SC.abD=()=>abD(true);SC.abeM=()=>abM(false,1);SC.abeD=()=>abD(false,1);
+SC.ablM=()=>abM('empty');SC.ablD=()=>abD('empty');SC.abnM=()=>abM(true,0,1);SC.abnD=()=>abD(true,0,1);
 const box=t=>`<div role="textbox" aria-label="Goal" aria-multiline="true" tabindex="0" style="min-height:112px;border-radius:12px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--mark2);padding:12px 14px;font-size:17px;line-height:24px">${t}</div>`;
 const before=`<div style="display:flex;align-items:center;gap:16px;margin:18px 0 22px"><div class="g" style="flex:1"><p class="s i2">Before Claude changed it today</p><p class="d" style="margin-top:2px">Get stronger.</p></div>${btn('Put back','sm')}</div>`;
 SC.abcM=()=>sheetA(SC.abM(),400,`<h2 class="t1" style="margin-bottom:12px">Goal</h2>${box(AB[0][1])}${before}<div style="display:flex;gap:10px">${btn('Clear','','flex:1')}${btn('Save','p','flex:1')}</div>`,'<span class="d m">Cancel</span><span></span><span></span>');
 SC.abcD=()=>dialogA(SC.abD(),`<h2 class="t1" style="margin-bottom:12px">Goal</h2>${box(AB[0][1])}${before}<div style="display:flex;gap:10px">${btn('Cancel','','flex:1')}${btn('Clear','','flex:1')}${btn('Save','p','flex:1')}</div>`);
 SC.aboM=()=>sheetA(SC.abM(),268,`<h2 class="t1">Delete pain and limits?</h2><p class="d i2" style="margin:8px 0 22px">What is written there is deleted, and your agents can no longer read it. This cannot be undone.</p>${btn('Turn off and delete','dg','width:100%')}`,'<span class="d m">Cancel</span><span></span><span></span>');
+// Saving failed: what was typed stays in the field.
+const typed='Get stronger, and do twelve pull-ups by June.';
+const failed='<p role="alert" class="d" style="margin-top:12px;color:var(--dg)">This could not be saved. Check your connection and try again. What you typed is still here.</p>';
+SC.abfM=()=>sheetA(SC.abM(),452,`<h2 class="t1" style="margin-bottom:12px">Goal</h2>${box(typed)}${failed}${before}<div style="display:flex;gap:10px">${btn('Clear','','flex:1')}${btn('Save','p','flex:1')}</div>`,'<span class="d m">Cancel</span><span></span><span></span>');
+SC.abfD=()=>dialogA(SC.abD(),`<h2 class="t1" style="margin-bottom:12px">Goal</h2>${box(typed)}${failed}${before}<div style="display:flex;gap:10px">${btn('Cancel','','flex:1')}${btn('Clear','','flex:1')}${btn('Save','p','flex:1')}</div>`);
+// A clash: Claude saved the goal while the person had the older one open, which is what the page behind still shows.
+const older=f=>{const now=AB[0];AB[0]=['Goal','Get stronger.','You, 9 December'];const h=f();AB[0]=now;return h};
+const clash=`<h2 class="t1">Goal</h2><p role="alert" class="d" style="margin:8px 0 20px">Claude changed this while you were writing. Which one do you want to keep?</p><h3 class="d i2">Saved now</h3><p class="b" style="line-height:24px;margin-top:2px">${AB[0][1]}</p><p class="s i2" style="margin-top:4px">${AB[0][2]}</p><h3 class="d i2" style="margin:20px 0 6px">Yours, not saved</h3>${box('Get stronger, and squat 100 kg.')}<div style="display:flex;gap:10px;margin-top:22px">${btn('Keep saved text','','flex:1;padding:0')}${btn('Save mine','','flex:1;padding:0')}</div>`;
+SC.abxM=()=>sheetA(older(SC.abM),512,clash,'<span></span><span></span><span></span>');
+SC.abxD=()=>dialogA(older(SC.abD),clash);
+// No connection: nothing of the page is kept on the device, so there is nothing to show.
+const gone=`<h2 class="t1">Could not reach GymTracker</h2><p class="i2" style="line-height:22px;margin:8px 0 24px">Check your connection and try again. About you is not kept on this device.</p>${btn('Try again','p')}`;
+SC.aboffM=()=>phone('Settings',btn(ic('back',22),'ic k l','','Back to Settings'),`<h1 class="lt">About you</h1><div style="height:470px;display:grid;align-content:center">${`<div>${gone}</div>`}</div>`);
+SC.aboffD=()=>deskA('Settings',btn('Back to Settings','sm'),`<h1 class="lt">About you</h1><div style="max-width:640px;margin-top:40px">${gone}</div>`);
 // The ways in
-const two=`<div class="gr">${go('About you','')}${go('Agents','2 connected')}</div>`;
-SC.sbM=()=>SC.seM().replace('Settings</h1>',`$&${two}`);
-SC.sbD=()=>withAgents(SC.seD()).replace('<div><h2',`<div><div class="gr">${go('About you','')}</div><h2`);
-const know=sec('About you',`<a class="d m lk" style="min-height:44px">See what they know${ic('right',14)}</a>`,'Your goal, your days and what you like. Agents read it so you never have to say it twice.');
-SC.abaD=()=>SC.agD().replace(more,know+more);
+const UP='Updated by Claude';
+const two=(up='')=>`<div class="gr">${go('About you',up)}${go('Agents','2 connected')}</div>`;
+const sbM=up=>SC.seM().replace('Settings</h1>',`$&${two(up)}`);
+const sbD=up=>withAgents(SC.seD()).replace('<div><h2',`<div><div class="gr">${go('About you',up)}</div><h2`);
+SC.sbM=()=>sbM('');SC.sbD=()=>sbD('');SC.sbuM=()=>sbM(UP);SC.sbuD=()=>sbD(UP);
+const know=(up='')=>sec('About you',`<div style="display:flex;align-items:center;justify-content:space-between"><a class="d m lk" style="min-height:44px">See what they know${ic('right',14)}</a><p class="d i2">${up}</p></div>`,'Your goal, your days and what you like. Agents read it so you never have to say it twice.');
+SC.abaD=()=>SC.agD().replace(more,know()+more);SC.abaM=()=>SC.agM().replace(more,know()+more);
+// Claude has just saved answers: the section says so, and the activity never says which answer.
+const told=f=>{log[0].unshift(['Updated About you','','14:12']);const h=f();log[0].shift();return h.replace('Last used today, 14:10','Last used today, 14:12').replace(more,know(UP)+more)};
+SC.abuM=()=>told(SC.agM);SC.abuD=()=>told(SC.agD);
 // The first thing to say is what a new person wants: a program.
 const make=m=>`<div class="row" style="gap:${m?16:28}px;padding:${m?14:20}px 0"><div style="width:${m?92:146}px;flex:none;display:flex;gap:${m?4:7}px">${['Barbell_Squat','Romanian_Deadlift','Wide-Grip_Lat_Pulldown'].map(p=>pic(p,m?28:44)).join('')}</div><div class="g"><p class="b m" style="line-height:23px">${quote('Create a program for me.')}</p><p class="d i2" style="margin-top:4px">It asks about your goal, your days and what you like. Then it makes a plan with you.</p></div></div>`;
 SC.aecM=()=>SC.aeM().replace(says(1),make(1)+says(1));

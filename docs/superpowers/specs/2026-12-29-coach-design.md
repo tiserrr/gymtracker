@@ -38,9 +38,13 @@ If they came for something else, such as logging a workout, that comes first. Th
 - "Clear" deletes the answer and the one before it. An agent cannot clear.
 - What an agent wrote is marked "New" on the page until the person has opened it, and the rows in Settings and Agents say "Updated by Claude".
 - It needs a connection. Nothing of it is kept on the device, and what was typed stays in the field when saving fails.
+- A clash shows "Saved now" and "Yours, not saved", with "Keep saved text" and "Save mine", and no other way out: one of the two texts goes. What it says at the top depends on what happened:
+  - An agent wrote: "Claude changed this while you were writing. Which one do you want to keep?" An agent without a name: "An agent changed this while you were writing. Which one do you want to keep?"
+  - The person wrote on another device: "This was changed on another device while you were writing. Which one do you want to keep?"
+  - The answer was cleared meanwhile: "This was cleared while you were writing." There is no "Saved now", and the buttons are "Leave it empty" and "Save mine".
 - It is reached from Settings, and from the Agents page.
 
-Pictures: `docs/design/redesign/screens/about-*.jpg`, `settings-about-*.jpg`, `agents-about-desktop.jpg`, `agents-empty-coach-*.jpg`.
+Pictures: `docs/design/redesign/screens/about-*.jpg`, `settings-about-*.jpg`, `agents-about-*.jpg`, `agents-empty-coach-*.jpg`.
 
 ## Approaches
 
