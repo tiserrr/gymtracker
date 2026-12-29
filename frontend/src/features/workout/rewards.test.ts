@@ -19,6 +19,7 @@ import {
   benchWorkout,
   exerciseItem,
   exerciseSummary,
+  listedExercise,
   prepared,
   preparedItem,
   repsSet,
@@ -562,6 +563,25 @@ test("Finish: a first time, a swap and a timed lift", () => {
       last: { kg: null, reps: null, seconds: 35, meters: null },
       today: { kg: null, reps: null, seconds: 40, meters: null },
     },
+  ]);
+});
+
+test("an exercise swapped in from the list: its own bests decide its plate and 'Beat last time'", () => {
+  const press = listedExercise("machine_press", "Machine press", {
+    done: {
+      last: lastSession([["57.500", 8, null]]),
+      marks: marks("40.000", "57.500"),
+      held: null,
+    },
+  });
+  const workout = rdlWorkout(marks("62.500", "200.000"), {}, {}, 1);
+  const swap = { type: "SWAP", itemId: "i-rdl", to: { exercise: press, eachSide: false } } as const;
+  const state = lift(reduce(begin(workout), swap, T0), "a", "60.000", 8, T0 + MIN);
+  expect(sessionReward(state, "kg").plates).toEqual([
+    weightPlate(60, "machine_press", "Machine press"),
+  ]);
+  expect(beatLastTime(state)).toMatchObject([
+    { slug: "machine_press", last: { kg: "57.500" }, today: { kg: "60.000" } },
   ]);
 });
 

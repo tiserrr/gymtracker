@@ -38,6 +38,7 @@ import { performedSnapshot, planOps } from "./planOps";
 import {
   createWorkout,
   currentStep,
+  factsOf,
   type PreparedWorkout,
   reduce,
   type WorkoutEvent,
@@ -146,6 +147,28 @@ test("a workout read from the server is kept as sent: nothing goes back", async 
   await saveChange(null, state); // as the screen does when it opens
   expect((await loadSession(SESSION))!.status).toBe("finished");
   expect(await counts()).toEqual({ pending: 0, failed: 0 });
+});
+
+test("a swapped workout opened here asks for the list of exercises; without signal the kept one", async () => {
+  const snapshot = structuredClone(benchWorkout().session_template.workout);
+  const item = snapshot.sections![0]!.items![0]!;
+  if (item.type === "exercise") item.exercise = "sled_row";
+  const answers = {
+    [`GET /api/v1/sessions/${SESSION}`]: () => json({ ...detail, snapshot, status: "active", ended_at: null }),
+    "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+  };
+  const list = "GET /api/v1/workouts/exercises";
+  const open = async () => (await loadWorkout(SESSION)).blocks[0]!.members[0]!.name;
+  stubFetch({
+    ...answers,
+    [list]: () => json({ exercises: [listedExercise("sled_row", "My heavy sled row")], stacks: [] }),
+  });
+  expect(await open()).toBe("My heavy sled row");
+
+  await (await db()).clear("sessions"); // opened again, as on a phone without this workout
+  setQueryClient(new QueryClient());
+  stubFetch({ ...answers, [list]: () => offline() });
+  expect(await open()).toBe("My heavy sled row");
 });
 
 test("a workout on its way when the device is cleared is not kept", async () => {
@@ -1225,6 +1248,41 @@ describe("a workout read back from the server", () => {
       values: { kg: null, reps: 8 },
       name: "Machine press",
     });
+  });
+
+  test("so does one with a set added by that version", () => {
+    const old = structuredClone(benchWorkout().session_template.workout);
+    const item = old.sections![0]!.items![0]!;
+    if (item.type === "exercise") {
+      item.exercise = "machine_press";
+      item.sets.push({ ...item.sets.at(-1)!, id: "00000000-0000-4000-8000-0000000000dd" });
+    }
+    const { here } = movedOver(benchWorkout(), [], LIST, old as Workout);
+    expect(here.blocks[0]!.members[0]).toMatchObject({ typedKg: null });
+    expect(JSON.stringify(planOps(here).ops)).not.toContain("50.000");
+  });
+
+  test("an exercise logged and then swapped out again is still known there", () => {
+    const steps = [swap("i-bench", PLANK, false), DONE, swap("i-bench", PRESS, false)] as const;
+    const { there, here } = movedOver(benchWorkout(), [...steps]);
+    expect(factsOf(here, "plank")).toEqual(factsOf(there, "plank"));
+    const back = swap("i-bench", listedExercise("bench_press", "Bench press"), false);
+    const planned = movedOver(benchWorkout(), [swap("i-bench", PLANK, false), DONE, back]);
+    expect(factsOf(planned.here, "plank")).toEqual(factsOf(planned.there, "plank"));
+  });
+
+  test("the same exercise with other sides after a round: that round is not asked for again", () => {
+    const steps = [swap("m-a", ROW, true), DONE, DONE, DONE, swap("m-a", ROW, false)] as const;
+    const { there, here } = movedOver(supersetWorkout(), [...steps]);
+    expect(currentStep(there)).toMatchObject({ number: 2 });
+    expect(toDo(here)).toEqual(toDo(there));
+  });
+
+  test("right x4, left x3 swapped after three rights: back to the plan there offers nothing", () => {
+    const { there, here } = movedOver(uneven(), [DONE, DONE, DONE, swap("i-raise", PRESS, false)]);
+    const back = swap("i-raise", listedExercise("raise", "Raise"), false);
+    expect(planOps(reduce(there, back, T0 + 60_000)).ops).toEqual([]);
+    expect(planOps(reduce(here, back, T0 + 60_000)).ops).toEqual([]);
   });
 
   test("without the list there, the name comes from the slug and nothing is lost", () => {

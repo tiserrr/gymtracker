@@ -328,3 +328,112 @@ test("a second tap on the same swap changes nothing more", () => {
   expect(logged(twice)).toEqual(logged(once));
   expect(currentStep(twice)).toMatchObject({ number: 1, side: "left" });
 });
+
+// ---- A set's place once another exercise has come, and gone (one that was half done, taken out
+// or put back)
+
+const BACK = swap(listedExercise("bench_press", "Bench press"), false);
+const idOf = (state: WorkoutState, place: number) => liveSets(state)[place]!.id;
+
+test("one side logged, then back to the plan: that set is done, the next is the plan's", () => {
+  const half = log(send(start(benchWorkout()), swap(ROW, true, "20.000")));
+  expect(currentStep(send(half, BACK))).toMatchObject({
+    slug: "bench_press",
+    number: 2,
+    side: null,
+    values: { kg: "52.500", reps: 8 },
+  });
+});
+
+test("a set logged before a swap and taken out is the new exercise's to do", () => {
+  const one = log(start(benchWorkout()));
+  const press = send(one, swap(PRESS, false));
+  expect(currentStep(send(press, { type: "SET_REMOVE", setId: idOf(press, 0) }))).toMatchObject({
+    slug: "machine_press",
+    number: 1,
+    values: { kg: null, reps: 8 },
+  });
+  const plank = send(one, swap(PLANK, false));
+  expect(currentStep(send(plank, { type: "SET_REMOVE", setId: idOf(plank, 0) }))).toMatchObject({
+    slug: "plank",
+    number: 1,
+    target: { kind: "time" },
+    values: { kg: null, reps: null, duration_s: expect.any(Number) },
+  });
+});
+
+test("figures typed for the old exercise do not come back with its set", () => {
+  const heavier = send(start(benchWorkout()), { type: "ADJUST", field: "kg", value: "77.500" });
+  const state = send(log(heavier), swap(PRESS, false));
+  const out = send(state, { type: "SET_REMOVE", setId: idOf(state, 0) });
+  expect(currentStep(out)).toMatchObject({ slug: "machine_press", number: 1, values: { kg: null } });
+});
+
+test("both sides taken out after going back to the plan: the plan's set again, and Undo", () => {
+  const rows = log(send(start(benchWorkout()), swap(ROW, true, "20.000")), 2);
+  const state = send(rows, BACK);
+  const [right, left] = [idOf(state, 0), idOf(state, 1)];
+  const half = send(state, { type: "SET_REMOVE", setId: left });
+  expect(currentStep(half)).toMatchObject({ number: 2 }); // the other side is logged: done
+  const none = send(half, { type: "SET_REMOVE", setId: right });
+  expect(currentStep(none)).toMatchObject({ slug: "bench_press", number: 1, side: null });
+
+  const undone = send(none, { type: "SET_RESTORE", setId: right }, { type: "SET_RESTORE", setId: left });
+  expect(currentStep(undone)).toMatchObject({ slug: "bench_press", number: 2, side: null });
+  expect(logged(undone)).toEqual(logged(state));
+});
+
+test("Undo of a taken-out set is refused once its place was done with the new exercise", () => {
+  const rows = log(send(start(benchWorkout()), swap(ROW, true, "20.000")));
+  const state = send(rows, BACK);
+  const right = idOf(state, 0);
+  const again = log(send(state, { type: "SET_REMOVE", setId: right }));
+  expect(logged(again)).toEqual([["bench_press", 0, null]]);
+  expect(send(again, { type: "SET_RESTORE", setId: right })).toBe(again);
+});
+
+test("a planned set done one side at a time, one side taken out: only that side is to do again", () => {
+  const each = prepared(
+    [exerciseItem("i-a", "curl", [1, 2].map((i) => repsSet(`p${i}`, 60, { side: "each" })))],
+    [preparedItem("i-a", "curl", "Curl")],
+  );
+  const state = log(start(each), 2);
+  const out = send(state, { type: "SET_REMOVE", setId: idOf(state, 1) });
+  expect(currentStep(out)).toMatchObject({ number: 1, side: "left" });
+});
+
+test("a set taken away, then a swap, then Undo: it is the new exercise's", () => {
+  const state = log(start(benchWorkout()));
+  const last = setsOf(state).at(-1)!;
+  const undone = send(
+    state,
+    { type: "REMOVE_SET", blockId: BENCH },
+    swap(ROW, true, "20.000"),
+    { type: "PUT_BACK_SET", blockId: BENCH, sets: [last] },
+  );
+  expect(setsOf(undone).at(-1)).toMatchObject({
+    planSide: "each",
+    planWeightKg: "20.000",
+    values: { kg: "20.000" },
+  });
+});
+
+test("one set more after going back to the plan is the plan's", () => {
+  const rows = log(send(start(benchWorkout()), swap(ROW, true, "20.000")), 6);
+  const state = send(rows, { type: "ADD_SET", setKey: "extra", blockId: BENCH }, BACK);
+  expect(currentStep(state)).toMatchObject({ slug: "bench_press", number: 4, side: null });
+  const more = send(state, { type: "ADD_SET", setKey: "extra-2", blockId: BENCH });
+  expect(setsOf(more).at(-1)).toMatchObject({ planSide: null, planWeightKg: "50.000" });
+  expect(currentStep(more)!.values.kg).not.toBe("20.000");
+});
+
+test("a set taken away while swapped leaves no gap in the numbers after going back", () => {
+  const raise = swap(listedExercise("raise", "Raise"), false, undefined, "i-raise");
+  const state = send(
+    start(uneven()),
+    swap(PRESS, false, undefined, "i-raise"),
+    { type: "REMOVE_SET", blockId: "i-raise" },
+    raise,
+  );
+  expect(setsOf(state).map((set) => set.index)).toEqual([0, 1, 2, 3, 4, 5]);
+});

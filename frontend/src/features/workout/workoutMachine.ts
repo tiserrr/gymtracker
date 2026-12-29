@@ -577,15 +577,16 @@ export function liveSets(state: Pick<WorkoutState, "sets">): LoggedSet[] {
     .sort((a, b) => a.completedAt - b.completedAt || a.id.localeCompare(b.id));
 }
 
+/** The steps of a planned set: one per side, or one. */
+const stepsOf = (set: PlannedSet): string[] =>
+  (set.sides.length ? set.sides : [null]).map((side) => stepKey(set, side));
+
 /** A planned set with at least one half logged (and not removed). */
-function isLogged(set: PlannedSet, done: Set<string>): boolean {
-  return (set.sides.length ? set.sides : [null]).some((side) => done.has(stepKey(set, side)));
-}
+const isLogged = (set: PlannedSet, done: Set<string>) => stepsOf(set).some((step) => done.has(step));
 
 /** Every half of a planned set is logged. */
-function isComplete(set: PlannedSet, done: Set<string>): boolean {
-  return (set.sides.length ? set.sides : [null]).every((side) => done.has(stepKey(set, side)));
-}
+const isComplete = (set: PlannedSet, done: Set<string>) =>
+  stepsOf(set).every((step) => done.has(step));
 
 /** The steps a live set fills. A removed set frees its step. */
 function doneKeys(sets: Record<string, LoggedSet>): Set<string> {
@@ -890,6 +891,7 @@ function carryMember(state: WorkoutState, m: Member, live: LoggedSet[], done: Se
   const logged = live.filter(
     (s) => s.itemId === m.itemId && s.slug === m.slug && s.kind === "working",
   );
+  const others = live.filter((s) => s.itemId === m.itemId && s.slug !== m.slug);
   const sets: PlannedSet[] = [];
   for (const set of m.sets) {
     if (
@@ -908,8 +910,9 @@ function carryMember(state: WorkoutState, m: Member, live: LoggedSet[], done: Se
     }
     // An added set was copied from the set before it: without a logged set, that is its base.
     // There always is one: ADD_SET copies a working set and REMOVE_SET takes only the last.
-    const before = sets.find((s) => s.kind === "working" && s.index === set.index - 1)!;
-    const base = set.added ? before.values : prefillFor(set, item);
+    // Those done with another exercise, before a swap back, are no base.
+    const before = sets.findLast((s) => s.kind === "working" && !others.some(isOfSet(s)));
+    const base = set.added && before ? before.values : prefillFor(set, item);
     const previous = previousLogged(set, logged);
     const values = previous ? carried(previous, base) : base;
     sets.push(sameValues(values, set.values) ? set : { ...set, values });
@@ -976,6 +979,11 @@ function numbered(sets: PlannedSet[], started: (set: PlannedSet) => boolean): Pl
   });
 }
 
+/** What a set aims at once an exercise measured this way does it: the plan's own if that fits. */
+function targetNow(measure: string, set: PlannedSet, own: Target | undefined): Target {
+  return own && targetFor(measure, own) === own ? own : targetFor(measure, set.target);
+}
+
 /** The member's sets once another exercise does those not started. */
 function setsFor(state: WorkoutState, m: Member, { exercise, eachSide, kg }: SwapChoice) {
   const done = doneKeys(state.sets);
@@ -988,11 +996,9 @@ function setsFor(state: WorkoutState, m: Member, { exercise, eachSide, kg }: Swa
   });
   const planned = new Map((m.before ?? []).map((set) => [set.key, set.target]));
   const forIt = (set: PlannedSet): PlannedSet => {
-    const own = planned.get(set.key); // after a swap to seconds and on: the plan's reps again
-    const fits = own && targetFor(exercise.measure, own) === own;
     return {
       ...set,
-      target: fits ? own : targetFor(exercise.measure, set.target),
+      target: targetNow(exercise.measure, set, planned.get(set.key)),
       planWeightKg: kg ?? null,
       adjusted: false, // a change the user made was for the other exercise
     };
@@ -1018,10 +1024,15 @@ function setsFor(state: WorkoutState, m: Member, { exercise, eachSide, kg }: Swa
   ];
 }
 
+/** The member's sets as the plan has them; none for an exercise added. */
+function setsInPlan(state: WorkoutState, m: Member): PlannedSet[] {
+  const all = buildBlocks(state.prepared).flatMap((block) => block.members);
+  return all.find(({ itemId }) => itemId === m.itemId)?.sets ?? [];
+}
+
 /** What the plan has for this member now, for a swap of an older version, which kept no copy. */
 function planSets(state: WorkoutState, m: Member): PlannedSet[] {
-  const all = buildBlocks(state.prepared).flatMap((block) => block.members);
-  const plan = all.find(({ itemId }) => itemId === m.itemId)?.sets ?? [];
+  const plan = setsInPlan(state, m);
   const now = new Set(m.sets.map((set) => set.key));
   const known = new Set(plan.map((set) => set.key));
   return [...plan.filter((set) => now.has(set.key)), ...m.sets.filter((set) => !known.has(set.key))];
@@ -1045,12 +1056,19 @@ function backToPlan(state: WorkoutState, m: Member): Member {
   };
   const others = liveSets(state).some((s) => s.itemId === m.itemId && s.slug !== m.plannedSlug);
   // Nothing done with another exercise: as if it had never come, also a set half done.
-  if (!others) return { ...m, ...facts, sets: before.map(again) };
+  if (!others) {
+    const working = numbered(before.filter((set) => !isWarmup(set)), started);
+    return { ...m, ...facts, sets: [...before.filter(isWarmup), ...working].map(again) };
+  }
   const own = new Map(before.map((set) => [set.key, set]));
   const working = m.sets.filter((set) => !isWarmup(set));
   const head = working
     .slice(0, working.findLastIndex(started) + 1)
-    .map((set) => (started(set) ? set : { ...(own.get(set.key) ?? set), index: set.index }));
+    .map((set) =>
+      started(set)
+        ? onlyLoggedSide(set, done)
+        : { ...(own.get(set.key) ?? set), index: set.index },
+    );
   const there = new Set(head.map((set) => set.key));
   const rest = before.filter((set) => !isWarmup(set) && !there.has(set.key));
   const warm = new Map(m.sets.filter(isWarmup).map((set) => [set.key, set]));
@@ -1295,26 +1313,71 @@ export function canAddSet(state: WorkoutState, blockId: string): boolean {
   return block.members.some((m) => workingSetsOf(m).length > 0);
 }
 
+const isOfSet = (set: PlannedSet) => (s: LoggedSet) => s.stepKey?.startsWith(`${set.key}|`) ?? false;
+
 /**
- * The set as the exercise now in its place does it: the last set may have been logged with the one
- * before a swap, whose sides, target and weight are no model for it.
+ * A set with nothing logged as the exercise now in its place does it: its sides, target, weight and
+ * figures. `other`: it was last done, or made, for another exercise, whose figures go in any case.
  */
-function asNow(state: WorkoutState, m: Member, set: PlannedSet): PlannedSet {
-  const older = liveSets(state).some(
-    (s) => s.slug !== m.slug && s.stepKey?.startsWith(`${set.key}|`),
-  );
-  if (!older || m.eachSide === null) return set;
-  const planSide: PlanSide = m.eachSide ? "each" : null;
-  const target = targetFor(m.measure, set.target);
-  const kg = m.typedKg;
-  return {
-    ...set,
-    planSide,
-    sides: sidesFor(planSide, startSideOf(state, m.itemId)),
-    target,
-    planWeightKg: kg,
-    values: firstValues(state.exercises[m.slug], target, set.index + 1, kg ?? undefined),
-  };
+function asNow(state: WorkoutState, m: Member, set: PlannedSet, other: boolean): PlannedSet {
+  const plan = (m.before ?? setsInPlan(state, m)).filter((s) => !isWarmup(s));
+  const own = plan.find((s) => s.key === set.key);
+  let fit: PlannedSet;
+  if (isBrought(m)) {
+    // A swap of an older version (null) kept the sides.
+    const planSide: PlanSide =
+      m.eachSide === null ? set.planSide : m.eachSide ? (own?.planSide ?? "each") : null;
+    fit = {
+      ...set,
+      planSide,
+      sides: sidesFor(planSide, startSideOf(state, m.itemId)),
+      target: targetNow(m.measure, set, own?.target),
+      planWeightKg: m.typedKg,
+    };
+  } else {
+    const model = own ?? (other ? plan.at(-1) : undefined);
+    if (!model) return set;
+    const { planSide, sides, target, planWeightKg } = model;
+    fit = { ...set, planSide, sides, target, planWeightKg };
+  }
+  const same =
+    fit.planSide === set.planSide &&
+    fit.sides.length === set.sides.length &&
+    fit.planWeightKg === set.planWeightKg &&
+    JSON.stringify(fit.target) === JSON.stringify(set.target);
+  if (same && !other) return set;
+  const values = isBrought(m)
+    ? firstValues(state.exercises[m.slug], fit.target, fit.index, m.typedKg ?? undefined)
+    : prefillFor(fit, state.prepared.items[m.preparedIndex]);
+  return { ...fit, values, adjusted: false };
+}
+
+/**
+ * A logged set was taken out, or put back. With nothing more logged of it, its place is one for the
+ * exercise now there. Else, if another exercise did it, it has the sides that are logged and no more.
+ */
+function placeOf(state: WorkoutState, logged: LoggedSet): WorkoutState {
+  const index = state.blocks.findIndex((b) => b.members.some((m) => m.itemId === logged.itemId));
+  const m = memberOf(state, logged.itemId);
+  const set = m?.sets.find((s) => !isWarmup(s) && isOfSet(s)(logged));
+  if (!m || !set) return state;
+  const other = logged.slug !== m.slug;
+  const there = liveSets(state).filter(isOfSet(set));
+  let now = set;
+  if (there.length === 0) {
+    now = asNow(state, m, set, other);
+  } else if (other || !there.every((s) => stepsOf(set).includes(s.stepKey!))) {
+    const both = sidesFor("each", startSideOf(state, m.itemId));
+    const sides = both.filter((side) => there.some((s) => s.side === side));
+    now = { ...set, sides, planSide: sides.length > 1 ? "each" : (sides[0] ?? null) };
+  }
+  if (now === set) return state;
+  const sets = m.sets.map((s) => (s === set ? now : s));
+  const blocks = mapBlock(state, index, (b) => ({
+    ...b,
+    members: b.members.map((one) => (one === m ? { ...m, sets } : one)),
+  }));
+  return { ...state, blocks };
 }
 
 /** What swapping back returns to follows the sets added and taken away meanwhile. */
@@ -1339,8 +1402,10 @@ function addSet(
     const model = working[working.length - 1];
     if (!model) return m;
     const key = block.group ? `${setKey}:${mi}` : setKey;
+    // The last set may have been logged with the exercise before a swap: no model for this one.
+    const other = liveSets(state).some((s) => s.slug !== m.slug && isOfSet(model)(s));
     const copy = {
-      ...asNow(state, m, model),
+      ...(other ? asNow(state, m, model, true) : model),
       key,
       prescriptionId: null,
       added: true,
@@ -1428,7 +1493,11 @@ function putBackSet(
         ...b,
         members: b.members.map((m, mi) => ({
           ...m,
-          sets: [...m.sets, { ...sets[mi]!, index: workingSetsOf(m).length }],
+          // Another exercise may have come meanwhile.
+          sets: [
+            ...m.sets,
+            asNow(state, m, { ...sets[mi]!, index: workingSetsOf(m).length }, isBrought(m)),
+          ],
           before: oneMore(m.before, sets[mi]!),
         })),
       })),
@@ -1527,7 +1596,7 @@ function newestLiveId(state: WorkoutState): string | null {
 function removeLogged(state: WorkoutState, setId: string, now: number): WorkoutState {
   const set = state.sets[setId];
   if (!set || set.removed) return state;
-  const removed = editSet(state, setId, { removed: true }, now);
+  const removed = placeOf(editSet(state, setId, { removed: true }, now), set);
   return liftAgainIfMoved(state, settle({ ...removed, lastSetId: newestLiveId(removed) }, now), now);
 }
 
@@ -1535,7 +1604,11 @@ function removeLogged(state: WorkoutState, setId: string, now: number): WorkoutS
 function restoreLogged(state: WorkoutState, setId: string, now: number): WorkoutState {
   const set = state.sets[setId];
   if (!set?.removed || (set.stepKey && doneKeys(state.sets).has(set.stepKey))) return state;
-  const restored = editSet(state, setId, { removed: false }, now);
+  // Its place was taken by an exercise that is done with other sides.
+  const place = memberOf(state, set.itemId)?.sets.find((s) => isOfSet(s)(set));
+  const there = place ? liveSets(state).filter(isOfSet(place)) : [];
+  if (there.some((s) => (s.side === null) !== (set.side === null))) return state;
+  const restored = placeOf(editSet(state, setId, { removed: false }, now), set);
   return liftAgainIfMoved(
     state,
     settle({ ...restored, lastSetId: newestLiveId(restored) }, now),

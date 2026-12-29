@@ -69,6 +69,7 @@ import {
   type PreparedWorkout,
   reduce,
   settle,
+  type Side,
   stepKey,
   timeLeftS,
   withAdjustments,
@@ -413,17 +414,23 @@ const measureOf = (set: PlannedSet | undefined) =>
   !set || set.target.kind === "reps" ? "weight_reps" : set.target.kind;
 
 /** A member whose exercise is not the plan's, as the snapshot has it. `plan`: its member there. */
-function brought(done: Member, plan: Member | undefined, list: ListedExercise[]): Member {
+function brought(
+  done: Member,
+  plan: Member | undefined,
+  logged: LoggedSet[],
+  list: ListedExercise[],
+): Member {
   const exercise = list.find((e) => e.slug === done.slug);
   // What the last set aims at is how it is done now: earlier ones may be from before a swap.
   const last = done.sets.findLast(isWorking);
   const measure = exercise?.measure ?? measureOf(last);
+  // Older versions sent the planned lift's weights on with a swap: they were never this one's.
   const planned = new Map(plan?.sets.map((set) => [set.key, set.planWeightKg]));
-  const sets = done.sets.filter(isWorking).map((set) => {
-    // Older versions sent the planned lift's weight on with a swap: it was never this one's.
-    const theirs = set.planWeightKg !== null && planned.get(set.key) === set.planWeightKg;
-    return theirs ? { ...set, planWeightKg: null } : set;
-  });
+  const lastPlanned = plan?.sets.findLast(isWorking)?.planWeightKg;
+  const inPlan = (set: PlannedSet) => (set.added ? lastPlanned : planned.get(set.key));
+  const working = done.sets.filter(isWorking);
+  const theirs = plan !== undefined && working.every((set) => set.planWeightKg === inPlan(set));
+  const sets = theirs ? working.map((set) => ({ ...set, planWeightKg: null })) : working;
   return {
     ...done,
     plannedSlug: plan?.plannedSlug ?? done.slug,
@@ -431,17 +438,20 @@ function brought(done: Member, plan: Member | undefined, list: ListedExercise[])
     measure,
     eachSide: (last?.planSide ?? null) !== null,
     typedKg: sets.at(-1)?.planWeightKg ?? null,
-    before: plan ? beforeSwap(plan, sets) : null,
+    before: plan ? beforeSwap(plan, sets, logged) : null,
     sets: [...(plan?.sets ?? []).filter(isWarmup), ...sets],
   };
 }
 
 /** The plan's sets to swap back to: without those taken away since, with those added. */
-function beforeSwap(plan: Member, now: PlannedSet[]): PlannedSet[] {
+function beforeSwap(plan: Member, now: PlannedSet[], logged: LoggedSet[]): PlannedSet[] {
+  const own = logged.filter((s) => s.itemId === plan.itemId && s.slug === plan.slug && !s.removed);
+  // Those done before the swap keep their side: they do not say how the new one is done.
+  const since = now.filter((set) => !own.some((s) => s.setIndex === set.index));
   const keys = new Set(now.map((set) => set.key));
   const sides = new Set(plan.sets.filter(isWorking).map((set) => set.planSide));
   // Of separate right and left sets some go with their side: these were not taken away.
-  const all = sides.has("right") && sides.has("left") && now.every((set) => set.planSide === null);
+  const all = sides.has("right") && sides.has("left") && since.every((set) => set.planSide === null);
   const kept = plan.sets.filter((set) => isWarmup(set) || all || keys.has(set.key));
   return now.filter((set) => set.added).reduce((sets, set) => oneMore(sets, set)!, kept);
 }
@@ -460,21 +470,20 @@ function withItsWarmups(m: Member, logged: LoggedSet[]): Member {
 }
 
 /**
- * A set logged with another exercise than the member's now is done with the sides it has: nothing
- * more of it is asked for. (In a superset the snapshot has one side for all rounds.)
+ * A set logged with another exercise than the member's now, or with other sides than it is done with
+ * now, is done with the sides it has: nothing more of it is asked for. (In a superset the snapshot
+ * has one side for all rounds.)
  */
 function withLoggedSides(m: Member, logged: LoggedSet[]): Member {
-  const others = logged.filter(
-    (s) => s.itemId === m.itemId && s.kind === "working" && s.slug !== m.slug && !s.removed,
-  );
-  if (others.length === 0) return m;
+  const live = logged
+    .filter((s) => s.itemId === m.itemId && s.kind === "working" && !s.removed)
+    .sort((a, b) => a.completedAt - b.completedAt);
   const sets = m.sets.map((set) => {
-    const sides = others
-      .filter((s) => isWorking(set) && s.setIndex === set.index)
-      .sort((a, b) => a.completedAt - b.completedAt)
-      .map((s) => s.side);
-    if (sides.length === 0) return set;
-    const both = sides.filter((side) => side !== null);
+    const done = isWorking(set) ? live.filter((s) => s.setIndex === set.index) : [];
+    const fits = (side: Side | null) =>
+      side === null ? set.sides.length === 0 : set.sides.includes(side);
+    if (done.every((s) => s.slug === m.slug && fits(s.side))) return set;
+    const both = done.flatMap((s) => s.side ?? []);
     return { ...set, sides: both, planSide: both.length > 1 ? ("each" as const) : (both[0] ?? null) };
   });
   return { ...m, sets };
@@ -505,12 +514,16 @@ function asPerformed(
       keys.has(set.key) ? set : { ...set, key: own(set), prescriptionId: null, added: true },
     );
     const now = { ...done, sets };
-    const m = !plan || done.slug !== plan.slug ? brought(now, plan, list) : { ...plan, sets };
+    const m = !plan || done.slug !== plan.slug ? brought(now, plan, logged, list) : { ...plan, sets };
     return withLoggedSides(withItsWarmups(m, logged), logged);
   };
   const blocks = performed.blocks.map((b) => ({ ...b, members: b.members.map(restored) }));
   const members = blocks.flatMap((block) => block.members);
-  const slugs = new Set(members.filter(isBrought).map((m) => m.slug));
+  // Also what was logged with an exercise that is not in its place any more.
+  const slugs = new Set([
+    ...members.filter(isBrought).map((m) => m.slug),
+    ...logged.filter((s) => inPlan.get(s.itemId)?.slug !== s.slug).map((s) => s.slug),
+  ]);
   return {
     ...planned,
     blocks,
@@ -521,16 +534,22 @@ function asPerformed(
   };
 }
 
-/** Whether the workout as sent has exercises that are not the plan's in its places. */
-function hasOthers(snapshot: Workout, prepared: PreparedWorkout): boolean {
+/** Whether the workout as sent has, or had, exercises that are not the plan's in its places. */
+function hasOthers(snapshot: Workout, prepared: PreparedWorkout, logged: LoggedSet[]): boolean {
   const planned = plannedSlugs(prepared);
   const performed = { session_template: { ...prepared.session_template, workout: snapshot } };
-  return [...plannedSlugs({ ...prepared, ...performed })].some(([id, slug]) => planned.get(id) !== slug);
+  const now = plannedSlugs({ ...prepared, ...performed });
+  const done = logged.map((s) => [s.itemId, s.slug] as const);
+  return [...now, ...done].some(([id, slug]) => planned.get(id) !== slug);
 }
 
 /** The exercises this workout has beside the plan's; none known: they go by their slug's words. */
-async function exercisesFor(snapshot: Workout, prepared: PreparedWorkout): Promise<ListedExercise[]> {
-  if (!hasOthers(snapshot, prepared)) return [];
+async function exercisesFor(
+  snapshot: Workout,
+  prepared: PreparedWorkout,
+  logged: LoggedSet[],
+): Promise<ListedExercise[]> {
+  if (!hasOthers(snapshot, prepared, logged)) return [];
   const list = getQueryClient().fetchQuery(exerciseListQuery);
   return list.catch(async () => (await keptExerciseList().catch(() => null)) ?? fromPrepared([prepared]));
 }
@@ -611,7 +630,7 @@ export async function loadWorkout(sessionId: string): Promise<WorkoutState> {
   if (!detail.plan_id) throw new Error("session without a plan cannot be resumed");
   const prepared = await preparedWorkout(detail.plan_id, detail.workout_id);
   const sets = mergePending(detail, await setsAlone(id));
-  const list = await exercisesFor(detail.snapshot as unknown as Workout, prepared);
+  const list = await exercisesFor(detail.snapshot as unknown as Workout, prepared, sets);
   const state = restoreSession(detail, prepared, owner, sets, list);
   // The server has it as it is: nothing to send, and nothing to count again.
   if (state.status === detail.status) await saveFetched(since, state);

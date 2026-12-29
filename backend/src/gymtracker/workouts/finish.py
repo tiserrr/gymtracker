@@ -369,7 +369,7 @@ def _planned_item(snapshot: Workout, item_id: str) -> ExerciseItem | None:
         for item in section.items:
             if item.id == item_id and isinstance(item, ExerciseItem):
                 return item
-    return None  # a group member, or an exercise added during the session
+    return None  # a group member
 
 
 def _as_logged(planned: ExerciseItem, item_sets: list[PerformedSet]) -> ExerciseItem | None:

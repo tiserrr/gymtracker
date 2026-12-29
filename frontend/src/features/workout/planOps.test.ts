@@ -375,6 +375,19 @@ test("an added exercise is inserted at the end of the last section once a set is
   expect(planOps(workoutAfter([...logged, { type: "SKIP_ITEM", itemId: "new" }]))).toEqual(none);
 });
 
+test("moves around an added exercise give the order the user had", () => {
+  const choice = { exercise: listedExercise("dip", "Dip"), eachSide: false };
+  const state = workoutAfter([
+    { type: "ADD_EXERCISE", itemId: "new", choice, sets: 1 },
+    { type: "MOVE_ITEM", itemId: "new", toIndex: 0 },
+    { type: "MOVE_ITEM", itemId: "i-raise", toIndex: 1 },
+  ]);
+  expect(state.blocks.map((b) => b.id)).toEqual(["new", "i-raise", "i-bench", "i-curl"]);
+  expect(planOps(state).ops).toEqual([
+    { op: "move", id: "i-raise", parent_id: expect.any(String), index: 0 },
+  ]);
+});
+
 test("performedSnapshot: added in the last section, left-out ones stay, sides as done", () => {
   const state = workoutAfter([
     ADD,

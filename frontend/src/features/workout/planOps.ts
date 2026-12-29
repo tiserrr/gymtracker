@@ -255,10 +255,12 @@ function moveOps(sectionId: string, current: string[], wanted: string[]): PlanOp
  */
 function movedOrder(state: WorkoutState, leftOut: Set<string>): { ids: string[]; moved: Set<string> } {
   const sections = state.prepared.session_template.workout.sections ?? [];
-  const all = sections.flatMap((section) => (section.items ?? []).map((item) => item.id));
-  const ids = [...all];
+  const ids = sections.flatMap((section) => (section.items ?? []).map((item) => item.id));
+  // Exercises added today count for where a move went, and are no part of the plan's order.
+  const added = addedBlocks(state).map((block) => block.id);
+  const all = [...ids, ...added];
   const moved = new Set<string>();
-  const stays = (id: string) => !leftOut.has(id);
+  const stays = (id: string) => !leftOut.has(id) && !added.includes(id);
   for (const change of state.plannedChanges) {
     if (change.type !== "move") continue;
     const { itemId, toIndex } = change;
