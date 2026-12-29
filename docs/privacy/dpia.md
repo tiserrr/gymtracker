@@ -27,7 +27,7 @@ invented data instead.
 | Settings: units, time zone, language, weight increments, time defaults | Showing the app the way the person asked | `user_settings` |
 | When the terms and the health-data consent were accepted | Proof of consent (GDPR Art. 7(1)) | `users` |
 | Plans, their full change history (who and when; for a change by an agent also the reason it gave and when the person looked at it; what each change did, in short lines), custom exercises | The service itself | `plans`, `plan_revisions`, `exercises` |
-| Logged workouts and sets: weight, reps, time, distance, side, rest taken, start and end times, notes | The service itself | `workout_sessions`, `performed_sets` |
+| Logged workouts and sets: weight, reps, time, distance, side, rest taken, start and end times, notes; for a workout an agent logged (stage 2, switched off until it is finished) the name that agent gives itself, and that the times are made up | The service itself | `workout_sessions`, `performed_sets` |
 | Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
 | Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected or signed out, one of its codes or tokens used twice, or a plan made or changed by it, as ids and a revision number only), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
@@ -213,6 +213,18 @@ read a person's history, including pain scores, or change their plan.
   make is limited (`test_how_much_agents_can_make`). The reason is free text an agent writes, so it can
   repeat a health detail the person told it. It is kept with the plan and never logged
   (`test_nothing_that_was_sent_is_logged`).
+- The tool that logs a workout, also still switched off (`backend/tests/mcp/test_tools_log.py`). It needs a
+  permission of its own (`test_only_with_the_permission_to_log`) and makes one new workout, whole or not at
+  all. It cannot change or remove one that is there, nor one that is open on the phone
+  (`test_nothing_that_was_there_changes`, `test_a_workout_open_on_the_phone_is_left_alone`), and does not log
+  the same one twice (`test_a_call_sent_again_does_nothing_more`). A pain score is kept only with the consent
+  of section 1 (`test_pain_only_with_consent`). A note is free text and is kept like one written in the app.
+  Neither is logged (`test_nothing_that_was_sent_is_logged`). The workout carries the agent's name, and the
+  person can correct or delete it. How many agents can log is limited
+  (`test_how_many_workouts_agents_can_log`).
+- Every tool of the closed list is called with somebody else's ids of every kind: nothing of theirs comes
+  back or changes, and no error tells that an id exists (`backend/tests/security/test_mcp_cross_user.py`). A
+  new tool fails that test until it has such cases (`test_every_tool_has_cases`).
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 

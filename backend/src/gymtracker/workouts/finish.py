@@ -339,8 +339,10 @@ async def summarize(db: AsyncSession, session_id: UUID) -> SessionSummary:
             )
         )
 
-    # Until the phone sends the end time, the session lasts until its last set.
-    ended = session.ended_at or max((s.completed_at for s in sets), default=session.started_at)
+    # Until the phone sends the end time, the session lasts until its last set. Made-up set times
+    # say nothing about it: 0, which the app does not show.
+    timed = sets if session.times_known else []
+    ended = session.ended_at or max((s.completed_at for s in timed), default=session.started_at)
     duration = ended - session.started_at
     slugs = {logged.fact.slug for logged in this}
     lifts = await _lifts(db, slugs, settings.locale if settings else "en")
@@ -408,14 +410,15 @@ async def _learn_pace(db: AsyncSession, user_id: UUID, session: WorkoutSession) 
 
 
 async def finish_session(db: AsyncSession, user_id: UUID, session_id: UUID) -> None:
-    """Learn the user's pace from a finished session (only the first time).
+    """Learn the user's pace from a finished session (only the first time), unless its times are
+    made up (`times_known`).
 
     It reads no history beyond the session itself; `summarize` does that, when asked.
     Safe to call again for the same session: `pace_learned` makes the learning happen once,
     even if the phone later reopens and re-finishes it.
     """
     session = await _get_session(db, session_id)
-    if not session.pace_learned:
+    if session.times_known and not session.pace_learned:
         await _learn_pace(db, user_id, session)
         session.pace_learned = True
         await db.flush()

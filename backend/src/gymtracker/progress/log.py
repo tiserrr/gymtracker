@@ -40,6 +40,7 @@ class LoggedSession:
     workout_name: str
     duration_s: int | None  # None if the session has no end time
     predicted_s: int | None
+    times_known: bool  # False: told to an agent, so its set times are made up
     sets: list[LoggedFact]
 
 
@@ -98,6 +99,7 @@ async def _sessions(
             WorkoutSession.workout_id,
             WorkoutSession.workout_name,
             WorkoutSession.predicted_s,
+            WorkoutSession.times_known,
         )
         .where(WorkoutSession.status == "finished")
         .order_by(WorkoutSession.started_at, WorkoutSession.id)
@@ -115,6 +117,7 @@ async def _sessions(
                 workout_name=row.workout_name,
                 duration_s=duration_s(row.started_at, row.ended_at),
                 predicted_s=row.predicted_s,
+                times_known=row.times_known,
                 sets=sets.get(row.id, []),
             )
         )

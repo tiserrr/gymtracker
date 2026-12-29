@@ -346,8 +346,20 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 - `test_inventory` holds the exact 13 tools of Tasks 6 to 8 with their scopes. A new tool has to be added there on purpose.
 - `test_mcp_cross_user` calls **every** tool in the inventory with another user's ids, and checks nothing of theirs is returned or changed.
 
-- [ ] **Step 1: Failing tests:** a dictated workout counts in Today, the Wall and Strength; pace and Time are untouched; twice; tomorrow in the user's zone; an existing workout cannot be changed; the phone's sync cannot set or clear the new fields; both suites above.
-- [ ] **Steps 2 to 4.** **Step 5:** Commit `feat(mcp): log a dictated workout; every tool checked across users`.
+- [x] **Step 1: Failing tests:** a dictated workout counts in Today, the Wall and Strength; pace and Time are untouched; twice; tomorrow in the user's zone; an existing workout cannot be changed; the phone's sync cannot set or clear the new fields; both suites above.
+- [x] **Steps 2 to 4.** **Step 5:** Commit `feat(mcp): log a dictated workout; every tool checked across users`.
+
+**As built** (where it differs from the text above, or adds to it). The reasons are in `docs/adr/0009-mcp-server.md`:
+
+- The answer has `logged`. `already_logged` is a list: the workouts of that day this one looks the same as. That is so when one of them, finished or still open, from an agent or the app, has the same name (case and spaces aside), is the same workout of the same plan, or shares an exercise. With `second_that_day` only the same name with the same sets is held back, so that such a call sent twice also logs once.
+- `plan_id` and `workout_id` come together or not at all, and may be of any plan of the person. With them `workout_name` may be left out.
+- A set has the form get_workout_history gives: `kg`, `reps`, `seconds`, `meters`, `side`, `warmup`, `pain`, `note`. So what was read can be told again. The two sides of a set are two entries, and the tool pairs them.
+- `times_known = false` also means: no length unless the person said it, and no gaps or sections in the Time view, whatever the length. Achievements, Wall, plates, records, compare and the monthly page use only the day and the order, so the workout counts there.
+- Both fields are in the answer for one workout (`GET /sessions/{id}`) and in the data download. No screen shows them yet. The history tool says `logged_by`.
+- `reason` is required and kept nowhere, as with `create_exercise`. The description tells the agent so.
+- Bounds that were not planned: 50 workouts in 24 hours for a person over all agents, 50 exercises and 500 sets in one.
+- What the tools that change something share about texts is now in `mcp_server/sent.py`.
+- The cross-user test goes by the list in `test_inventory.py` and fails for a tool without cases.
 
 ---
 

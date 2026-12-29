@@ -25,6 +25,7 @@ from gymtracker.body_limit import MAX_BODY_BYTES
 from gymtracker.config import Settings
 from gymtracker.errors import MCP_PATH, log_refusal
 from gymtracker.mcp_server.auth import CheckedAtTheDoor, Door, calling
+from gymtracker.mcp_server.tools_log import add_log_tools
 from gymtracker.mcp_server.tools_plan import add_plan_tools
 from gymtracker.mcp_server.tools_read import add_read_tools
 from gymtracker.oauth.metadata import issuer_of
@@ -33,7 +34,11 @@ from gymtracker.oauth.scopes import OFFERED
 INSTRUCTIONS = (Path(__file__).parent / "instructions.md").read_text("utf-8")
 
 # Each adds its tools to a new server. The closed list of them: `tests/mcp/test_inventory.py`.
-TOOLS: tuple[Callable[[MCPServer[Any]], None], ...] = (add_read_tools, add_plan_tools)
+TOOLS: tuple[Callable[[MCPServer[Any]], None], ...] = (
+    add_read_tools,
+    add_plan_tools,
+    add_log_tools,
+)
 
 BODY_TIMEOUT_S = 10.0
 

@@ -2264,6 +2264,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Logged By */
+            logged_by: string | null;
             /** Plan Id */
             plan_id: string | null;
             /** Plan Revision Id */
@@ -2288,6 +2290,8 @@ export interface components {
             started_at: string;
             /** Status */
             status: string;
+            /** Times Known */
+            times_known: boolean;
             /** Workout Id */
             workout_id: string;
             /** Workout Name */
@@ -2307,6 +2311,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Logged By */
+            logged_by: string | null;
             /** Plan Id */
             plan_id: string | null;
             /** Plan Revision Id */
@@ -2325,6 +2331,8 @@ export interface components {
             started_at: string;
             /** Status */
             status: string;
+            /** Times Known */
+            times_known: boolean;
             /** Workout Id */
             workout_id: string;
             /** Workout Name */

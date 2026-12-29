@@ -46,6 +46,8 @@ class SessionOut(BaseModel):
     predicted_s: int | None
     client_updated_at: datetime
     server_updated_at: datetime
+    logged_by: str | None  # the agent it was told to; None: logged in the app
+    times_known: bool  # False: only the day is real, not the times of its sets
 
 
 class SetOut(BaseModel):

@@ -12,7 +12,7 @@ not need:
 - Bounds, because everything made here stays: how much at once, and how much in a day.
 
 Texts come in plain. One copied from an answer may keep its `user_text` mark, which is taken off
-(`_unmarked`). Everything happens inside `tool_call`, the answer too: all of it is kept, or nothing.
+(`unmarked`). Everything happens inside `tool_call`, the answer too: all of it is kept, or nothing.
 """
 
 import json
@@ -25,9 +25,7 @@ from zoneinfo import ZoneInfo
 from mcp.server import MCPServer
 from mcp_types import ToolAnnotations
 from pydantic import (
-    AfterValidator,
     BaseModel,
-    BeforeValidator,
     Field,
     ValidationError,
     WithJsonSchema,
@@ -50,6 +48,18 @@ from gymtracker.mcp_server.results import (
     first_that_fit,
     marked,
     tool_error,
+)
+from gymtracker.mcp_server.sent import (
+    MOST_NAMED,
+    Reason,
+    ReasonNotKept,
+    ShortText,
+    Text,
+    Words,
+    inlined,
+    must_exist,
+    storable,
+    unmarked,
 )
 from gymtracker.mcp_server.tools_read import (
     OUTLINE,
@@ -79,7 +89,7 @@ from gymtracker.plans.document import (
 from gymtracker.plans.models import Plan, PlanRevision
 from gymtracker.plans.ops import CHILDREN, MOST_OPS, Op, OpError, OpList, UpdateOp
 from gymtracker.plans.prediction import predict_plan, slugs_in
-from gymtracker.plans.service import LONGEST_REASON, Actor
+from gymtracker.plans.service import Actor
 from gymtracker.users.models import UserSettings
 
 # What agents can make for one person. The largest real plans have about 40 KB.
@@ -88,52 +98,11 @@ MOST_PLANS = 50
 MOST_EXERCISES = 200
 MOST_CHANGES_A_DAY = 100
 SIMILAR = 5  # exercises named when a new one looks like them
-MOST_NAMED = 10  # problems or slugs in one error
 
 
 # --- What agents send -----------------------------------------------------------------------
 
 
-def _unmarked(value: Any) -> Any:
-    """What was sent, in the form the app sends it: without the marks of the answers, and 60.0 as
-    60, which is how a weight comes back that was read as a number."""
-    if isinstance(value, dict):
-        if value.keys() == {"user_text"} and isinstance(value["user_text"], str):
-            return value["user_text"]
-        return {key: _unmarked(inner) for key, inner in value.items()}
-    if isinstance(value, list):
-        return [_unmarked(inner) for inner in value]
-    return int(value) if isinstance(value, float) and value.is_integer() else value
-
-
-def _storable(value: str) -> bool:
-    """The database refuses a zero character, and half of a surrogate pair is no text."""
-    return "\x00" not in value and not any("\ud800" <= char <= "\udfff" for char in value)
-
-
-def _check_storable(value: str) -> str:
-    if not _storable(value):
-        raise ValueError("has a character that cannot be stored")
-    return value
-
-
-def _check_says_something(value: str) -> str:
-    if not re.search(r"\w", value):
-        raise ValueError("needs words")
-    return value
-
-
-Text = Annotated[str, BeforeValidator(_unmarked), AfterValidator(_check_storable)]
-Words = Annotated[Text, AfterValidator(_check_says_something)]
-ShortText = Annotated[Text, Field(min_length=1, max_length=200)]
-Reason = Annotated[
-    Words,
-    Field(
-        min_length=1,
-        max_length=LONGEST_REASON,
-        description="Why, in words the person will understand. They read it later.",
-    ),
-]
 PlanId = Annotated[Text, Field(max_length=64, description="From get_plan or get_profile.")]
 Base = Annotated[
     Text,
@@ -143,41 +112,6 @@ Base = Annotated[
         "nothing is done.",
     ),
 ]
-
-
-def _inlined(schema: dict[str, Any]) -> dict[str, Any]:
-    """The schema without references, which not every agent follows, and without what only
-    programs use."""
-    definitions = schema.get("$defs", {})
-
-    def shown(part: Any) -> Any:
-        if isinstance(part, list):
-            return [shown(inner) for inner in part]
-        if not isinstance(part, dict):
-            return part
-        if "$ref" in part:
-            return shown(definitions[part["$ref"].rpartition("/")[2]])
-        kept = {
-            key: {name: shown(inner) for name, inner in value.items()}
-            if key == "properties"
-            else shown(value)
-            for key, value in part.items()
-            if key not in ("$defs", "discriminator")
-            and not (key == "title" and isinstance(value, str))
-        }
-        # Names the kind, so it has to be sent, though the model has a default for it.
-        named = [name for name in ("type", "kind", "op") if "const" in _property(kept, name)]
-        if named:
-            kept["required"] = [*named, *(n for n in kept.get("required", []) if n not in named)]
-        return kept
-
-    result: dict[str, Any] = shown(schema)
-    return result
-
-
-def _property(schema: dict[str, Any], name: str) -> dict[str, Any]:
-    found: dict[str, Any] = schema.get("properties", {}).get(name, {})
-    return found
 
 
 def _without_required_ids(schema: Any) -> Any:
@@ -195,7 +129,7 @@ def _without_required_ids(schema: Any) -> Any:
 
 Document = Annotated[
     dict[str, Any],
-    WithJsonSchema(_without_required_ids(_inlined(plan_document_json_schema()))),
+    WithJsonSchema(_without_required_ids(inlined(plan_document_json_schema()))),
     Field(
         description="The whole plan, in the form get_plan gives it. weekday 0 is Monday, "
         "weights are kilograms, rest and times are seconds, `exercise` is a slug. Leave out every "
@@ -205,7 +139,7 @@ Document = Annotated[
 _OPS_SCHEMA = OpList.json_schema()
 Operation = Annotated[
     dict[str, Any],
-    WithJsonSchema(_inlined({**_OPS_SCHEMA["items"], "$defs": _OPS_SCHEMA["$defs"]})),
+    WithJsonSchema(inlined({**_OPS_SCHEMA["items"], "$defs": _OPS_SCHEMA["$defs"]})),
 ]
 
 
@@ -236,7 +170,7 @@ async def _check_texts(call: ToolContext, sent: Any) -> None:
                 "A workout you sent back is only an outline, without its exercises. Nothing was "
                 "done. Read it in full first: get_plan with its `workout_id` and the `plan_id`.",
             )
-        if not _storable(words):
+        if not storable(words):
             raise tool_error("invalid_text", "A text has a character that cannot be stored.")
         if words.endswith("…") and len(words) - 1 in SHORTER:
             cut.add(words[:-1])
@@ -349,19 +283,7 @@ async def _check_exercises(
     def used(doc: PlanDocument) -> set[str]:
         return slugs_in(doc) | {swap.use for swap in doc.substitutions}
 
-    new = used(after) - (used(before) if before else set())
-    there = await call.db.scalars(select(Exercise.slug).where(Exercise.slug.in_(new)))
-    unknown = sorted(new - set(there))
-    if not unknown:
-        return
-    # Something that is no slug is not repeated: it could be anybody's words.
-    named = [slug for slug in unknown if re.fullmatch(r"[a-z0-9_.,'()-]{1,80}", slug)]
-    which = f" ({', '.join(named[:MOST_NAMED])})" if named else ""
-    raise tool_error(
-        "unknown_exercise",
-        f"Not every exercise is in the library{which}. Nothing was done. Look each one up with "
-        "search_exercises and use the slug it gives, or make it with create_exercise.",
-    )
+    await must_exist(call.db, used(after) - (used(before) if before else set()))
 
 
 # --- Shared by the tools --------------------------------------------------------------------
@@ -541,7 +463,7 @@ async def change_plan(
         await may_change(call)
         plan = await _plan_to_change(call, plan_id, base_revision_id)
         before = plans.document_of(await plans.current_revision(call.db, plan))
-        sent = _unmarked(ops)
+        sent = unmarked(ops)
         _check_size(sent)
         await _check_texts(call, sent)
         sent = [_completed_op(op) for op in sent]
@@ -796,7 +718,7 @@ async def create_plan(
         await plans.lock_plans(call.db)  # so that what is read below stays true
         followed = await plans.active_plan(call.db)
         current = await plans.current_revision(call.db, followed) if followed else None
-        sent = _unmarked(document)
+        sent = unmarked(document)
         _check_size(sent)
         await _check_texts(call, sent)
         try:
@@ -888,7 +810,7 @@ async def create_exercise(
         list[ShortText],
         Field(min_length=1, max_length=10, description='Such as ["chest"].'),
     ],
-    reason: Reason,
+    reason: ReasonNotKept,
     secondary_muscles: Annotated[
         list[ShortText], Field(max_length=10, description="Muscles that help.")
     ] = [],  # noqa: B006 - never changed

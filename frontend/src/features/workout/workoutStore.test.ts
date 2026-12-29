@@ -1025,6 +1025,8 @@ describe("a workout read back from the server", () => {
     predicted_s: 1800,
     client_updated_at: at(10),
     server_updated_at: at(10),
+    logged_by: null,
+    times_known: true,
     sets,
   });
 

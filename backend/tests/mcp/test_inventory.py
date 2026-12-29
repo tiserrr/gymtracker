@@ -18,6 +18,7 @@ from mcp_support import NEW, OLD, error_text
 
 READ = "history:read"
 EDIT = "plans:write"
+LOG = "workouts:write"
 TOOLS = {
     "get_profile": READ,
     "search_exercises": READ,
@@ -31,6 +32,7 @@ TOOLS = {
     "swap_exercise": EDIT,
     "undo_plan_change": EDIT,
     "create_exercise": EDIT,
+    "log_workout": LOG,
 }
 READS = {"readOnlyHint": True, "openWorldHint": False}
 # Idempotent: the same call again does nothing more (`test_a_call_sent_again_does_nothing_more`).
@@ -44,6 +46,7 @@ ANNOTATIONS = {
     **dict.fromkeys(TOOLS, CHANGES),
     **{name: READS for name, scope in TOOLS.items() if scope == READ},
     "create_exercise": CHANGES | {"destructiveHint": False},  # it only adds
+    "log_workout": CHANGES | {"destructiveHint": False},
 }
 PLAN = {"plan_id": "none", "base_revision_id": "none", "reason": "Test"}
 ARGUMENTS: dict[str, dict[str, Any]] = {
@@ -60,6 +63,12 @@ ARGUMENTS: dict[str, dict[str, Any]] = {
         "body_region": "upper",
         "measure": "reps",
         "primary_muscles": ["chest"],
+        "reason": "Test",
+    },
+    "log_workout": {
+        "date": "2026-12-07",
+        "workout_name": "Odd",
+        "items": [{"slug": "plank", "sets": [{"seconds": 40}]}],
         "reason": "Test",
     },
 }
@@ -93,7 +102,8 @@ async def test_these_tools_and_no_others(
 
 
 def test_the_tests_own_tools_are_not_in_production() -> None:
-    assert [add.__name__ for add in mcp_server.TOOLS] == ["add_read_tools", "add_plan_tools"]
+    added = [add.__name__ for add in mcp_server.TOOLS]
+    assert added == ["add_read_tools", "add_plan_tools", "add_log_tools"]
 
 
 @pytest.mark.parametrize(("tool", "scope"), TOOLS.items())

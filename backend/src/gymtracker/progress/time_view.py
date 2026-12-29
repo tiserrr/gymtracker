@@ -1,7 +1,8 @@
 """Time (spec §6): how long workouts, the gaps between sets and the sections take.
 
 Pure functions of the training log and the section times (`log.py`). A workout counts if it has a
-working set and a real length; one without is left out of every figure here.
+working set and a real length; one without is left out of every figure here. So is one that was told
+to an agent, also with a length: nobody measured it, and its set times are made up.
 """
 
 from collections.abc import Mapping, Sequence
@@ -64,7 +65,7 @@ class TimeView(BaseModel):
 def _length(session: LoggedSession) -> int | None:
     """Seconds the workout took; None if it does not count."""
     took, predicted = session.duration_s, session.predicted_s
-    if not session.sets or took is None or took <= 0:
+    if not session.times_known or not session.sets or took is None or took <= 0:
         return None
     if took > OPEN_AFTER_S and (predicted is None or took > OPEN_TIMES * predicted):
         return None

@@ -90,6 +90,18 @@ Five tools, all with the permission to edit plans (`mcp_server/tools_plan.py`): 
 
 What a change did is worked out by comparing the plan before and after (`plans/describe.py`), not by reading the operations. Putting a whole plan back replaces every workout, and would otherwise read as if everything had changed. The lines are stored with the revision, as a key, slugs and figures, and worded when shown. Working them out for each reading would mean loading two whole plans for every line of the history.
 
+### What the tool that logs a workout does
+
+One tool, `log_workout`, with a permission of its own (`mcp_server/tools_log.py`). The person tells the agent what they did, and it becomes one finished workout, sent through the `sync` the phone uses. So there is one way to store a workout.
+
+- **It can only add.** The ids are made on our side, so a workout that is there, finished or open on the phone, cannot be reached. The person corrects or deletes a logged workout in the app.
+- **It says who logged it** (`logged_by`) **and that its times are made up** (`times_known`). Nobody timed the sets. They get moments a millisecond apart, only to keep their order, on the right day where the person is. A second workout told for that day comes after the first. The workout counts by its day everywhere: Today, Wall, records, Strength, achievements. The learned pace and the Time view leave it out. Its length is shown only when the person said it. The phone cannot send either field, and no later edit changes them.
+- **The same workout is not logged twice.** The day has it already when a finished or open workout there, from an agent or the app, has the same name, is the same workout of the same plan, or shares an exercise. That is wide on purpose: a workout too many falsifies every figure, while a question costs a sentence. The agent asks, and calls again with `second_that_day`. Then only the very same is held back, the same name and the same sets, so that this call can be sent twice as well. Without that rule the tool could not call itself idempotent. It goes by what is there: once the person has corrected or deleted the workout in the app, the old call sent again would log it anew. Agents repeat calls within seconds, so we accept that.
+- **What that cannot see:** a workout that is still only on a phone without a connection. When it arrives later, both are there, and the person deletes one.
+- **Kilograms, as in every tool,** also for a person who uses pounds, with three decimals: 135 lb is 61.235 kg and shows as 135 again.
+- **Pain only with consent**, decided by `sync` as for the phone. The answer says when it was left out.
+- **Bounds:** those of the app for each set, 500 sets in a workout, and 50 workouts in 24 hours for one person over all agents.
+
 ### What is kept
 
 `agent_activity` has a line per call that reaches a tool: which connection, which tool, when, whether it worked, an error code, and the plan revision or workout it made. Never what the agent sent or got.
@@ -103,7 +115,7 @@ What a change did is worked out by comparing the plan before and after (`plans/d
 
 - An update of `mcp` can change what we rely on: that it carries our record of the caller into the tasks it starts, that it answers 401, 403 and 421 as described, and what it logs. The tests in `backend/tests/mcp/` go through the real library over HTTP, and `test_every_logger_of_the_library` walks through all its loggers.
 - All of the library's log lines are reduced to their type and place in the code. That hides some help when something breaks. It also logs tool names, arguments and headers, and those must not be kept.
-- A tool makes its whole answer inside `tool_call`. The library checks the answer's type after the change is kept, so a mistake there would tell the agent of a failure that was none. `test_a_failure_while_answering_keeps_nothing` covers the tools that change a plan; those that log workouts (Task 8) need the same.
+- A tool makes its whole answer inside `tool_call`. The library checks the answer's type after the change is kept, so a mistake there would tell the agent of a failure that was none. `test_a_failure_while_answering_keeps_nothing` covers every tool that changes something.
 - Tools must use `tool_call`. A tool that opened the database by itself would skip permission, limit and activity. `.semgrep.yml` lets only `auth.py` use a transaction without a user, and `tests/mcp/test_inventory.py` holds the closed list of tools.
 - Waiting one at a time means that during a flood of wrong tokens, agents that share the flood's address may be asked to try again. Everyone else has a line of their own.
 - The limits live in the memory of one process ([ADR 0002](0002-single-process-rate-limits.md)).

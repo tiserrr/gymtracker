@@ -606,6 +606,11 @@ class WorkoutDone(BaseModel):
     workout_name: UserText
     duration_s: int | None = _MAYBE
     predicted_s: int | None = _MAYBE
+    logged_by: UserText | None = Field(
+        default=None,
+        exclude_if=_left_out,
+        description="The agent that logged it. Not there for a workout done with the app.",
+    )
     exercises: list[ExerciseDone]
     sets_left_out: SetsLeftOut
 
@@ -629,6 +634,7 @@ async def _finished_sessions(
         WorkoutSession.workout_name,
         WorkoutSession.started_at,
         WorkoutSession.ended_at,
+        WorkoutSession.logged_by,
         WorkoutSession.predicted_s,
     ).where(WorkoutSession.status == "finished")
     if since is not None:
@@ -706,6 +712,7 @@ async def get_workout_history(
                 workout_name=marked(row.workout_name),
                 duration_s=duration_s(row.started_at, row.ended_at),
                 predicted_s=row.predicted_s,
+                logged_by=user_text(row.logged_by),
                 exercises=[
                     ExerciseDone(
                         slug=_slug(slug, names),
