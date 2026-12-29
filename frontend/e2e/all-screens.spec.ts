@@ -1181,6 +1181,165 @@ const agents: Group = {
   },
 };
 
+/** A state of the server's About you, as the pictures draw it: invented answers. */
+function picturedAbout({ fresh = false, empty = false, limits = "written" as "off" | "empty" | "written" } = {}) {
+  const answer = (topic: string, text: string, by: string, at: string, more: object = {}) => ({
+    topic,
+    text,
+    version: randomUUID(),
+    written_by: by === "You" ? "you" : "agent",
+    agent: by === "You" ? null : by,
+    written_at: at,
+    // "New" in the pictures: what Claude wrote today.
+    seen: !(fresh && at.startsWith("2026-12-16")),
+    before: null,
+    ...more,
+  });
+  const today = "2026-12-16T09:00:00Z";
+  const answers = [
+    answer("goal", "Get stronger, and do ten pull-ups by summer.", "Claude", today, {
+      before: { text: "Get stronger.", written_by: "you", agent: null, written_at: "2026-12-09T10:00:00Z" },
+    }),
+    answer("experience", "Two years in the gym, on and off. Squats about 90 kg for 6.", "Claude", today),
+    answer("days", "Three days a week, 45 minutes at most.", "You", "2026-12-09T10:00:00Z"),
+    answer("place", "A full gym. The leg press is always taken on Friday evenings.", "Claude", today),
+    answer("likes", "Likes rowing. No burpees.", "Claude", "2026-11-28T10:00:00Z"),
+    answer("limits", "The right wrist gets sore in long planks.", "Claude", today),
+  ];
+  return {
+    limits_consent: limits !== "off",
+    answers: empty ? [] : answers.filter(({ topic }) => topic !== "limits" || limits === "written"),
+  };
+}
+
+const PAIRS = [
+  "about",
+  "about-empty",
+  "about-change",
+  "about-limits-empty",
+  "about-new",
+  "about-save-failed",
+  "about-clash",
+  "about-no-connection",
+  "settings-about",
+  "settings-about-updated",
+  "agents-about-updated",
+  "agents-empty-coach",
+];
+
+const aboutYou: Group = {
+  title: "About you",
+  screens: [
+    ...PAIRS.flatMap((name) => [`${name}-phone`, `${name}-desktop`]),
+    "agents-about-phone",
+    "agents-about-desktop",
+    "about-limits-off-phone",
+  ],
+  async run(show, browser) {
+    test.setTimeout(150_000); // many states, and without a connection each waits out its retries
+    const page = await open(browser, "about-phone", undefined, undefined, "UTC");
+    await setUp(page);
+    await expect(page).toHaveURL(/\/$/);
+    await picturedAccount(page);
+    await page.clock.setFixedTime(PICTURED);
+    await picturedAgents(page, CONNECTED, ACTIVITY);
+
+    let about = picturedAbout();
+    let reach = true;
+    let reply: "saved" | "lost" | "clash" = "saved";
+    await page.route("**/api/v1/me/about", (route) => {
+      if (route.request().method() === "GET") {
+        return reach ? route.fulfill({ json: about }) : route.abort();
+      }
+      if (reply === "lost") return route.abort();
+      const now = picturedAbout().answers[0]!;
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: "about_changed", detail: { current: now } } },
+      });
+    });
+    await page.route("**/api/v1/me/about/seen", (route) => route.fulfill({ status: 204 }));
+
+    /** Every size of one state: `bring` opens it anew, so that nothing is left from the last. */
+    const pair = async (name: string, bring: () => Promise<unknown>, sizes = ["phone", "desktop"]) => {
+      for (const size of sizes) {
+        await show(`${name}-${size}`, async () => {
+          await atSize(page, `${name}-${size}`);
+          await bring();
+          return page;
+        });
+      }
+    };
+    const answer = (topic: RegExp) => page.getByRole("button", { name: topic });
+    const goal = async () => {
+      await page.goto("/settings/about");
+      const wide = page.viewportSize()!.width >= 900;
+      await answer(wide ? /^Change: Goal$/ : /^Goal/).click();
+      return page.getByRole("dialog");
+    };
+    const at = async (state: typeof about, address = "/settings/about", text = "Pain and limits") => {
+      about = state;
+      await page.goto(address);
+      await expect(page.getByText(text).first()).toBeVisible();
+    };
+
+    await pair("about", () => at(picturedAbout()));
+    await pair("about-empty", () => at(picturedAbout({ empty: true, limits: "off" })));
+    await pair("about-limits-empty", () => at(picturedAbout({ limits: "empty" })));
+    await pair("about-new", () => at(picturedAbout({ fresh: true })));
+    about = picturedAbout();
+    await pair("about-change", async () => expect(await goal()).toBeVisible());
+    await pair(
+      "about-limits-off",
+      async () => {
+        await at(picturedAbout());
+        await page.getByRole("switch", { name: "Keep pain and limits" }).click();
+        await expect(page.getByRole("alertdialog", { name: "Delete pain and limits?" })).toBeVisible();
+      },
+      ["phone"],
+    );
+    about = picturedAbout();
+    for (const [name, how, typed] of [
+      ["about-save-failed", "lost", "Get stronger, and do twelve pull-ups by June."],
+      ["about-clash", "clash", "Get stronger, and squat 100 kg."],
+    ] as const) {
+      reply = how;
+      await pair(name, async () => {
+        const sheet = await goal();
+        await sheet.getByRole("textbox").fill(typed);
+        await sheet.getByRole("button", { name: "Save" }).click();
+        await expect(sheet.getByRole("alert")).toBeVisible();
+      });
+    }
+    reach = false;
+    await pair("about-no-connection", async () => {
+      await page.goto("/settings/about");
+      await expect(page.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 20_000 });
+    });
+    reach = true;
+
+    await pair("settings-about", () => at(picturedAbout(), "/settings", "About you"));
+    await pair("settings-about-updated", () =>
+      at(picturedAbout({ fresh: true }), "/settings", "Updated by Claude"),
+    );
+    await pair("agents-about", () => at(picturedAbout(), "/agents", "See what they know"));
+    await picturedAgents(page, CONNECTED, ACTIVITY);
+    const updated = [did("2026-12-16T14:12:00Z", ["update_about_you"]), ...ACTIVITY];
+    await page.route("**/api/v1/agents/activity?*", (route) =>
+      route.fulfill({ json: { lines: updated, more: "older" } }),
+    );
+    await pair("agents-about-updated", () =>
+      at(picturedAbout({ fresh: true }), "/agents", "Claude updated About you"),
+    );
+    await picturedAgents(page, [], []);
+    await pair("agents-empty-coach", async () => {
+      await page.goto("/agents");
+      await expect(page.getByText("“Create a program for me.”")).toBeVisible();
+      await photosDrawn(page);
+    });
+  },
+};
+
 /** The account of `withClaude` in windows of its own, as the pictures have it. */
 async function seenBy(browser: Browser, name: string, owner: Page) {
   const page = await open(browser, name, owner.context());
@@ -1303,6 +1462,7 @@ const onTheirOwn = [
   desktopWorkout,
   connecting,
   agents,
+  aboutYou,
   oneChange,
   severalChanges,
 ];

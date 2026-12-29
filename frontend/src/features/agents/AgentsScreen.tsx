@@ -2,6 +2,7 @@
 // and how to connect another. With nobody connected it says what an agent is for. Beside it stand
 // the full list of what they did and the steps to connect.
 import { useQuery } from "@tanstack/react-query";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import { type Connection, connectionsQuery } from "../../api/agents";
@@ -10,6 +11,7 @@ import { WIDE } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { Row } from "../../components/Row";
 import { useMediaQuery } from "../../lib/useMediaQuery";
+import { useUpdatedBy } from "../about/useUpdatedBy";
 import { Page } from "../placeholders/Page";
 import { PastWorkouts } from "../progress/PastWorkoutSheet";
 import { Answer } from "../progress/parts";
@@ -69,6 +71,7 @@ function Connected({ agents, address }: { agents: Connection[]; address: string 
         </ul>
       </section>
       {!wide && did}
+      <AboutSection />
       <div className="agents__another">
         <Section heading={t("agents.connect.another")} body={t("agents.connect.another_body")}>
           <Address address={address} />
@@ -76,6 +79,29 @@ function Connected({ agents, address }: { agents: Connection[]; address: string 
         </Section>
       </div>
       {wide && did}
+    </div>
+  );
+}
+
+/** What agents know about the person, and whether one wrote something new (agents-about-*). */
+function AboutSection() {
+  const { t } = useTranslation();
+  const { said } = useUpdatedBy();
+  const updated = useId();
+  return (
+    <div className="agents__about-you">
+      <Section heading={t("about.title")} body={t("agents.about.body")}>
+        <div className="agents__know">
+          <Onward to={{ to: "/settings/about" }} describedBy={said ? updated : undefined}>
+            {t("agents.about.see")}
+          </Onward>
+          {said && (
+            <p id={updated} className="agents__quiet agents__updated">
+              {said}
+            </p>
+          )}
+        </div>
+      </Section>
     </div>
   );
 }

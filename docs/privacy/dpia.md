@@ -266,7 +266,11 @@ read a person's history, including pain scores, or change their plan.
   answers (`test_another_users_answers_cannot_be_named`,
   `test_the_database_keeps_each_to_their_own_answers`). Answers and agents' names reach an agent marked as
   somebody's words, so an instruction hidden in one is not taken for ours
-  (`test_what_was_written_and_odd_names_arrive_marked`). The page is not built yet.
+  (`test_what_was_written_and_odd_names_arrive_marked`). The page (`frontend/src/features/about/`) holds
+  the answers in memory only, never in the browser's storage, and nothing about them is in an address
+  (`AboutScreen.test.tsx`, `about.spec.ts`). It says at the switch who receives Pain and limits, asks before
+  turning it off, and offers no switch in the demo. The privacy page names the page, this consent, and that
+  the company behind an agent receives what the agent reads.
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 

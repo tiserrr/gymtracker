@@ -23,7 +23,7 @@ const tools = [...inventory.match(/^TOOLS = \{\n([\s\S]*?)^\}/m)![1]!.matchAll(/
 );
 
 describe("every tool has words", () => {
-  test("the server's list was read", () => expect(tools).toHaveLength(13));
+  test("the server's list was read", () => expect(tools).toHaveLength(15));
 
   test.each(tools)("%s, done and failed", (tool) => {
     const done = title(line({ tools: [tool], made_something: true }));
@@ -50,6 +50,23 @@ describe("reading", () => {
 
   test("only the library is not something of the person's", () => {
     expect(title(line({ tools: ["search_exercises", "get_exercise"] }))).toBe("Looked up exercises");
+  });
+});
+
+describe("About you and the coach", () => {
+  test("says that About you was updated, never which answer", () => {
+    const update = line({ tools: ["update_about_you"] });
+    expect(title(update)).toBe("Updated About you");
+    expect(detail(update)).toBe("10:08");
+    expect(activityWords(update, reader, "Claude").title).toBe("Claude updated About you");
+  });
+
+  test("names the guide on its own, and leaves it out beside what says more", () => {
+    expect(title(line({ tools: ["get_coaching_guide"] }))).toBe("Read the coaching guide");
+    expect(title(line({ tools: ["get_coaching_guide", "get_profile"] }))).toBe("Read your settings");
+    expect(detail(line({ tools: ["get_coaching_guide"], error_code: "internal_error" }))).toBe(
+      "It did not work. 10:08",
+    );
   });
 });
 

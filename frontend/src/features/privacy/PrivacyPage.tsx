@@ -8,6 +8,7 @@ const SECTIONS = [
   ["privacy.stored_heading", "privacy.stored"],
   ["privacy.why_heading", "privacy.why"],
   ["privacy.basis_heading", "privacy.basis"],
+  ["privacy.about_heading", "privacy.about"],
   ["privacy.retention_heading", "privacy.retention"],
   ["privacy.audit_heading", "privacy.audit"],
   ["privacy.hosting_heading", "privacy.hosting"],

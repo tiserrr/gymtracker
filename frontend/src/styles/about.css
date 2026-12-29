@@ -1,0 +1,290 @@
+/* About you (about-*, settings-about-*, agents-about-*). Values the spec leaves open come from
+   `docs/design/redesign/source/agents.js`. */
+
+.about__intro {
+  display: block;
+  max-width: 640px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.about__answers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.about__answers > li + li {
+  border-top: 0.5px solid var(--separator);
+}
+
+/* ---- A row: the topic, the text and who wrote it. */
+
+.about__row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 0;
+}
+
+.about__row--tap {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.about__row .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.about__words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden; /* what an agent wrote cannot reach the rows around it */
+  overflow-wrap: anywhere;
+}
+
+.about__topic,
+.about__label {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+}
+
+.about__text {
+  margin-top: 2px;
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  white-space: pre-line;
+}
+
+.about__text--ask {
+  color: var(--ink-2);
+}
+
+.about__by {
+  margin-top: var(--space-1);
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.about__new {
+  margin-right: var(--space-1);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* ---- Pain and limits. */
+
+.about__limits {
+  margin-top: 30px;
+}
+
+.about__limits h2 {
+  margin-bottom: 10px;
+}
+
+.about__limits .grouped {
+  margin-bottom: var(--space-3);
+}
+
+.about__limits .grouped > * + * {
+  border-top: 0.5px solid var(--separator);
+}
+
+.about__limits .about__row .about__text {
+  margin-top: 0;
+}
+
+.about__failed {
+  margin-top: var(--space-3);
+  color: var(--danger);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.about__question {
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* ---- No connection: the message alone, in the middle of the phone's screen. */
+
+.about__gone .state--whole {
+  align-content: center;
+  min-height: 55vh;
+}
+
+/* ---- The sheet and the dialog. */
+
+.about__box {
+  display: block;
+  width: 100%;
+  min-height: 112px;
+  padding: var(--space-3) 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--mark-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  resize: none;
+}
+
+.about__before {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-top: 18px;
+}
+
+.about__before > div {
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.about__old {
+  margin-top: 2px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.about__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.about__actions .button {
+  flex: 1;
+  padding-inline: var(--space-2);
+}
+
+.about__clash {
+  margin: var(--space-2) 0 var(--space-5);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.about__saved {
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+h3.about__label {
+  margin-top: var(--space-5);
+}
+
+.about__clash + h3.about__label {
+  margin-top: 0;
+}
+
+h3.about__label + .about__box {
+  margin-top: 6px;
+}
+
+/* ---- The ways in. */
+
+/* A long agent's name is cut with an ellipsis; the row's own name is not. */
+.row:has(.about-row__title) .row__text {
+  flex: none;
+}
+
+.row__trailing:has(.about-row__updated) {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.about-row__updated {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agents__about-you {
+  margin-top: 40px;
+}
+
+.agents__know {
+  display: flex;
+  flex-wrap: wrap; /* a long name goes below the link */
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.agents__updated {
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.agents__program {
+  display: flex;
+  gap: 4px;
+}
+
+@media (min-width: 900px) {
+  .about__answers .about__row {
+    align-items: baseline;
+    gap: var(--space-5);
+    padding: 18px 0;
+  }
+
+  .about__answers .about__row .about__topic {
+    flex: none;
+    width: 200px;
+  }
+
+  .about__answers .about__row .about__text {
+    margin-top: 0;
+  }
+
+  .about__limits {
+    max-width: 680px;
+  }
+
+  .about__gone .state--whole {
+    min-height: 0;
+    margin-top: var(--space-6);
+  }
+
+  .agents__program {
+    gap: 7px;
+  }
+}
+
+/* Side by side from the width at which both sides have room. */
+@media (min-width: 1200px) {
+  .about {
+    display: grid;
+    grid-template-columns: minmax(0, 680px) minmax(0, 1fr);
+    column-gap: 80px;
+    align-items: start;
+  }
+
+  .about__limits {
+    margin-top: 14px;
+  }
+}
