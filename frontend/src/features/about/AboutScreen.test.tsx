@@ -532,6 +532,68 @@ describe("what must not be lost or left behind", () => {
     await press(sheet, "Put back");
     expect(await within(sheet).findByRole("alert")).toHaveTextContent(said);
     expect(box(sheet)).toHaveValue(current?.text ?? "");
+    // The button that was pressed is gone.
+    expect(box(sheet)).toHaveFocus();
+  });
+
+  const other = { ...fakeMe, id: "00000000-0000-4000-8000-000000000002" } as never;
+
+  test("a save that is answered after another person signed in puts nothing on their page", async () => {
+    const reply = onItsWay(answer("goal", "Written just before leaving."));
+    let cut = false;
+    const { about } = serve({
+      answers: [answer("goal", GOAL)],
+      server: {
+        [`PUT ${ABOUT}`]: reply.answer,
+        [`GET ${ABOUT}`]: () => (cut ? offline() : json(about)),
+      },
+    });
+    renderApp(PAGE);
+    const sheet = await open(/^Goal/);
+    await type(sheet, "Written just before leaving.");
+    await press(sheet, "Save");
+    await reply.asked;
+    about.answers = [];
+    act(() => showTo(other));
+    await waitFor(() => expect(screen.queryByText(GOAL)).toBeNull());
+    await screen.findByRole("button", { name: /^Goal/ });
+    // Nothing comes to put it right afterwards.
+    cut = true;
+    await act(async () => {
+      reply.arrive();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByText(/Written just before leaving/)).toBeNull();
+    expect(JSON.stringify(getQueryClient().getQueryData(["about"]))).not.toContain("just before leaving");
+  });
+
+  test("what was typed does not stay in memory once the answer is closed", async () => {
+    serve({
+      answers: [answer("goal", "Get stronger.")],
+      server: { [`PUT ${ABOUT}`]: refused("about_changed", 409, { current: fresh("goal", GOAL) }) },
+    });
+    renderApp(PAGE);
+    const sheet = await open(/^Goal/);
+    await type(sheet, "Mine.");
+    await press(sheet, "Save");
+    await within(sheet).findByRole("button", { name: "Save mine" });
+    await press(sheet, "Keep saved text");
+    await waitFor(() => expect(getQueryClient().getMutationCache().getAll()).toEqual([]));
+  });
+
+  test("a save refused as somebody else's asks who is signed in", async () => {
+    const { fetched } = serve({
+      answers: [answer("goal", GOAL)],
+      server: { [`PUT ${ABOUT}`]: refused("csrf_failed", 403) },
+    });
+    renderApp(PAGE);
+    const sheet = await open(/^Goal/);
+    const asked = () => fetched.mock.calls.filter(([url]) => String(url).endsWith("/api/v1/auth/me")).length;
+    const before = asked();
+    await type(sheet, "Mine.");
+    await press(sheet, "Save");
+    await within(sheet).findByRole("alert");
+    await waitFor(() => expect(asked()).toBeGreaterThan(before));
   });
 
   test("what arrives while an answer is open stays new until the page shows it", async () => {

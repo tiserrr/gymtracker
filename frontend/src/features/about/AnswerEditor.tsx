@@ -2,11 +2,11 @@
 // about-clash-*): a sheet on the phone, a dialog on a computer. What was typed stays in the field
 // whatever fails. If somebody wrote or cleared the answer meanwhile, both texts are shown and the
 // person says which one stays; there is no third way, as either choice loses a text.
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { type Answer, clearAnswer, outdateAbout, putBack, type Topic, writeAnswer } from "../../api/about";
-import { ApiErrorClass, isNetworkError } from "../../api/client";
+import { ApiErrorClass, isNetworkError, ME_KEY } from "../../api/client";
 import { Button } from "../../components/Button";
 import { Dialog, WIDE } from "../../components/Dialog";
 import { Sheet } from "../../components/Sheet";
@@ -43,17 +43,21 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
   const wide = useMediaQuery(WIDE);
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
+  const client = useQueryClient();
   const [answer, setAnswer] = useState(opened);
   const [text, setText] = useState(opened?.text ?? "");
   const [clash, setClash] = useState<{ current: Answer | null } | null>(null);
   // "Put back" came too late: why the field reads differently now.
   const [late, setLate] = useState<string | null>(null);
-  // The clash draws the field anew, so it takes the focus once it is there.
+  // The clash draws the field anew, and a late "Put back" takes its button away: either way the
+  // field takes the focus.
   useEffect(() => {
-    if (clash) box.current?.focus();
-  }, [clash]);
+    if (clash || late) box.current?.focus();
+  }, [clash, late]);
 
   const change = useMutation({
+    // It holds what was typed, so it goes when the answer is closed.
+    gcTime: 0,
     mutationFn: (asked: Change) => {
       if (asked.kind === "clear") return clearAnswer(topic);
       if (asked.kind === "put_back") return putBack(topic, asked.version);
@@ -61,6 +65,10 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
     },
     onSuccess: onClose,
     onError: (error, asked) => {
+      // Refused as somebody else's: ask who is signed in, and the page follows.
+      if (error instanceof ApiErrorClass && error.code === "csrf_failed") {
+        void client.invalidateQueries({ queryKey: ME_KEY });
+      }
       const found = clashOf(error);
       if (!found) {
         // Pain and limits were turned off: the page follows.

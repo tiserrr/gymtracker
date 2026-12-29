@@ -157,6 +157,11 @@
   overflow-wrap: anywhere;
 }
 
+/* The words beside it give way, not the button: a long agent name would break "Put back". */
+.about__before > button {
+  flex: none;
+}
+
 .about__old {
   margin-top: 2px;
   font-size: 0.9375rem;
