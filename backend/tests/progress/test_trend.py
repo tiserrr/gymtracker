@@ -102,6 +102,7 @@ def log_of(*sessions: tuple[date, Sequence[SetFact]]) -> TrainingLog:
                 workout_name="Day A",
                 duration_s=None,
                 predicted_s=None,
+                times_known=True,
                 sets=logged,
             )
         )

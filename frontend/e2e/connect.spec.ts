@@ -62,7 +62,19 @@ test("signed out, new here: sign in by email, the terms, allow less, and the age
   expect(answer.get("iss")).toBe(test.info().project.use.baseURL);
   const tokens = await agent.exchange(answer.get("code")!);
   expect(tokens.status).toBe(200);
-  expect(((await tokens.json()) as Tokens).scope).toBe("history:read plans:write");
+  const { scope, access_token } = (await tokens.json()) as Tokens;
+  expect(scope).toBe("history:read plans:write");
+
+  // Without the token the MCP server says where to sign in; with it, how to behave.
+  const site = test.info().project.use.baseURL!;
+  const about = `${site}/.well-known/oauth-protected-resource/mcp`;
+  const refused = await agent.hello();
+  expect(refused.status).toBe(401);
+  expect(refused.headers.get("www-authenticate")).toContain(`resource_metadata="${about}"`);
+  expect(((await (await fetch(about)).json()) as { resource: string }).resource).toBe(`${site}/mcp`);
+  const welcome = await agent.hello(access_token);
+  expect(welcome.status).toBe(200);
+  expect(await welcome.text()).toContain("user_text");
 
   // Answered, and forgotten here: the app opens as always, and the address has nothing to ask.
   await tab.goto("/");

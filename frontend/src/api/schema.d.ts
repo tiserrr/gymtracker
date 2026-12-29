@@ -598,6 +598,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plans/{plan_id}/revisions/{revision_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Revision Seen */
+        post: operations["mark_revision_seen_api_v1_plans__plan_id__revisions__revision_id__seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plans/{plan_id}/revisions/{revision_id}/undo": {
         parameters: {
             query?: never;
@@ -609,6 +626,26 @@ export interface paths {
         put?: never;
         /** Undo Revision */
         post: operations["undo_revision_api_v1_plans__plan_id__revisions__revision_id__undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plans/{plan_id}/unseen-agent-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unseen Agent Changes
+         * @description What agents changed and the person has not looked at yet. Newest first.
+         */
+        get: operations["unseen_agent_changes_api_v1_plans__plan_id__unseen_agent_changes_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -669,16 +706,15 @@ export interface paths {
         };
         /**
          * Exercise Progress
-         * @description Every finished session of one exercise, working sets only, with personal records.
+         * @description Every finished session of one exercise, working sets only, with its personal bests.
          *
          *     `period`, or `from` and `to` (calendar days in the user's time zone, both inclusive), cut
          *     the points, sessions, rep bests, results and records counted; giving both ways is 422
          *     `invalid_input`. An exercise in the library the user never trained is 200 with no points. A
          *     slug with no library row (or someone else's custom exercise) is 404 `exercise_not_found`,
          *     unless the user has logged sets for it (a deleted custom exercise): then the history is
-         *     served. `records`, the per-point `records` flags, a session's `record`, `goal` and
-         *     `pace_weeks` are all-time; a one-sided exercise is flagged per side. `held` is about today:
-         *     a held lift has no `goal` and no `pace_weeks`.
+         *     served. A session's `record`, `goal` and `pace_weeks` are all-time. `held` is about today: a
+         *     held lift has no `goal` and no `pace_weeks`.
          */
         get: operations["exercise_progress_api_v1_progress_exercises__slug__get"];
         put?: never;
@@ -982,6 +1018,33 @@ export interface components {
             /** Stacks */
             stacks: components["schemas"]["Stack"][];
         };
+        /**
+         * ChangeLine
+         * @description One thing that changed. `values` holds figures as the plan has them: kilograms, seconds,
+         *     weekdays from 0 for Monday. Where sets differ from each other, `from` and `to` are lists, and
+         *     `sets` names the sets when it was not all of them.
+         */
+        ChangeLine: {
+            /**
+             * Exercises
+             * @default []
+             */
+            exercises: string[];
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "plan_renamed" | "plan_notes" | "plan_settings" | "substitutions" | "workout_added" | "workout_removed" | "workout_renamed" | "workout_day" | "workout_order" | "workout_notes" | "sections" | "exercise_added" | "exercise_removed" | "exercise_swapped" | "exercise_moved" | "exercise_moved_here" | "sets" | "sets_added" | "reps" | "target" | "weight" | "weight_kept" | "rest" | "side" | "warmup_on" | "warmup_off" | "warmup" | "progression" | "cues" | "notes" | "exercise_other" | "group_added" | "group_removed" | "group_made" | "group_split" | "group_kind" | "rounds" | "other" | "more";
+            /**
+             * Values
+             * @default {}
+             */
+            values: {
+                [key: string]: number | string | (number | string | null)[] | null;
+            };
+            /** Workout */
+            workout?: string | null;
+        };
         /** ComparedToLast */
         ComparedToLast: {
             /** Kg Delta Top */
@@ -1256,7 +1319,6 @@ export interface components {
             pace_weeks: number | null;
             /** Points */
             points: components["schemas"]["Point"][];
-            records: components["schemas"]["Records"];
             /** Records Count */
             records_count: number;
             /** Rep Bests */
@@ -1862,7 +1924,7 @@ export interface components {
          * @description One session of the exercise (or one side of it, for a one-sided exercise).
          *
          *     A field is None when it does not apply: a bodyweight set has no kilograms, a set held for
-         *     time has no reps. `records` lists what this point beat among all the points before it.
+         *     time has no reps.
          */
         Point: {
             /** Best Distance M */
@@ -1882,8 +1944,6 @@ export interface components {
             heaviest_kg: string | null;
             /** Max Pain */
             max_pain: number | null;
-            /** Records */
-            records: ("heaviest" | "e1rm" | "volume")[];
             /**
              * Session Id
              * Format: uuid
@@ -2013,16 +2073,6 @@ export interface components {
              */
             last: string;
         };
-        /** Record */
-        Record: {
-            /**
-             * Date
-             * Format: date
-             */
-            date: string;
-            /** Value */
-            value: string;
-        };
         /** RecordRow */
         RecordRow: {
             /**
@@ -2040,15 +2090,6 @@ export interface components {
             session_id: string;
             /** Slug */
             slug: string;
-        };
-        /**
-         * Records
-         * @description The best ever of each kind over the whole series, or None where it does not apply.
-         */
-        Records: {
-            e1rm: components["schemas"]["Record"] | null;
-            heaviest: components["schemas"]["Record"] | null;
-            volume: components["schemas"]["Record"] | null;
         };
         /** RecordsView */
         RecordsView: {
@@ -2131,6 +2172,8 @@ export interface components {
             number: number;
             /** Reason */
             reason: string | null;
+            /** Summary */
+            summary?: components["schemas"]["ChangeLine"][] | null;
             /** Touched Ids */
             touched_ids: string[];
             /** Undoes Revision Id */
@@ -2221,6 +2264,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Logged By */
+            logged_by: string | null;
             /** Plan Id */
             plan_id: string | null;
             /** Plan Revision Id */
@@ -2245,6 +2290,8 @@ export interface components {
             started_at: string;
             /** Status */
             status: string;
+            /** Times Known */
+            times_known: boolean;
             /** Workout Id */
             workout_id: string;
             /** Workout Name */
@@ -2264,6 +2311,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Logged By */
+            logged_by: string | null;
             /** Plan Id */
             plan_id: string | null;
             /** Plan Revision Id */
@@ -2282,6 +2331,8 @@ export interface components {
             started_at: string;
             /** Status */
             status: string;
+            /** Times Known */
+            times_known: boolean;
             /** Workout Id */
             workout_id: string;
             /** Workout Name */
@@ -4158,6 +4209,36 @@ export interface operations {
             };
         };
     };
+    mark_revision_seen_api_v1_plans__plan_id__revisions__revision_id__seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+                revision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     undo_revision_api_v1_plans__plan_id__revisions__revision_id__undo_post: {
         parameters: {
             query?: never;
@@ -4181,6 +4262,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unseen_agent_changes_api_v1_plans__plan_id__unseen_agent_changes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionSummary"][];
                 };
             };
             /** @description Validation Error */

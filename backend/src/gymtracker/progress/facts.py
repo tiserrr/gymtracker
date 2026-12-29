@@ -96,12 +96,14 @@ async def load_facts(
     slugs: Collection[str] | None = None,
     *,
     through: WorkoutSession | None = None,
+    with_pain: bool = True,
 ) -> list[LoggedFact]:
     """The caller's logged working sets, oldest session first, then in the order done.
 
     `slugs` limits the lifts. `through` ends the history at that session (itself included, if it
     is finished), which is how an old session is seen with its own past only. Each fact's
-    `session` numbers the finished sessions of its own lift, from 0.
+    `session` numbers the finished sessions of its own lift, from 0. Without `with_pain` the facts
+    are those of someone who never logged any, so nothing worked out from them can tell.
     """
     # Columns, not ORM rows: Progress reads the whole history at once.
     query = (
@@ -171,7 +173,7 @@ async def load_facts(
                 completed_at=row.completed_at,
                 section_id=row.section_id,
                 started_at=row.started_at,
-                pain=row.pain,
+                pain=row.pain if with_pain else None,
             )
         )
     return facts

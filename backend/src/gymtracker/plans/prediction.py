@@ -22,7 +22,7 @@ class PlanPrediction(BaseModel):
     sets_by_muscle: dict[str, float]
 
 
-def _slugs_in(doc: PlanDocument) -> set[str]:
+def slugs_in(doc: PlanDocument) -> set[str]:
     slugs: set[str] = set()
     for workout in doc.workouts:
         for section in workout.sections:
@@ -46,7 +46,7 @@ async def predict_plan(db: AsyncSession, doc: PlanDocument) -> PlanPrediction:
     # One query for every exercise in the plan (row-level security hides other users' custom ones).
     rows = await db.execute(
         select(Exercise.slug, Exercise.primary_muscles, Exercise.secondary_muscles).where(
-            Exercise.slug.in_(_slugs_in(doc))
+            Exercise.slug.in_(slugs_in(doc))
         )
     )
     exercises = {slug: ExerciseInfo(primary, secondary) for slug, primary, secondary in rows}

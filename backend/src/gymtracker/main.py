@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, Request, Response
@@ -20,8 +20,9 @@ from gymtracker.db.engine import dispose_engine, init_engine
 from gymtracker.demo import routes as demo_routes
 from gymtracker.demo.service import MAINTENANCE_INTERVAL_S, maintenance_loop
 from gymtracker.email.sender import get_email_sender
-from gymtracker.errors import UnexpectedErrors, install_error_handlers
+from gymtracker.errors import MCP_PATH, UnexpectedErrors, install_error_handlers
 from gymtracker.exercises import routes as exercise_routes
+from gymtracker.mcp_server.server import McpEndpoint, mcp_routes
 from gymtracker.oauth import routes as oauth_routes
 from gymtracker.oauth.cimd import ClientDocuments, ResolveHost
 from gymtracker.oauth.library_log import quiet_library_logs
@@ -53,6 +54,7 @@ def create_app(
     """
     settings = settings or get_settings()
     keep_queries_out_of_the_request_log()
+    mcp_endpoint = McpEndpoint(settings) if settings.agents_enabled else None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -65,7 +67,8 @@ def create_app(
             )
             app.state.maintenance_task = maintenance
         try:
-            yield
+            async with mcp_endpoint.running() if mcp_endpoint else nullcontext():
+                yield
         finally:
             if maintenance is not None:
                 maintenance.cancel()
@@ -126,7 +129,7 @@ def create_app(
     api.include_router(plan_routes.router)
     api.include_router(progress_routes.router)
     api.include_router(workout_routes.router)
-    if settings.agents_enabled:  # otherwise these addresses are not there at all
+    if mcp_endpoint is not None:  # otherwise these addresses are not there at all
         quiet_library_logs()
         app.state.client_documents = ClientDocuments(
             app.state.rate_limits,
@@ -136,18 +139,21 @@ def create_app(
         )
         api.include_router(oauth_routes.router)
         app.include_router(oauth_routes.well_known_router)
+        app.router.routes.extend(mcp_routes(settings, mcp_endpoint))
     app.include_router(api)
     return app
 
 
 def _install_no_store(app: FastAPI) -> None:
-    """Every API answer is personal or short-lived: no browser or proxy may keep a copy."""
+    """Every answer, to the app or an agent, is personal or short-lived: no browser or proxy may
+    keep a copy."""
 
     @app.middleware("http")
     async def no_store(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         response = await call_next(request)
-        if request.url.path.startswith(f"{API_PREFIX}/"):
+        path = request.url.path
+        if path.startswith(f"{API_PREFIX}/") or path == MCP_PATH:
             response.headers["Cache-Control"] = "no-store"
         return response

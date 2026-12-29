@@ -58,6 +58,12 @@ class BodySizeLimit:
             started = True
             await send(message)
 
-        await self.app(scope, counting_receive, watching_send)
+        try:
+            await self.app(scope, counting_receive, watching_send)
+        except Exception:
+            # A route answers 400 when its body is cut off. The MCP server lets the exception
+            # through.
+            if not too_big or started:
+                raise
         if too_big and not started:
             await body_too_large(scope)(scope, receive, send)

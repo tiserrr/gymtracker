@@ -41,10 +41,15 @@
 :80 {
 	import security_headers
 
+	# The API, the MCP server that people's agents call, and how those sign in. The last two are
+	# absent (404) unless GT_AGENTS_ENABLED is on. Exactly /mcp: the API would answer /mcp/ with a
+	# redirect, and an agent might send its token there.
+	@api path /api/* /mcp /.well-known/oauth-*
+
 	# The API sets its own Cache-Control (no-store). Both forwarded-address headers are
 	# overwritten, never passed on from the client: the API believes them only from this
 	# container's network (GT_TRUSTED_PROXY_CIDR).
-	handle /api/* {
+	handle @api {
 		reverse_proxy gymtracker-api:8000 {
 			header_up X-Real-IP {client_ip}
 			header_up X-Forwarded-For {client_ip}

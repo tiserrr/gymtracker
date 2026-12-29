@@ -11,7 +11,7 @@ const API_BY_MODE: Record<string, string> = {
 
 // Installable, and opens without signal (spec §9.3): a service worker precaches the app shell
 // (HTML, JS, CSS, the self-hosted fonts and icons) and answers every page address with
-// index.html. It never caches the API or media: /api/ and /media/ always go to the network,
+// index.html. It never caches the API, media or what agents call: those always go to the network,
 // and the workout data a user needs offline lives in IndexedDB (src/offline/).
 const pwa = VitePWA({
   registerType: "autoUpdate",
@@ -40,7 +40,8 @@ const pwa = VitePWA({
   workbox: {
     globPatterns: ["**/*.{html,js,css,woff2,png,svg,ico,webmanifest}"],
     navigateFallback: "/index.html",
-    navigateFallbackDenylist: [/^\/api\//, /^\/media\//],
+    // Not pages of the app: the API, the exercise pictures and what agents call.
+    navigateFallbackDenylist: [/^\/api\//, /^\/media\//, /^\/mcp(\/|\?|$)/, /^\/\.well-known\//],
     // No runtime caching at all: nothing from the API is ever stored by the service worker.
     runtimeCaching: [],
     cleanupOutdatedCaches: true,
@@ -53,17 +54,23 @@ const pwa = VitePWA({
   },
 });
 
+// The browser only ever talks to Vite, which forwards the API and what people's agents call, as Caddy
+// does in production. The MCP server checks that it is called by our public address, so these keep
+// the `Host` that was asked for; with the short form Vite would send the API's own.
+function forwarded(mode: string) {
+  const target = API_BY_MODE[mode] ?? API_BY_MODE.development!;
+  const asAsked = { target, changeOrigin: false };
+  return { "/api": target, "^/mcp(\\?|$)": asAsked, "^/\\.well-known/oauth-": asAsked };
+}
+
 export default defineConfig(({ mode }) => ({
   plugins: [react(), pwa],
   server: {
     port: 5173,
-    // The browser only ever talks to Vite, which forwards /api.
-    proxy: { "/api": API_BY_MODE[mode] ?? API_BY_MODE.development! },
+    proxy: forwarded(mode),
   },
-  // `vite preview` (the built app, for the offline e2e test) forwards /api the same way.
-  preview: {
-    proxy: { "/api": API_BY_MODE[mode] ?? API_BY_MODE.development! },
-  },
+  // `vite preview` (the built app, for the offline e2e test) forwards the same way.
+  preview: { proxy: forwarded(mode) },
   test: {
     environment: "jsdom",
     globals: true,

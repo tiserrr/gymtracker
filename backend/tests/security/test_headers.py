@@ -9,10 +9,12 @@ The CSP has no `worker-src` or `manifest-src`: both fall back to `default-src 's
 is what the service worker and the web manifest need.
 """
 
+import re
+
 import httpx2
 import pytest
 
-from conftest import SignedInClient
+from conftest import BACKEND_DIR, SignedInClient
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -26,7 +28,8 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
-# Every API answer is personal or short-lived, so no browser or proxy may keep a copy.
+# Every API answer is personal or short-lived, so no browser or proxy may keep a copy. The same for
+# what agents get (`tests/mcp/test_server.py`).
 API_CACHE_CONTROL = "no-store"
 
 
@@ -69,3 +72,34 @@ async def test_signed_in_answers_are_not_stored(signed_in_client: SignedInClient
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == API_CACHE_CONTROL
+
+
+DEPLOY = BACKEND_DIR.parent / "deploy"
+
+
+def blocks(file: str, opening: str) -> list[tuple[str, str]]:
+    """The blocks in a Caddyfile that begin with `opening`: their indentation and body."""
+    text = (DEPLOY / file).read_text("utf-8")
+    return re.findall(rf"^(\t*){re.escape(opening)} \{{\n(.*?)^\1\}}", text, re.M | re.S)
+
+
+def test_the_web_server_passes_on_what_agents_call() -> None:
+    """With the same headers, and to the API with the address the caller really has. The exact
+    `/mcp` only: the API would redirect `/mcp/`, and an agent might take its token along."""
+    text = (DEPLOY / "Caddyfile").read_text("utf-8")
+
+    assert "@api path /api/* /mcp /.well-known/oauth-*\n" in text
+    [(_, to_the_api)] = blocks("Caddyfile", "handle @api")
+    assert "reverse_proxy gymtracker-api:8000 {" in to_the_api
+    assert "header_up X-Real-IP {client_ip}" in to_the_api
+    assert "header_up X-Forwarded-For {client_ip}" in to_the_api
+    assert text.count("reverse_proxy") == 1
+
+
+def test_plain_http_is_refused_for_agents_not_redirected() -> None:
+    """Redirected, an agent would go on sending its token in the clear, and never learn of it."""
+    text = (DEPLOY / "edge-site/gymtracker.caddy").read_text("utf-8")
+
+    assert "@api path /api/* /mcp /mcp/* /.well-known/oauth-*\n" in text
+    [(_, refused)] = blocks("edge-site/gymtracker.caddy", "handle @api")
+    assert refused.strip() == 'respond "HTTPS required" 403'

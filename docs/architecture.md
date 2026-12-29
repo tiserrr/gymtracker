@@ -36,7 +36,7 @@ flowchart LR
 
   ui -- "HTTPS /api/v1, cookie + X-CSRF-Token" --> edge
   edge -- "edge network, alias gymtracker-web" --> web
-  web -- "/api/*" --> api
+  web -- "/api/*, /mcp" --> api
   web --- media
   api -- "as gymtracker_app (no BYPASSRLS)" --> db
   api --> google
@@ -59,12 +59,13 @@ and publish no ports (spec §16). TLS ends at the edge Caddy. Details and comman
 |---|---|
 | `auth/` | Emailed sign-in links, Google sign-in, sessions and their cookie, CSRF |
 | `oauth/` | How agents sign in: who an agent is, the person's answer (`consent.py`), codes and tokens (`grants.py`), on the handlers of the official `mcp` package ([ADR 0008](adr/0008-authorization-server-library.md)). Being built, and switched off (`GT_AGENTS_ENABLED`) |
+| `mcp_server/` | Where connected agents call tools (`/mcp`): checking the token, limits, the one way from a tool to the data (`calls.py`), and a line per call for the person (`activity.py`) ([ADR 0009](adr/0009-mcp-server.md)). The seven tools that read (`tools_read.py`) are thin adapters over the modules below, so an agent gets the figures of the screens, and can find and read every plan of the person. The five that change something (`tools_plan.py`) make plans, change them and undo changes through the same operations as the editor, and add private exercises. The one that logs a workout the person told about (`tools_log.py`) sends it through the same `sync` as the phone. Switched off with `oauth/` |
 | `users/` | Settings, terms, health-data consent, export, account deletion |
 | `exercises/` | The library (seeded from free-exercise-db plus the exercises we wrote), search, custom exercises |
-| `plans/` | The plan document, id-addressed operations, revisions and undo ([ADR 0003](adr/0003-plans-as-documents.md)), time prediction for a plan |
+| `plans/` | The plan document, id-addressed operations, revisions and undo ([ADR 0003](adr/0003-plans-as-documents.md)), what a change did in words (`describe.py`), time prediction for a plan |
 | `training/` | Pure rules with no database: rounding to increments, warm-ups, estimated one-rep max, double progression, time prediction, weekly sets |
-| `workouts/` | Preparing today's workout, offline sync (idempotent, newest edit wins; a finished workout stays finished, [ADR 0007](adr/0007-finished-stays-finished.md)), finishing and the summary |
-| `progress/` | Strength, Wall, Plates, Compare, Time, Records with a page for each past month, and Today's figures, all from one training log; per-exercise series and records; held lifts; plates and personal bests as pure rules (`plates.py`, `bests.py`) |
+| `workouts/` | Preparing today's workout, offline sync (idempotent, newest edit wins; a finished workout stays finished, [ADR 0007](adr/0007-finished-stays-finished.md)), finishing and the summary. A workout an agent logged says so (`logged_by`), and that its times are made up (`times_known`) |
+| `progress/` | Strength, Wall, Plates, Compare, Time, Records with a page for each past month, and Today's figures, all from one training log; per-exercise series; held lifts; plates and personal bests as pure rules (`plates.py`, `bests.py`) |
 | `demo/` | Private demo copies with invented history, expiring after 24 hours |
 | `audit/` | The append-only security log |
 | `db/` | Engine, the per-request transaction that sets the user for row-level security, database roles |
@@ -148,7 +149,8 @@ allowed to reach the API or the database.
 |---|---|---|---|
 | Browser → edge Caddy | HTTPS (TLS 1.2+), HSTS | session cookie + CSRF header for API writes | Everything the person does |
 | edge Caddy → `web` | HTTP on the shared `edge` Docker network | nothing (network only; the edge's address is the only one whose forwarded addresses are believed) | Routing by host name |
-| `web` → `api` | HTTP on the app network | nothing (network only) | `/api/*` |
+| Agent (program or server) → edge Caddy | HTTPS | a token the person approved, in the `Authorization` header; never the session cookie | `/mcp`, and `/.well-known/oauth-*` and `/api/v1/oauth/*` to sign in. All 404 while `GT_AGENTS_ENABLED` is off |
+| `web` → `api` | HTTP on the app network | nothing (network only) | `/api/*`, `/mcp`, `/.well-known/oauth-*` |
 | `api` → `postgres` | PostgreSQL on the app network | role `gymtracker_app` and its password | Data; row-level security applies |
 | `api` → Google | HTTPS | OAuth client id and secret | "Continue with Google" only |
 | `api` → email provider | SMTP with STARTTLS (port 587) | SMTP user and password | Sign-in links |
@@ -164,7 +166,8 @@ sign-in links or tokens (`.semgrep.yml` rule `gymtracker-no-secrets-or-health-in
 
 | Log | Where | What | Kept |
 |---|---|---|---|
-| Security log (`audit_log` table) | PostgreSQL, so also in the encrypted backups | sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; agent connected, signed out, or a code or token of it used twice: when, which account id, a target id | Kept; on account deletion the entries lose the link to the person. The API's role can add entries but never change or delete them |
+| Security log (`audit_log` table) | PostgreSQL, so also in the encrypted backups | sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; agent connected, signed out, or a code or token of it used twice; plan made or changed by an agent, with the ids of the connection and the plan and the number of the revision: when, which account id, a target id | Kept; on account deletion the entries lose the link to the person. The API's role can add entries but never change or delete them |
+| Agent activity (`agent_activity`) | PostgreSQL | each tool call of a connected agent: which connection, which tool, when, whether it worked, an error code, and the plan revision or workout it made. Never what was sent or answered | 90 days, at most the newest 20,000 for one person |
 | Plan history (`plan_revisions`) | PostgreSQL | every plan change: operations, snapshot, who and when | As long as the plan |
 | API process log | the `api` container's standard output, kept by Docker on the server | uvicorn's request lines (client IP, method, path without its query, status), startup, refused requests by code and unexpected errors by type, both with the route's pattern only | Until the container is recreated (every deploy); no size cap yet: follow-up F-P1 |
 | Web server log | the `web` container's standard output | Caddy start-up and trouble with an answer, without the query of the address (no request log) | As above |
@@ -180,3 +183,4 @@ sign-in links or tokens (`.semgrep.yml` rule `gymtracker-no-secrets-or-health-in
 - [0006](adr/0006-set-prefill-order.md) Where a set's starting figures come from
 - [0007](adr/0007-finished-stays-finished.md) A finished workout stays finished until a person reopens it
 - [0008](adr/0008-authorization-server-library.md) Agents sign in through the official `mcp` package, inside the API
+- [0009](adr/0009-mcp-server.md) The MCP server: our own door in front of the official library

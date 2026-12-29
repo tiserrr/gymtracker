@@ -37,6 +37,7 @@ async def test_no_request_line_has_a_query(
             async with httpx2.AsyncClient(base_url=address, trust_env=False) as http:
                 await http.get("/api/v1/health?q=private")
                 await http.get("/api/v1/nowhere/a%3Fb?state=private&x=%22?private")
+                await http.get("/mcp?access_token=private")  # a token never belongs there
                 upgrade = {"Connection": "Upgrade", "Upgrade": "websocket"}
                 await http.get("/api/v1/health?q=private", headers=upgrade)
         finally:
@@ -48,6 +49,7 @@ async def test_no_request_line_has_a_query(
     assert [line.split(" - ")[1] for line in lines] == [
         '"GET /api/v1/health HTTP/1.1" 200',
         '"GET /api/v1/nowhere/a%3Fb HTTP/1.1" 404',
+        '"GET /mcp HTTP/1.1" 404',
         '"GET /api/v1/health HTTP/1.1" 200',
     ]
     printed = capfd.readouterr()

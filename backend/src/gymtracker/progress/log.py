@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from gymtracker.exercises.models import Exercise
 from gymtracker.plans import service as plans
 from gymtracker.plans.document import PlanDocument
-from gymtracker.plans.models import Plan
 from gymtracker.progress.bests import LoggedFact
 from gymtracker.progress.facts import load_facts, logged_by_lift, records_of
 from gymtracker.progress.held import Held, held_lifts
@@ -41,6 +40,7 @@ class LoggedSession:
     workout_name: str
     duration_s: int | None  # None if the session has no end time
     predicted_s: int | None
+    times_known: bool  # False: told to an agent, so its set times are made up
     sets: list[LoggedFact]
 
 
@@ -83,6 +83,10 @@ class TrainingLog:
         return [session for session in self.sessions if p.first <= session.day <= p.last]
 
 
+def duration_s(started_at: datetime, ended_at: datetime | None) -> int | None:
+    return round((ended_at - started_at).total_seconds()) if ended_at else None
+
+
 async def _sessions(
     db: AsyncSession, zone: ZoneInfo, facts: list[LoggedFact]
 ) -> list[LoggedSession]:
@@ -95,6 +99,7 @@ async def _sessions(
             WorkoutSession.workout_id,
             WorkoutSession.workout_name,
             WorkoutSession.predicted_s,
+            WorkoutSession.times_known,
         )
         .where(WorkoutSession.status == "finished")
         .order_by(WorkoutSession.started_at, WorkoutSession.id)
@@ -110,10 +115,9 @@ async def _sessions(
                 weekday=day.weekday(),
                 workout_id=row.workout_id,
                 workout_name=row.workout_name,
-                duration_s=(
-                    round((row.ended_at - row.started_at).total_seconds()) if row.ended_at else None
-                ),
+                duration_s=duration_s(row.started_at, row.ended_at),
                 predicted_s=row.predicted_s,
+                times_known=row.times_known,
                 sets=sets.get(row.id, []),
             )
         )
@@ -169,19 +173,20 @@ async def _lifts(db: AsyncSession, facts: list[LoggedFact]) -> dict[str, Lift]:
 
 async def _followed_plan(db: AsyncSession) -> PlanDocument | None:
     """The active plan as it is now, None without one (as `today` finds it)."""
-    plan = await db.scalar(select(Plan).where(Plan.is_active))
+    plan = await plans.active_plan(db)
     if plan is None:
         return None
     return plans.document_of(await plans.current_revision(db, plan))
 
 
-async def load_log(db: AsyncSession, now: datetime) -> TrainingLog:
-    """Everything Progress needs about the caller (row-level security: only theirs)."""
+async def load_log(db: AsyncSession, now: datetime, *, with_pain: bool = True) -> TrainingLog:
+    """Everything Progress needs about the caller (row-level security: only theirs). `with_pain`
+    is that of `load_facts`: without it no lift is held for pain either."""
     settings = await db.scalar(select(UserSettings))
     if settings is None:
         raise RuntimeError("user has no settings row")  # create_user always inserts one
     zone = ZoneInfo(settings.timezone)
-    facts = await load_facts(db, zone)
+    facts = await load_facts(db, zone, with_pain=with_pain)
     today = now.astimezone(zone).date()
     return TrainingLog(
         sessions=await _sessions(db, zone, facts),

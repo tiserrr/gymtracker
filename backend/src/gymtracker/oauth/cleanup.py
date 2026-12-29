@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, and_, delete, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gymtracker.db.engine import system_db
 from gymtracker.oauth.models import (
     AgentConnection,
     OAuthClient,
@@ -26,6 +27,12 @@ async def lock_sign_ins(db: AsyncSession, user_id: UUID) -> None:
     """
     for table in (OAuthRequest, AgentConnection):  # in the order a sign-in takes them
         await db.execute(select(table.id).where(table.user_id == user_id).with_for_update())
+
+
+async def people_with_agents() -> list[UUID]:
+    """Everyone who ever let an agent in."""
+    async with system_db() as db:
+        return list(await db.scalars(select(AgentConnection.user_id).distinct()))
 
 
 async def prune_expired_sign_ins(db: AsyncSession, now: datetime) -> None:

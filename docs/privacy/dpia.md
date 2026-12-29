@@ -26,11 +26,11 @@ invented data instead.
 | Session records: hashed token, CSRF token, created and last-used times, browser user agent | Keeping a person signed in; seeing which device a session belongs to | `auth_sessions`; deleted when they expire or on sign-out |
 | Settings: units, time zone, language, weight increments, time defaults | Showing the app the way the person asked | `user_settings` |
 | When the terms and the health-data consent were accepted | Proof of consent (GDPR Art. 7(1)) | `users` |
-| Plans, their full change history (who and when), custom exercises | The service itself | `plans`, `plan_revisions`, `exercises` |
-| Logged workouts and sets: weight, reps, time, distance, side, rest taken, start and end times, notes | The service itself | `workout_sessions`, `performed_sets` |
+| Plans, their full change history (who and when; for a change by an agent also the reason it gave and when the person looked at it; what each change did, in short lines), custom exercises | The service itself | `plans`, `plan_revisions`, `exercises` |
+| Logged workouts and sets: weight, reps, time, distance, side, rest taken, start and end times, notes; for a workout an agent logged (stage 2, switched off until it is finished) the name that agent gives itself, and that the times are made up | The service itself | `workout_sessions`, `performed_sets` |
 | Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
-| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected or signed out, or one of its codes or tokens used twice), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
+| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected or signed out, one of its codes or tokens used twice, or a plan made or changed by it, as ids and a revision number only), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
 | IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten at the latest 15 minutes after its window (15 minutes, or an hour for demos) has passed: housekeeping sweeps every limit, about every 10 minutes (`test_maintenance_sweeps_every_limiter`). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
 | Account id with the times of the last minute's requests | A limit of 600 requests a minute per signed-in user | The API's memory only, swept as the row above |
 | Refusal lines: that a sign-in failed, a request lacked its CSRF token, a limit was reached, or something was asked for that is not the caller's | Noticing abuse | Container logs on the server. A code and the route's pattern only, never an address, id or token (`test_nothing_about_the_caller_is_logged`). The request line beside it in the same log does hold the IP address (risk R6) |
@@ -38,6 +38,8 @@ invented data instead.
 | Agent connections (stage 2, as above): which agent an account let in, what it may do, when it was connected, last used and disconnected | Letting the agent in, and showing and ending connections | `agent_connections`; kept until the account is deleted, also after disconnecting, because the plan changes an agent made name it. In the data download, without tokens (`test_the_export_names_the_connections`) |
 | Agent sign-ins under way, codes and tokens (stage 2, as above): the request (agent, account, permissions, redirect address, and the agent's own `state` text), and codes and tokens as SHA-256 hashes only | The sign-in itself | `oauth_requests` (30 minutes), `oauth_codes` (60 seconds), `oauth_tokens` (1 hour, or 30 days for a refresh token); then deleted by housekeeping, within about 15 minutes (`test_cleanup_keeps_what_is_still_needed`) |
 | IP address, or for IPv6 its /64 network, of whoever registers an agent, names an agent's document, asks for access or calls the token endpoints; and the document's address or the agent's id | Limits on all four (ADR 0008) | The API's memory only, swept as the rows above; windows of 1 minute to an hour |
+| What a connected agent did (stage 2, as above): a line per tool call with the connection, the tool's name, when, whether it worked, an error code, and the id of the plan revision or workout it made. Never what the agent sent or got | Showing the person what their agents do | `agent_activity`, under row-level security. 90 days, and at most the newest 20,000 lines for one person; goes with the account (`test_lines_are_kept_for_90_days_for_everyone`, `test_a_person_has_a_bounded_number_of_lines`, `test_the_lines_go_with_the_account`). In the data download |
+| The id of an agent's connection, with the times of its last minute's requests and tool calls; and the IP address, or for IPv6 its /64 network, of whoever sends a wrong token | Limits on agents (ADR 0009) | The API's memory only, swept as the rows above; windows of 1 minute |
 | Unsynced workouts, pain scores included, on the person's own device | Logging with no signal (spec §9.3) | The browser's IndexedDB, until the server has them; cleared on sign-out and account deletion. Withdrawing consent removes the pain scores |
 | The last answers for Today and the workouts prepared from the plan, on the person's own device. With consent they say the highest pain of an exercise's last session and that a lift is held because of pain | Starting a workout and seeing Today with no signal (spec §9.3) | The browser's IndexedDB, replaced by each newer answer; cleared and stripped as the row above |
 | The account as last seen on this device: email address and settings, with the account id, without the sign-in token | Knowing whose the data on the device is, and using the app with no signal | The browser's IndexedDB; cleared on sign-out and account deletion, and replaced when someone else signs in |
@@ -49,8 +51,9 @@ invented data instead.
 rate** (Apple Watch import) and optional **body measurements** (body weight and others). All are
 special-category data (GDPR Art. 9) and follow the same rules: separate explicit consent,
 withdrawal deletes them, never in logs. A free-text set note could contain health details the
-person chooses to write; it is treated as personal data, kept only in their account, and never
-logged.
+person chooses to write, and so could the notes in a plan or the reason for a swap.
+They are treated as personal data, kept in the account, and never logged. They leave it only in the
+person's own export, and to an agent the person connected (section 4, R3).
 
 **Who else handles it (processors).**
 
@@ -179,6 +182,49 @@ read a person's history, including pain scores, or change their plan.
   moment, so another page cannot trick someone into it with a double click
   (`Allow does not count just after`). Editing plans or logging workouts without reading history is
   refused by the server too (`test_changing_and_logging_need_reading`).
+- The MCP server, also still switched off ([ADR 0009](../adr/0009-mcp-server.md)).
+  Every request needs a token made for this server and no other, looked up each time
+  (`test_a_token_for_another_server_is_refused`,
+  `test_access_taken_away_ends_at_the_next_call`,
+  `test_a_request_held_open_does_not_outlive_its_access`). The session cookie never counts there (`test_the_session_cookie_is_never_read`). A tool reaches the
+  data only as the person who let the agent in, and only with the permission it needs
+  (`test_a_tool_sees_only_its_persons_rows`, `test_a_permission_the_person_did_not_give`). One connection gets 120 calls a minute
+  (`test_calls_of_one_connection_are_limited`). Every call that reaches a tool leaves a line for the person, also one that failed (`test_a_failing_tool_changes_nothing_and_still_leaves_its_line`).
+- The tools that read, also still switched off (`backend/tests/mcp/test_tools_read.py`). With the
+  permission to read history an agent gets the person's units, time zone, exercises, every plan they
+  have (also drafts and old ones, but none they deleted) with its changes, finished workouts with
+  their notes, and progress. Never the email address.
+  The list of tools is closed (`test_these_tools_and_no_others`), and nobody else's data is in any
+  answer (`test_every_tool_shows_only_the_persons_own`). Pain scores, and what the app works out from
+  them, only with the consent of section 1, read again at each call; without it an answer is the same
+  as for someone who never logged pain (`test_pain_only_with_consent`). The notes of sets and
+  plans, the reasons for a swap and the body areas a plan protects are the person's own words and can
+  hold health details they chose to write: they go out with the history and the plan, without that
+  consent. What a person wrote is marked as such (`test_whatever_a_person_wrote_is_marked`).
+  What the agent's maker then does with the data is outside our control: the person chooses the agent.
+- The tools that change a plan, also still switched off (`backend/tests/mcp/test_tools_plan.py`). They
+  need the permission to edit plans (`test_only_with_the_permission_to_edit`) and a reason
+  (`test_no_reason_no_change`), and leave a revision with the agent's name that can be undone
+  (`test_a_change_has_the_agents_name_and_reason`). A change is made whole or not at all
+  (`test_a_failure_while_answering_keeps_nothing`), only to the version the agent has read
+  (`test_a_stale_base_says_what_to_read`), and only to the person's own plans
+  (`test_a_plan_that_is_not_there_or_not_theirs`). The plan the person follows is replaced only when
+  the agent asks for exactly that (`test_a_new_plan_leaves_the_followed_one_alone`). How much agents can
+  make is limited (`test_how_much_agents_can_make`). The reason is free text an agent writes, so it can
+  repeat a health detail the person told it. It is kept with the plan and never logged
+  (`test_nothing_that_was_sent_is_logged`).
+- The tool that logs a workout, also still switched off (`backend/tests/mcp/test_tools_log.py`). It needs a
+  permission of its own (`test_only_with_the_permission_to_log`) and makes one new workout, whole or not at
+  all. It cannot change or remove one that is there, nor one that is open on the phone
+  (`test_nothing_that_was_there_changes`, `test_a_workout_open_on_the_phone_is_left_alone`), and does not log
+  the same one twice (`test_a_call_sent_again_does_nothing_more`). A pain score is kept only with the consent
+  of section 1 (`test_pain_only_with_consent`). A note is free text and is kept like one written in the app.
+  Neither is logged (`test_nothing_that_was_sent_is_logged`). The workout carries the agent's name, and the
+  person can correct or delete it. How many agents can log is limited
+  (`test_how_many_workouts_agents_can_log`).
+- Every tool of the closed list is called with somebody else's ids of every kind: nothing of theirs comes
+  back or changes, and no error tells that an id exists (`backend/tests/security/test_mcp_cross_user.py`). A
+  new tool fails that test until it has such cases (`test_every_tool_has_cases`).
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 
@@ -211,7 +257,10 @@ read a person's history, including pain scores, or change their plan.
 - The `mcp` package logs unexpected errors with their message. Only the type is kept
   (`backend/tests/oauth/test_library_log.py`). A refused agent document is logged by a fixed reason,
   never its address or content (`test_logs_say_why_and_nothing_else`). No code, token, agent id or
-  `state` is logged in a whole sign-in (`test_nothing_secret_is_logged`).
+  `state` is logged in a whole sign-in (`test_nothing_secret_is_logged`). At lower levels the
+  package logs what agents send, such as tool names, arguments and headers; all of its lines are cut to
+  their type (`test_every_logger_of_the_library`). Our own lines about a tool hold its name and an error
+  code (`test_no_log_line_says_who_or_what`).
 
 **After: low.**
 
@@ -275,6 +324,7 @@ lift is held because of pain.
 | Sessions | 30 days after last use, or until sign-out |
 | Agent programs nobody connected | 24 hours after they registered, or after their document ran out (at most 24 hours after it was last fetched) |
 | Agent connections | While the account exists |
+| What agents did (`agent_activity`) | 90 days, at most the newest 20,000 lines for one person; then deleted within about 15 minutes |
 | Agent sign-ins under way, codes, tokens | 30 minutes, 60 seconds, 1 hour (refresh tokens 30 days), then deleted within about 15 minutes |
 | Demo accounts and their data | 24 hours (`test_demo_expires_and_is_deleted`) |
 | Security log | Kept; on account deletion its entries lose the link to the person (`actor` set to null, a random target id) |

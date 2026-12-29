@@ -112,26 +112,6 @@ async def test_points_use_working_sets_only(signed_in_client: SignedInClient) ->
     ]
 
 
-async def test_records_flags(signed_in_client: SignedInClient) -> None:
-    http = await signed_in_client("ada@example.org")
-    plan = await create_plan(http, plan_document())
-    await log_session(http, plan, MONDAY, [("60", 8), ("60", 8), ("60", 8)])  # volume 1440
-    await log_session(http, plan, MONDAY + timedelta(days=2), [("62.5", 8), ("62.5", 7)])
-    await log_session(http, plan, MONDAY + timedelta(days=4), [("60", 5)])
-
-    body = await progress(http, SQUAT)
-
-    first, second, third = body["points"]
-    assert first["records"] == []  # nothing to beat yet
-    assert second["records"] == ["heaviest", "e1rm"]  # more weight, but less total than day one
-    assert third["records"] == []
-    assert Decimal(body["records"]["heaviest"]["value"]) == Decimal("62.5")
-    assert body["records"]["heaviest"]["date"] == "2026-12-09"
-    assert Decimal(body["records"]["e1rm"]["value"]) == epley(Decimal("62.5"), 8)
-    assert Decimal(body["records"]["volume"]["value"]) == Decimal(1440)
-    assert body["records"]["volume"]["date"] == "2026-12-07"
-
-
 async def test_from_and_to_limit_the_points(signed_in_client: SignedInClient) -> None:
     http = await signed_in_client("ada@example.org")
     plan = await create_plan(http, plan_document())
@@ -188,7 +168,6 @@ async def test_bodyweight_exercise_has_reps_not_kg(signed_in_client: SignedInCli
     assert point["e1rm_kg"] is None
     assert point["volume_kg"] is None
     assert point["best_reps"] == 15
-    assert body["records"] == {"heaviest": None, "e1rm": None, "volume": None}
 
 
 async def test_time_exercise_has_best_time(signed_in_client: SignedInClient) -> None:
@@ -232,7 +211,6 @@ async def test_no_history_returns_empty_points(signed_in_client: SignedInClient)
 
     assert body["points"] == []
     assert body["sessions"] == []
-    assert body["records"] == {"heaviest": None, "e1rm": None, "volume": None}
 
 
 async def test_unknown_exercise_is_not_found(signed_in_client: SignedInClient) -> None:
@@ -261,7 +239,7 @@ async def test_history_stays_after_the_exercise_leaves_the_plan(
     assert [Decimal(p["heaviest_kg"]) for p in body["points"]] == [Decimal(60)]
 
 
-async def test_records_are_all_time_even_when_a_range_is_asked(
+async def test_bests_are_all_time_even_when_a_range_is_asked(
     signed_in_client: SignedInClient,
 ) -> None:
     http = await signed_in_client("ada@example.org")
@@ -273,39 +251,9 @@ async def test_records_are_all_time_even_when_a_range_is_asked(
     only_last = await progress(http, SQUAT, **{"from": "2026-12-11"})
     only_second = await progress(http, SQUAT, **{"from": "2026-12-09", "to": "2026-12-09"})
 
-    assert [p["records"] for p in only_last["points"]] == [[]]  # not the first point of the range
-    assert [p["records"] for p in only_second["points"]] == [["heaviest", "e1rm", "volume"]]
-    assert only_last["records"]["heaviest"]["date"] == "2026-12-09"  # best ever, outside the range
-
-
-async def test_unilateral_records_are_flagged_per_side(signed_in_client: SignedInClient) -> None:
-    http = await signed_in_client("ada@example.org")
-    plan = await create_plan(http, plan_document())
-    await train(
-        http,
-        plan,
-        MONDAY,
-        ROW,
-        [{"kg": "20", "reps": 8, "side": "left"}, {"kg": "25", "reps": 8, "side": "right"}],
-    )
-    await train(
-        http,
-        plan,
-        MONDAY + timedelta(days=2),
-        ROW,
-        [{"kg": "22", "reps": 8, "side": "left"}, {"kg": "25", "reps": 8, "side": "right"}],
-    )
-
-    body = await progress(http, ROW)
-
-    flags = {(p["date"], p["side"]): p["records"] for p in body["points"]}
-    # 22 kg is below the right side's 25 kg, yet it is the left side's best so far.
-    assert flags[("2026-12-09", "left")] == ["heaviest", "e1rm", "volume"]
-    assert flags[("2026-12-09", "right")] == []
-    assert flags[("2026-12-07", "left")] == []
-    # The summary is the overall best of both sides.
-    assert Decimal(body["records"]["heaviest"]["value"]) == Decimal(25)
-    assert body["records"]["heaviest"]["date"] == "2026-12-07"
+    assert [s["record"] for s in only_last["sessions"]] == [False]  # though first of the range
+    assert [s["record"] for s in only_second["sessions"]] == [True]
+    assert Decimal(only_last["best"]["kg"]) == Decimal("62.5")  # best ever, outside the range
 
 
 async def test_dates_and_range_follow_the_user_timezone(signed_in_client: SignedInClient) -> None:
@@ -596,7 +544,7 @@ async def test_other_users_sessions_never_counted(signed_in_client: SignedInClie
     body = (await ada.get(STRENGTH_URL)).json()
 
     assert exercise["points"] == []
-    assert exercise["records"]["heaviest"] is None
+    assert exercise["best"] is None
     assert (body["workouts"], body["since"], body["lifts"]) == (0, None, [])
 
 

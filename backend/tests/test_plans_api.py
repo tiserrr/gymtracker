@@ -666,3 +666,110 @@ async def test_a_new_plan_is_saved_before_the_answer_is_sent(
     answer = events.index("http.response.start")
     assert "commit" in events[:answer]
     assert "commit" not in events[answer:], events
+
+
+# --- What changed, and what an agent changed ----------------------------------------------------
+
+
+async def by_an_agent(owner_engine: AsyncEngine, *numbers: int) -> None:
+    """Those revisions, as if an agent had made them."""
+    async with owner_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE plan_revisions SET actor_kind = 'agent', actor_label = 'Helper' "
+                "WHERE number = ANY(:numbers)"
+            ),
+            {"numbers": list(numbers)},
+        )
+
+
+async def unseen(http: httpx2.AsyncClient, plan_id: str) -> list[int]:
+    response = await http.get(f"{PLANS}/{plan_id}/unseen-agent-changes")
+    assert response.status_code == 200, response.text
+    return [revision["number"] for revision in response.json()]
+
+
+async def test_history_says_what_each_change_did(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    changed = await patch(http, plan, [rest_update(MONDAY_SQUAT["sets"][0]["id"], 300)])
+    await undo(http, plan["id"], changed["revision_id"], "restore_before")
+
+    first, change, undone = await revisions(http, plan["id"])
+
+    was = MONDAY_SQUAT["sets"][0]["rest_s"]
+    line = {"key": "rest", "workout": MONDAY["name"], "exercises": [MONDAY_SQUAT["exercise"]]}
+    assert first["summary"] == []
+    assert change["summary"] == [line | {"values": {"from": [was], "to": [300], "sets": [1]}}]
+    assert undone["summary"] == [line | {"values": {"from": [300], "to": [was], "sets": [1]}}]
+
+
+async def test_the_one_that_was_moved_is_named(signed_in_client: SignedInClient) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    ids = [workout["id"] for workout in REFERENCE["workouts"]]
+
+    await patch(http, plan, [{"op": "move", "id": ids[1], "parent_id": "plan", "index": 0}])
+    changed = await patch(
+        http,
+        (await http.get(f"{PLANS}/{plan['id']}")).json(),
+        [{"op": "move", "id": ids[1], "parent_id": "plan", "index": 1}],
+    )
+
+    names = [r["summary"][0]["workout"] for r in (await revisions(http, plan["id"]))[1:]]
+    assert names == [REFERENCE["workouts"][1]["name"]] * 2
+    assert changed["document"] == REFERENCE
+
+
+async def test_a_change_from_before_lines_were_kept(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    async with owner_engine.begin() as conn:
+        await conn.execute(text("UPDATE plan_revisions SET summary = NULL"))
+
+    assert (await revisions(http, plan["id"]))[0]["summary"] is None
+
+
+async def test_unseen_changes_are_the_agents_only(
+    signed_in_client: SignedInClient, owner_engine: AsyncEngine, clock: FakeClock
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan = await create(http)
+    other = await create(http)
+    for rest in (30, 40, 50, 60):
+        plan = await patch(http, plan, [rest_update(MONDAY_SQUAT["sets"][0]["id"], rest)])
+    assert await unseen(http, plan["id"]) == []
+
+    await by_an_agent(owner_engine, 2, 3, 5)
+
+    assert await unseen(http, plan["id"]) == [5, 3, 2]
+    assert await unseen(http, other["id"]) == []
+    third = (await revisions(http, plan["id"]))[2]
+    seen = f"{PLANS}/{plan['id']}/revisions/{third['id']}/seen"
+    assert (await http.post(seen)).status_code == 204
+    assert await unseen(http, plan["id"]) == [5, 2]
+    first_seen = clock()
+    clock.advance(minutes=5)
+    assert (await http.post(seen)).status_code == 204  # again: nothing changes
+    exported = (await http.get("/api/v1/me/export")).json()["plans"]
+    [kept] = [p for p in exported if p["id"] == plan["id"]]
+    times = [revision["seen_at"] for revision in kept["revisions"]]
+    assert [t is not None for t in times] == [False, False, True, False, False]
+    assert datetime.fromisoformat(times[2]) == first_seen
+
+
+async def test_seen_needs_the_csrf_token_and_a_revision_of_that_plan(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("a@example.org")
+    plan, other = await create(http), await create(http)
+
+    wrong_plan = await http.post(f"{PLANS}/{other['id']}/revisions/{plan['revision_id']}/seen")
+    del http.headers["X-CSRF-Token"]
+    no_token = await http.post(f"{PLANS}/{plan['id']}/revisions/{plan['revision_id']}/seen")
+
+    assert wrong_plan.status_code == 404
+    assert wrong_plan.json()["error"]["code"] == "revision_not_found"
+    assert (no_token.status_code, no_token.json()["error"]["code"]) == (403, "csrf_failed")

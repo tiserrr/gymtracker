@@ -17,9 +17,9 @@ from gymtracker.auth.deps import CurrentUserDep, DbDep, NowDep
 from gymtracker.plans import service
 from gymtracker.plans.document import PlanDocument
 from gymtracker.plans.models import Plan, PlanRevision
-from gymtracker.plans.ops import Op
+from gymtracker.plans.ops import MOST_OPS, Op
 from gymtracker.plans.prediction import PlanPrediction, predict_plan
-from gymtracker.plans.service import YOU, RevisionSummary, UndoMode
+from gymtracker.plans.service import LONGEST_REASON, YOU, RevisionSummary, UndoMode
 from gymtracker.users.export import register_exporter
 from gymtracker.workouts.models import WorkoutSession
 
@@ -36,8 +36,8 @@ class PlanIn(_In):
 
 class PlanChange(_In):
     base_revision_id: UUID
-    ops: Annotated[list[Op], Field(min_length=1, max_length=500)]
-    reason: Annotated[str | None, Field(max_length=500)] = None
+    ops: Annotated[list[Op], Field(min_length=1, max_length=MOST_OPS)]
+    reason: Annotated[str | None, Field(max_length=LONGEST_REASON)] = None
     # The id the new revision gets. Sent again with it, a change whose answer was lost is made once.
     revision_id: UUID | None = None
 
@@ -148,6 +148,20 @@ async def list_revisions(plan_id: UUID, db: DbDep) -> list[RevisionSummary]:
     return await service.list_revisions(db, plan_id)
 
 
+@router.get("/{plan_id}/unseen-agent-changes")
+async def unseen_agent_changes(plan_id: UUID, db: DbDep) -> list[RevisionSummary]:
+    """What agents changed and the person has not looked at yet. Newest first."""
+    await service.get_plan(db, plan_id)
+    return await service.unseen_agent_changes(db, plan_id)
+
+
+@router.post("/{plan_id}/revisions/{revision_id}/seen", status_code=204, response_class=Response)
+async def mark_revision_seen(plan_id: UUID, revision_id: UUID, db: DbDep, at: NowDep) -> Response:
+    await service.get_plan(db, plan_id)
+    await service.mark_seen(db, plan_id, revision_id, at)
+    return Response(status_code=204)
+
+
 @router.get("/{plan_id}/revisions/{revision_id}/conflicts")
 async def revision_conflicts(plan_id: UUID, revision_id: UUID, db: DbDep) -> list[str]:
     await service.get_plan(db, plan_id)
@@ -201,6 +215,8 @@ async def _export_plans(db: AsyncSession) -> list[dict[str, Any]]:
                         "touched_ids": r.touched_ids,
                         "snapshot": r.snapshot,
                         "undoes_revision_id": r.undoes_revision_id,
+                        "summary": r.summary,
+                        "seen_at": r.seen_at,
                     }
                     for r in revisions
                 ],

@@ -35,7 +35,7 @@ _SEARCH_SQL = text(
         SELECT
             e.slug, e.user_id, e.category, e.equipment, e.pattern, e.body_region, e.measure,
             e.is_unilateral, e.primary_muscles, e.secondary_muscles, e.body_areas, e.images,
-            e.source, t.name,
+            e.source, t.name, t.aliases,
             CASE
                 WHEN CAST(:q AS text) IS NULL THEN 0
                 WHEN lower(t.name) = lower(:q) THEN 0
@@ -80,6 +80,12 @@ class ExerciseSummary(BaseModel):
     is_custom: bool
 
 
+class ExerciseHit(ExerciseSummary):
+    """What the search knows beyond the list the app shows: its routes leave this out."""
+
+    aliases: list[str]
+
+
 def _like_escape(value: str) -> str:
     """Make `%`, `_` and the escape character itself match literally in LIKE."""
     return re.sub(r"([\\%_])", r"\\\1", value)
@@ -104,7 +110,7 @@ async def search_exercises(
     lang: str,
     limit: int = 50,
     offset: int = 0,
-) -> list[ExerciseSummary]:
+) -> list[ExerciseHit]:
     """Shared exercises plus the caller's own, named in `lang` or else in English.
 
     Row-level security hides everyone else's custom exercises.
@@ -130,7 +136,7 @@ async def search_exercises(
     )
     internal = {"user_id", "tier", "score"}  # used for ranking and ownership only
     return [
-        ExerciseSummary(
+        ExerciseHit(
             **{key: value for key, value in row._mapping.items() if key not in internal},
             is_custom=row._mapping["user_id"] is not None,
         )

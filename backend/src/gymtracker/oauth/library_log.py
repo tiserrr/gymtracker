@@ -1,16 +1,22 @@
-"""Keeps what libraries log about agents free of addresses, ids and tokens.
+"""Keeps what libraries log about agents free of addresses, ids, tokens and arguments.
 
 `mcp` logs an unexpected error with its message and traceback, and both can quote a row, an
-address or a token. The HTTP client logs every address it asks, which for us names the agent.
+address or a token. At lower levels it logs what the agent sent: tool
+names, arguments, headers. The HTTP client logs every address it asks, which for us names the
+agent.
 """
 
 import logging
 
-LIBRARY = "mcp.server.auth"
+LIBRARY = "mcp"
 
 
 class _KeepTypeOnly(logging.Handler):
-    """Writes nothing itself. It rewrites the record, which then goes on to the real handlers."""
+    """Rewrites the record, which then goes on to the real handlers.
+
+    If there are none, as in production, Python prints warnings by itself, but only for loggers
+    without any handler. This is one, so it hands them on: a crash must not go unseen.
+    """
 
     def emit(self, record: logging.LogRecord) -> None:
         error = record.exc_info[0] if record.exc_info else None
@@ -18,6 +24,9 @@ class _KeepTypeOnly(logging.Handler):
         record.msg = f"{what} at line {record.lineno}"
         record.args = None
         record.exc_info = record.exc_text = record.stack_info = None
+        last_resort = logging.lastResort
+        if last_resort and not logging.getLogger().handlers and record.levelno >= last_resort.level:
+            last_resort.handle(record)
 
 
 def quiet_library_logs() -> None:

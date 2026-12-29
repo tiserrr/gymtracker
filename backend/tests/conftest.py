@@ -21,7 +21,10 @@ from gymtracker.config import Settings
 from gymtracker.db.engine import async_url, dispose_engine, init_engine, system_db
 from gymtracker.exercises.seed import load_custom_exercises, load_library, load_substitutions
 from gymtracker.main import create_app
+from gymtracker.mcp_server import server as mcp_server
 from gymtracker.users.models import User
+from mcp_support import NEW, Caller, add_probes, running
+from oauth_support import registered_agent
 
 # The dev compose database (and the CI service) from `deploy/`. `gymtracker` is the owner role
 # and is used only to migrate and to set up and clean the test database. `gymtracker_app` is the
@@ -237,6 +240,36 @@ async def signed_in_client(app: FastAPI, sign_in: SignIn) -> AsyncIterator[Signe
     yield _make
     for http in clients:
         await http.aclose()
+
+
+@pytest.fixture
+async def agents_app(
+    settings: Settings, clock: FakeClock, monkeypatch: pytest.MonkeyPatch, _clean_database: None
+) -> AsyncIterator[FastAPI]:
+    """An app with agents on, started, whose MCP server also has the tools of `mcp_support`."""
+    monkeypatch.setattr(mcp_server, "TOOLS", (*mcp_server.TOOLS, add_probes))
+    app = create_app(
+        settings.model_copy(update={"agents_enabled": True}), now=clock, maintenance_interval_s=None
+    )
+    async with running(app):
+        yield app
+
+
+ConnectAgent = Callable[..., Awaitable[Caller]]
+
+
+@pytest.fixture
+def connect(api: httpx2.AsyncClient) -> ConnectAgent:
+    """`await connect(person, scopes, version)`: a new agent, signed in the real way, with its
+    token. The test's `app` must be `agents_app`."""
+
+    async def _connect(
+        person: httpx2.AsyncClient, scopes: list[str] | None = None, version: str = NEW
+    ) -> Caller:
+        tokens = await (await registered_agent(api)).connect(person, scopes)
+        return Caller(api, tokens["access_token"], version)
+
+    return _connect
 
 
 SAMPLE_DATASET = BACKEND_DIR / "tests" / "data" / "free-exercise-sample.json"

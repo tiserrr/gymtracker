@@ -60,6 +60,12 @@ class WorkoutSession(Base):
     # Set once the user's pace has been learned from this session, so a replayed or re-finished
     # session never counts twice. Not part of sync: the phone cannot set or clear it.
     pace_learned: Mapped[bool] = mapped_column(server_default=text("false"))
+    # The agent the workout was told to, by the name it gave itself. None: logged in the app.
+    # Neither of these two is part of sync either, so the phone cannot set or clear them.
+    logged_by: Mapped[str | None]
+    # False: only the day is real, not the times of its sets. Such a workout counts everywhere but
+    # in the pace and the Time view, and its length is known only when it has an end.
+    times_known: Mapped[bool] = mapped_column(server_default=text("true"))
 
 
 class PerformedSet(Base):

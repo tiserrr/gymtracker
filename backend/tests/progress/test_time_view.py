@@ -166,6 +166,22 @@ def test_a_workout_without_a_real_length_is_left_out_of_everything(
     assert (view.gaps, view.sections) == ([], [])
 
 
+def test_a_workout_told_to_an_agent_is_left_out_of_everything() -> None:
+    """Also when its length was said: its set times are made up."""
+    good = Workout(actual=3600, day=date(2026, 12, 1))
+    told = Workout(sets=every("row", 90), actual=3000, predicted=3600, name="Day B")
+    log = log_with(good, told)
+    log.sessions[1] = replace(log.sessions[1], times_known=False)
+    times = {log.sessions[1].id: [LoggedSection("Main", 500)]}
+
+    view = time_view(log, times, ALL, None)
+
+    assert lengths(view) == [3600]
+    assert (view.within, view.predicted, view.total) == (1, 1, 1)
+    assert [u.workout_name for u in view.usual] == ["Day A"]
+    assert (view.gaps, view.sections) == ([], [])
+
+
 @pytest.mark.parametrize(
     ("actual", "predicted"),
     [

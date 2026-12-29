@@ -42,7 +42,12 @@ PUBLIC_ROUTES = {
 # Outside `/api/v1` and switched off in production (`test_docs_disabled_in_prod`).
 DOCS_ROUTES = {"/api/docs", "/api/openapi.json", "/docs/oauth2-redirect"}
 # Public by nature: how to sign in here, the same for everyone.
-WELL_KNOWN_ROUTES = {"/.well-known/oauth-authorization-server"}
+WELL_KNOWN_ROUTES = {
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/oauth-protected-resource/mcp",
+}
+# Needs an agent's token, never a session: `tests/mcp/`.
+AGENT_ROUTES = {"/mcp"}
 
 
 @dataclass(frozen=True)
@@ -160,8 +165,10 @@ def test_public_list_has_no_stale_or_protected_entries() -> None:
 
 
 def test_nothing_is_mounted_outside_the_api_and_the_docs() -> None:
-    outside = set(all_paths(_inventory_app())) - DOCS_ROUTES - WELL_KNOWN_ROUTES
+    paths = set(all_paths(_inventory_app()))
+    outside = paths - DOCS_ROUTES - WELL_KNOWN_ROUTES - AGENT_ROUTES
 
+    assert paths > WELL_KNOWN_ROUTES | AGENT_ROUTES
     assert all(path.startswith(f"{API_PREFIX}/") for path in outside), outside
 
 

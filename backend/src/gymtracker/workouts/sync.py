@@ -39,6 +39,10 @@ so a foreign id always takes the conflict path. Then one of two things happens:
 Either way the other user's row is not changed, and the answer is the same code whatever that
 row holds.
 
+Who logged a workout (`logged_by`) and whether its times are real (`times_known`) are not in what
+the phone sends. They are written once, when an agent logs a workout (`dictated_to`), and no later
+edit changes them.
+
 A set may only join a session the caller can see. Foreign-key checks ignore row-level
 security, so this is checked here (`unknown_session`) and enforced again by the database with a
 foreign key on (session_id, user_id).
@@ -68,6 +72,15 @@ RejectCode = Literal["id_conflict", "unknown_session", "unknown_plan", "health_c
 Outcome = Literal["written", "unchanged", "id_conflict"]
 
 
+# The limits of a set, which are also those of one told to an agent.
+SLUG_LENGTH = 120
+Reps = Annotated[int, Field(ge=0, le=1000)]
+Seconds = Annotated[int, Field(ge=0, le=36_000)]
+Meters = Annotated[int, Field(ge=0, le=1_000_000)]
+Pain = Annotated[int, Field(ge=0, le=10)]
+Note = Annotated[str, Field(max_length=500)]
+
+
 class _In(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -94,16 +107,16 @@ class SetUpsert(_In):
     session_id: UUID
     item_id: Id
     section_id: Id | None = None
-    exercise_slug: Annotated[str, Field(min_length=1, max_length=120)]
+    exercise_slug: Annotated[str, Field(min_length=1, max_length=SLUG_LENGTH)]
     set_index: Annotated[int, Field(ge=0, le=200)]
     kind: Literal["warmup", "working"]
     side: Literal["left", "right"] | None = None
     weight_kg: Kilograms | None = None
-    reps: Annotated[int, Field(ge=0, le=1000)] | None = None
-    duration_s: Annotated[int, Field(ge=0, le=36_000)] | None = None
-    distance_m: Annotated[int, Field(ge=0, le=1_000_000)] | None = None
-    pain: Annotated[int, Field(ge=0, le=10)] | None = None
-    note: Annotated[str, Field(max_length=500)] | None = None
+    reps: Reps | None = None
+    duration_s: Seconds | None = None
+    distance_m: Meters | None = None
+    pain: Pain | None = None
+    note: Note | None = None
     rest_taken_s: Annotated[int, Field(ge=0, le=7200)] | None = None
     started_at: AwareDatetime
     completed_at: AwareDatetime
@@ -153,6 +166,8 @@ def _sqlstate(error: DBAPIError) -> str | None:
 
 
 type Columns = dict[str, ColumnElement[Any]]
+# What an update of a row that is there leaves alone, whoever sends it.
+_NEVER_CHANGE = frozenset({"id", "user_id", "logged_by", "times_known"})
 
 
 def _status_rule(
@@ -186,9 +201,8 @@ async def _upsert(
 ) -> Outcome:
     """Insert or, if newer, update one row by id. See the module docstring for the cases."""
     new_row = insert(model).values(**values)
-    # Everything but the id and the owner, which never change.
     changes: Columns = {
-        name: new_row.excluded[name] for name in values if name not in ("id", "user_id")
+        name: new_row.excluded[name] for name in values if name not in _NEVER_CHANGE
     }
     where = model.client_updated_at < new_row.excluded.client_updated_at
     if model is WorkoutSession:
@@ -227,10 +241,21 @@ async def _own_plan(db: AsyncSession, item: SessionUpsert) -> tuple[bool, UUID |
     return True, plan_id
 
 
-async def sync(db: AsyncSession, user_id: UUID, body: SyncIn, now: datetime) -> SyncResult:
+async def sync(
+    db: AsyncSession,
+    user_id: UUID,
+    body: SyncIn,
+    now: datetime,
+    *,
+    dictated_to: str | None = None,
+) -> SyncResult:
     """Store what the phone sent; see the module docstring. Sessions go first, so a new session
     and its sets can come in the same request, and finished sessions are finished last, once
-    their sets are in (`finish_session` learns from each session only once)."""
+    their sets are in (`finish_session` learns from each session only once).
+
+    `dictated_to`: the name of the agent that logs this instead of the phone. The times of the sets
+    are then made up."""
+    source = {} if dictated_to is None else {"logged_by": dictated_to, "times_known": False}
     accepted: list[UUID] = []
     rejected: list[Rejected] = []
     to_finish: list[UUID] = []
@@ -249,6 +274,7 @@ async def sync(db: AsyncSession, user_id: UUID, body: SyncIn, now: datetime) -> 
                 "snapshot": session.snapshot.model_dump(mode="json"),
                 "user_id": user_id,
                 "server_updated_at": now,
+                **source,
             },
             reopens=session.reopens,
         )

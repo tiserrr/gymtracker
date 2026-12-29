@@ -24,6 +24,10 @@ AGENT_TABLES = re.compile(
     r"|OAuthClient|OAuthRequest|OAuthCode|StoredToken|AgentConnection)\b"
 )
 AGENTS_ALLOWED = ("oauth/", "agents/")
+# A foreign key reads nothing: PostgreSQL only checks it. Each one is listed here by name.
+POINTER = (
+    'mcp_server/activity.py: ForeignKey("agent_connections.id", ondelete="CASCADE"), index=True'
+)
 
 
 def offending_lines(tables: re.Pattern[str], allowed: tuple[str, ...]) -> list[str]:
@@ -43,7 +47,9 @@ def test_identity_and_audit_tables_only_in_allowed_modules() -> None:
 
 
 def test_agent_tables_only_in_oauth_and_agents() -> None:
-    assert offending_lines(AGENT_TABLES, AGENTS_ALLOWED) == []
+    found = offending_lines(AGENT_TABLES, AGENTS_ALLOWED)
+
+    assert [re.sub(r":\d+:", ":", line) for line in found] == [POINTER]
 
 
 def test_the_check_sees_the_tables() -> None:
