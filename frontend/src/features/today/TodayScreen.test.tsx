@@ -654,7 +654,8 @@ describe("what an agent changed", () => {
     expect(screen.getByRole("dialog", { name: "Claude changed Monday" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Keep" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.queryByRole("button", { name: /Review$/ })).toBeNull();
+    // The line goes with the next answer about today, which may come after the dialog has closed.
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Review$/ })).toBeNull());
     expect(screen.getByRole("heading", { level: 1, name: "Day A" })).toHaveFocus();
   });
 
