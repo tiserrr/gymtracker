@@ -30,6 +30,7 @@ import {
 import { ask } from "./asks";
 import { getMeta, rememberUser } from "./db";
 import { keepExerciseList, keptExerciseList } from "./exerciseList";
+import { onDeleted, onSynced } from "./sync";
 import { refreshShown } from "./today";
 
 type ExerciseList = components["schemas"]["ExerciseList"];
@@ -340,4 +341,30 @@ describe("Today keeps it ahead, beside the workouts", () => {
     await expect(prefetchPrepared(PLAN, ["w-a"])).resolves.toBeUndefined();
     expect(await keptExerciseList()).toBeNull();
   });
+});
+
+test.each([
+  ["a sync", () => onSynced()],
+  ["a delete", () => Promise.resolve(onDeleted())],
+  ["an exercise of the user's own", () => createExercise({} as never)],
+])("an answer on its way when %s makes the list old does not count as new", async (_, happens) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  setQueryClient(client);
+  client.setQueryData(ME_KEY, fakeMe);
+  await rememberUser(fakeMe);
+  const answer = (name: string) => ({ exercises: [listedExercise("bench", name)], stacks: [] });
+  const late = onItsWay(answer("Before"));
+  stubFetch({
+    [LIST]: late.answer,
+    "POST /api/v1/exercises": () => json({ slug: "mine", name: "Mine" }, 201),
+  });
+  const asking = client.prefetchQuery(exerciseListQuery);
+  await late.asked;
+  await happens();
+  late.arrive();
+  await asking;
+
+  stubFetch({ [LIST]: () => json(answer("After")) });
+  await client.prefetchQuery(exerciseListQuery);
+  expect((await keptExerciseList())!.map((e) => e.name)).toEqual(["After"]);
 });

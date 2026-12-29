@@ -11,13 +11,24 @@ export type ExerciseDone = NonNullable<ListedExercise["done"]>;
 /** As many as the server's search answers. */
 const MOST = 50;
 
-const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+/** An apostrophe is no gap: "farmer's" is found as "farmers". */
+const wordsOf = (text: string): string[] =>
+  text.toLowerCase().replace(/['’]/g, "").match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Whether the words typed are in this name, also written together or apart ("pull up", "Pullups"). */
+function named(name: string, typed: string[]): boolean {
+  const joined = typed.join("");
+  const words = wordsOf(name);
+  return words.some((_, i) => words.slice(i).join("").startsWith(joined));
+}
+
 const byName = (a: ListedExercise, b: ListedExercise) => a.name.localeCompare(b.name);
 
 /**
  * The exercises that have every word of `q` at the start of some word of their name or other names,
- * and `muscle` among their main or other muscles. The exact name first, then names that start with
- * `q`, then the rest, each by name. Typing errors are not guessed, unlike in the server's search.
+ * and `muscle` among their main or other muscles. A name also counts when it is only written
+ * together or apart ("chinup", "Chin-Up"). The exact name first, then names that start with `q`,
+ * then the rest, each by name. Typing errors are not guessed, unlike in the server's search.
  */
 export function searchExercises(
   list: ListedExercise[],
@@ -31,8 +42,12 @@ export function searchExercises(
     const muscles = [...exercise.primary_muscles, ...exercise.secondary_muscles];
     if (muscle !== null && !muscles.includes(muscle)) return false;
     if (words.length === 0) return true;
-    const has = [exercise.name, ...exercise.aliases].flatMap(wordsOf);
-    return words.every((word) => has.some((h) => h.startsWith(word)));
+    const names = [exercise.name, ...exercise.aliases];
+    const has = names.flatMap(wordsOf);
+    return (
+      words.every((word) => has.some((h) => h.startsWith(word))) ||
+      names.some((name) => named(name, words))
+    );
   });
   const tier = ({ name }: ListedExercise) => {
     const lower = name.toLowerCase();
@@ -53,7 +68,7 @@ const HELD_FOR: Partial<Record<PreparedItem["suggestion"]["reason"], ExerciseDon
  * planned exercise's. Of an exercise in several workouts the last one given counts.
  */
 export function fromPrepared(
-  prepared: PreparedWorkout[],
+  prepared: Pick<PreparedWorkout, "items">[],
   increments?: Parameters<typeof incrementFor>[1],
 ): ListedExercise[] {
   const planned = new Map<string, ListedExercise>();

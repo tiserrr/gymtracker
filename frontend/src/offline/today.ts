@@ -403,6 +403,16 @@ async function refresh(): Promise<void> {
   }
 }
 
+/**
+ * What the list of all exercises was worked out from has changed. An answer still on its way is from
+ * before: it is dropped, or it would count as new when it comes.
+ */
+export async function outdateExerciseList(): Promise<void> {
+  const client = getQueryClient();
+  await client.cancelQueries({ queryKey: EXERCISES_KEY });
+  await client.invalidateQueries({ queryKey: EXERCISES_KEY });
+}
+
 /** In turn, so that no answer or workout is stored between reading the records and showing them. */
 export const refreshShown = () => inTurn(refresh);
 

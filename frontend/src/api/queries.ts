@@ -16,6 +16,7 @@ import {
   keepToday,
   keptBoard,
   keptToday,
+  outdateExerciseList,
   refreshShown,
   userDate,
 } from "../offline/today";
@@ -299,23 +300,23 @@ export const exerciseListQuery = queryOptions({
   staleTime: ({ queryKey }) => (cameFromPhone(queryKey) ? 0 : 5 * 60_000),
 });
 
-/** "Held" in the list of all exercises goes by the plan followed. */
-const outdateExerciseList = () =>
-  getQueryClient().invalidateQueries({ queryKey: EXERCISES_KEY });
-
 /**
  * `plan` as the server has it now. What is in memory was prepared from another revision of it if
  * the plan was changed in another tab or on another device: that counts as old from here on,
  * however new it is, and is asked for again where it is on the screen.
  */
 export function prepareAgain(plan: PlanOut): void {
-  void getQueryClient().invalidateQueries({
+  const client = getQueryClient();
+  const filter = {
     queryKey: ["prepare", plan.id],
-    predicate: ({ state }) => {
+    predicate: ({ state }: { state: { data: unknown } }) => {
       const answer = state.data as PreparedWorkout | undefined;
       return !!answer && answer.session_template.plan_revision_id !== plan.revision_id;
     },
-  });
+  };
+  // The plan says which lifts are held, in the list of all exercises too.
+  if (client.getQueryCache().findAll(filter).length > 0) void outdateExerciseList();
+  void client.invalidateQueries(filter);
 }
 
 /** Where setting up the sample plan stands, for one signed-in user. */
@@ -652,6 +653,7 @@ async function putSettings(settings: SettingsIn): Promise<void> {
   for (const key of [["today"], ["prepare"], ["plans"]]) {
     await client.invalidateQueries({ queryKey: key });
   }
+  await outdateExerciseList(); // the weight steps
   await progress.asked;
 }
 

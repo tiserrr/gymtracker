@@ -30,6 +30,17 @@ test("finds the start of any word in a name or another name, whatever the case",
   expect(searchExercises(list, "???", null)).toEqual([]); // nothing to look for
 });
 
+test.each([
+  ["pull up", ["Pull-Up", "Wide pullups"]],
+  ["pullup", ["Pull-Up", "Wide pullups"]],
+  ["farmers walk", ["Farmer's walk"]],
+  ["farmer’s", ["Farmer's walk"]],
+  ["ullup", []], // still from the start of a word
+])("a name written together, apart or with an apostrophe: %s", (typed, found) => {
+  const spelled = ["Wide pullups", "Pull-Up", "Farmer's walk"].map((name) => listedExercise(name, name));
+  expect(names(searchExercises(spelled, typed, null))).toEqual(found);
+});
+
 test("exact names first, then names that start with it, then the rest, each by name", () => {
   const shuffled = [...list].reverse();
   expect(names(searchExercises(shuffled, "row", null))).toEqual(["Row", "Row machine", "Barbell row"]);
