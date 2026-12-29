@@ -457,7 +457,14 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
       {cover === "all-sets" && (
         // The toasts sit inside the sheet while it is open, so Tab reaches Undo.
         <Sheet title={t("workout.all_sets")} side onClose={() => setCover(null)}>
-          <AllSets state={state} units={units} onEvent={onEvent} onSwap={() => undefined} onSkip={() => undefined} />
+          <AllSets
+            state={state}
+            units={units}
+            onEvent={onEvent}
+            onSwap={() => undefined}
+            onAdjust={() => undefined}
+            onSkip={() => undefined}
+          />
           <Notices />
         </Sheet>
       )}

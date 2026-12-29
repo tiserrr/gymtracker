@@ -49,7 +49,7 @@ export function StartWorkout({ quiet = false }: { quiet?: boolean }) {
         variant={quiet ? "secondary" : "primary"}
         size="small"
         busy={start.isPending}
-        onClick={() => start.mutate(workout.id)}
+        onClick={() => start.mutate({ workoutId: workout.id })}
       >
         {t("plan.start", { name: workout.name })}
       </Button>

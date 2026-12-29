@@ -49,6 +49,7 @@ import { NearlyYours } from "./NearlyYours";
 import { offlineToday } from "./offlineToday";
 import { OtherDaySheet, WorkoutChoices } from "./OtherDaySheet";
 import { PlatesWon } from "./PlatesWon";
+import { AdjustToday } from "./AdjustToday";
 import { StartFailed, type StartWorkout, useLocalWorkout, useStartWorkout } from "./startWorkout";
 import { useUnits } from "../../lib/useUnits";
 import { useUserDate } from "./useUserDate";
@@ -182,7 +183,7 @@ function OtherDay({
           locale={i18n.language}
           busy={start.isPending}
           // A failure is said on the screen behind, so the sheet gets out of the way.
-          onStart={(id) => start.mutate(id, { onError: () => setOpen(false) })}
+          onStart={(id) => start.mutate({ workoutId: id }, { onError: () => setOpen(false) })}
           onClose={() => setOpen(false)}
         />
       )}
@@ -306,12 +307,23 @@ function PlannedToday({
         size={size}
         block={!wide}
         busy={start.isPending}
-        onClick={() => start.mutate(shownId!)}
+        onClick={() => start.mutate({ workoutId: shownId! })}
       >
         {offered ? t("today.start") : t("today.start_now")}
       </Button>
     );
   }
+
+  const adjust = !active && !empty && list.data && listId && (
+    <AdjustToday
+      key={listId}
+      planId={planId}
+      workoutId={listId}
+      prepared={list.data}
+      units={units}
+      size={size}
+    />
+  );
 
   const exercises = (
     <div key="exercises" className="today__exercises">
@@ -335,7 +347,10 @@ function PlannedToday({
   const dock = !wide && (action || start.isError) && (
     <div key="dock" className="today__dock">
       {start.isError && <StartFailed />}
-      {action}
+      <div className="today__start">
+        {adjust}
+        {action}
+      </div>
     </div>
   );
 
@@ -353,6 +368,7 @@ function PlannedToday({
         <>
           <OtherDay today={today} current={shownId} start={start} />
           {wide && start.isError && <StartFailed />}
+          {wide && adjust}
           {wide && action}
           <SettingsLink />
         </>
@@ -416,7 +432,7 @@ function ChooseWorkout({ today, planId }: { today: Today; planId: string }) {
           current={null}
           locale={i18n.language}
           busy={start.isPending}
-          onStart={(id) => start.mutate(id)}
+          onStart={(id) => start.mutate({ workoutId: id })}
         />
         {[plate, nearly, weeks, won]}
       </div>

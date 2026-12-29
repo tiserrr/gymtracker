@@ -54,6 +54,7 @@ import { fromPrepared, type ListedExercise } from "./exerciseList";
 import { plannedSlugs } from "./rewards";
 import {
   addedSetKey,
+  type Adjustments,
   blockSteps,
   broughtWarmups,
   carryForward,
@@ -69,6 +70,8 @@ import {
   reduce,
   settle,
   stepKey,
+  timeLeftS,
+  withAdjustments,
   type WorkoutState,
 } from "./workoutMachine";
 
@@ -191,17 +194,26 @@ export async function foldSaved(
   else if (counted || unsent) await foldFinished(after, "finished");
 }
 
+/** Adjusted before it starts. Its predicted time is that of what is left, also for the server. */
+function adjusted(state: WorkoutState, adjustments?: Adjustments): WorkoutState {
+  if (!adjustments) return state;
+  const next = settle(withAdjustments(state, adjustments), 0);
+  const prediction = { ...next.prepared.prediction, total_s: timeLeftS(next) };
+  return { ...next, prepared: { ...next.prepared, prediction } };
+}
+
 /** A new workout, started now and saved on this device. It is of who this tab shows, as `prepared`
  * is: the save refuses it if someone else is signed in by now. */
 export async function startWorkout(
   sessionId: string,
   planId: string,
   prepared: PreparedWorkout,
+  adjustments?: Adjustments,
 ): Promise<WorkoutState> {
   const shown = getQueryClient().getQueryData<Me | null>(ME_KEY);
   const owner = shown === undefined ? await signedIn() : shown?.id;
   const created = createWorkout({ sessionId, planId, prepared, owner });
-  const state = reduce(created, { type: "START" }, Date.now());
+  const state = reduce(adjusted(created, adjustments), { type: "START" }, Date.now());
   try {
     await saveChange(null, state);
   } catch (error) {

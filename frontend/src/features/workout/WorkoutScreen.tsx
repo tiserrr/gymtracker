@@ -27,6 +27,7 @@ import { FinishSummary, NothingLogged } from "./FinishSummary";
 import { LiftField } from "./LiftField";
 import { RestField, restClock, useSpokenRest } from "./RestField";
 import { ExercisePicker } from "./ExercisePicker";
+import { AdjustSheet } from "./AdjustSheet";
 import { AllSets, skipWithUndo, type UiEvent } from "./AllSets";
 import { useRestTimer } from "./useRestTimer";
 import { useWakeLock } from "./useWakeLock";
@@ -109,8 +110,8 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const me = useQuery(meQuery).data;
   const units: Units = me?.settings.units === "lb" ? "lb" : "kg";
   const [state, dispatch, latest] = useWorkout(initial);
-  // What covers Lift: All sets, or the swap opened from it.
-  const [cover, setCover] = useState<"all-sets" | "swap" | null>(null);
+  // What covers Lift: All sets, or what was opened from it: Swap or Adjust today.
+  const [cover, setCover] = useState<"all-sets" | "swap" | "adjust" | null>(null);
   // "Rest over" is said after the Rest field has gone, so the live line lives here.
   const [restOver, setRestOver] = useState(false);
 
@@ -161,7 +162,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const healthConsent = me?.health_consent ?? false;
   const onEvent = (event: UiEvent) => {
     // A skip can start a rest and its Undo end it: neither is "Rest over".
-    if (["SET_DONE", "SKIP_ITEM", "UNSKIP_ITEM"].includes(event.type)) setRestOver(false);
+    if (["SET_DONE", "SKIP_ITEM", "UNSKIP_ITEM", "ADJUST_TODAY"].includes(event.type)) setRestOver(false);
     // Brought back by hand: the Undo of that skip has nothing left to undo.
     if (event.type === "UNSKIP_ITEM") dismissUndo(event.itemId);
     dispatch(event);
@@ -254,6 +255,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
       units={units}
       onEvent={onEvent}
       onSwap={() => setCover("swap")}
+      onAdjust={() => setCover("adjust")}
       onSkip={() => step && skip(step)}
     />
   );
@@ -311,6 +313,22 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
             focusTitle(); // of the exercise now in its place
           }}
           // Where Swap was opened from: the workout, not All sets.
+          onCancel={() => setCover(null)}
+        />
+      )}
+      {sheetOpen && cover === "adjust" && (
+        <AdjustSheet
+          during
+          state={state}
+          units={units}
+          onDone={(adjustments) => {
+            const before = latest.current;
+            onEvent({ type: "ADJUST_TODAY", adjustments });
+            // An Undo still showing is about the workout as it was before.
+            if (latest.current !== before) dismissUndo();
+            setCover(null);
+            focusTitle(); // of what comes next
+          }}
           onCancel={() => setCover(null)}
         />
       )}

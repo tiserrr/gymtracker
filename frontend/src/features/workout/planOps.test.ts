@@ -52,6 +52,14 @@ test("a skipped exercise is never offered, nor its swap or set changes", () => {
   expect(planOps(changedFirst)).toEqual({ ops: [], changes: [] });
 });
 
+test("leaving out a body part before Start offers nothing", () => {
+  const adjustments = { off: ["i-bench", "i-raise"], swaps: {}, added: [] };
+  expect(planOps(workoutAfter([{ type: "ADJUST_TODAY", adjustments }]))).toEqual({
+    ops: [],
+    changes: [],
+  });
+});
+
 test("skipping does not disturb the order offered for moved exercises", () => {
   const moved: WorkoutEvent = { type: "MOVE_ITEM", itemId: "i-bench", toIndex: 2 };
   const plain = planOps(workoutAfter([moved]));

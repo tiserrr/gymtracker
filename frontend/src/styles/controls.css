@@ -253,6 +253,13 @@ a.segments__item {
   cursor: pointer;
 }
 
+.switch-row--bare {
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  padding: 0;
+}
+
 .switch-row__text {
   display: grid;
   gap: 2px;

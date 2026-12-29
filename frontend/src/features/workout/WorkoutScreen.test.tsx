@@ -709,6 +709,51 @@ test("after a swap Lift shows the new exercise and its first side", async () => 
   expect(screen.getByText(/right/i)).toBeVisible();
 });
 
+describe("Adjust today during the workout", () => {
+  const openAdjust = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: "All sets" }));
+    await user.click(screen.getByRole("button", { name: "Adjust today" }));
+    return screen.getByRole("dialog", { name: "Adjust today" });
+  };
+
+  test("is above Finish workout now in All sets; Done shows the next exercise", async () => {
+    const user = userEvent.setup();
+    await openWorkout(benchThenCurl());
+    await user.click(screen.getByRole("button", { name: "All sets" }));
+    const adjust = screen.getByRole("button", { name: "Adjust today" });
+    const finish = screen.getByRole("button", { name: "Finish workout now" });
+    expect(adjust.compareDocumentPosition(finish)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    await user.click(adjust);
+    const sheet = screen.getByRole("dialog", { name: "Adjust today" });
+    await user.click(within(sheet).getByRole("switch", { name: "Bench press" }));
+    await user.click(within(sheet).getByRole("button", { name: "Done" }));
+    const title = await screen.findByRole("heading", { level: 1, name: "Curl" });
+    await waitFor(() => expect(title).toHaveFocus());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("an Undo from before does not outlive the change", async () => {
+    const user = userEvent.setup();
+    await openWorkout(benchThenCurl());
+    await skipOnScreen(user);
+    const sheet = await openAdjust(user);
+    await user.click(within(sheet).getByRole("switch", { name: "Bench press" }));
+    await user.click(within(sheet).getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  });
+
+  test("Cancel changes nothing and goes back to the workout", async () => {
+    const user = userEvent.setup();
+    await openWorkout(benchThenCurl());
+    const sheet = await openAdjust(user);
+    await user.click(within(sheet).getByRole("switch", { name: "Bench press" }));
+    await user.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Bench press" })).toBeVisible();
+  });
+});
+
 test("a failed save shows its message and keeps the figures", async () => {
   const user = userEvent.setup();
   await openWorkout();

@@ -171,6 +171,64 @@ test("with nothing planned today, the next workout can be started now", async ()
   await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
 });
 
+describe("Adjust", () => {
+  const offered = answer({
+    workouts: [{ workout_id: "w-a", name: "Day A", predicted_s: 3720, reason: "weekday" }],
+    week: [dayA("today"), dayB("upcoming"), dayC],
+    next: { workout_id: "w-b", date: "2026-12-16" },
+  });
+
+  test("is beside Start, and starts the workout as adjusted", async () => {
+    const user = userEvent.setup();
+    const { router, fetchMock } = renderToday(offered);
+    await user.click(await screen.findByRole("button", { name: "Adjust" }));
+    const sheet = screen.getByRole("dialog", { name: "Adjust today" });
+    const asked = fetchMock.mock.calls.filter(([url]) => String(url).includes("prepare")).length;
+    await user.click(within(sheet).getByRole("switch", { name: "Bench press" }));
+    expect(within(sheet).getByRole("button", { name: "Start workout" })).toBeDisabled();
+    await user.click(within(sheet).getByRole("switch", { name: "Bench press" }));
+    await user.click(within(sheet).getByRole("button", { name: "Start workout" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
+    // It starts from the copy that was adjusted, not from another answer.
+    const after = fetchMock.mock.calls.filter(([url]) => String(url).includes("prepare")).length;
+    expect(after).toBe(asked);
+  });
+
+  test("a start that fails is said in the sheet, which stays open", async () => {
+    const user = userEvent.setup();
+    const { router } = renderToday(offered);
+    await user.click(await screen.findByRole("button", { name: "Adjust" }));
+    const full = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    const sheet = screen.getByRole("dialog", { name: "Adjust today" });
+    await user.click(within(sheet).getByRole("button", { name: "Start workout" }));
+    expect(await within(sheet).findByRole("alert")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/screen");
+    full.mockRestore();
+  });
+
+  test("is beside Start it now", async () => {
+    renderToday(answer({ week: [dayA("done", "2026-12-14"), dayC], next: toFriday }));
+    expect(await screen.findByRole("button", { name: "Adjust" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start it now" })).toBeVisible();
+  });
+
+  test("is not there with Resume", async () => {
+    renderToday({ ...offered, active_session_id: SESSION_ID });
+    expect(await screen.findByRole("button", { name: "Resume" })).toBeVisible();
+    await screen.findByText("Bench press");
+    expect(screen.queryByRole("button", { name: "Adjust" })).not.toBeInTheDocument();
+  });
+
+  test("is not there without a workout to start", async () => {
+    renderToday(answer({}));
+    expect(await screen.findByText("No workouts yet")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Adjust" })).not.toBeInTheDocument();
+  });
+});
+
 test("resuming with nothing offered: the session is the title, and the next is still said", async () => {
   renderToday(
     answer({

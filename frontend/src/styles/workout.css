@@ -1345,6 +1345,158 @@ button.allsets__row {
   opacity: 1;
 }
 
+/* Adjust today (pictures adjust-today-*, adjust-during-phone). */
+.adjust {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.adjust__heading {
+  margin-top: 0;
+  margin-bottom: var(--space-2);
+}
+
+.adjust__parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.adjust__part {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: 22px;
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.adjust__part[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.adjust__part .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.adjust__list {
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+}
+
+.adjust__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 58px;
+  padding: 7px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+/* The hairlines start after the photo. */
+.adjust__list li + li .adjust__row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 58px;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.adjust__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.adjust__name {
+  overflow-wrap: anywhere;
+}
+
+.adjust__detail {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.adjust__row--out .adjust__name {
+  color: var(--ink-2);
+}
+
+.adjust__row--out .photo {
+  opacity: 0.45;
+}
+
+.adjust__swap {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.adjust__add {
+  cursor: pointer;
+}
+
+.adjust__plus {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: var(--fill);
+}
+
+/* The time and the button stay in sight over a long list. */
+.adjust__foot {
+  --below: calc(var(--space-7) + env(safe-area-inset-bottom));
+
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  margin-bottom: calc(-1 * var(--below));
+  padding: var(--space-3) 0 var(--below);
+  background: var(--raised);
+}
+
+.modal--dialog .adjust__foot {
+  --below: var(--space-6);
+}
+
+.adjust__time {
+  margin: 0 0 var(--space-3);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
 /* A saved note under its set's figures: one quiet line (Footnote, --ink-2). */
 .allsets__note-text {
   display: block;

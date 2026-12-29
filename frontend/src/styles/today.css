@@ -333,6 +333,17 @@
   margin-inline: auto;
 }
 
+.today__start {
+  display: flex;
+  gap: 10px;
+}
+
+/* Adjust is as wide as its word; Start takes the rest. */
+.today__start .button--block {
+  flex: 1;
+  width: auto;
+}
+
 @media (max-width: 899.98px) {
   /* On the phone the time and the week line are two short lines of the same size. */
   .frame:has(.today) .frame__subtitle,

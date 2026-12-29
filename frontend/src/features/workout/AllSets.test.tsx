@@ -124,6 +124,7 @@ function Live({
         state={state}
         units="kg"
         onSwap={onSwap}
+        onAdjust={() => {}}
         onSkip={onSkip}
         onEvent={(event) => {
           onEvent(event);
@@ -376,7 +377,7 @@ test("each change acts once, also when tapped twice before the screen is drawn a
   const onSwap = vi.fn();
   const onSkip = vi.fn();
   render(
-    <AllSets state={started()} units="kg" onEvent={onEvent} onSwap={onSwap} onSkip={onSkip} />,
+    <AllSets state={started()} units="kg" onEvent={onEvent} onSwap={onSwap} onAdjust={vi.fn()} onSkip={onSkip} />,
   );
 
   for (const name of [
@@ -400,7 +401,7 @@ test("each change acts once, also when tapped twice before the screen is drawn a
 test("Bring back acts once", () => {
   const onEvent = vi.fn();
   const skipped = apply(started(), { type: "SKIP_ITEM", itemId: "i-press" });
-  render(<AllSets state={skipped} units="kg" onEvent={onEvent} onSwap={vi.fn()} onSkip={vi.fn()} />);
+  render(<AllSets state={skipped} units="kg" onEvent={onEvent} onSwap={vi.fn()} onAdjust={vi.fn()} onSkip={vi.fn()} />);
 
   const button = screen.getByRole("button", { name: "Bring back" });
   act(() => {
@@ -452,7 +453,7 @@ test("Finish workout now asks first when sets are open", async () => {
 test("with nothing logged the workout has nothing to change: no change group, no finish", () => {
   const empty = apply(started(), { type: "FINISH" });
   expect(empty.phase).toBe("empty");
-  render(<AllSets state={empty} units="kg" onEvent={vi.fn()} onSwap={vi.fn()} onSkip={vi.fn()} />);
+  render(<AllSets state={empty} units="kg" onEvent={vi.fn()} onSwap={vi.fn()} onAdjust={vi.fn()} onSkip={vi.fn()} />);
   expect(screen.queryByRole("group")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Finish workout now" })).not.toBeInTheDocument();
 });

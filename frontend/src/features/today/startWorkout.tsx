@@ -3,7 +3,14 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
+import type { Adjustments, PreparedWorkout } from "../workout/workoutMachine";
 import { findResumable, preparedWorkout, startWorkout } from "../workout/workoutStore";
+
+interface StartRequest {
+  workoutId: string;
+  /** From Adjust today: the copy that was adjusted, and how. */
+  adjusted?: { prepared: PreparedWorkout; adjustments: Adjustments };
+}
 
 /**
  * Starting means: prepare the workout (or take the copy kept offline), create the session on
@@ -13,10 +20,15 @@ import { findResumable, preparedWorkout, startWorkout } from "../workout/workout
 export function useStartWorkout(planId: string, ready?: () => Promise<void>) {
   const navigate = useNavigate();
   return useMutation({
-    mutationFn: async (workoutId: string) => {
+    mutationFn: async ({ workoutId, adjusted }: StartRequest) => {
       await ready?.();
-      const prepared = await preparedWorkout(planId, workoutId);
-      const state = await startWorkout(crypto.randomUUID(), planId, prepared);
+      const prepared = adjusted?.prepared ?? (await preparedWorkout(planId, workoutId));
+      const state = await startWorkout(
+        crypto.randomUUID(),
+        planId,
+        prepared,
+        adjusted?.adjustments,
+      );
       return state.sessionId;
     },
     onSuccess: (sessionId) => navigate({ to: "/workout/$sessionId", params: { sessionId } }),

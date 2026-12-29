@@ -204,6 +204,14 @@ export type PlannedChange =
   | { type: "remove_set"; itemId: string }
   | { type: "move"; itemId: string; toIndex: number };
 
+/** What the sheet "Adjust today" changes (adjust-today design §4). */
+export interface Adjustments {
+  /** Every member that is off, not only the ones changed. */
+  off: string[];
+  swaps: Record<string, SwapChoice>;
+  added: { itemId: string; choice: SwapChoice; sets: number }[];
+}
+
 export interface WorkoutState {
   sessionId: string;
   /** The user whose workout it is (offline/owner.ts); absent: not known. */
@@ -254,6 +262,8 @@ export type WorkoutEvent =
   /** An exercise at the end of the workout; `itemId` is new. */
   | { type: "ADD_EXERCISE"; itemId: string; choice: SwapChoice; sets: number }
   /** `itemId`: a member's; without it the exercise on screen. */
+  /** Adjust today, all at once: what is left out, swapped and added. */
+  | { type: "ADJUST_TODAY"; adjustments: Adjustments }
   | { type: "SKIP_ITEM"; itemId?: string }
   /** `blockId`: the exercise or superset; without it the one the user is on. */
   | { type: "ADD_SET"; setKey: string; blockId?: string }
@@ -426,6 +436,8 @@ export interface ExerciseFacts {
   name: string;
   equipment: string;
   measure: string;
+  primaryMuscles: string[];
+  images: string[];
   stepKg: string;
   /** Last time's sets; empty: never done, or not known. */
   last: LastSet[];
@@ -449,6 +461,8 @@ export function factsOf(state: WorkoutState, slug: string): ExerciseFacts {
     name: readableSlug(slug),
     equipment: "",
     measure: "weight_reps",
+    primaryMuscles: [],
+    images: [],
     stepKg: "2.500",
     last: [],
     marks: null,
@@ -470,6 +484,8 @@ export function factsOf(state: WorkoutState, slug: string): ExerciseFacts {
         name: exercise.name,
         equipment: exercise.equipment,
         measure: exercise.measure,
+        primaryMuscles: exercise.primary_muscles,
+        images: exercise.images,
       }),
       stepKg: planned.step_kg,
       last: planned.last?.sets ?? [],
@@ -483,6 +499,8 @@ export function factsOf(state: WorkoutState, slug: string): ExerciseFacts {
       name: listed.name,
       equipment: listed.equipment,
       measure: listed.measure,
+      primaryMuscles: listed.primary_muscles,
+      images: listed.images,
       stepKg: listed.step_kg,
       last: listed.done?.last?.sets ?? [],
       marks: listed.done?.marks ?? null,
@@ -498,6 +516,8 @@ export function factsOf(state: WorkoutState, slug: string): ExerciseFacts {
       name: substitute.name,
       equipment: substitute.equipment,
       measure: substitute.measure,
+      primaryMuscles: substitute.primary_muscles,
+      images: substitute.images,
       stepKg: item.step_kg,
       marks: item.substitute_marks[slug] ?? null,
       held: substitute.held !== null,
@@ -1049,7 +1069,7 @@ function backToPlan(state: WorkoutState, m: Member): Member {
  * Another exercise for one member: of a superset only that one. The planned one itself goes back to
  * the plan. An added exercise has no plan to go back to: the new one takes its place for good.
  */
-function swap(state: WorkoutState, itemId: string, to: SwapChoice, now: number): WorkoutState {
+function swapped(state: WorkoutState, itemId: string, to: SwapChoice): WorkoutState {
   const index = state.blocks.findIndex((b) => b.members.some((m) => m.itemId === itemId));
   const block = state.blocks[index];
   const member = block?.members.find((m) => m.itemId === itemId);
@@ -1061,7 +1081,7 @@ function swap(state: WorkoutState, itemId: string, to: SwapChoice, now: number):
   // The same again (a second tap): what is half done with it stays half done.
   const same = member.slug === slug && member.eachSide === to.eachSide;
   if (!back && same && member.typedKg === (to.kg ?? null)) return state;
-  const swapped: Member = back
+  const instead: Member = back
     ? backToPlan(state, member)
     : {
         ...member,
@@ -1077,28 +1097,23 @@ function swap(state: WorkoutState, itemId: string, to: SwapChoice, now: number):
   const others = state.plannedChanges.filter((c) => !(c.type === "swap" && c.itemId === itemId));
   const change: PlannedChange[] =
     back || added ? [] : [{ type: "swap", itemId, from: member.plannedSlug, to: slug }];
-  const next = settle(
-    {
-      ...state,
-      blocks: mapBlock(state, index, (b) => ({
-        ...b,
-        members: b.members.map((m) => (m === member ? swapped : m)),
-      })),
-      exercises: back ? state.exercises : { ...state.exercises, [slug]: to.exercise },
-      plannedChanges: [...others, ...change],
-    },
-    now,
-  );
-  return touchSession(liftAgainIfMoved(state, next, now), now);
+  return {
+    ...state,
+    blocks: mapBlock(state, index, (b) => ({
+      ...b,
+      members: b.members.map((m) => (m === member ? instead : m)),
+    })),
+    exercises: back ? state.exercises : { ...state.exercises, [slug]: to.exercise },
+    plannedChanges: [...others, ...change],
+  };
 }
 
 /** An exercise at the end of the workout, with what the plan editor gives a new one. */
-function addExercise(
+function withExercise(
   state: WorkoutState,
   itemId: string,
   choice: SwapChoice,
   count: number,
-  now: number,
 ): WorkoutState {
   if (state.blocks.some((b) => b.id === itemId || b.members.some((m) => m.itemId === itemId)))
     return state;
@@ -1139,15 +1154,43 @@ function addExercise(
       },
     ],
   };
-  const next = settle(
-    {
-      ...state,
-      blocks: [...state.blocks, block],
-      exercises: { ...state.exercises, [exercise.slug]: exercise },
-    },
-    now,
-  );
-  return touchSession(next, now);
+  return {
+    ...state,
+    blocks: [...state.blocks, block],
+    exercises: { ...state.exercises, [exercise.slug]: exercise },
+  };
+}
+
+/** A change to what is to do: on to the next step, or the end. The same state: nothing changed. */
+function movedOn(before: WorkoutState, changed: WorkoutState, now: number): WorkoutState {
+  if (changed === before) return before;
+  return touchSession(liftAgainIfMoved(before, settle(changed, now), now), now);
+}
+
+/**
+ * The workout with these changes, without moving on or finishing: for the sheet's rows and times.
+ * An exercise with every set logged is not left out, and one added and turned off is not there.
+ */
+export function withAdjustments(
+  state: WorkoutState,
+  { off, swaps, added }: Adjustments,
+): WorkoutState {
+  const out = new Set(off);
+  let next = state;
+  for (const [itemId, to] of Object.entries(swaps)) next = swapped(next, itemId, to);
+  for (const { itemId, choice, sets } of added) {
+    if (!out.has(itemId)) next = withExercise(next, itemId, choice, sets);
+  }
+  const done = doneKeys(next.sets);
+  const leaves = (m: Member) => out.has(m.itemId) && !m.sets.every((set) => isComplete(set, done));
+  if (next.blocks.every((b) => b.members.every((m) => leaves(m) === (m.skipped !== null)))) {
+    return next;
+  }
+  const blocks = next.blocks.map((block) => ({
+    ...block,
+    members: block.members.map((m) => ({ ...m, skipped: leaves(m) ? ("user" as const) : null })),
+  }));
+  return { ...next, blocks };
 }
 
 /** The blocks with one member skipped, or brought back (null). */
@@ -1569,9 +1612,13 @@ function apply(state: WorkoutState, event: WorkoutEvent, now: number): WorkoutSt
     case "SET_NOTE":
       return editSet(state, event.setId, { note: event.note.trim() || null }, now);
     case "SWAP":
-      return swap(state, event.itemId, event.to, now);
+      return movedOn(state, swapped(state, event.itemId, event.to), now);
     case "ADD_EXERCISE":
-      return addExercise(state, event.itemId, event.choice, event.sets, now);
+      return movedOn(state, withExercise(state, event.itemId, event.choice, event.sets), now);
+    case "ADJUST_TODAY": {
+      const adjusted = movedOn(state, withAdjustments(state, event.adjustments), now);
+      return restOfRound(state, adjusted, now);
+    }
     case "SKIP_ITEM":
       return skipItem(state, event.itemId, now);
     case "ADD_SET":

@@ -82,6 +82,21 @@ test("a resumed workout is this device's copy, with changes made during the sess
   expect(Object.keys(resumed.sets)).toEqual(["set-1"]);
 });
 
+test("started with adjustments: they are there after a reload, and the time sent is the new one", async () => {
+  const workout = supersetWorkout(2);
+  workout.prediction = { total_s: 1200, by_item: { "g-1": 1200 }, by_section: {} };
+  const started = await startWorkout(SESSION, "plan-1", workout, {
+    off: ["m-a"],
+    swaps: {},
+    added: [],
+  });
+  expect(currentStep(started)!.itemId).toBe("m-b");
+  const kept = await loadWorkout(SESSION);
+  expect(kept.blocks[0]!.members.map((m) => m.skipped)).toEqual(["user", null]);
+  expect(kept.prepared.prediction.total_s).toBe(600);
+  expect(workout.prediction.total_s).toBe(1200); // Today's copy is as it was
+});
+
 test.each([
   ["offline", () => offline()],
   ["over the request limit", () => json({ error: { code: "rate_limited", detail: null } }, 429)],

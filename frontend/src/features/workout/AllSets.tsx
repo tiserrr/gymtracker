@@ -4,7 +4,8 @@
 //
 // Below, under "Change" and the name of the exercise on screen (in a superset only that one):
 // Swap exercise, Skip exercise (the screen closes the sheet and shows the next exercise), Do this
-// exercise later, Add a note to the last set; then Finish workout now, asked first. One set more
+// exercise later, Add a note to the last set; then, for the whole workout, Adjust today and Finish
+// workout now, asked first. One set more
 // or fewer is on Lift. After finishing only Add a set and the note are left, for the last exercise
 // with a logged set. A skipped exercise says so with Bring back (spec §8).
 //
@@ -92,6 +93,8 @@ interface AllSetsProps {
   onEvent: (event: UiEvent) => void;
   /** Swap exercise: the screen opens the swap sheet in place of this one. */
   onSwap: () => void;
+  /** Adjust today: the screen opens that sheet in place of this one. */
+  onAdjust: () => void;
   /** Skip exercise: the screen closes this sheet and skips the exercise on screen. */
   onSkip: () => void;
 }
@@ -110,7 +113,7 @@ const sameStep = (a: Cursor | null, b: Cursor) =>
  */
 const changes = (state: WorkoutState, event: WorkoutEvent) => reduce(state, event, 0) !== state;
 
-export function AllSets({ state, units, onEvent, onSwap, onSkip }: AllSetsProps) {
+export function AllSets({ state, units, onEvent, onSwap, onAdjust, onSkip }: AllSetsProps) {
   const { t } = useTranslation();
   const ids = useId();
   const rowId = (key: string) => `${ids}-${key}`;
@@ -239,7 +242,14 @@ export function AllSets({ state, units, onEvent, onSwap, onSkip }: AllSetsProps)
           ))}
         </section>
       ))}
-      <Changes state={state} onEvent={onEvent} onSwap={onSwap} onSkip={onSkip} once={once} />
+      <Changes
+        state={state}
+        onEvent={onEvent}
+        onSwap={onSwap}
+        onAdjust={onAdjust}
+        onSkip={onSkip}
+        once={once}
+      />
     </div>
   );
 }
@@ -325,12 +335,14 @@ function Changes({
   state,
   onEvent,
   onSwap,
+  onAdjust,
   onSkip,
   once,
 }: {
   state: WorkoutState;
   onEvent: (event: UiEvent) => void;
   onSwap: () => void;
+  onAdjust: () => void;
   onSkip: () => void;
   once: (action: string, act: () => void) => () => void;
 }) {
@@ -427,6 +439,7 @@ function Changes({
 
       {!finished && (
         <div className="allsets__actions allsets__finish">
+          {action(t("adjust.title"), once("adjust", onAdjust))}
           {confirming ? (
             <div className="allsets__confirm" role="group" aria-labelledby={`${headingId}-finish`}>
               <p id={`${headingId}-finish`}>{t("workout.finish_confirm")}</p>
