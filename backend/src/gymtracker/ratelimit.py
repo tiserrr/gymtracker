@@ -110,6 +110,7 @@ FIFTEEN_MINUTES = 15 * 60
 ONE_HOUR = 60 * 60
 DEMO_PER_IP_LIMIT = 5
 EMAIL_PER_IP_LIMIT = 20
+REGISTER_AGENT_PER_IP_LIMIT = 10
 # Google sign-in, start and callback together, per address: a real sign-in uses two.
 GOOGLE_LIMIT = 30
 # Per user, over all signed-in routes together. The app itself stays far below this: opening the
@@ -146,7 +147,9 @@ class RateLimits:
 
     # Agents that register themselves. Each is a row on the disk everyone's workouts are on, so
     # there is a limit over all callers too.
-    register_client_per_ip: RateLimiter = field(default_factory=lambda: RateLimiter(10, ONE_HOUR))
+    register_client_per_ip: RateLimiter = field(
+        default_factory=lambda: RateLimiter(REGISTER_AGENT_PER_IP_LIMIT, ONE_HOUR)
+    )
     register_client_total: RateLimiter = field(default_factory=lambda: RateLimiter(300, ONE_HOUR))
     # An agent that asks a person to let it in. Each is a row too, and needs no account.
     agent_request_per_ip: RateLimiter = field(

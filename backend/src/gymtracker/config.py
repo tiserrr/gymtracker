@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     email_per_ip_limit: int = 20
     # Demos one IP may start in an hour. Only the e2e API raises it: the run starts more than five.
     demo_per_ip_limit: int = 5
+    # Agents that may register themselves from one IP in an hour. Only the e2e API raises it, for
+    # the same reason.
+    register_agent_per_ip_limit: int = 10
     trusted_proxy_cidr: str = "172.30.77.0/24"
     # Connecting AI agents (stage 2): off until every part of it is finished and reviewed.
     agents_enabled: bool = False

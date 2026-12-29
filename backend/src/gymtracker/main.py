@@ -93,6 +93,7 @@ def create_app(
         email_start_per_ip=RateLimiter(settings.email_per_ip_limit, FIFTEEN_MINUTES),
         email_verify_per_ip=RateLimiter(settings.email_per_ip_limit, FIFTEEN_MINUTES),
         demo_per_ip=RateLimiter(settings.demo_per_ip_limit, ONE_HOUR),
+        register_client_per_ip=RateLimiter(settings.register_agent_per_ip_limit, ONE_HOUR),
     )
     app.state.oauth = build_oauth(settings, google_transport)
     install_error_handlers(app)
