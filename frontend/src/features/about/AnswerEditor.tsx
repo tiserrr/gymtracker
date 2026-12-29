@@ -3,7 +3,7 @@
 // whatever fails. If somebody wrote or cleared the answer meanwhile, both texts are shown and the
 // person says which one stays; there is no third way, as either choice loses a text.
 import { useMutation } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { type Answer, clearAnswer, outdateAbout, putBack, type Topic, writeAnswer } from "../../api/about";
 import { ApiErrorClass, isNetworkError } from "../../api/client";
@@ -46,6 +46,12 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
   const [answer, setAnswer] = useState(opened);
   const [text, setText] = useState(opened?.text ?? "");
   const [clash, setClash] = useState<{ current: Answer | null } | null>(null);
+  // "Put back" came too late: why the field reads differently now.
+  const [late, setLate] = useState<string | null>(null);
+  // The clash draws the field anew, so it takes the focus once it is there.
+  useEffect(() => {
+    if (clash) box.current?.focus();
+  }, [clash]);
 
   const change = useMutation({
     mutationFn: (asked: Change) => {
@@ -65,13 +71,19 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
       if (asked.kind === "put_back" && text === (answer?.text ?? "")) {
         setAnswer(found.current);
         setText(found.current?.text ?? "");
+        setLate(lateWords(found.current));
         void outdateAbout();
         return;
       }
       setClash(found);
-      box.current?.focus();
     },
   });
+
+  const lateWords = (current: Answer | null) => {
+    if (!current) return t("about.late.cleared");
+    if (current.written_by === "you") return t("about.late.by_you");
+    return t("about.late.by_agent", { who: current.agent ?? t("about.agent") });
+  };
 
   const close = () => {
     if (change.isPending) return;
@@ -80,7 +92,9 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
     onClose();
   };
   const ask = (asked: Change) => {
-    if (!change.isPending) change.mutate(asked);
+    if (change.isPending) return;
+    setLate(null);
+    change.mutate(asked);
   };
 
   const title = t(`about.topics.${topic}`);
@@ -105,6 +119,8 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
       maxLength={LONGEST}
       rows={4}
       value={text}
+      // What is typed after Save would be lost when the answer closes.
+      readOnly={change.isPending}
       onChange={(event) => setText(event.target.value)}
     />
   );
@@ -154,6 +170,11 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
     const before = answer?.before;
     body = (
       <>
+        {late && (
+          <p className="about__clash" role="alert">
+            {late}
+          </p>
+        )}
         {field}
         {failed}
         {before && (

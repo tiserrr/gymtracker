@@ -2,11 +2,11 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { getQueryClient } from "../../api/client";
+import { getQueryClient, showTo } from "../../api/client";
 import type { About, Answer } from "../../api/about";
 import { agentsServer, claude } from "../../test/agentsServer";
 import { renderApp } from "../../test/app";
-import { fakeMe, json } from "../../test/render";
+import { fakeMe, json, onItsWay } from "../../test/render";
 
 const PAGE = "/settings/about";
 const ABOUT = "/api/v1/me/about";
@@ -475,6 +475,77 @@ describe("the ways in", () => {
     expect(link).toHaveAttribute("href", PAGE);
     await waitFor(() => expect(link).toHaveAccessibleDescription("Updated by Claude"));
     expect(screen.getByText(/Your goal, your days and what you like/)).toBeInTheDocument();
+  });
+});
+
+describe("what must not be lost or left behind", () => {
+  test("another person signing in takes the open answer and the typed text with them", async () => {
+    const { about } = serve({ consent: true, answers: [answer("limits", WRIST)] });
+    renderApp(PAGE);
+    const sheet = await open(/right wrist/);
+    await type(sheet, "Left knee too.");
+    about.answers = [];
+    act(() => showTo({ ...fakeMe, id: "00000000-0000-4000-8000-000000000002" } as never));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByDisplayValue("Left knee too.")).toBeNull();
+    expect(screen.queryByText(WRIST)).toBeNull();
+  });
+
+  test("nothing can be typed while it is being saved, or it would go unsaved", async () => {
+    const reply = onItsWay(answer("goal", "Mine."));
+    serve({ answers: [answer("goal", GOAL)], server: { [`PUT ${ABOUT}`]: reply.answer } });
+    renderApp(PAGE);
+    const sheet = await open(/^Goal/);
+    await type(sheet, "Mine.");
+    await press(sheet, "Save");
+    await reply.asked;
+    expect(box(sheet)).toHaveAttribute("readonly");
+    act(() => reply.arrive());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("a clash leaves the focus in the field", async () => {
+    serve({
+      answers: [answer("goal", "Get stronger.")],
+      server: { [`PUT ${ABOUT}`]: refused("about_changed", 409, { current: fresh("goal", GOAL) }) },
+    });
+    renderApp(PAGE);
+    const sheet = await open(/^Goal/);
+    await type(sheet, "Mine.");
+    await press(sheet, "Save");
+    await within(sheet).findByRole("button", { name: "Save mine" });
+    await waitFor(() => expect(box(sheet)).toHaveFocus());
+  });
+
+  test.each([
+    ["written again by an agent", fresh("goal", "Newer."), "Claude changed this again. This is how it reads now."],
+    ["written elsewhere", answer("goal", "Newer."), "This was changed meanwhile. This is how it reads now."],
+    ["cleared", null, "This was cleared meanwhile. Nothing was put back."],
+  ])("Put back that comes too late, %s, says so", async (_name, current, said) => {
+    const before = { text: "Old.", written_by: "you" as const, agent: null, written_at: "2026-12-09T10:00:00Z" };
+    serve({
+      answers: [fresh("goal", GOAL, { before })],
+      server: { [`POST ${ABOUT}/put-back`]: refused("about_changed", 409, { current }) },
+    });
+    renderApp(PAGE);
+    const sheet = await open(/^Goal/);
+    await press(sheet, "Put back");
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent(said);
+    expect(box(sheet)).toHaveValue(current?.text ?? "");
+  });
+
+  test("what arrives while an answer is open stays new until the page shows it", async () => {
+    const { fetched, about } = serve({ answers: [answer("goal", GOAL)] });
+    renderApp(PAGE);
+    const sheet = await open(/^Goal/);
+    const days = fresh("days", "Mondays.");
+    about.answers = [...about.answers, days];
+    await act(() => getQueryClient().refetchQueries({ queryKey: ["about"] }));
+    // On the page behind the sheet, so it has been drawn, but not where the person can read it.
+    await screen.findByText(/Mondays\./);
+    expect(sent(fetched, "POST", "/seen")).toEqual([]);
+    await press(sheet, "Cancel");
+    await waitFor(() => expect(sent(fetched, "POST", "/seen")).toEqual([{ versions: [days.version] }]));
   });
 });
 

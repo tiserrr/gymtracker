@@ -47,13 +47,17 @@ const keptOnTheDevice = (page: Page) =>
     }
     for (const name of await caches.keys()) {
       const cache = await caches.open(name);
-      for (const request of await cache.keys()) kept.push(request.url);
+      for (const request of await cache.keys()) {
+        kept.push(request.url, await (await cache.match(request))!.text());
+      }
     }
     return JSON.stringify(kept);
   });
 
 test("an agent's answers, a clash, and Pain and limits", async ({ page }) => {
   test.setTimeout(120_000);
+  const addresses: string[] = [];
+  page.on("request", (request) => addresses.push(decodeURIComponent(request.url()).replaceAll("+", " ")));
   await page.setViewportSize(SIZES.phone);
   await signUp(page, "about");
   const { use: ask } = await connect(page, "Training helper");
@@ -119,6 +123,10 @@ test("an agent's answers, a clash, and Pain and limits", async ({ page }) => {
   const kept = await keptOnTheDevice(page);
   expect(kept).not.toContain(WRIST);
   expect(kept).not.toContain("Squat 100 kg.");
+  // And nothing that was written has been part of an address, where a server would log it.
+  for (const written of [WRIST, "Squat 100 kg.", "Two years, on and off."]) {
+    expect(addresses.filter((address) => address.includes(written))).toEqual([]);
+  }
 
   // Agents has a section for it too.
   await page.goto("/agents");

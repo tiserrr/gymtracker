@@ -25,14 +25,15 @@ const TOPICS: Topic[] = ["goal", "experience", "days", "place", "likes"];
 
 /**
  * The versions that were new when the page first showed them. They are marked as seen at once, but
- * keep saying "New" until the person leaves, or nobody would see it.
+ * keep saying "New" until the person leaves, or nobody would see it. While an answer is open they
+ * wait: the page is covered, so nobody can read them yet.
  */
-function useNew(about: About | undefined): Set<string> {
+function useNew(about: About | undefined, covered: boolean): Set<string> {
   const unseen = about?.answers.filter((answer) => !answer.seen).map((answer) => answer.version) ?? [];
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   if (unseen.some((version) => !shown.has(version))) setShown(new Set([...shown, ...unseen]));
 
-  const toMark = unseen.join(",");
+  const toMark = covered ? "" : unseen.join(",");
   useEffect(() => {
     // If it fails, they are still new at the next visit.
     if (toMark) markSeen(toMark.split(",")).catch(() => {});
@@ -42,14 +43,20 @@ function useNew(about: About | undefined): Set<string> {
 }
 
 export function AboutScreen() {
+  // Somebody else signing in starts the page afresh: an open answer and what was typed into it
+  // are the last person's.
+  return <AboutPage key={useQuery(meQuery).data?.id} />;
+}
+
+function AboutPage() {
   const { t } = useTranslation();
   const wide = useMediaQuery(WIDE);
   const query = useQuery(aboutQuery);
   const demo = useQuery(meQuery).data?.is_demo === true;
-  const fresh = useNew(query.data);
   // The answer as it was when it was opened: what is saved is compared with that, so that nothing
   // an agent wrote meanwhile is written over.
   const [open, setOpen] = useState<{ topic: Topic; answer: Answer | null } | null>(null);
+  const fresh = useNew(query.data, open !== null);
   const about = query.data;
   const answerFor = (topic: Topic) => about?.answers.find((answer) => answer.topic === topic) ?? null;
   const write = (topic: Topic) => setOpen({ topic, answer: answerFor(topic) });
