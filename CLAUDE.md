@@ -11,11 +11,11 @@ Strength-training planner and logger with a rehab knowledge base, usable by peop
 
 ## Commands
 
-`<root>` is the full path of your checkout, `<ports>` are the ones of your own containers (see Docker).
+`<root>` is the full path of your checkout. `<ports>` are the variables of your own containers, typed out in the command, for example `GT_TEST_DB_PORT=25432 GT_TEST_SMTP_PORT=21025 GT_TEST_MAILPIT_PORT=28025`: `GT_TEST_*` for pytest and `make check`, `GT_E2E_*` for `pnpm e2e` (see Docker). Without `<file>`, pytest and `pnpm test` run the whole side.
 
 ```bash
 # Once in a new worktree
-cd <root>/backend && uv sync
+cd <root>/backend && uv sync --frozen
 source ~/.nvm/nvm.sh && cd <root>/frontend && nvm use && pnpm install --frozen-lockfile
 
 # Backend
@@ -35,7 +35,7 @@ source ~/.nvm/nvm.sh && cd <root> && nvm use && make gen-api
 source ~/.nvm/nvm.sh && cd <root> && nvm use && <ports> lockf -k /tmp/gymtracker-tests.lock nice make check
 ```
 
-- The lock lets one heavy run at a time use this Mac (8 GB, in use while you work), across all chats, and waits its turn. It covers only the one program after it, so folder, Node and ports come before `lockf`.
+- Every test run, `mypy` and `make check` goes through the lock, also in a form not shown here. It lets one heavy run at a time use this Mac (8 GB, in use while you work), across all chats, and waits its turn. It covers only the one program after it: folder, Node and ports come before `lockf`, and each heavy command after `&&` needs its own.
 - Run what uses the lock in the background, because the wait can be long. Do not pipe it (`| tail` hides a failure): write to a file and read its end.
 - Do not run `prettier --write`: the project does not use its defaults.
 - If you stop your own run, check that its tests stopped too. Never stop another chat's run.
@@ -46,10 +46,10 @@ These replace what older plans and the Makefile say about when to run `make chec
 
 - Before every commit: lint, format and types of the side you changed, and the tests of what you changed and of what uses it. A change to something shared (an existing table, sign-in, row-level security, test setup, dependencies) needs that whole side's tests.
 - Before every push: `make check` once, on the commit that is pushed. Not needed when only `docs/`, `README.md` or `CLAUDE.md` changed. GitHub runs everything again, with the browser tests.
-- Browser tests: only the spec files concerned, never the full run on this Mac.
+- Browser tests: only the spec files concerned, never the full run on this Mac. Always with `--no-deps`: without it some files start nearly all the others.
 - When a port or a container breaks a run, repeat that whole step of `make check` and the steps after it, not the ones before.
 - A test that fails now and then is a fault: report it, do not just repeat it.
-- Show evidence: for each check the command and its result line, with the number of tests that passed. Say what was not run.
+- A test run counts only if its output says how many tests passed. Show evidence: for each check the command and its result line. Say what was not run.
 
 ## Docker
 
@@ -84,7 +84,7 @@ A building chat:
 
 1. Checks with `git log` that it starts from the commit the brief names. Reads the brief, the plan, the design and the handoff, and compares them before writing code. If something is missing or they disagree, it sends the question to the leading chat, notes it in the handoff and ends its turn. It does not guess and does not wait in a loop. With no leading chat, it asks the owner.
 2. Does only its task, and writes the code itself, test first. It starts no other chats.
-3. Commits locally, then has everything since the starting commit reviewed by a fresh subagent on the model the brief names. The reviewer gets the task, the plan, the design and the commits, not the builder's opinion of them. It reports what is wrong, unsafe, untested or missing from the plan, and skips style. The builder checks each finding and fixes the real ones in a further commit. Serious fixes are reviewed again.
+3. Commits locally, then has everything since the starting commit reviewed by a fresh subagent on the model the brief names. The reviewer gets the task, the plan, the design and the commits, not the builder's opinion of them. It reports what is wrong, unsafe, untested, missing from the plan, different from the approved design, or too hard to explain, and skips matters of taste. The builder checks each finding and fixes the real ones in a further commit. Serious fixes are reviewed again.
 4. Texts and documents need no reviewer, unless they are about health, privacy or security, tell an agent what to do (`mcp_server/`, `CLAUDE.md`, `docs/leading-work.md`), or are steps for the server.
 5. Writes the handoff at the path the brief gives (never committed): what was built, choices made, open points, which model reviewed, what it found and what was done, which checks were run and which were not. Then it stops.
 
