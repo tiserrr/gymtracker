@@ -215,7 +215,7 @@ The screens, figures and their exact definitions are in `2026-12-16-redesign-des
 - Tokens are short-lived with refresh; the user can see and revoke every connection on the Agents page, with a log of what each one did.
 
 **Tools (initial set; names and exact parameters are the builder's call):**
-- Read: get profile and goals; search exercises; get exercise details; get workout history; get progress for an exercise; get active plan and its time prediction.
+- Read: get profile and goals; search exercises; get exercise details; get workout history; get progress for an exercise; get any of the person's plans, the followed one by default, with its time prediction (2026-12-29).
 - Plan: create a plan; add, update, move and remove workouts, sections, items and sets; swap an exercise; list recent changes; undo a change; create a private exercise when the library has none like it. An exercise that does not exist is refused.
 - Log: record a completed session (for users who dictate their workout to the agent). Its set times are not known, so it does not count towards the learned pace or the Time view.
 - Rehab: search rehab guides and sources; get a guide; run a self-check step by step (the agent relays our fixed questions and answers; it never invents its own).

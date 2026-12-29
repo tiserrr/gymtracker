@@ -207,7 +207,7 @@ async def test_nothing_else_in_the_plan_changes(ada: httpx2.AsyncClient, connect
     plan = await create_plan(ada, REFERENCE)
     await activate(ada, plan["id"])
     agent = await connect(ada)
-    seen = await read(agent, "get_active_plan")
+    seen = await read(agent, "get_plan")
     first = seen["document"]["workouts"][0]
     squat = first["sections"][1]["items"][0]
 
@@ -251,7 +251,7 @@ async def test_what_reading_leaves_out_may_be_missing(
     plan = await create_plan(ada, document)
     await activate(ada, plan["id"])
     agent = await connect(ada)
-    seen = (await read(agent, "get_active_plan"))["document"]
+    seen = (await read(agent, "get_plan"))["document"]
     copy = {k: v for k, v in seen["workouts"][0]["sections"][0]["items"][-1].items() if k != "id"}
     assert "sets" not in copy and "reason" not in seen["substitutions"][0]
 
@@ -283,7 +283,7 @@ async def test_a_warm_up_without_sets_stays_that_way(
     plan = await create_plan(ada, document)
     await activate(ada, plan["id"])
     agent = await connect(ada)
-    seen = (await read(agent, "get_active_plan"))["document"]
+    seen = (await read(agent, "get_plan"))["document"]
     warmup = seen["workouts"][0]["sections"][0]["items"][0]["warmup"]
 
     ops = [{"op": "update", "id": "b-squat", "fields": {"warmup": warmup}}]
@@ -318,7 +318,7 @@ async def test_a_text_that_was_shortened_does_not_replace_the_whole_one(
     plan = await create_plan(ada, document)
     await activate(ada, plan["id"])
     agent = await connect(ada)
-    seen = await wire(agent, "get_active_plan", workout_id="day-a")
+    seen = await wire(agent, "get_plan", workout_id="day-a")
     short = seen["document"]["workouts"][0]["notes"]
     assert short["user_text"].endswith("…")
 
@@ -333,12 +333,32 @@ async def test_a_text_that_was_shortened_does_not_replace_the_whole_one(
     await read(agent, "change_plan", **on(plan, ops=ops))
 
 
+@pytest.mark.parametrize("follows_another", [True, False])
+async def test_a_shortened_text_of_any_plan_is_not_copied(
+    ada: httpx2.AsyncClient, connect: Connect, follows_another: bool
+) -> None:
+    """Every plan can be read, so a text can come from one the person does not follow."""
+    if follows_another:
+        await followed(ada)
+    long = plan_document(name="Long", notes="ж" * 20_000)
+    long["workouts"][0]["notes"] = "ж" * 20_000
+    draft = await create_plan(ada, long)
+    agent = await connect(ada)
+    seen = await wire(agent, "get_plan", plan_id=draft["id"], workout_id="day-a")
+    assert "shortened" in seen["cut"]
+
+    whole = seen["document"] | {"workouts": seen["document"]["workouts"][:1], "name": "Copy"}
+    message = await refused(agent, "create_plan", document=whole, reason=WHY)
+
+    assert "text_shortened: " in message
+
+
 async def test_an_outline_does_not_replace_the_whole_workout(
     ada: httpx2.AsyncClient, connect: Connect
 ) -> None:
     plan = await followed(ada)
     agent = await connect(ada)
-    seen = (await read(agent, "get_active_plan", workout_id="day-b"))["document"]
+    seen = (await read(agent, "get_plan", workout_id="day-b"))["document"]
     outline = seen["workouts"][0]
     assert outline["only_an_outline"] is True and "only_an_outline" not in seen["workouts"][1]
 
@@ -548,8 +568,8 @@ async def test_a_stale_base_says_what_to_read(ada: httpx2.AsyncClient, connect: 
     message = await refused(agent, "change_plan", **on(plan, ops=SLOWER))
     elsewhere = await refused(agent, "change_plan", **on(other, ops=SLOWER))
 
-    assert "stale_plan: " in message and "get_active_plan" in message
-    assert "stale_plan: " in elsewhere and "follow" in elsewhere
+    assert "stale_plan: " in message and "get_plan" in message
+    assert elsewhere == message
     assert (await in_app(ada, plan["id"]))["revision_id"] == now["revision_id"]
 
 
@@ -949,6 +969,38 @@ async def test_a_new_plan_leaves_the_followed_one_alone(
     assert answer["predicted_week_s"] == made["prediction"]["week_total_s"]
 
 
+async def test_a_draft_can_be_read_changed_and_undone(
+    ada: httpx2.AsyncClient, connect: Connect
+) -> None:
+    """All of it on the new plan. The one the person follows is not touched."""
+    plan = await followed(ada)
+    before = await in_app(ada, plan["id"])
+    agent = await connect(ada)
+    made = await read(agent, "create_plan", document=plan_document(name="Draft"), reason=WHY)
+
+    [listed] = [p for p in (await read(agent, "get_profile"))["plans"] if not p["followed"]]
+    draft = await read(agent, "get_plan", plan_id=listed["plan_id"])
+    assert (listed["plan_id"], listed["name"]) == (made["plan_id"], {"user_text": "Draft"})
+    assert (draft["revision_id"], draft["followed"]) == (made["revision_id"], False)
+
+    base = {"id": draft["plan_id"], "revision_id": draft["revision_id"]}
+    changed = await read(agent, "change_plan", **on(base, ops=SLOWER))
+    seen = await read(agent, "get_plan", plan_id=draft["plan_id"])
+    assert seen["revision_id"] == changed["revision_id"]
+    assert seen["document"] != draft["document"]
+
+    base["revision_id"] = seen["revision_id"]
+    await read(agent, "undo_plan_change", **on(base, revision_id=changed["revision_id"]))
+    after = await read(agent, "get_plan", plan_id=draft["plan_id"])
+    assert (after["document"], after["followed"]) == (draft["document"], False)
+    listed_changes = await read(agent, "list_plan_changes", plan_id=draft["plan_id"])
+    assert len(listed_changes["changes"]) == 3
+
+    assert await in_app(ada, plan["id"]) == before
+    assert len(await history_of(ada, plan["id"])) == 1
+    assert (await read(agent, "get_plan"))["plan_id"] == plan["id"]
+
+
 async def test_a_new_plan_to_follow_names_the_one_it_replaces(
     ada: httpx2.AsyncClient, connect: Connect
 ) -> None:
@@ -1039,7 +1091,7 @@ async def test_a_plan_as_it_was_read_makes_the_same_plan(
     plan = await create_plan(ada, REFERENCE)
     await activate(ada, plan["id"])
     agent = await connect(ada)
-    seen = (await read(agent, "get_active_plan"))["document"]
+    seen = (await read(agent, "get_plan"))["document"]
     seen["name"] = "Copy"
 
     answer = await read(agent, "create_plan", document=seen, reason=WHY)
@@ -1513,6 +1565,8 @@ async def test_the_descriptions_say_what_matters(ada: httpx2.AsyncClient, connec
 
     assert "make_active" in tools["create_plan"]["description"]
     assert "replaces" in tools["create_plan"]["description"]
+    assert "followed" in tools["get_plan"]["description"]
+    assert "get_active_plan" not in answer.text
     for name in ("create_plan", "change_plan"):
         assert "user_text" in tools[name]["description"], name
     document = tools["create_plan"]["inputSchema"]["properties"]["document"]

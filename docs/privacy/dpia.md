@@ -191,8 +191,9 @@ read a person's history, including pain scores, or change their plan.
   (`test_a_tool_sees_only_its_persons_rows`, `test_a_permission_the_person_did_not_give`). One connection gets 120 calls a minute
   (`test_calls_of_one_connection_are_limited`). Every call that reaches a tool leaves a line for the person, also one that failed (`test_a_failing_tool_changes_nothing_and_still_leaves_its_line`).
 - The tools that read, also still switched off (`backend/tests/mcp/test_tools_read.py`). With the
-  permission to read history an agent gets the person's units, time zone, exercises, the plan they
-  follow and its changes, finished workouts with their notes, and progress. Never the email address.
+  permission to read history an agent gets the person's units, time zone, exercises, every plan they
+  have (also drafts and old ones, but none they deleted) with its changes, finished workouts with
+  their notes, and progress. Never the email address.
   The list of tools is closed (`test_these_tools_and_no_others`), and nobody else's data is in any
   answer (`test_every_tool_shows_only_the_persons_own`). Pain scores, and what the app works out from
   them, only with the consent of section 1, read again at each call; without it an answer is the same

@@ -56,6 +56,7 @@ from gymtracker.mcp_server.tools_read import (
     Cut,
     PlanChange,
     PredictedWorkout,
+    find_plan,
     id_of,
     id_words,
     in_words,
@@ -133,7 +134,7 @@ Reason = Annotated[
         description="Why, in words the person will understand. They read it later.",
     ),
 ]
-PlanId = Annotated[Text, Field(max_length=64, description="From get_active_plan.")]
+PlanId = Annotated[Text, Field(max_length=64, description="From get_plan or get_profile.")]
 Base = Annotated[
     Text,
     Field(
@@ -196,7 +197,7 @@ Document = Annotated[
     dict[str, Any],
     WithJsonSchema(_without_required_ids(_inlined(plan_document_json_schema()))),
     Field(
-        description="The whole plan, in the form get_active_plan gives it. weekday 0 is Monday, "
+        description="The whole plan, in the form get_plan gives it. weekday 0 is Monday, "
         "weights are kilograms, rest and times are seconds, `exercise` is a slug. Leave out every "
         "`id`: they are made."
     ),
@@ -224,30 +225,39 @@ def _texts(value: Any) -> Iterator[str]:
         yield value
 
 
-def _check_texts(sent: Any, current: PlanDocument | None) -> None:
-    """Refuses what cannot be stored, and a long text that get_active_plan had cut: saved, it
-    would replace the whole one."""
+async def _check_texts(call: ToolContext, sent: Any) -> None:
+    """Refuses what cannot be stored, and a long text that get_plan had cut: saved, it would
+    replace the whole one. It can come from any plan, since any can be read."""
     cut: set[str] = set()
     for words in _texts(sent):
         if words == OUTLINE:
             raise tool_error(
                 OUTLINE,
                 "A workout you sent back is only an outline, without its exercises. Nothing was "
-                "done. Read it in full first: get_active_plan with its `workout_id`.",
+                "done. Read it in full first: get_plan with its `workout_id` and the `plan_id`.",
             )
         if not _storable(words):
             raise tool_error("invalid_text", "A text has a character that cannot be stored.")
         if words.endswith("…") and len(words) - 1 in SHORTER:
             cut.add(words[:-1])
-    if not cut or current is None:
+    if not cut:
         return
-    for whole in _texts(current.model_dump(mode="json")):
-        if any(len(whole) > n + 1 and whole[:n] in cut for n in SHORTER):
-            raise tool_error(
-                "text_shortened",
-                "A long text you sent back had been shortened for you, and ends in an ellipsis. "
-                "Nothing was done, because the rest of it would be lost. Leave that field out.",
-            )
+    # A few at a time: together the plans of a person can be big.
+    documents = await call.db.stream_scalars(
+        select(PlanRevision.snapshot)
+        .join(Plan, Plan.current_revision_id == PlanRevision.id)
+        .where(Plan.archived_at.is_(None))
+        .execution_options(yield_per=5)
+    )
+    async for document in documents:
+        for whole in _texts(document):
+            if any(len(whole) > n + 1 and whole[:n] in cut for n in SHORTER):
+                raise tool_error(
+                    "text_shortened",
+                    "A long text you sent back had been shortened for you, and ends in an "
+                    "ellipsis. Nothing was done, because the rest of it would be lost. Leave that "
+                    "field out.",
+                )
 
 
 def _check_size(sent: Any, before: int = 0) -> None:
@@ -263,7 +273,7 @@ def _check_size(sent: Any, before: int = 0) -> None:
 
 def _completed(entity: Any, kind: str) -> Any:
     """A part of a plan with what may be left out filled in: ids, and the empty things that
-    get_active_plan does not show but a plan has to have."""
+    get_plan does not show but a plan has to have."""
     if not isinstance(entity, dict):
         return entity
     if kind == "item":
@@ -384,26 +394,13 @@ def _actor(call: ToolContext) -> Actor:
 
 async def _plan_to_change(call: ToolContext, plan_id: str, base_revision_id: str) -> Plan:
     """The plan, held until the call is done, if it is still the version the agent read."""
-    wanted = id_of(plan_id)
-    plan = None
-    if wanted is not None:
-        try:
-            plan = await plans.get_plan(call.db, wanted, for_update=True)
-        except ApiError:
-            plan = None
-    if plan is None or plan.archived_at is not None:
-        raise tool_error(
-            "plan_not_found",
-            "There is no plan with this id. get_active_plan gives the id of the plan the person "
-            "follows.",
-        )
+    plan = await find_plan(call.db, plan_id, for_update=True)
     if plan.current_revision_id != id_of(base_revision_id):
         raise tool_error(
             "stale_plan",
             "The plan has changed since you read it, so nothing was done. Read it again with "
-            "get_active_plan and decide again. If you got no answer to an earlier call, your "
-            "change may be in already: list_plan_changes shows it. A plan the person does not "
-            "follow cannot be read here until they follow it.",
+            "get_plan and decide again. If you got no answer to an earlier call, your change may "
+            "be in already: list_plan_changes shows it.",
         )
     return plan
 
@@ -421,7 +418,7 @@ async def _made(call: ToolContext, revision: PlanRevision) -> None:
 
 
 _OP_HELP = {
-    "unknown_id": "nothing in the plan has this id or parent_id. get_active_plan gives the ids; "
+    "unknown_id": "nothing in the plan has this id or parent_id. get_plan gives the ids; "
     'the plan itself is "plan", and it can only be updated',
     "duplicate_id": "an id in the new entity is taken. Leave the id out, and one is made",
     "wrong_parent_type": 'that cannot go there. A workout goes into "plan", a section into a '
@@ -532,7 +529,7 @@ async def change_plan(
     """Change a plan: add, update, delete or move any part of it. Get the person's yes first. It
     applies at once, and they can undo it in the app.
 
-    Read the plan with get_active_plan before each change, and send only what should differ. To
+    Read the plan with get_plan before each change, and send only what should differ. To
     change a set, update that set: updating an exercise does not touch its sets. An update replaces
     each field it names whole, and leaves the others. Give new sets, exercises or workouts with
     insert. To put another exercise in the place of one, use swap_exercise.
@@ -546,7 +543,7 @@ async def change_plan(
         before = plans.document_of(await plans.current_revision(call.db, plan))
         sent = _unmarked(ops)
         _check_size(sent)
-        _check_texts(sent, before)
+        await _check_texts(call, sent)
         sent = [_completed_op(op) for op in sent]
         _check_size(sent)
         try:
@@ -577,7 +574,7 @@ def _swap_ops(doc: PlanDocument, item_id: str, slug: str) -> list[Op]:
     raise tool_error(
         "item_not_found",
         "The plan has no exercise with this item_id. Use the `id` that stands next to `exercise` "
-        "in the document of get_active_plan.",
+        "in the document of get_plan.",
     )
 
 
@@ -787,11 +784,11 @@ async def create_plan(
 
     Nothing else changes, unless `make_active` is true: then the new plan replaces the one the
     person follows. The old one is kept, and they can go back to it in the app. Without it they
-    find the new plan in the app under Plan, and you cannot read it here until they follow it.
+    find the new plan in the app under Plan, and you can read and change it with its `plan_id`.
     The same plan is not made twice, and one that is there already is not made the active one.
 
     Look up every exercise first: only slugs that exist are taken. Send texts plain. One you read
-    as {"user_text": ...} may be sent back either way, and means the same. If get_active_plan gave
+    as {"user_text": ...} may be sent back either way, and means the same. If get_plan gave
     `cut`, its document is not whole, so do not copy it.
     """
     async with tool_call("create_plan", Scope.PLANS_WRITE) as call:
@@ -801,7 +798,7 @@ async def create_plan(
         current = await plans.current_revision(call.db, followed) if followed else None
         sent = _unmarked(document)
         _check_size(sent)
-        _check_texts(sent, plans.document_of(current) if current else None)
+        await _check_texts(call, sent)
         try:
             doc = PlanDocument.model_validate(_completed(sent, "plan"))
         except ValidationError as error:

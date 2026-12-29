@@ -269,10 +269,10 @@ All need `history:read`. Weights are kg. Each has a docstring written for an age
 
 | Tool | Arguments | Gives |
 |---|---|---|
-| `get_profile` | | units, time zone, today's date there, active plan id, planned workouts a week, whether pain may be read |
+| `get_profile` | | units, time zone, today's date there, active plan id, every plan by name, planned workouts a week, whether pain may be read |
 | `search_exercises` | `q?, muscle?, equipment?, limit ≤ 25` | slug, name, other names, equipment, muscles, measure, one-sided, private or not |
 | `get_exercise` | `slug` | the same with instructions, cues and swaps |
-| `get_active_plan` | | plan id, revision id, document, predicted times |
+| `get_plan` | `plan_id?, workout_id?` | plan id, whether it is the followed one, revision id, document, predicted times |
 | `get_workout_history` | `since?, limit ≤ 20` | finished workouts with their sets; pain only with consent |
 | `get_exercise_progress` | `slug, weeks ≤ 52` | sessions, best sets, estimated maximum, next plate, as in the app |
 | `list_plan_changes` | `plan_id, limit ≤ 20` | revision, when, who, reason, what changed (Task 7) |
@@ -282,7 +282,7 @@ All need `history:read`. Weights are kg. Each has a docstring written for an age
 
 **As built** (where it differs from the text above, or adds to it). The reasons are in `docs/adr/0009-mcp-server.md`:
 
-- Three optional arguments more than in the table, because an answer that leaves something out has to say how to get the rest: `before` for `get_workout_history` (a `session_id`) and `list_plan_changes` (a `number`), and `workout_id` for `get_active_plan`. The answer has `cut` only then.
+- Three optional arguments more than in the table, because an answer that leaves something out has to say how to get the rest: `before` for `get_workout_history` (a `session_id`) and `list_plan_changes` (a `number`), and `workout_id` for `get_plan`. The answer has `cut` only then.
 - The limit of 100 KB is for what goes over the wire. The library sends each answer twice, and writes other alphabets as escapes to newer agents, so `results.size_of` measures the same way.
 - In a plan every text is marked unless it is known to be ours (`_for_agent`), so new fields are marked by themselves. Marked too: tempo, protected body areas, substitutions, the equipment and muscles of a private exercise, the name an agent gave itself, and slugs and ids that are not ours. An id is ours when it is a UUID.
 - When an answer is still too long, its texts are shortened, but never ids or slugs: the agent has to send them back. A slug is looked up exactly as it was sent.
@@ -292,6 +292,7 @@ All need `history:read`. Weights are kg. Each has a docstring written for an age
 - `Records` and also the flags of `Point` are gone (R4-11): nothing used them. The answer of `/progress/exercises/{slug}` is smaller by both.
 - Small changes to the services: `plans.active_plan`, `list_revisions(newest, before)` (which no longer loads the documents), `has_health_consent`, `lift_progress`, `last_weeks`, `known_exercise`. The search also gives other names, which the app's route leaves out.
 - **For Task 7:** what changed goes into `PlanChange` in `_plan_change` (`tools_read.py`). `list_revisions` reads only the columns of `RevisionSummary`, so what `describe_ops` needs has to be added to them. An agent gets texts as `{"user_text": ...}` and no empty fields, and sends plain ones.
+- **Every plan can be read** (new from the owner on 2026-12-29, built after Task 7). `get_active_plan` became `get_plan`, with an optional `plan_id`; left out, it is the plan the person follows. `get_profile` lists all plans with id, name and `followed`, and `get_plan` says `followed` too. An unknown, deleted or somebody else's id gives `plan_not_found`. With no followed plan, `no_active_plan` points to the list. Shortened texts are now refused whichever plan they came from.
 - Tests: `tests/mcp/test_tools_read.py`, and the closed list in `test_inventory.py`, where Tasks 7 and 8 add theirs.
 
 ---
@@ -316,7 +317,7 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 - `describe_ops(before, ops, names) -> list[ChangeLine]`, `ChangeLine(key, values, workout)`: keys for rest, reps, weight, sets added or removed, exercise added, removed, swapped or moved, workout added or renamed, superset made or split, warm-up on or off, and `other`. The app words them through `en.json`; `render_en` words them for agents.
 - `plan_revisions.seen_at`. `GET /plans/{id}/unseen-agent-changes`, `POST /plans/{id}/revisions/{revision}/seen`. The history gains `summary`.
 
-- [x] **Step 1: Failing tests:** an agent's revision has its name and reason; no reason; stale base names `get_active_plan`; an unknown slug and someone else's private slug save nothing; a plan that already holds a deleted exercise can still be changed; undo with a conflict; `create_exercise` for "landmine press" points at the shared one, and makes "My odd lift"; every `ChangeLine` key; unseen lists agents only; two users for each tool and route.
+- [x] **Step 1: Failing tests:** an agent's revision has its name and reason; no reason; stale base names `get_plan`; an unknown slug and someone else's private slug save nothing; a plan that already holds a deleted exercise can still be changed; undo with a conflict; `create_exercise` for "landmine press" points at the shared one, and makes "My odd lift"; every `ChangeLine` key; unseen lists agents only; two users for each tool and route.
 - [x] **Steps 2 to 4**, `make gen-api`. **Step 5:** Commit `feat(mcp): tools that change a plan, with changes in words`.
 
 **As built** (where it differs from the text above, or adds to it). The reasons are in `docs/adr/0009-mcp-server.md`:
@@ -326,12 +327,11 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 - The lines are stored in `plan_revisions.summary` when a revision is made. Reading them would otherwise mean loading two whole plans for each. Revisions from before have none: `summary` is null, and **Task 10** shows the sentence of today for them.
 - A call sent twice does nothing more. `create_plan` returns the plan that is there (`already_there`) when the content is the same whatever the ids, and never makes that one active.
 - Ids may be left out of what an agent sends, and are made. Text may come plain or as `{"user_text": ...}`. A text that was shortened for the agent is refused, and so is the outline of a workout: it now has `only_an_outline`.
-- `get_active_plan` now shows a warm-up without sets as such: left out, it came back as the usual one.
+- `get_plan` now shows a warm-up without sets as such: left out, it came back as the usual one.
 - `create_exercise` takes muscles and equipment only in the words of the library, as the app's form does. Its `reason` is required but kept nowhere, and the description tells the agent to say it.
 - Bounds that were not planned: 500 operations and 150 KB in a change, 50 plans, 100 changes in 24 hours for a person over all agents. The constants are at the top of `tools_plan.py`.
 - Every change by an agent is in the security log (`agent_plan_change`), as the spec asks (§11): connection, plan and number of the revision.
 - `GET /plans/{id}/unseen-agent-changes` gives at most the newest 50. **Task 10** marks a change seen with the POST, also after it was undone: undoing does not do it.
-- An agent cannot read a plan the person does not follow, also not the one it just made.
 - `OpError` says why (`why`), which only the tools use. `apply_ops` makes its index once, not for every operation: 500 operations on a big plan held up the server for seconds. The app's answers are the same.
 
 ---

@@ -70,6 +70,8 @@ Seven tools, all with the permission to read history (`mcp_server/tools_read.py`
 - **An answer stays under 100 KB.** The library sends each one twice, as data and as text, and writes other alphabets as escapes to newer agents, so the size is measured the same way. Lists end early and texts are shortened only when they must be, ids and slugs never. The answer then has `cut`, which says what is missing and how to read on.
 - **What is missing, deleted or somebody else's gets the same error**, which says where to find the right name and never repeats what was sent.
 
+- **Every plan the person has can be found and read** (owner's decision, 2026-12-29). `get_profile` lists them, and `get_plan` takes the id of any. Without one it gives the plan they follow. Both say which plan is the followed one, so that an agent does not take a draft for what the person trains. A plan the person deleted is gone for agents.
+
 To make reading on possible, three optional arguments were added to those planned: `before` for workouts and for plan changes, and `workout_id` for a plan too long for one answer.
 
 ### What the tools that change a plan do
@@ -79,7 +81,7 @@ Five tools, all with the permission to edit plans (`mcp_server/tools_plan.py`): 
 - **All or nothing.** The answer is made before the transaction ends. If anything in it fails, the change is not kept.
 - **The version the agent read comes with every change** (`base_revision_id`). If the plan has moved on, nothing is done and the agent is told to read again. Undoing needs it too, although the app's undo does not: putting an earlier plan back takes away later changes, and an agent must not do that to one it has not seen.
 - **A call sent twice does nothing more.** The version sees to that for changes. `create_plan` returns the plan that is there when the content is the same, whatever the ids, and does not make it the followed one: the person may have gone back to another since. `create_exercise` finds the exercise it made before. Agents do repeat calls when an answer gets lost. So the tools may call themselves idempotent.
-- **Text comes in plain.** One that was read as `{"user_text": ...}` may be sent back as it is and means the same: an agent that copies part of a plan must not break it. A text that was shortened for the agent is refused when it is sent back, because the rest of it would be lost. So is the outline of a workout, which has a mark for that.
+- **Text comes in plain.** One that was read as `{"user_text": ...}` may be sent back as it is and means the same: an agent that copies part of a plan must not break it. A text that was shortened for the agent is refused when it is sent back, whichever plan it came from, because the rest of it would be lost. So is the outline of a workout, which has a mark for that.
 - **Only exercises that exist.** The check looks at what is new in the plan. An exercise the person has deleted since may stay where it was, or the plan could no longer be changed.
 - **Replacing the followed plan is a choice of its own** (`make_active`, off by default). The answer names the plan that was replaced, which is kept.
 - **Later changes of the same things stop an undo.** That is an answer and not an error: it lists them, and the person decides.
@@ -104,5 +106,4 @@ What a change did is worked out by comparing the plan before and after (`plans/d
 - A tool makes its whole answer inside `tool_call`. The library checks the answer's type after the change is kept, so a mistake there would tell the agent of a failure that was none. `test_a_failure_while_answering_keeps_nothing` covers the tools that change a plan; those that log workouts (Task 8) need the same.
 - Tools must use `tool_call`. A tool that opened the database by itself would skip permission, limit and activity. `.semgrep.yml` lets only `auth.py` use a transaction without a user, and `tests/mcp/test_inventory.py` holds the closed list of tools.
 - Waiting one at a time means that during a flood of wrong tokens, agents that share the flood's address may be asked to try again. Everyone else has a line of their own.
-- A plan the person does not follow cannot be read by an agent, also not one it just made. It has the answer of `create_plan`, and can change that plan only until somebody else does.
 - The limits live in the memory of one process ([ADR 0002](0002-single-process-rate-limits.md)).

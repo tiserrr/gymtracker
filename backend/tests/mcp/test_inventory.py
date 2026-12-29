@@ -22,7 +22,7 @@ TOOLS = {
     "get_profile": READ,
     "search_exercises": READ,
     "get_exercise": READ,
-    "get_active_plan": READ,
+    "get_plan": READ,
     "get_workout_history": READ,
     "get_exercise_progress": READ,
     "list_plan_changes": READ,

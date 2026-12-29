@@ -52,6 +52,7 @@ from gymtracker.oauth.scopes import Scope
 from gymtracker.plans import service as plans
 from gymtracker.plans.describe import ChangeLine, render_en
 from gymtracker.plans.document import PlanDocument
+from gymtracker.plans.models import Plan, PlanRevision
 from gymtracker.plans.prediction import predict_plan, slugs_in
 from gymtracker.plans.service import RevisionSummary
 from gymtracker.progress.facts import SetFigures
@@ -151,7 +152,32 @@ def _slug(slug: str, names: dict[str, Words]) -> Words:
     return slug if slug in names else marked(slug)
 
 
+async def find_plan(db: AsyncSession, plan_id: str, *, for_update: bool = False) -> Plan:
+    """Any plan the person has. One error for an unknown, a deleted and somebody else's plan, and
+    for what is no id."""
+    wanted = id_of(plan_id)
+    if wanted is not None:
+        try:
+            plan = await plans.get_plan(db, wanted, for_update=for_update)
+        except ApiError:
+            pass
+        else:
+            if plan.archived_at is None:
+                return plan
+    raise tool_error(
+        "plan_not_found",
+        "The person has no plan with this id. get_profile lists their plans with the `plan_id` of "
+        "each.",
+    )
+
+
 # --- Profile --------------------------------------------------------------------------------
+
+
+class PlanListed(BaseModel):
+    plan_id: UUID
+    name: UserText
+    followed: bool = Field(description="Whether this is the plan the person trains by.")
 
 
 class Profile(BaseModel):
@@ -159,17 +185,41 @@ class Profile(BaseModel):
     time_zone: str
     today: date = Field(description="In the person's time zone, like every date here.")
     weekday: str
-    active_plan_id: UUID | None = _MAYBE
+    active_plan_id: UUID | None = Field(
+        default=None, exclude_if=_left_out, description="The plan the person follows."
+    )
+    plans: list[PlanListed] = Field(
+        description="Every plan they have, the followed one first, then the newest. get_plan "
+        "reads each of them."
+    )
     planned_workouts_a_week: int | None = Field(
         default=None,
         exclude_if=_left_out,
         description="Not there for a rotation: its workouts have no fixed days.",
     )
     may_read_pain: bool = Field(description="Whether the person allows reading pain scores.")
+    cut: Cut
+
+
+_FEWER_PLANS = "The oldest plans are left out. The person can see them in the app, under Plan."
+
+
+async def _listed_plans(db: AsyncSession) -> list[PlanListed]:
+    """The names come out of the documents one by one: a whole plan can be big."""
+    rows = await db.execute(
+        select(Plan.id, Plan.is_active, PlanRevision.snapshot["name"].astext.label("name"))
+        .join(PlanRevision, PlanRevision.id == Plan.current_revision_id)
+        .where(Plan.archived_at.is_(None))
+        .order_by(Plan.is_active.desc(), Plan.created_at.desc(), Plan.id)
+    )
+    return [
+        PlanListed(plan_id=row.id, name=marked(row.name), followed=row.is_active) for row in rows
+    ]
 
 
 async def get_profile() -> Profile:
-    """Read this first: today's date where the person is, their units, and the plan they follow.
+    """Read this first: today's date where the person is, their units, the plan they follow and the
+    others they have.
 
     Talk to the person in their `units`. Without `active_plan_id` they follow no plan.
     """
@@ -182,15 +232,25 @@ async def get_profile() -> Profile:
             if doc.schedule == "weekdays":
                 planned = sum(workout.weekday is not None for workout in doc.workouts)
         today = local_today(call.at, settings.timezone)
-        return Profile(
+        profile = Profile(
             units="lb" if settings.units == "lb" else "kg",
             time_zone=settings.timezone,
             today=today,
             weekday=f"{today:%A}",
             active_plan_id=plan.id if plan else None,
+            plans=await _listed_plans(call.db),
             planned_workouts_a_week=planned or None,
             may_read_pain=await has_health_consent(call.db, call.grant.user_id),
+            cut=None,
         )
+        if fits(profile):
+            return profile
+        profile.cut = _SHORTENED
+        profile = shortened(profile)
+        if not fits(profile):
+            profile.plans = first_that_fit(profile.plans)
+            profile.cut = f"{_FEWER_PLANS} {_SHORTENED}"
+        return profile
 
 
 # --- Exercises ------------------------------------------------------------------------------
@@ -335,8 +395,8 @@ async def get_exercise(
 
 _SHORTENED = "Long texts are shortened and end in an ellipsis. The person can read them in the app."
 _OTHER_WORKOUTS = (
-    "Only one workout, or none, is complete here. Call get_active_plan with `workout_id` to read "
-    "another one in full."
+    "Only one workout, or none, is complete here. Call get_plan with this `plan_id` and a "
+    "`workout_id` to read another one in full."
 )
 
 OUTLINE = "only_an_outline"
@@ -355,8 +415,12 @@ class PredictedWorkout(BaseModel):
     seconds: int
 
 
-class ActivePlan(BaseModel):
+class PlanInFull(BaseModel):
     plan_id: UUID
+    followed: bool = Field(
+        description="True: the person trains by this plan. False: it is another plan they have, "
+        "such as a draft or an old one. Do not speak of it as what they do now."
+    )
     revision_id: UUID = Field(description="Which version of the plan this is.")
     document: dict[str, Any] = Field(
         description="The plan: workouts, their sections, items and sets, each with its id. "
@@ -413,7 +477,15 @@ def _outline(document: dict[str, Any], workout_id: str | None) -> dict[str, Any]
     }
 
 
-async def get_active_plan(
+async def get_plan(
+    plan_id: Annotated[
+        str | None,
+        Field(
+            max_length=64,
+            description="Which plan, from get_profile. Leave it out for the plan the person "
+            "follows.",
+        ),
+    ] = None,
     workout_id: Annotated[
         str | None,
         Field(
@@ -422,24 +494,32 @@ async def get_active_plan(
             "is too long for one answer.",
         ),
     ] = None,
-) -> ActivePlan:
-    """The plan the person follows, with the time each workout is expected to take. Read it before
-    you talk about the plan, and again before you change it: it may have changed meanwhile.
+) -> PlanInFull:
+    """A plan of the person, with the time each workout is expected to take: the one they follow, or
+    with `plan_id` any other they have. `followed` says which of the two it is.
+
+    Read a plan before you talk about it, and again before you change it: it may have changed
+    meanwhile.
     """
-    async with tool_call("get_active_plan", Scope.HISTORY_READ) as call:
-        plan = await plans.active_plan(call.db)
-        if plan is None:
+    async with tool_call("get_plan", Scope.HISTORY_READ) as call:
+        if plan_id is not None:
+            plan = await find_plan(call.db, plan_id)
+        elif (active := await plans.active_plan(call.db)) is not None:
+            plan = active
+        else:
             raise tool_error(
                 "no_active_plan",
-                "The person follows no plan now. They can start one in the app, under Plan.",
+                "The person follows no plan now. get_profile lists the plans they have: to read "
+                "one, call get_plan with its `plan_id`. They can start to follow one in the app, "
+                "under Plan.",
             )
         revision = await plans.current_revision(call.db, plan)
         doc = plans.document_of(revision)
         if workout_id is not None and workout_id not in {workout.id for workout in doc.workouts}:
             raise tool_error(
                 "workout_not_found",
-                "The plan has no workout with this id. Call get_active_plan without workout_id to "
-                "see which there are.",
+                "The plan has no workout with this id. Call get_plan without workout_id to see "
+                "which there are.",
             )
         names = await names_of(call.db, every_slug(doc))
         prediction = await predict_plan(call.db, doc)
@@ -456,8 +536,9 @@ async def get_active_plan(
         if workout_id is None:
             ways.insert(0, (document, None))
         for shown, cut in ways:
-            answer = ActivePlan(
+            answer = PlanInFull(
                 plan_id=plan.id,
+                followed=plan.is_active,
                 revision_id=revision.id,
                 document=shown,
                 exercises=[
@@ -852,7 +933,7 @@ def plan_change(revision: RevisionSummary, zone: ZoneInfo, names: dict[str, str]
 
 
 async def list_plan_changes(
-    plan_id: Annotated[str, Field(max_length=64, description="From get_active_plan.")],
+    plan_id: Annotated[str, Field(max_length=64, description="From get_profile or get_plan.")],
     limit: Annotated[int, Field(ge=1, le=20, description="How many at most.")] = 10,
     before: Annotated[
         int | None,
@@ -862,17 +943,7 @@ async def list_plan_changes(
     """Who changed a plan, what, when and why, newest first. The person can undo a change in the
     app, and you can with undo_plan_change."""
     async with tool_call("list_plan_changes", Scope.HISTORY_READ) as call:
-        found = id_of(plan_id)
-        try:
-            plan = await plans.get_plan(call.db, found) if found else None
-        except ApiError:
-            plan = None
-        if plan is None or plan.archived_at is not None:
-            raise tool_error(
-                "plan_not_found",
-                "There is no plan with this id. get_active_plan gives the id of the plan the "
-                "person follows.",
-            )
+        plan = await find_plan(call.db, plan_id)
         zone = ZoneInfo((await settings_of(call.db)).timezone)
         revisions = await plans.list_revisions(call.db, plan.id, newest=limit + 1, before=before)
         names = await names_in(call.db, [revision.summary for revision in revisions])
@@ -894,7 +965,7 @@ def add_read_tools(server: MCPServer[Any]) -> None:
         get_profile,
         search_exercises,
         get_exercise,
-        get_active_plan,
+        get_plan,
         get_workout_history,
         get_exercise_progress,
         list_plan_changes,

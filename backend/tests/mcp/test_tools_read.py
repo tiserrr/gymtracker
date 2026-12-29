@@ -157,12 +157,71 @@ async def test_profile_of_someone_who_follows_a_plan(
         "time_zone": "UTC",
         "today": "2026-12-10",
         "weekday": "Thursday",
+        "plans": [],
         "may_read_pain": False,
     }
     assert await read(agent, "get_profile") == before | {
         "active_plan_id": plan["id"],
+        "plans": [
+            {"plan_id": plan["id"], "name": {"user_text": "Test plan"}, "followed": True},
+        ],
         "planned_workouts_a_week": 3,
     }
+
+
+async def test_profile_lists_every_plan_the_followed_one_first(
+    ada: httpx2.AsyncClient, ben: httpx2.AsyncClient, connect: Connect
+) -> None:
+    await followed(ben, name="Plan of ben")
+    older = await followed(ada, name="Older")
+    newer = [await create_plan(ada, plan_document(name=name)) for name in ("Newer", "Newest")]
+    gone = await create_plan(ada, plan_document(name="Deleted"))
+    await ada.delete(f"/api/v1/plans/{gone['id']}")
+    await change_name(ada, newer[0], "Renamed")
+
+    profile = await read(await connect(ada), "get_profile")
+
+    assert profile["plans"] == [
+        {"plan_id": older["id"], "name": {"user_text": "Older"}, "followed": True},
+        {"plan_id": newer[1]["id"], "name": {"user_text": "Newest"}, "followed": False},
+        {"plan_id": newer[0]["id"], "name": {"user_text": "Renamed"}, "followed": False},
+    ]
+    assert "cut" not in profile
+
+
+async def test_profile_of_someone_with_very_many_plans(
+    ada: httpx2.AsyncClient, connect: Connect, owner_engine: AsyncEngine
+) -> None:
+    """First the names are shortened, and only then are plans left out."""
+    plan = await followed(ada, name="😀" * 80)
+    more = (
+        "WITH made AS (INSERT INTO plans (user_id, created_at) SELECT user_id, "
+        "created_at - interval '1 day' FROM plans, generate_series(1, :count) "
+        "WHERE is_active RETURNING id, user_id), "
+        "first AS (INSERT INTO plan_revisions (plan_id, user_id, number, actor_kind, actor_label, "
+        "ops, inverse_ops, touched_ids, snapshot) SELECT made.id, made.user_id, 1, 'user', 'You', "
+        "'[]', '[]', '{}', r.snapshot FROM made, plan_revisions r "
+        "JOIN plans p ON p.current_revision_id = r.id AND p.is_active RETURNING id, plan_id) "
+        "SELECT id, plan_id FROM first"
+    )
+    agent = await connect(ada)
+
+    async def add(count: int) -> dict[str, Any]:
+        async with owner_engine.begin() as conn:
+            made = (await conn.execute(text(more), {"count": count})).all()
+            for revision, plan_id in made:
+                await conn.execute(
+                    text("UPDATE plans SET current_revision_id = :revision WHERE id = :plan"),
+                    {"revision": revision, "plan": plan_id},
+                )
+        return await wire(agent, "get_profile")
+
+    fifty, very_many = await add(49), await add(250)
+
+    assert len(fifty["plans"]) == 50 and "shortened" in fifty["cut"]
+    assert fifty["plans"][0]["plan_id"] == plan["id"]
+    assert 50 < len(very_many["plans"]) < 300 and "oldest" in very_many["cut"]
+    assert very_many["plans"][0]["followed"] is True
 
 
 async def test_a_rotation_has_no_fixed_number_of_workouts(
@@ -290,15 +349,16 @@ async def test_an_exercise_in_full(ada: httpx2.AsyncClient, connect: Connect) ->
 # --- The plan -------------------------------------------------------------------------------
 
 
-async def test_the_active_plan_loses_nothing(ada: httpx2.AsyncClient, connect: Connect) -> None:
+async def test_the_followed_plan_loses_nothing(ada: httpx2.AsyncClient, connect: Connect) -> None:
     document = json.loads(REFERENCE.read_text("utf-8"))
     plan = await create_plan(ada, document)
     await activate(ada, plan["id"])
 
-    answer = await read(await connect(ada), "get_active_plan")
+    answer = await read(await connect(ada), "get_plan")
 
     in_app = (await ada.get(f"/api/v1/plans/{plan['id']}")).json()
     assert (answer["plan_id"], answer["revision_id"]) == (plan["id"], in_app["revision_id"])
+    assert answer["followed"] is True
     assert PlanDocument.model_validate(plain(answer["document"])) == PlanDocument.model_validate(
         in_app["document"]
     )
@@ -316,7 +376,7 @@ async def test_the_plan_names_its_exercises(ada: httpx2.AsyncClient, connect: Co
     plan = await create_plan(ada, document)
     await activate(ada, plan["id"])
 
-    answer = await read(await connect(ada), "get_active_plan")
+    answer = await read(await connect(ada), "get_plan")
 
     names = {e["slug"]: e["name"] for e in answer["exercises"]}
     assert names == {
@@ -330,19 +390,57 @@ async def test_the_plan_names_its_exercises(ada: httpx2.AsyncClient, connect: Co
 async def test_no_active_plan(ada: httpx2.AsyncClient, connect: Connect) -> None:
     await create_plan(ada, plan_document())  # there, but not followed
 
-    assert "no_active_plan: " in await refused(await connect(ada), "get_active_plan")
+    message = await refused(await connect(ada), "get_plan")
+
+    assert "no_active_plan: " in message
+    assert "get_profile" in message and "plan_id" in message
+
+
+@pytest.mark.parametrize("follows_another", [True, False])
+async def test_a_plan_the_person_does_not_follow(
+    ada: httpx2.AsyncClient, connect: Connect, follows_another: bool
+) -> None:
+    """Read in full, and said to be what it is."""
+    if follows_another:
+        await followed(ada)
+    document = json.loads(REFERENCE.read_text("utf-8"))
+    draft = await create_plan(ada, document)
+    agent = await connect(ada)
+
+    answer = await read(agent, "get_plan", plan_id=draft["id"])
+    one = await read(
+        agent, "get_plan", plan_id=draft["id"], workout_id=document["workouts"][1]["id"]
+    )
+
+    assert (answer["plan_id"], answer["revision_id"]) == (draft["id"], draft["revision_id"])
+    assert answer["followed"] is False and one["followed"] is False
+    assert PlanDocument.model_validate(plain(answer["document"])) == PlanDocument.model_validate(
+        document
+    )
+    assert answer["predicted_week_s"] == draft["prediction"]["week_total_s"]
+    assert "plan_id" in one["cut"] and "workout_id" in one["cut"]
+
+
+async def test_the_followed_plan_by_its_id(ada: httpx2.AsyncClient, connect: Connect) -> None:
+    plan = await followed(ada)
+    agent = await connect(ada)
+
+    by_id = await read(agent, "get_plan", plan_id=plan["id"])
+
+    assert by_id["followed"] is True
+    assert by_id == await read(agent, "get_plan")
 
 
 async def test_one_workout_of_the_plan(ada: httpx2.AsyncClient, connect: Connect) -> None:
     await followed(ada)
     agent = await connect(ada)
 
-    answer = await read(agent, "get_active_plan", workout_id="day-b")
+    answer = await read(agent, "get_plan", workout_id="day-b")
 
     full = {w["id"]: "sections" in w for w in plain(answer["document"])["workouts"]}
     assert full == {"day-a": False, "day-b": True, "day-c": False}
     assert "workout_id" in answer["cut"]
-    message = await refused(agent, "get_active_plan", workout_id=ORDER)
+    message = await refused(agent, "get_plan", workout_id=ORDER)
     assert "workout_not_found: " in message and ORDER not in message
 
 
@@ -354,8 +452,8 @@ async def test_a_plan_too_long_for_one_answer(ada: httpx2.AsyncClient, connect: 
     await activate(ada, plan["id"])
     agent = await connect(ada)
 
-    outline = await wire(agent, "get_active_plan")
-    one = await read(agent, "get_active_plan", workout_id="day-b")
+    outline = await wire(agent, "get_plan")
+    one = await read(agent, "get_plan", workout_id="day-b")
 
     assert "workout_id" in outline["cut"]
     assert [w["id"] for w in plain(outline["document"])["workouts"]] == ["day-a", "day-b", "day-c"]
@@ -370,7 +468,7 @@ async def test_texts_too_long_even_for_one_workout_are_shortened(
     plan = await create_plan(ada, document)
     await activate(ada, plan["id"])
 
-    answer = await wire(await connect(ada), "get_active_plan", workout_id="day-a")
+    answer = await wire(await connect(ada), "get_plan", workout_id="day-a")
 
     assert "shortened" in answer["cut"]
     assert answer["document"]["workouts"][0]["sections"]
@@ -386,20 +484,20 @@ async def test_ids_and_slugs_are_never_shortened(ada: httpx2.AsyncClient, connec
     await activate(ada, plan["id"])
     agent = await connect(ada)
 
-    answer = plain(await wire(agent, "get_active_plan"))
+    answer = plain(await wire(agent, "get_plan"))
 
     assert "shortened" in answer["cut"]
     assert [w["id"] for w in answer["document"]["workouts"]] == ids
     [shown] = answer["document"]["substitutions"]
     assert (shown["avoid"], shown["use"]) == (swap["avoid"], swap["use"])
-    await wire(agent, "get_active_plan", workout_id=ids[0])
+    await wire(agent, "get_plan", workout_id=ids[0])
 
 
 async def test_a_plan_without_anything_in_it(ada: httpx2.AsyncClient, connect: Connect) -> None:
     plan = await create_plan(ada, {"name": "Bare", "schedule": "rotation"})
     await activate(ada, plan["id"])
 
-    answer = await read(await connect(ada), "get_active_plan")
+    answer = await read(await connect(ada), "get_plan")
 
     assert answer["document"] == {"name": {"user_text": "Bare"}, "schedule": "rotation"}
 
@@ -409,7 +507,7 @@ async def test_a_plan_that_fits_in_no_answer(ada: httpx2.AsyncClient, connect: C
     plan = await create_plan(ada, plan_document(schedule="rotation", workouts=workouts))
     await activate(ada, plan["id"])
 
-    assert "plan_too_large: " in await refused(await connect(ada), "get_active_plan")
+    assert "plan_too_large: " in await refused(await connect(ada), "get_plan")
 
 
 # --- Workouts -------------------------------------------------------------------------------
@@ -750,13 +848,18 @@ async def test_a_plan_that_is_missing_archived_or_not_theirs(
     agent = await connect(ada)
 
     said = {
-        await refused(agent, "list_plan_changes", plan_id=plan_id)
-        for plan_id in (others["id"], archived["id"], str(uuid4()), "not-an-id", "\x00")
+        await refused(agent, tool, plan_id=plan_id, **more)
+        for tool, more in (
+            ("list_plan_changes", {}),
+            ("get_plan", {}),
+            ("get_plan", {"workout_id": "day-a"}),
+        )
+        for plan_id in (others["id"], archived["id"], str(uuid4()), "not-an-id", "\x00", "")
     }
 
-    [message] = said
-    assert "plan_not_found: " in message and "get_active_plan" in message
-    assert "no_active_plan: " in await refused(agent, "get_active_plan")
+    [message] = {error.partition(": ")[2] for error in said}  # what is before it names the tool
+    assert "plan_not_found: " in message and "get_profile" in message
+    assert "no_active_plan: " in await refused(agent, "get_plan")
 
 
 async def test_a_workout_to_read_on_from_that_is_not_theirs(
@@ -800,7 +903,8 @@ async def test_every_tool_shows_only_the_persons_own(
         await read(agent, "get_profile"),
         await read(agent, "search_exercises", q="Lift of"),
         await read(agent, "get_exercise", slug=own["ada"]),
-        await read(agent, "get_active_plan"),
+        await read(agent, "get_plan"),
+        await read(agent, "get_plan", plan_id=plans["ada"]["id"]),
         await read(agent, "get_workout_history"),
         await read(agent, "get_exercise_progress", slug=SQUAT),
         await read(agent, "list_plan_changes", plan_id=plans["ada"]["id"]),
@@ -885,9 +989,10 @@ async def test_whatever_a_person_wrote_is_marked(
     agent = await connect(ada)
 
     answers = {
+        "get_profile": await read(agent, "get_profile"),
         "search_exercises": await read(agent, "search_exercises", q=order),
         "get_exercise": await read(agent, "get_exercise", slug=slug),
-        "get_active_plan": await read(agent, "get_active_plan"),
+        "get_plan": await read(agent, "get_plan"),
         "get_workout_history": await read(agent, "get_workout_history"),
         "own progress": await read(agent, "get_exercise_progress", slug=slug),
         "unknown progress": await read(agent, "get_exercise_progress", slug=order),
@@ -897,7 +1002,7 @@ async def test_whatever_a_person_wrote_is_marked(
     for name, answer in answers.items():
         said = [marked for value, marked in strings(answer) if order in value.replace("_", " ")]
         assert said and all(said), (name, answer)
-    assert plain(answers["get_active_plan"]["document"])["workouts"][0]["sections"]
+    assert plain(answers["get_plan"]["document"])["workouts"][0]["sections"]
 
 
 # --- Pain -----------------------------------------------------------------------------------
@@ -921,7 +1026,7 @@ async def test_pain_only_with_consent(
             await read(agent, "get_profile"),
             await read(agent, "get_workout_history"),
             await read(agent, "get_exercise_progress", slug=SQUAT),
-            await read(agent, "get_active_plan"),
+            await read(agent, "get_plan"),
         ]
 
     async def as_owner(statement: str) -> None:
@@ -1088,7 +1193,7 @@ async def test_five_years_are_small_and_quick(
             "get_profile": {},
             "search_exercises": {"limit": 25},
             "get_exercise": {"slug": SQUAT},
-            "get_active_plan": {},
+            "get_plan": {},
             "get_workout_history": {"limit": 20},
             "get_exercise_progress": {"slug": SQUAT, "weeks": 52},
             "list_plan_changes": {"plan_id": plan["id"], "limit": 20},
