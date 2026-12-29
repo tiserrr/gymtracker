@@ -349,17 +349,18 @@ function OtherPlan({
   const { nameOf, exerciseOf } = useExercises(wide ? plan.document : undefined);
   const workouts = workoutsOf(plan.document);
   const slugs = [...new Set(workouts.flatMap(exercisesIn).map((e) => e.slug))];
+  const size = t(plan.document.schedule === "weekdays" ? "plan.a_week" : "plan.in_rotation", {
+    count: workouts.length,
+  });
+  const fresh = (plan.unseen_agent_changes ?? []).length > 0;
+  const about = fresh ? t("agents.sentences", { a: size, b: t("review.in_list") }) : size;
   return (
     <li className="plans-other" aria-busy={busy || undefined}>
       <Link to="/plan/$planId" params={{ planId: plan.id }} className="plans-other__link">
         <span className="plans-other__text">
           <span className="plans-other__name">{plan.document.name}</span>
           <span className="plans-other__detail">
-            {busy
-              ? t("plan.follow_busy")
-              : t(plan.document.schedule === "weekdays" ? "plan.a_week" : "plan.in_rotation", {
-                  count: workouts.length,
-                })}
+            {busy ? t("plan.follow_busy") : about}
           </span>
         </span>
         {wide && (

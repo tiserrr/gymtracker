@@ -243,6 +243,25 @@ async def test_the_per_ip_demo_limit_is_a_setting(settings: Settings, clock: Fak
     assert Settings.model_fields["demo_per_ip_limit"].default == 5
 
 
+async def test_the_per_ip_limit_on_registering_agents_is_a_setting(
+    settings: Settings, clock: FakeClock
+) -> None:
+    app = create_app(
+        settings.model_copy(update={"agents_enabled": True, "register_agent_per_ip_limit": 1}),
+        now=clock,
+        maintenance_interval_s=None,
+    )
+    agent = {"client_name": "Training helper", "redirect_uris": ["http://localhost/callback"]}
+    transport = httpx2.ASGITransport(app=app, client=("203.0.113.9", 1))
+    async with httpx2.AsyncClient(transport=transport, base_url="https://testserver") as http:
+        codes = [
+            (await http.post("/api/v1/oauth/register", json=agent)).status_code for _ in range(2)
+        ]
+
+    assert codes == [201, 429]
+    assert Settings.model_fields["register_agent_per_ip_limit"].default == 10
+
+
 ME = "/api/v1/auth/me"
 
 

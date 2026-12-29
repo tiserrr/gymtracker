@@ -633,6 +633,14 @@
   grid-area: 1 / 1;
 }
 
+.past-workout__by {
+  margin-bottom: 14px;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
 .past-workout__alert {
   color: var(--danger);
 }

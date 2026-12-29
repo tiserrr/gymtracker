@@ -5,8 +5,8 @@ now, whichever way it was done: putting a whole plan back replaces every workout
 what differs is listed.
 
 A line has a key, the workout it is about, the slugs of its exercises and the figures. It holds no
-sentence. The app words it through `plan_change` in `en.json`, in the person's units, and
-`render_en` words it for agents. A test keeps both sets of words the same.
+sentence. The app words it through `plan_change` in `en.json`, in the person's units and shorter,
+and `render_en` words it for agents. A test holds both against the keys.
 
 Lines are stored with their revision, so a key that was used once must keep its meaning.
 """
@@ -537,7 +537,6 @@ def _target(target: Target) -> str:
 
 # --- Words ----------------------------------------------------------------------------------
 
-# The same as `plan_change` in `en.json`, which has {{name}} for {name}.
 TEMPLATES = {
     "plan_renamed": "Plan renamed from {from} to {to}",
     "plan_notes": "Plan notes changed",

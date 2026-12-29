@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import httpx2
 import pytest
@@ -22,6 +23,8 @@ from test_route_inventory import AUTHENTICATED, ApiRoute
 
 from conftest import SignedInClient, refusals
 from gymtracker.config import Settings
+from gymtracker.db.engine import user_db
+from gymtracker.mcp_server.activity import AgentActivity
 from oauth_support import registered_agent
 from workouts_support import (
     MONDAY,
@@ -98,6 +101,8 @@ class Owner:
             "/api/v1/sessions",
             f"/api/v1/progress/months/{ids['month']}",
             f"/api/v1/oauth/requests/{ids['request_id']}",
+            "/api/v1/agents/connections",
+            f"/api/v1/agents/activity?connection_id={ids['connection_id']}",
         ]
         answers = []
         for path in paths:
@@ -137,7 +142,21 @@ async def owner(signed_in_client: SignedInClient, api: httpx2.AsyncClient) -> Ow
             )
         ],
     )
-    # An agent asks to be let in. The request is A's once A has opened it.
+    # One agent is in, and has done something.
+    await (await registered_agent(api)).connect(http)
+    [connection] = (await http.get("/api/v1/agents/connections")).json()["connections"]
+    user_id = UUID((await http.get("/api/v1/auth/me")).json()["id"])
+    async with user_db(user_id) as db:
+        db.add(
+            AgentActivity(
+                user_id=user_id,
+                connection_id=UUID(connection["id"]),
+                tool="get_plan",
+                at=MONDAY,
+                ok=True,
+            )
+        )
+    # Another asks to be let in. The request is A's once A has opened it.
     request_id = await (await registered_agent(api)).ask()
     assert (await http.get(f"/api/v1/oauth/requests/{request_id}")).status_code == 200
     ids = {
@@ -147,6 +166,7 @@ async def owner(signed_in_client: SignedInClient, api: httpx2.AsyncClient) -> Ow
         "slug": slug,
         "month": f"{PAST:%Y-%m}",
         "request_id": request_id,
+        "connection_id": connection["id"],
     }
     return Owner(http=http, ids=ids, plan=plan)
 
@@ -164,11 +184,15 @@ def bodies(owner: Owner) -> dict[tuple[str, str], dict[str, Any]]:
             "ops": [{"op": "update", "id": "day-a", "fields": {"name": "Taken over"}}],
         },
         ("POST", "/api/v1/plans/{plan_id}/revisions/{revision_id}/undo"): {"mode": "only_this"},
+        ("POST", "/api/v1/plans/{plan_id}/revisions/seen"): {
+            "revision_ids": [owner.ids["revision_id"]]
+        },
         ("PUT", "/api/v1/exercises/{slug}"): {**CUSTOM_EXERCISE, "name": "Taken over"},
         ("POST", "/api/v1/oauth/requests/{request_id}/decision"): {
             "allow": True,
             "scopes": ["history:read"],
         },
+        ("PATCH", "/api/v1/agents/connections/{connection_id}"): {"scopes": ["history:read"]},
     }
 
 
@@ -225,6 +249,8 @@ async def test_the_owner_sees_the_markers_in_their_own_listings(owner: Owner) ->
         ("/api/v1/today", owner.ids["session_id"]),
         ("/api/v1/progress/strength", owner.ids["slug"]),
         ("/api/v1/auth/me", "owner@example.org"),
+        ("/api/v1/agents/connections", owner.ids["connection_id"]),
+        ("/api/v1/agents/activity", owner.ids["connection_id"]),
     ]:
         assert marker in (await owner.http.get(path)).text, path
 
@@ -295,6 +321,17 @@ async def test_board_with_another_users_plan_is_not_found(
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "plan_not_found"
+
+
+async def test_activity_of_another_users_agent_is_not_found(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    response = await intruder.get(
+        "/api/v1/agents/activity", params={"connection_id": owner.ids["connection_id"]}
+    )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "connection_not_found"
 
 
 async def test_wall_with_another_users_exercise_is_not_found(

@@ -76,6 +76,14 @@ async def _turn(user_id: UUID) -> AsyncIterator[None]:
         turns.release()
 
 
+def _not_allowed(scope: Scope) -> AgentToolError:
+    return tool_error(
+        "missing_permission",
+        f'The person did not allow "{_PERMISSION_NAMES[scope]}". Tell them that connecting again '
+        "lets them change it. Do not try again before that.",
+    )
+
+
 @asynccontextmanager
 async def tool_call(name: str, scope: Scope) -> AsyncIterator[ToolContext]:
     """`name` is the tool's own, and never anything the agent sent: it is logged and stored."""
@@ -92,16 +100,15 @@ async def tool_call(name: str, scope: Scope) -> AsyncIterator[ToolContext]:
     error: AgentToolError | None = None
     try:
         if scope not in grant.scopes:
-            raise tool_error(
-                "missing_permission",
-                f'The person did not allow "{_PERMISSION_NAMES[scope]}". Tell them that connecting '
-                "again lets them change it. Do not try again before that.",
-            )
+            raise _not_allowed(scope)
         async with _turn(grant.user_id), user_db(grant.user_id) as db:
-            if not await hold_connection(db, grant):
+            allowed_now = await hold_connection(db, grant)
+            if allowed_now is None:
                 raise tool_error(
                     "access_ended", "The person ended this connection. Nothing was done."
                 )
+            if scope not in allowed_now:  # taken away while the call waited
+                raise _not_allowed(scope)
             context = ToolContext(grant, db, caller.at)
             yield context
     except AgentToolError as refusal:

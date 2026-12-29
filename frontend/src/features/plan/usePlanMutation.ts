@@ -46,6 +46,7 @@ import {
   planTimeLimit,
   revisionsQuery,
   type RevisionSummary,
+  type UndoneOut,
   undoRevision,
 } from "../../api/queries";
 import { applyOps, withIds, type PlanDocument, type PlanOp } from "./ops";
@@ -413,9 +414,17 @@ async function sendDue(queue: Queue): Promise<void> {
 }
 
 /** Undo one revision, and ask once more when the answer is lost: the server does it only once. */
-async function askToUndo(queue: Queue, revisionId: string, mode: "only_this" | "restore_before") {
+async function askToUndo(
+  queue: Queue,
+  revisionId: string,
+  mode: "only_this" | "restore_before",
+  seen: string[],
+) {
   const newId = crypto.randomUUID();
-  const ask = () => undoRevision(queue.planId, revisionId, mode, newId);
+  const ask = async () => ({
+    newId,
+    plan: await undoRevision(queue.planId, revisionId, mode, newId, seen),
+  });
   const offline = !navigator.onLine;
   try {
     return await ask();
@@ -476,19 +485,24 @@ export function usePlanMutation(planId: string) {
   );
 
   /**
-   * Undo one revision, after every change before it. Rejects with the API's error, or with
-   * ANSWER_LOST when it is not known whether it was undone.
+   * Undo one revision, after every change before it. Resolves with the server's plan, whose
+   * revision is this undo's. Rejects with the API's error, or with ANSWER_LOST when it is not known
+   * whether it was undone. `seen`: see `undoRevision`.
    */
   const undo = useCallback(
-    (revisionId: string, mode: "only_this" | "restore_before"): Promise<PlanOut> => {
+    (
+      revisionId: string,
+      mode: "only_this" | "restore_before",
+      seen: string[] = [],
+    ): Promise<UndoneOut> => {
       const queue = queueFor(client, planId);
       return enqueue(queue, async () => {
         await sendDue(queue);
         // Not before the changes made first. Nothing was asked, so nothing was undone.
         if (queue.unsure) throw new ApiErrorClass(NETWORK_ERROR, 0);
-        const plan = await askToUndo(queue, revisionId, mode);
+        const { plan, newId } = await askToUndo(queue, revisionId, mode, seen);
         confirm(queue, plan);
-        return plan;
+        return { ...plan, revision_id: newId };
       });
     },
     [client, planId],

@@ -1,7 +1,7 @@
 // The app's places, in menu order, shared by the desktop sidebar and the phone tab bar (spec
-// §2.3). Rehab joins when stage 3 ships and Agents when stage 2 ships; until then their addresses
-// still work and say they are coming. Settings is not here: the sidebar shows it below these,
-// and on the phone it is a button on Today.
+// §2.3). Rehab joins when stage 3 ships; until then its address still works and says it is coming.
+// Agents and Settings are not here: the sidebar shows them below these, and on the phone Settings
+// is a button on Today and Agents a row in Settings.
 import type { ParseKeys } from "i18next";
 
 import type { IconName } from "./Icon";

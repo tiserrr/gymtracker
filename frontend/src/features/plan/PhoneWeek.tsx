@@ -38,7 +38,7 @@ import { openerOf, rowOf, useFocusSoon, useMoves } from "./weekFocus";
 
 const PHOTO = 44;
 
-export function PhoneWeek() {
+export function PhoneWeek({ notice }: { notice?: ReactNode }) {
   const { t } = useTranslation();
   const { plan, change } = usePlan();
   const doc = plan.document;
@@ -114,6 +114,7 @@ export function PhoneWeek() {
     <Page
       title={doc.name}
       subtitle={subtitle}
+      notice={notice}
       back={back}
       tools={
         workouts.length > 0 && (

@@ -1,5 +1,6 @@
 // Today (spec redesign §3, pictures today-*): the workout to do now, with its short line, the week
-// line, the plate, what is in it, in a month's first days a line about last month, nearly yours, the last workouts and the plates won. Start floats
+// line, the plate, what is in it, in a month's first days a line about last month, nearly yours, the last workouts and the plates won. What an agent changed
+// in the plan has one line under the week line, or above the exercises on the desktop. Start floats
 // above the tab bar on the phone and sits in the toolbar on the desktop. Today's own workout comes
 // first, else the oldest one still waiting ("Ready when you are."), else "Next is Day C" with a
 // secondary "Start it now". A workout in progress is the title, with Resume. Other day lists the
@@ -17,6 +18,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
+  type AgentChange,
   boardQuery,
   planQuery,
   prepareAgain,
@@ -35,6 +37,9 @@ import { useMediaQuery } from "../../lib/useMediaQuery";
 import { keepOnlyPrepared } from "../../offline/db";
 import { startNewDay, userDate } from "../../offline/today";
 import { Loading, Page } from "../placeholders/Page";
+import { useAgentChanges } from "../plan/agentChanges";
+import { AgentLine } from "../plan/AgentLine";
+import { ReviewSheet, useAfterReview } from "../plan/ChangeReview";
 import { prefetchPrepared, preparedWorkout, sessionWorkout } from "../workout/workoutStore";
 import { FirstDay } from "./FirstDay";
 import { GoalPlate } from "./GoalPlate";
@@ -185,6 +190,37 @@ function OtherDay({
   );
 }
 
+/**
+ * "Claude changed Friday" about the followed plan. Its review is a sheet here, or beside the week
+ * where there is room for that. Not during a workout, nor on a copy kept for when there is no signal.
+ */
+function useAgentLine(today: Today, planId: string, wanted: boolean, large: boolean) {
+  const navigate = useNavigate();
+  // With its plan: another one may be followed while it is open.
+  const [open, setOpen] = useState<{ planId: string; changes: AgentChange[] } | null>(null);
+  const after = useAfterReview();
+  const { changes, coming } = useAgentChanges(planId, today.unseen_agent_changes ?? [], wanted);
+  const review = () => {
+    if (large) void navigate({ to: "/plan/$planId", params: { planId }, search: { review: true } });
+    else setOpen({ planId, changes: changes! });
+  };
+  const gone = (how: "closed" | "answered") => () => {
+    setOpen(null);
+    after(how);
+  };
+  return {
+    line: wanted && <AgentLine changes={changes} coming={coming} onReview={review} />,
+    sheet: open && (
+      <ReviewSheet
+        planId={open.planId}
+        changes={open.changes}
+        onClose={gone("closed")}
+        onAnswered={gone("answered")}
+      />
+    ),
+  };
+}
+
 function PlannedToday({
   today,
   planId,
@@ -221,6 +257,7 @@ function PlannedToday({
   );
 
   const savedHere = useSavedHere(todayQuery.queryKey, onScreen);
+  const agents = useAgentLine(today, planId, !active && !savedHere, large);
 
   const predicted =
     today.week.find((w) => w.workout_id === shownId)?.predicted_s ??
@@ -278,6 +315,7 @@ function PlannedToday({
 
   const exercises = (
     <div key="exercises" className="today__exercises">
+      {large && agents.line}
       {list.data?.deload_week && <p className="today__note">{t("today.deload")}</p>}
       {list.isPending && listId && <Loading />}
       {list.isError && !list.data && (
@@ -309,6 +347,7 @@ function PlannedToday({
       title={title}
       subtitle={subtitle}
       aside={weekLine(t, today, i18n.language, active !== null)}
+      notice={!large && agents.line}
       note={savedHere ? t("today.offline") : undefined}
       tools={
         <>
@@ -325,17 +364,21 @@ function PlannedToday({
           ? [exercises, plate, month, weeks, nearly, won]
           : [plate, dock, exercises, month, nearly, weeks, won]}
       </div>
+      {agents.sheet}
     </Page>
   );
 }
 
 /** A plan with no workouts yet: there is nothing to offer, so it leads to the plan. */
-function NoWorkouts({ planId }: { planId: string }) {
+function NoWorkouts({ today, planId }: { today: Today; planId: string }) {
   const { t } = useTranslation();
   const savedHere = useSavedHere(todayQuery.queryKey);
+  // An agent may have taken the workouts out.
+  const agents = useAgentLine(today, planId, !savedHere, useMediaQuery(COLUMNS));
   return (
     <Page
       title={t("nav.today")}
+      notice={agents.line}
       note={savedHere ? t("today.offline") : undefined}
       tools={<SettingsLink />}
     >
@@ -344,6 +387,7 @@ function NoWorkouts({ planId }: { planId: string }) {
         body={t("plan.no_workouts")}
         action={<OpenPlan planId={planId} />}
       />
+      {agents.sheet}
     </Page>
   );
 }
@@ -463,7 +507,7 @@ export function TodayScreen() {
     return data.week.length > 0 && data.next === null ? (
       <ChooseWorkout today={data} planId={planId} />
     ) : (
-      <NoWorkouts planId={planId} />
+      <NoWorkouts today={data} planId={planId} />
     );
   }
   return <PlannedToday today={data} planId={planId} active={active} />;

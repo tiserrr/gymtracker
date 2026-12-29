@@ -10,6 +10,7 @@ import { userDate } from "../../offline/today";
 import { setMeta } from "../../test/meta";
 import { fakeMe, json, onItsWay, renderScreen, stubFetch } from "../../test/render";
 import { serverHas, taken } from "../../test/syncServer";
+import { agentChange } from "../../test/agentChanges";
 import { boardAnswer } from "../../test/todayFixtures";
 import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
 import { syncer } from "../../offline/sync";
@@ -93,6 +94,7 @@ function answer(parts: Partial<Today>): Today {
     done_sessions: [],
     rotated_from: null,
     active_session_id: null,
+    unseen_agent_changes: [],
     ...parts,
   };
 }
@@ -607,4 +609,118 @@ test("a workout finished on another device is done here, though a change still w
   expect(await screen.findByText(/Day B done/)).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Choose a workout" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+});
+
+describe("what an agent changed", () => {
+  const change = agentChange({ plan_id: PLAN_ID });
+  const planned = (parts: Partial<Today> = {}) =>
+    answer({
+      workouts: [{ workout_id: "w-a", name: "Day A", predicted_s: 3720, reason: "weekday" }],
+      week: [dayA("today"), dayB("upcoming"), dayC],
+      next: { workout_id: "w-b", date: "2026-12-16" },
+      unseen_agent_changes: [change.revision_id],
+      ...parts,
+    });
+  const UNSEEN = `/api/v1/plans/${PLAN_ID}/unseen-agent-changes`;
+  const review = () => screen.findByRole("button", { name: "Claude changed Monday. Review" });
+  const asked = (mock: ReturnType<typeof stubFetch>) =>
+    mock.mock.calls.filter(([url]) => String(url).endsWith(UNSEEN)).length;
+
+  function show(today: Today, unseen: () => Response = () => json([change]), wide = false) {
+    if (wide)
+      vi.stubGlobal("matchMedia", () => ({
+        matches: true,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+    const shown = renderToday(today);
+    const rest = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      if (path === UNSEEN) return unseen();
+      if (path.endsWith("/revisions/seen")) {
+        today.unseen_agent_changes = []; // the answer to the next question about today
+        return new Response(null, { status: 204 });
+      }
+      return rest(input, init);
+    });
+    return shown;
+  }
+
+  test("has one line, its review and Keep on the phone", async () => {
+    const user = userEvent.setup();
+    show(planned());
+    await user.click(await review());
+    expect(screen.getByRole("dialog", { name: "Claude changed Monday" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: /Review$/ })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "Day A" })).toHaveFocus();
+  });
+
+  test("is reviewed beside the week on a computer", async () => {
+    const user = userEvent.setup();
+    const { router } = show(planned(), undefined, true);
+    await user.click(await review());
+    await waitFor(() => expect(router.state.location.href).toBe(`/plan/${PLAN_ID}?review=true`));
+  });
+
+  test("is never there during a workout", async () => {
+    const { fetchMock } = show(planned({ active_session_id: SESSION_ID }));
+    await screen.findByRole("button", { name: "Resume" });
+    await screen.findByText("Bench press");
+    expect(screen.queryByRole("button", { name: /Review$/ })).toBeNull();
+    expect(asked(fetchMock)).toBe(0);
+  });
+
+  test("is not there on a copy kept for when there is no signal", async () => {
+    await cachePrepared(PLAN_ID, "w-a", benchOnly, await ask());
+    await setMeta("today", { date: userDate(), today: planned() });
+    renderOffline();
+    // The list of changes would come, but Today itself is old.
+    const none = vi.fn((url: string) =>
+      url.endsWith(UNSEEN) ? Promise.resolve(json([change])) : Promise.reject(new TypeError("Failed to fetch")),
+    );
+    vi.stubGlobal("fetch", none);
+    await screen.findByText("Offline, saved here");
+    await act(() => new Promise((later) => setTimeout(later, 100)));
+    expect(screen.queryByRole("button", { name: /Review$/ })).toBeNull();
+    expect(none.mock.calls.filter(([url]) => url.endsWith(UNSEEN))).toEqual([]);
+  });
+
+  test("does not keep Today from working when it cannot be asked for", async () => {
+    show(planned(), () => json({ error: { code: "internal", detail: null } }, 500));
+    expect(await screen.findByRole("button", { name: "Start workout" })).toBeEnabled();
+    expect(await screen.findByText("Bench press")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Review$/ })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("is there too when the agent left no workout in the plan", async () => {
+    const user = userEvent.setup();
+    show(planned({ workouts: [], week: [], next: null }));
+    await user.click(await review());
+    expect(screen.getByRole("dialog", { name: "Claude changed Monday" })).toBeVisible();
+  });
+
+  test("an open review stays with its plan when another one is followed meanwhile", async () => {
+    const user = userEvent.setup();
+    const today = planned();
+    const { fetchMock, queryClient } = show(today);
+    await user.click(await review());
+    const other = "00000000-0000-4000-8000-0000000000c7";
+    Object.assign(today, { plan_id: other, unseen_agent_changes: [] });
+    await act(() => queryClient.refetchQueries({ queryKey: ["today"] }));
+    await waitFor(() => expect(queryClient.getQueryData<Today>(["today"])?.plan_id).toBe(other));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+    const sent = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.endsWith("/seen"));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toContain(PLAN_ID);
+  });
+
+  test("nothing is asked for when there is none", async () => {
+    const { fetchMock } = show(planned({ unseen_agent_changes: [] }));
+    await screen.findByText("Bench press");
+    expect(asked(fetchMock)).toBe(0);
+  });
 });

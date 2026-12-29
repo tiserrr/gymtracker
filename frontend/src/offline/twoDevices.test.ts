@@ -66,6 +66,7 @@ function startServer() {
         done_sessions: done,
         rotated_from: null,
         active_session_id: rows.find((row) => row.status === "active")?.id ?? null,
+        unseen_agent_changes: [],
       };
     },
   };

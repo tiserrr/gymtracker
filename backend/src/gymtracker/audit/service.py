@@ -20,6 +20,7 @@ class AuditAction(StrEnum):
     plan_reverted = "plan_reverted"
     # Agents. The target is the connection.
     agent_connected = "agent_connected"
+    agent_permissions_reduced = "agent_permissions_reduced"  # never which: only that it was done
     agent_revoked = "agent_revoked"
     agent_plan_change = "agent_plan_change"  # which plan and revision, never what is in it
     agent_token_reuse = "agent_token_reuse"  # a code or token used twice: probably copied

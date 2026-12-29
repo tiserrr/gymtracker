@@ -2,7 +2,7 @@
 // sent (see PlanStore), undoes the newest one and prepares workouts.
 import { screen } from "@testing-library/react";
 
-import type { ExerciseDetail } from "../api/queries";
+import type { AgentChange, ExerciseDetail, UndoneOut } from "../api/queries";
 import { PlanScreen } from "../features/plan/PlanScreen";
 import type { PlanDocument } from "../features/plan/ops";
 import { PlanStore } from "./planStore";
@@ -100,6 +100,12 @@ interface Options {
   /** The prepared items of each workout, by its id; a workout left out is not known (500). */
   figures?: Record<string, PreparedWorkout["items"]>;
   day?: string;
+  /** What agents changed and the person has not looked at, the newest first. */
+  changes?: AgentChange[];
+  /** Agents are switched on. */
+  agents?: boolean;
+  /** Opened with the review, as from the agents' page. */
+  review?: boolean;
   /** What replaces an answer, by "METHOD path-ending". */
   answers?: Record<string, () => Response | Promise<Response>>;
 }
@@ -111,6 +117,9 @@ export async function showWeek({
   wide = false,
   figures = {},
   day,
+  changes = [],
+  agents = false,
+  review = false,
   answers = {},
 }: Options = {}) {
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -119,12 +128,22 @@ export async function showWeek({
     removeEventListener: () => {},
   }));
   const server = new PlanStore(document);
+  /** The agents' changes on the server; `asItWas` is its answer to an undo, `asked` what was sent. */
+  const agent = {
+    unseen: changes,
+    asItWas: "workouts" as UndoneOut["as_it_was"],
+    asked: [] as { path: string; body: Record<string, unknown> }[],
+  };
+  const seen = (ids: string[]) => {
+    agent.unseen = agent.unseen.filter((change) => !ids.includes(change.revision_id));
+  };
   const plan = () => ({
     id: PLAN,
     is_active: followed,
     revision_id: server.revisionId,
     followed_since: followed ? "2026-12-01T08:00:00Z" : null,
     workouts_done: 0,
+    unseen_agent_changes: agent.unseen.map((change) => change.revision_id),
     document: server.document,
     prediction: {
       sets_by_muscle: {},
@@ -146,7 +165,21 @@ export async function showWeek({
     if (path === "/api/v1/plans") return json([plan()]);
     if (path === `/api/v1/plans/${PLAN}` && method === "GET") return json(plan());
     if (path === `/api/v1/plans/${PLAN}`) return server.patch(body, plan);
-    if (path.endsWith("/undo")) return server.undo(path.split("/").at(-2)!, plan, body);
+    if (path.endsWith("/unseen-agent-changes")) return json(agent.unseen);
+    if (path.endsWith("/revisions/seen")) {
+      const asked = JSON.parse(body) as { revision_ids: string[] };
+      agent.asked.push({ path: "seen", body: asked });
+      seen(asked.revision_ids);
+      return new Response(null, { status: 204 });
+    }
+    if (path.endsWith("/conflicts")) return json([]);
+    if (path.endsWith("/undo")) {
+      const id = path.split("/").at(-2)!;
+      const asked = JSON.parse(body) as { seen?: string[] };
+      agent.asked.push({ path: `undo ${id}`, body: asked });
+      seen([id, ...(asked.seen ?? [])]);
+      return server.undo(id, () => ({ ...plan(), as_it_was: agent.asItWas }), body);
+    }
     if (path.endsWith("/revisions")) return json(server.made.map((id) => ({ id })));
     if (path.startsWith("/api/v1/exercises/")) return json(exercise(path.split("/").at(-1)!));
     if (path === "/api/v1/exercises")
@@ -171,9 +204,10 @@ export async function showWeek({
   const shown = renderScreen(
     <PlanScreen />,
     "/plan/$planId",
-    `/plan/${PLAN}${day ? `?day=${day}` : ""}`,
+    `/plan/${PLAN}${day ? `?day=${day}` : ""}${review ? "?review=true" : ""}`,
   );
+  shown.queryClient.setQueryData(["auth", "providers"], { agents });
   await screen.findByRole("heading", { level: 1, name: document.name });
   if (document.workouts?.length) await screen.findAllByText("Romanian deadlift");
-  return { ...shown, server, plan, sent: server.sent, fetchMock };
+  return { ...shown, server, agent, plan, sent: server.sent, fetchMock };
 }

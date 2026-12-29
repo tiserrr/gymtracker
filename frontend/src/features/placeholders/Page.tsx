@@ -7,6 +7,8 @@ interface PageProps {
   subtitle?: ReactNode;
   /** A lighter line: under the subtitle on the phone, at the title's right on the desktop. */
   aside?: ReactNode;
+  /** Something new to look at: under the lines of the title ("Claude changed Friday"). */
+  notice?: ReactNode;
   /** Toolbar controls: top right, above the title on the phone, 20 from the top on desktop. */
   tools?: ReactNode;
   /** A quiet line about the screen: top left on the phone, above the title on desktop. */
@@ -39,6 +41,7 @@ export function Page({
   title,
   subtitle,
   aside,
+  notice,
   tools,
   note,
   back,
@@ -56,6 +59,7 @@ export function Page({
         <h1 className="frame__title t-large">{title}</h1>
         {subtitle && <p className="frame__subtitle">{subtitle}</p>}
         {aside && <p className="frame__aside">{aside}</p>}
+        {notice}
       </header>
       <div className="frame__body">{loading ? <Loading /> : children}</div>
     </div>

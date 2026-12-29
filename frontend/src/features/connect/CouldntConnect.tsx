@@ -44,6 +44,10 @@ export function CouldntConnect({ reason }: { reason: Reason }) {
       <p className="auth__message auth__message--last">{t(`connect.failed.${reason}.body`)}</p>
       {reason === "not_in_demo" ? (
         <SignOutButton className={PRIMARY}>{t("demo_banner.leave")}</SignOutButton>
+      ) : reason === "request_decided" && me ? (
+        <Link to="/agents" className={PRIMARY}>
+          {t("connect.open_agents")}
+        </Link>
       ) : (
         <Link to={me ? "/" : "/sign-in"} className={PRIMARY}>
           {t(me ? "connect.to_today" : "connect.sign_in")}

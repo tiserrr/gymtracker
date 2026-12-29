@@ -315,6 +315,9 @@ function Sets({ workout, removed, onRemoved, onGone, onDelete }: SetsProps) {
           {workout.unsent && !notStored && <span>{t("sync.not_synced")}</span>}
         </p>
       </div>
+      {workout.loggedBy && (
+        <p className="past-workout__by">{t("wall.logged_by", { name: workout.loggedBy })}</p>
+      )}
       {notStored && (
         <p role="alert" className="past-workout__alert">
           {t("sync.unsaved")}

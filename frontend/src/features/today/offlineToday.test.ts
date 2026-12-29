@@ -71,6 +71,7 @@ function today(parts: Partial<Today> = {}): Today {
     done_sessions: [],
     rotated_from: null,
     active_session_id: null,
+    unseen_agent_changes: [],
     ...parts,
   };
 }

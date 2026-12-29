@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const OAUTH = "/api/v1/oauth";
 
@@ -24,9 +24,20 @@ export interface Agent {
   answer: Promise<URLSearchParams>;
   /** Swap the code for tokens. */
   exchange: (code: string) => Promise<Response>;
+  /** Swap a refresh token for new tokens. */
+  refresh: (token: string) => Promise<Response>;
   /** Say hello to the MCP server, with a token or without. */
   hello: (token?: string) => Promise<Response>;
+  /** Use one of the server's tools: what it answered, or the status when it was not let in. */
+  use: (token: string, tool: string, given?: object) => Promise<Used>;
   close: () => void;
+}
+
+export interface Used {
+  status: number;
+  failed?: boolean;
+  /** The tool's answer, or why it did not work. */
+  text?: string;
 }
 
 /** `website`: the answer goes there instead of to this computer. Nobody follows it in a test. */
@@ -67,6 +78,16 @@ export async function startAgent(
     state: "state-of-the-agent",
     ...(scope === undefined ? {} : { scope }),
   });
+  const ask = (token: string | undefined, method: string, params: object) =>
+    fetch(`${site}/mcp`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
   return {
     address: `${OAUTH}/authorize?${query}`,
     answer,
@@ -80,25 +101,50 @@ export async function startAgent(
           code_verifier: verifier,
         }),
       }),
-    hello: (token) =>
-      fetch(`${site}/mcp`, {
+    refresh: (refresh_token) =>
+      fetch(`${site}${OAUTH}/token`, {
         method: "POST",
-        headers: {
-          Accept: "application/json, text/event-stream",
-          "Content-Type": "application/json",
-          ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "initialize",
-          params: {
-            protocolVersion: "2025-11-25",
-            capabilities: {},
-            clientInfo: { name, version: "1" },
-          },
+        body: new URLSearchParams({
+          client_id,
+          resource: `${site}/mcp`,
+          grant_type: "refresh_token",
+          refresh_token,
         }),
       }),
+    hello: (token) =>
+      ask(token, "initialize", {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name, version: "1" },
+      }),
+    use: async (token, tool, given = {}) => {
+      const response = await ask(token, "tools/call", { name: tool, arguments: given });
+      if (!response.ok) return { status: response.status };
+      const { result } = (await response.json()) as {
+        result: { isError?: boolean; content: { text: string }[] };
+      };
+      const text = result.content.map((part) => part.text).join("");
+      return { status: 200, failed: result.isError ?? false, text };
+    },
     close: () => server.close(),
   };
+}
+
+/** Lets an agent in with everything it asks for; returns it with its tokens. */
+export async function connect(page: Page, name: string) {
+  const agent = await startAgent(name);
+  await page.goto(agent.address);
+  await expect(page.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
+  await page.waitForTimeout(800); // Allow counts once the question has been in view (`useInView`)
+  await page.getByRole("button", { name: "Allow", exact: true }).click();
+  const code = (await agent.answer).get("code")!;
+  const tokens = (await (await agent.exchange(code)).json()) as Tokens;
+  return { agent, tokens, use: agent.use.bind(null, tokens.access_token) };
+}
+
+/** Uses a tool that must work, and gives its answer. */
+export async function done<T>(asked: Promise<Used>): Promise<T> {
+  const { failed, status, text } = await asked;
+  expect(failed, `${status} ${text}`).toBe(false);
+  return JSON.parse(text!) as T;
 }

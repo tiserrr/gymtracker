@@ -47,6 +47,7 @@ function show(followed: boolean, prepares: (() => Response | Promise<Response>)[
     revision_id: store.revisionId,
     followed_since: null,
     workouts_done: 0,
+    unseen_agent_changes: [],
     prediction: { sets_by_muscle: {}, week_total_s: 0, workouts: {} },
     document: store.document,
   });

@@ -9,6 +9,7 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from httpx2 import AsyncBaseTransport
 from starlette.middleware.sessions import SessionMiddleware
 
+from gymtracker.agents import routes as agent_routes
 from gymtracker.auth.csrf import install_csrf
 from gymtracker.auth.google import STATE_COOKIE, STATE_MAX_AGE_S, build_oauth
 from gymtracker.auth.routes import router as auth_router
@@ -92,6 +93,7 @@ def create_app(
         email_start_per_ip=RateLimiter(settings.email_per_ip_limit, FIFTEEN_MINUTES),
         email_verify_per_ip=RateLimiter(settings.email_per_ip_limit, FIFTEEN_MINUTES),
         demo_per_ip=RateLimiter(settings.demo_per_ip_limit, ONE_HOUR),
+        register_client_per_ip=RateLimiter(settings.register_agent_per_ip_limit, ONE_HOUR),
     )
     app.state.oauth = build_oauth(settings, google_transport)
     install_error_handlers(app)
@@ -137,6 +139,7 @@ def create_app(
             transport=document_transport,
             resolve_host=resolve_document_host,
         )
+        api.include_router(agent_routes.router)
         api.include_router(oauth_routes.router)
         app.include_router(oauth_routes.well_known_router)
         app.router.routes.extend(mcp_routes(settings, mcp_endpoint))

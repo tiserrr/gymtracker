@@ -2,20 +2,26 @@
 // edit the same cached plan through one usePlanMutation, so changes queue in one place.
 // /plan/$planId shows the plan named; /plan the followed one, else it goes on to /plans.
 import { useQuery } from "@tanstack/react-query";
-import { Link, Navigate, useParams } from "@tanstack/react-router";
-import { useState } from "react";
+import { Link, Navigate, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiErrorClass, NETWORK_ERROR } from "../../api/client";
-import { planQuery, plansQuery } from "../../api/queries";
+import { type AgentChange, planQuery, plansQuery, todayQuery } from "../../api/queries";
 import { buttonClass } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
+import { showNotice } from "../../lib/notices";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { Loading } from "../placeholders/Page";
+import { useLocalWorkout } from "../today/startWorkout";
+import { useAgentChanges } from "./agentChanges";
+import { AgentLine } from "./AgentLine";
+import { ReviewSheet, useAfterReview } from "./ChangeReview";
 import { PlanProvider, useExercises, useUnits } from "./planContext";
 import { NotesProvider, useNotesOf } from "./planNotes";
 import { PhoneWeek } from "./PhoneWeek";
 import { PlanWorkspace } from "./PlanWorkspace";
+import { ReviewWeek } from "./ReviewWeek";
 import { Unreachable } from "./Unreachable";
 import { useFigures } from "./useFigures";
 import { usePlanMutation } from "./usePlanMutation";
@@ -54,6 +60,54 @@ export function PlanScreen() {
   return <Week key={planId} planId={planId} />;
 }
 
+/**
+ * What agents changed in this plan: the line under its title, and the review once it is opened. The
+ * review keeps the changes it was opened with; one that comes meanwhile gets a line of its own.
+ */
+function useReview(planId: string, known: string[] | undefined) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { review: asked = false } = useSearch({ strict: false }) as { review?: boolean };
+  const [open, setOpen] = useState<AgentChange[] | null>(null);
+  const after = useAfterReview();
+  const today = useQuery({ ...todayQuery, enabled: false }).data;
+  const local = useLocalWorkout();
+  const training = Boolean(today?.active_session_id ?? local);
+  // Never during a workout, unless the person comes from the agents' page to see it.
+  const wanted = !training || asked;
+  const { changes, coming, answered, failed } = useAgentChanges(planId, known, wanted, asked);
+
+  if (asked && !open && changes?.length) setOpen(changes);
+  // The address says it once: going back or loading the page again does not open it by itself.
+  useEffect(() => {
+    if (!asked || !(open || answered)) return;
+    if (!open) showNotice({ message: t(failed ? "errors.network" : "review.nothing_left") });
+    void navigate({
+      to: "/plan/$planId",
+      params: { planId },
+      search: (had) => ({ ...had, review: undefined }),
+      replace: true,
+    });
+  }, [asked, answered, open, failed, navigate, planId, t]);
+
+  const isOpen = (change: AgentChange) => open?.some((one) => one.revision_id === change.revision_id);
+  const waiting = changes?.filter((change) => !isOpen(change));
+  return {
+    open,
+    line: !training && (
+      <AgentLine changes={waiting} coming={coming && !open} onReview={() => setOpen(changes!)} />
+    ),
+    close: () => {
+      setOpen(null);
+      after("closed");
+    },
+    answered: () => {
+      setOpen(null);
+      after("answered");
+    },
+  };
+}
+
 function Week({ planId }: { planId: string }) {
   const { t } = useTranslation();
   const plan = useQuery(planQuery(planId));
@@ -62,6 +116,7 @@ function Week({ planId }: { planId: string }) {
   const { nameOf, exerciseOf } = useExercises(plan.data?.document);
   const figures = useFigures(planId, plan.data?.document, plan.data?.is_active === true);
   const wide = useMediaQuery(WORKSPACE_QUERY);
+  const review = useReview(planId, plan.data && (plan.data.unseen_agent_changes ?? []));
   // The server still answers for a deleted plan (its history is kept), so for one that is not
   // followed the list says whether it is gone.
   const list = useQuery({ ...plansQuery, enabled: plan.data?.is_active === false });
@@ -107,7 +162,28 @@ function Week({ planId }: { planId: string }) {
     <PlanProvider
       value={{ plan: plan.data, change: notes.change, units, nameOf, exerciseOf, figures }}
     >
-      <NotesProvider value={notes}>{wide ? <PlanWorkspace /> : <PhoneWeek />}</NotesProvider>
+      <NotesProvider value={notes}>
+        {!wide && <PhoneWeek notice={review.line} />}
+        {wide && !review.open && <PlanWorkspace notice={review.line} />}
+        {wide && review.open && (
+          <ReviewWeek
+            // Opened again with one that came meanwhile: a new review.
+            key={review.open[0]!.revision_id}
+            changes={review.open}
+            notice={review.line}
+            onClose={review.close}
+            onAnswered={review.answered}
+          />
+        )}
+        {!wide && review.open && (
+          <ReviewSheet
+            planId={planId}
+            changes={review.open}
+            onClose={review.close}
+            onAnswered={review.answered}
+          />
+        )}
+      </NotesProvider>
     </PlanProvider>
   );
 }

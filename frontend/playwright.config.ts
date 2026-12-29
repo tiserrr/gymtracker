@@ -26,6 +26,8 @@ const apiEnv = [
   "GT_EMAIL_PER_IP_LIMIT=1000",
   // And more demos than the 5 an hour of production.
   "GT_DEMO_PER_IP_LIMIT=1000",
+  // And registers about 20 agents, where production allows 10 an hour.
+  "GT_REGISTER_AGENT_PER_IP_LIMIT=1000",
   // Off in production until stage 2 is finished; its pages are tested all the same.
   "GT_AGENTS_ENABLED=true",
   "GT_EMAIL_BACKEND=smtp",

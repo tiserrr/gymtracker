@@ -426,16 +426,15 @@ const ANSWERED =
 const LATER = "This did not work just now. Wait a few minutes, then connect again from your agent.";
 
 test.each([
-  ["request_not_found", 404, "Couldn't connect", EXPIRED],
-  ["request_decided", 409, "You already answered this", ANSWERED],
-])("the server says %s on opening", async (code, status, heading, text) => {
+  ["request_not_found", 404, "Couldn't connect", EXPIRED, "Go to Today", "/"],
+  ["request_decided", 409, "You already answered this", ANSWERED, "Open Agents", "/agents"],
+])("the server says %s on opening", async (code, status, heading, text, on, to) => {
   server({ [ASK]: refused(code, status) });
   const router = renderApp(PAGE);
   expect(await title(heading)).toBeVisible();
   expect(screen.getByText(text)).toBeVisible();
-  // Until there is an Agents page (Task 9) every one of these leads to Today.
-  expect(screen.getByRole("link", { name: "Go to Today" })).toHaveAttribute("href", "/");
-  expect(screen.getByRole("link", { name: "Go to Today" })).toHaveClass("button--primary");
+  expect(screen.getByRole("link", { name: on })).toHaveAttribute("href", to);
+  expect(screen.getByRole("link", { name: on })).toHaveClass("button--primary");
   expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
   expect(router.state.location.pathname).toBe("/connect");
 });

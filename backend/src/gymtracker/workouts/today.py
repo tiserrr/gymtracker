@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.plans import service as plans
+from gymtracker.plans.changes import unseen_ids
 from gymtracker.plans.document import PlanDocument, Workout
 from gymtracker.plans.prediction import predict_plan
 from gymtracker.training.week import Planned, State, week
@@ -67,6 +68,8 @@ class Today(BaseModel):
     done_sessions: list[UUID]  # those of `done_this_week`, oldest first
     rotated_from: RotatedFrom | None  # maybe of an earlier week; None without a rotation
     active_session_id: UUID | None  # a session still going on, to offer resuming it
+    # What agents changed in this plan and the person has not looked at yet, the newest first.
+    unseen_agent_changes: list[UUID]
 
 
 async def _last_finished(db: AsyncSession, plan_id: UUID) -> tuple[RotatedFrom, str] | None:
@@ -132,6 +135,7 @@ async def today(db: AsyncSession, now: datetime) -> Today:
             done_sessions=done_sessions,
             rotated_from=None,
             active_session_id=active_session_id,
+            unseen_agent_changes=[],
         )
     doc = plans.document_of(await plans.current_revision(db, plan))
     predicted = (await predict_plan(db, doc)).workouts
@@ -186,6 +190,7 @@ async def today(db: AsyncSession, now: datetime) -> Today:
         done_sessions=done_sessions,
         rotated_from=rotated_from,
         active_session_id=active_session_id,
+        unseen_agent_changes=(await unseen_ids(db, [plan.id])).get(plan.id, []),
     )
 
 

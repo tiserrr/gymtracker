@@ -106,6 +106,7 @@ async def test_today_without_an_active_plan(signed_in_client: SignedInClient) ->
         "done_sessions": [],
         "rotated_from": None,
         "active_session_id": None,
+        "unseen_agent_changes": [],
     }
 
 

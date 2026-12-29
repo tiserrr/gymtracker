@@ -18,7 +18,7 @@ from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel
-from sqlalchemy import Result, Row, Select, select, update
+from sqlalchemy import Result, Row, Select, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,7 +41,6 @@ from gymtracker.plans.ops import (
 
 UndoMode = Literal["only_this", "restore_before"]
 LONGEST_REASON = 500
-MOST_UNSEEN = 50  # listed at once
 
 
 @dataclass(frozen=True)
@@ -113,14 +112,6 @@ async def list_revisions(
     if before is not None:
         query = query.where(PlanRevision.number < before)
     return _read(await db.execute(query))[::-1]
-
-
-async def unseen_agent_changes(db: AsyncSession, plan_id: UUID) -> list[RevisionSummary]:
-    """What agents changed and the person has not looked at yet. Newest first."""
-    query = _summaries(plan_id).where(
-        PlanRevision.actor_kind == "agent", PlanRevision.seen_at.is_(None)
-    )
-    return _read(await db.execute(query.limit(MOST_UNSEEN)))
 
 
 def _summaries(plan_id: UUID) -> Select[Any]:
@@ -228,12 +219,18 @@ async def undo_revision(
     actor: Actor,
     reason: str | None = None,
     new_revision_id: UUID | None = None,
+    seen_at: datetime | None = None,
+    seen: Collection[UUID] = (),
 ) -> PlanRevision:
     """Undo one revision, recorded as a new revision (history is never rewritten).
 
     only_this:      apply the revision's inverse to today's plan, keeping later changes. Where
                     a later revision changed the same field, its newer value stays.
     restore_before: put the plan back exactly as it was before that revision.
+
+    With `seen_at`, the person did this, and has seen what they took back: the revision, and those
+    of the later ones in `seen`, which "restore before" takes back too. In the same transaction,
+    so a change is never answered without being undone, nor undone and still waiting.
 
     Sent again with the same `new_revision_id`, it is made once.
     """
@@ -261,13 +258,7 @@ async def undo_revision(
                 # Everything it changed is gone or was changed again later: nothing to record.
                 raise ApiError("nothing_to_undo", 409)
         else:
-            before = await db.scalar(
-                select(PlanRevision).where(
-                    PlanRevision.plan_id == plan.id, PlanRevision.number == target.number - 1
-                )
-            )
-            assert before is not None  # numbers run 1, 2, 3, ... without gaps
-            ops = replace_document_ops(doc, document_of(before))
+            ops = replace_document_ops(doc, document_of(await _one_before(db, target)))
     except OpError as error:
         raise _op_error(error) from error
 
@@ -284,6 +275,10 @@ async def undo_revision(
         undoes=target.id,
         revision_id=new_revision_id,
     )
+    if seen_at is not None:
+        await mark_seen(db, plan.id, [target.id], seen_at)
+        if seen:
+            await mark_seen(db, plan.id, seen, seen_at, after=target.number)
     # Which plan and which revision only: never plan content.
     await record(
         db,
@@ -294,12 +289,53 @@ async def undo_revision(
     return revision
 
 
-async def mark_seen(db: AsyncSession, plan_id: UUID, revision_id: UUID, at: datetime) -> None:
-    """The person looked at this change. The first time counts."""
-    revision = await _revision_of(db, plan_id, revision_id)
-    if revision.seen_at is None:
-        revision.seen_at = at
-        await db.flush()
+async def mark_seen(
+    db: AsyncSession,
+    plan_id: UUID,
+    revision_ids: Collection[UUID],
+    at: datetime,
+    *,
+    after: int = 0,
+) -> None:
+    """The person looked at these changes. The first time counts. All of them or none: 404 when
+    one is not a change of this plan with a number above `after`."""
+    wanted = set(revision_ids)
+    named = (
+        PlanRevision.plan_id == plan_id,
+        PlanRevision.id.in_(wanted),
+        PlanRevision.number > after,
+    )
+    found = await db.scalar(select(func.count()).select_from(PlanRevision).where(*named))
+    if found != len(wanted):
+        raise ApiError("revision_not_found", 404)
+    await db.execute(
+        update(PlanRevision).where(*named, PlanRevision.seen_at.is_(None)).values(seen_at=at)
+    )
+
+
+AsItWas = Literal["plan", "workouts"]
+
+
+async def as_it_was(db: AsyncSession, plan: Plan, revision_id: UUID) -> AsItWas | None:
+    """What of the plan is now as it was before that revision: all of it, the workouts the
+    revision changed (when it changed nothing else), or neither, because of later changes."""
+    target = await _revision_of(db, plan.id, revision_id)
+    before = document_of(await _one_before(db, target))
+    now = document_of(await current_revision(db, plan))
+    if now == before:
+        return "plan"
+    after = document_of(target)
+    was, is_ = ({w.id: w for w in doc.workouts} for doc in (before, now))
+    if list(was) != [w.id for w in after.workouts] or _without_workouts(
+        before
+    ) != _without_workouts(after):
+        return None
+    changed = [w.id for w in after.workouts if w != was[w.id]]
+    return "workouts" if all(is_.get(id_) == was[id_] for id_ in changed) else None
+
+
+def _without_workouts(doc: PlanDocument) -> PlanDocument:
+    return doc.model_copy(update={"workouts": []})
 
 
 async def lock_plans(db: AsyncSession) -> None:
@@ -353,6 +389,17 @@ async def _revision_of(db: AsyncSession, plan_id: UUID, revision_id: UUID) -> Pl
     if revision is None:
         raise ApiError("revision_not_found", 404)
     return revision
+
+
+async def _one_before(db: AsyncSession, revision: PlanRevision) -> PlanRevision:
+    return (
+        await db.scalars(
+            select(PlanRevision).where(
+                PlanRevision.plan_id == revision.plan_id,
+                PlanRevision.number == revision.number - 1,
+            )
+        )
+    ).one()  # numbers run 1, 2, 3, ... without gaps
 
 
 async def _made_before(

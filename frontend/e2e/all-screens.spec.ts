@@ -33,6 +33,7 @@ import {
   syncDone,
   typeWeight,
 } from "./helpers";
+import { olderHistory, picturedTimes, withClaude } from "./pictured-agent";
 import {
   activate,
   asPictured,
@@ -63,37 +64,10 @@ import {
   signIn,
   skipRest,
   still,
+  todayAs,
   workToFinish,
 } from "./screens";
 
-/** Drawn and approved, and not built yet. The task that builds one takes it out of here. */
-const NOT_BUILT = [
-  // Stage 2 Task 9, the Agents page.
-  "agents-desktop",
-  "agents-phone",
-  "agents-empty-desktop",
-  "agents-empty-phone",
-  "agent-desktop",
-  "agent-phone",
-  "agent-permissions-phone",
-  "agent-disconnect-desktop",
-  "agent-disconnect-phone",
-  "settings-agents-phone",
-  // Stage 2 Task 10, what an agent changed or logged.
-  "today-agent-change-desktop",
-  "today-agent-change-phone",
-  "week-agent-change-desktop",
-  "change-review-desktop",
-  "change-review-phone",
-  "change-review-several-desktop",
-  "change-review-several-phone",
-  "change-undone-desktop",
-  "change-undone-phone",
-  "plan-history-agent-desktop",
-  "plan-history-agent-phone",
-  "past-workout-agent-desktop",
-  "past-workout-agent-phone",
-];
 const APPROVED = (LIST as [string, ...unknown[]][]).map(([name]) => name);
 
 /** Opens one screen: `bring` puts a page in its state and asserts what only that state shows. */
@@ -1009,6 +983,312 @@ const connecting: Group = {
   },
 };
 
+/** The day of the pictures, a Wednesday afternoon. */
+const PICTURED = "2026-12-16T14:20:00Z";
+const CLAUDE = "c1a0de00-0000-4000-8000-000000000001";
+
+/** One line of what an agent did, as the server says it. */
+const did = (at: string, tools: string[], more: object = {}) => ({
+  id: randomUUID(),
+  at,
+  connection_id: CLAUDE,
+  agent: "Claude",
+  tools,
+  calls: 1,
+  error_code: null,
+  made_something: false,
+  change: null,
+  workout: null,
+  ...more,
+});
+type Changed = { key: string; exercises: [slug: string, name: string, folder: string][]; values?: object };
+const changedOn = (at: string, weekday: number, lines: Changed[]) =>
+  did(at, ["change_plan"], {
+    made_something: true,
+    change: {
+      revision_id: randomUUID(),
+      plan_id: randomUUID(),
+      kind: "changed",
+      workouts: [{ name: "Day", weekday }],
+      whole_plan: false,
+      lines: lines.map(({ key, exercises, values = {} }) => ({
+        key,
+        workout: "Day",
+        exercises: exercises.map(([slug]) => slug),
+        values,
+      })),
+      exercises: lines.flatMap(({ exercises }) =>
+        exercises.map(([slug, name, folder]) => ({
+          slug,
+          name,
+          images: [`${folder}/0.jpg`, `${folder}/1.jpg`],
+        })),
+      ),
+    },
+  });
+
+const ACTIVITY = [
+  changedOn("2026-12-16T14:10:00Z", 4, [
+    {
+      key: "exercise_swapped",
+      exercises: [
+        ["leg_press", "Leg press", "Leg_Press"],
+        ["barbell_squat", "Squats", "Barbell_Squat"],
+      ],
+    },
+    {
+      key: "rest",
+      exercises: [["wide-grip_lat_pulldown", "Lat pulldown", "Wide-Grip_Lat_Pulldown"]],
+      values: { from: 120, to: 90 },
+    },
+    { key: "sets", exercises: [["plank", "Plank", "Plank"]], values: { from: 2, to: 1 } },
+  ]),
+  did("2026-12-16T14:08:00Z", ["get_plan", "get_workout_history"], { calls: 3 }),
+  changedOn("2026-12-15T19:32:00Z", 0, [
+    {
+      key: "group_made",
+      exercises: [
+        ["triceps_pushdown", "Triceps pushdown", "Triceps_Pushdown"],
+        ["one-arm_dumbbell_row", "Dumbbell row", "One-Arm_Dumbbell_Row"],
+      ],
+      values: { kind: "superset" },
+    },
+  ]),
+  changedOn("2026-12-13T10:05:00Z", 2, [
+    {
+      key: "rest",
+      exercises: [["rowing_stationary", "Rowing", "Rowing_Stationary"]],
+      values: { from: 90, to: 60 },
+    },
+  ]),
+  did("2026-12-11T20:14:00Z", ["log_workout"], {
+    made_something: true,
+    workout: {
+      id: randomUUID(),
+      date: "2026-12-11",
+      name: "Day C",
+      blocks: [false, false, false, false, false, false, true, false],
+    },
+  }),
+  did("2026-12-09T18:40:00Z", ["get_exercise_progress"]),
+  did("2026-12-09T09:12:00Z", ["get_exercise_progress"], { agent: "Training helper" }),
+];
+const CONNECTED = [
+  {
+    id: CLAUDE,
+    name: "Claude",
+    host: "claude.ai",
+    scopes: ["history:read", "plans:write", "workouts:write"],
+    connected_at: "2026-11-28T10:00:00Z",
+    last_used_at: "2026-12-16T14:10:00Z",
+    signed_in: true,
+  },
+  {
+    id: "c1a0de00-0000-4000-8000-000000000002",
+    name: "Training helper",
+    host: null,
+    scopes: ["history:read"],
+    connected_at: "2026-12-01T10:00:00Z",
+    last_used_at: "2026-12-09T09:12:00Z",
+    signed_in: true,
+  },
+];
+
+/** What the server says about agents. An agent its own site vouches for needs a public site. */
+async function picturedAgents(page: Page, connections: object[], lines: object[]) {
+  const address = "https://gym.example.com/mcp";
+  await page.route("**/api/v1/agents/connections", (route) =>
+    route.fulfill({ json: { address, connections } }),
+  );
+  await page.route("**/api/v1/agents/activity?*", (route) => {
+    const one = new URL(route.request().url()).searchParams.has("connection_id");
+    const shown = one ? ACTIVITY.slice(0, 6) : ACTIVITY;
+    return route.fulfill({ json: { lines: lines.length ? shown : [], more: lines.length ? "older" : null } });
+  });
+}
+
+const agents: Group = {
+  title: "the Agents pages",
+  screens: [
+    "agents-desktop",
+    "agents-phone",
+    "agents-empty-desktop",
+    "agents-empty-phone",
+    "agent-desktop",
+    "agent-phone",
+    "agent-permissions-phone",
+    "agent-disconnect-desktop",
+    "agent-disconnect-phone",
+    "settings-agents-phone",
+  ],
+  async run(show, browser) {
+    const page = await open(browser, "agents-phone", undefined, undefined, "UTC");
+    await setUp(page);
+    await expect(page).toHaveURL(/\/$/);
+    await picturedAccount(page);
+    await page.clock.setFixedTime(PICTURED);
+
+    await picturedAgents(page, [], []);
+    await page.goto("/agents");
+    for (const name of ["agents-empty-phone", "agents-empty-desktop"]) {
+      await show(name, async () => {
+        await sized(page, name);
+        await expect(h2(page, "Any other agent")).toBeVisible();
+        await photosDrawn(page);
+        return page;
+      });
+    }
+    await picturedAgents(page, CONNECTED, ACTIVITY);
+    await page.reload();
+    for (const name of ["agents-phone", "agents-desktop"]) {
+      await show(name, async () => {
+        await sized(page, name);
+        await expect(page.getByText("Claude changed Friday")).toBeVisible();
+        await photosDrawn(page);
+        return page;
+      });
+    }
+    await page.goto(`/agents/${CLAUDE}`);
+    for (const name of ["agent-desktop", "agent-phone"]) {
+      await show(name, async () => {
+        await sized(page, name);
+        await expect(page.getByText("Changed Friday")).toBeVisible();
+        await photosDrawn(page);
+        return page;
+      });
+    }
+    for (const name of ["agent-disconnect-desktop", "agent-disconnect-phone"]) {
+      await show(name, async () => {
+        await sized(page, name);
+        await page.getByRole("button", { name: "Disconnect" }).click();
+        await expect(page.getByRole("alertdialog", { name: "Disconnect Claude?" })).toBeVisible();
+        return page;
+      });
+      await page.getByRole("button", { name: "Cancel" }).click();
+    }
+    await show("agent-permissions-phone", async () => {
+      await sized(page, "agent-permissions-phone");
+      await page.getByRole("button", { name: "Change permissions" }).click();
+      const sheet = page.getByRole("dialog", { name: "What Claude may do" });
+      await sheet.getByRole("switch", { name: "Log workouts" }).click();
+      return page;
+    });
+    await show("settings-agents-phone", async () => {
+      await page.goto("/settings");
+      await expect(page.getByText("2 connected")).toBeVisible();
+      return sized(page, "settings-agents-phone");
+    });
+  },
+};
+
+/** The account of `withClaude` in windows of its own, as the pictures have it. */
+async function seenBy(browser: Browser, name: string, owner: Page) {
+  const page = await open(browser, name, owner.context());
+  await followedForWeeks(page);
+  await todayAs(page, "today");
+  await picturedTimes(page);
+  return page;
+}
+
+const oneChange: Group = {
+  title: "one change by an agent, on Today, in the week and undone",
+  screens: [
+    "today-agent-change-desktop",
+    "today-agent-change-phone",
+    "week-agent-change-desktop",
+    "change-review-desktop",
+    "change-review-phone",
+    "change-undone-desktop",
+    "change-undone-phone",
+  ],
+  async run(show, browser) {
+    const claude = await withClaude(browser, "change-review-phone");
+    await claude.friday();
+    const line = (page: Page) => page.getByRole("button", { name: "Claude changed Friday. Review" });
+    for (const name of ["today-agent-change-desktop", "today-agent-change-phone"]) {
+      await show(name, async () => {
+        const page = await seenBy(browser, name, claude.page);
+        await page.goto("/");
+        await expect(line(page)).toBeVisible();
+        await photosDrawn(page);
+        return page;
+      });
+    }
+    const undone = ["change-undone-desktop", "change-undone-phone"];
+    for (const [i, name] of ["change-review-desktop", "change-review-phone"].entries()) {
+      const wide = i === 0;
+      const page = await seenBy(browser, name, claude.page);
+      await page.goto(wide ? `/plan/${claude.planId}` : "/");
+      await expect(line(page)).toBeVisible();
+      await photosDrawn(page);
+      if (wide) await show("week-agent-change-desktop", () => sized(page, "week-agent-change-desktop"));
+      await sized(page, name);
+      await line(page).click();
+      await expect(page.getByRole("heading", { name: "Claude changed Friday" })).toBeVisible();
+      await photosDrawn(page);
+      await show(name, () => Promise.resolve(page));
+      await sized(page, undone[i]!);
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      const putBack = page.getByRole("button", { name: "Put it back" });
+      await expect(page.getByText("Undone. Friday is as it was.")).toBeVisible();
+      await putBack.hover(); // the note stays while it is pointed at
+      await show(undone[i]!, () => Promise.resolve(page));
+      await claude.friday(); // done again, for the next window
+    }
+    claude.close();
+  },
+};
+
+const severalChanges: Group = {
+  title: "several changes by an agent, the plan's history and a dictated workout",
+  screens: [
+    "change-review-several-desktop",
+    "change-review-several-phone",
+    "plan-history-agent-desktop",
+    "plan-history-agent-phone",
+    "past-workout-agent-desktop",
+    "past-workout-agent-phone",
+  ],
+  async run(show, browser) {
+    const claude = await withClaude(browser, "change-review-several-phone");
+    await olderHistory(claude.page, claude.planId);
+    await claude.rowing();
+    await claude.superset();
+    await claude.deadlift();
+    await claude.friday();
+    for (const name of ["change-review-several-desktop", "change-review-several-phone"]) {
+      await show(name, async () => {
+        const page = await seenBy(browser, name, claude.page);
+        await page.goto(name.endsWith("phone") ? "/" : `/plan/${claude.planId}`);
+        await page.getByRole("button", { name: "Claude made 3 changes. Review" }).click();
+        await expect(page.getByRole("button", { name: "Keep all" })).toBeVisible();
+        await photosDrawn(page);
+        return page;
+      });
+    }
+    for (const name of ["plan-history-agent-desktop", "plan-history-agent-phone"]) {
+      await show(name, async () => {
+        const page = await seenBy(browser, name, claude.page);
+        await page.goto(`/plan/${claude.planId}/history`);
+        await expect(page.getByText(/Barbell squat instead of leg press\./)).toBeVisible();
+        await expect(page.getByText("You undid a change")).toBeVisible();
+        return page;
+      });
+    }
+    await claude.dictated();
+    for (const name of ["past-workout-agent-desktop", "past-workout-agent-phone"]) {
+      await show(name, async () => {
+        const page = await seenBy(browser, name, claude.page);
+        await page.goto("/progress?view=wall");
+        await page.getByRole("button", { name: /^Day C.*, 8 sets/ }).last().click();
+        await expect(page.getByRole("dialog").getByText("Logged by Claude")).toBeVisible();
+        return page;
+      });
+    }
+    claude.close();
+  },
+};
+
 // ---- The list and the run ---------------------------------------------------------------------
 
 const onTheirOwn = [
@@ -1022,12 +1302,15 @@ const onTheirOwn = [
   noPlate,
   desktopWorkout,
   connecting,
+  agents,
+  oneChange,
+  severalChanges,
 ];
 const onTheDemo = [today, exercise, views("desktop"), views("phone"), liftsAndMonth];
 
 test("every approved picture has a screen here, and every screen a picture", () => {
   const screens = [...onTheirOwn, ...onTheDemo].flatMap((group) => group.screens);
-  expect([...screens, ...NOT_BUILT].sort()).toEqual([...APPROVED].sort());
+  expect([...screens].sort()).toEqual([...APPROVED].sort());
 });
 
 // Each test opens its own windows.

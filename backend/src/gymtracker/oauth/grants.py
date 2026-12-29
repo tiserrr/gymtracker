@@ -11,6 +11,7 @@ Whatever makes or revokes tokens first locks the connection. Otherwise a refresh
 add a token to a family just after it was revoked. Under the lock everything is read anew.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -18,11 +19,12 @@ from uuid import UUID
 
 from mcp.server.auth.provider import TokenError
 from mcp.shared.auth import OAuthToken
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, union, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.audit.service import AuditAction, record
 from gymtracker.auth.tokens import hash_token, new_token
+from gymtracker.errors import ApiError
 from gymtracker.oauth.models import (
     AgentConnection,
     OAuthClient,
@@ -30,6 +32,7 @@ from gymtracker.oauth.models import (
     OAuthRequest,
     StoredToken,
 )
+from gymtracker.oauth.scopes import Scope, lacks_reading
 from gymtracker.ratelimit import RateLimits, enforce
 
 ACCESS_LIFETIME = timedelta(hours=1)
@@ -114,6 +117,64 @@ async def revoke(db: AsyncSession, token: str, at: datetime) -> None:
         await _revoke_family(db, connection, row.family_id, AuditAction.agent_revoked, at)
 
 
+async def reduce_permissions(
+    db: AsyncSession, user_id: UUID, connection_id: UUID, keep: Collection[Scope]
+) -> AgentConnection:
+    """The person takes permissions away. What stays is what they want to keep of what is there
+    now, so nothing comes back, also when an old page still shows a permission that is gone.
+
+    Waits for a call under way. Later calls see it: tokens hold no permissions of their own.
+    """
+    connection = await _own_connection(db, user_id, connection_id)
+    if connection.revoked_at is not None:
+        raise _no_connection()
+    left = [scope for scope in connection.scopes if scope in keep]
+    if not left or lacks_reading(keep):
+        raise ApiError("invalid_scopes", 400)
+    if left != connection.scopes:
+        connection.scopes = left
+        await record(
+            db, AuditAction.agent_permissions_reduced, actor=user_id, target=str(connection.id)
+        )
+    return connection
+
+
+async def disconnect(db: AsyncSession, user_id: UUID, connection_id: UUID, at: datetime) -> None:
+    """The person ends the connection, with every sign-in there was. A second time does nothing.
+    The row stays: the changes the agent made name it."""
+    connection = await _own_connection(db, user_id, connection_id)
+    if connection.revoked_at is not None:
+        return
+    connection.revoked_at = at
+    # Codes before tokens, as `prune_expired_sign_ins` takes them. The other way round each could
+    # wait for the other.
+    await db.execute(delete(OAuthCode).where(OAuthCode.connection_id == connection.id))
+    await db.execute(
+        update(StoredToken)
+        .where(StoredToken.connection_id == connection.id, StoredToken.revoked_at.is_(None))
+        .values(revoked_at=at)
+    )
+    await record(db, AuditAction.agent_revoked, actor=user_id, target=str(connection.id))
+
+
+async def signed_in(db: AsyncSession, connection_ids: Collection[UUID], at: datetime) -> set[UUID]:
+    """Those of the connections with a way in that still works. The others have signed out, stayed
+    away for too long, or lost a token to a copy: they are connected, but have to ask again."""
+    token, code = StoredToken, OAuthCode
+    ways_in = union(
+        select(token.connection_id).where(
+            token.connection_id.in_(connection_ids),
+            token.revoked_at.is_(None),
+            token.used_at.is_(None),
+            token.expires_at > at,
+        ),
+        select(code.connection_id).where(
+            code.connection_id.in_(connection_ids), code.used_at.is_(None), code.expires_at > at
+        ),
+    )
+    return set(await db.scalars(ways_in))
+
+
 async def verify_access_token(db: AsyncSession, token: str, at: datetime) -> AccessGrant | None:
     """Who this token stands for, or None. Asked on every call and never kept, so that access
     taken away is gone at once. The caller must compare `resource` with its own address.
@@ -156,15 +217,33 @@ async def verify_access_token(db: AsyncSession, token: str, at: datetime) -> Acc
     )
 
 
-async def hold_connection(db: AsyncSession, grant: AccessGrant) -> bool:
-    """For the transaction a tool works in: its connection cannot end or be deleted before the
-    tool is done. False if that has happened already."""
-    held = await db.scalar(
-        select(AgentConnection.id)
+async def hold_connection(db: AsyncSession, grant: AccessGrant) -> frozenset[str] | None:
+    """For the transaction a tool works in: its connection cannot end, lose a permission or be
+    deleted before the tool is done. Gives what it may do now, which can be less than when the
+    token was checked. None if it has ended already."""
+    scopes = await db.scalar(
+        select(AgentConnection.scopes)
         .where(AgentConnection.id == grant.connection_id, AgentConnection.revoked_at.is_(None))
         .with_for_update(read=True, key_share=True)
     )
-    return held is not None
+    return None if scopes is None else frozenset(scopes)
+
+
+def _no_connection() -> ApiError:
+    """One answer for unknown, ended and somebody else's."""
+    return ApiError("connection_not_found", 404)
+
+
+async def _own_connection(db: AsyncSession, user_id: UUID, connection_id: UUID) -> AgentConnection:
+    """Locked. This table has no row-level security, so the person is named here."""
+    connection = await db.scalar(
+        select(AgentConnection)
+        .where(AgentConnection.id == connection_id, AgentConnection.user_id == user_id)
+        .with_for_update()
+    )
+    if connection is None:
+        raise _no_connection()
+    return connection
 
 
 async def _connection_of(db: AsyncSession, token_hash: bytes) -> UUID | None:
