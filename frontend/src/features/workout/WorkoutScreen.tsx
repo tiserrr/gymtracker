@@ -14,7 +14,7 @@ import { buttonClass } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
 import { Notices } from "../../components/Notices";
 import { Sheet } from "../../components/Sheet";
-import { dismissUndo } from "../../lib/notices";
+import { dismissUndo, showNotice } from "../../lib/notices";
 import { play, unlock } from "../../lib/sound/player";
 import { setThemeColor } from "../../lib/themeColor";
 import { formatClock } from "../../lib/time";
@@ -33,6 +33,7 @@ import { useWakeLock } from "./useWakeLock";
 import {
   currentStep,
   endedElsewhere,
+  lastSetAction,
   reduce,
   type StepView,
   type WorkoutEvent,
@@ -46,7 +47,7 @@ function withIds(event: UiEvent): WorkoutEvent {
     case "SET_DONE":
       return { type: "SET_DONE", setId: crypto.randomUUID() };
     case "ADD_SET":
-      return { type: "ADD_SET", setKey: crypto.randomUUID() };
+      return { ...event, setKey: crypto.randomUUID() };
     default:
       return event;
   }
@@ -191,6 +192,41 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
     play("set");
   };
 
+  /**
+   * Whether the workout still stands where the screen was drawn: a second tap that lands before
+   * the next render does not, so one tap changes one set.
+   */
+  const asShown = (shown: StepView) => {
+    const now = currentStep(latest.current);
+    return latest.current.phase === "lift" && now?.key === shown.key && now.count === shown.count;
+  };
+
+  const addSet = (shown: StepView) => {
+    if (asShown(shown)) onEvent({ type: "ADD_SET", blockId: shown.blockId });
+  };
+
+  /** − Set: the last set goes; the only one skips the exercise. Undo once the workout moves on. */
+  const removeSet = (shown: StepView) => {
+    if (!asShown(shown)) return;
+    const before = latest.current;
+    const what = lastSetAction(before);
+    if (what === "skip") skip(shown);
+    if (what !== "remove") return;
+    const { blockId } = shown;
+    const sets = before.blocks[shown.cursor.itemIndex]!.members.map((m) => m.sets.at(-1)!);
+    onEvent({ type: "REMOVE_SET", blockId });
+    if (currentStep(latest.current)?.blockId === blockId) return;
+    focusTitle(); // of what comes next
+    showNotice({
+      message: t("workout.set_taken"),
+      actionLabel: t("workout.undo"),
+      onAction: () => {
+        onEvent({ type: "PUT_BACK_SET", blockId, sets });
+        focusTitle();
+      },
+    });
+  };
+
   /** Skip the exercise on screen: All sets closes over the next one, with Undo in a toast. */
   const skip = (exercise: StepView) => {
     setCover(null);
@@ -229,6 +265,8 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           }
           onSetDone={() => setDone(step.key)}
           onAllSets={() => setCover("all-sets")}
+          onAddSet={() => addSet(step)}
+          onRemoveSet={() => removeSet(step)}
         />
       )}
       {sheetOpen && cover === "all-sets" && (

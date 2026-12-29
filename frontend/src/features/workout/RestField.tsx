@@ -1,7 +1,8 @@
 // Rest (spec §4.2, pictures rest-*): the leave button and minutes left as on Lift, the sound
 // switch, the clock, a time bar, what comes next, the reward, the set just logged with
 // "Set 8 of 24" and Edit, pain (only with health consent), +30 sec and Skip rest. No primary
-// button (spec §2.4): Set done lives on Lift. Styles in `styles/workout.css`.
+// button (spec §2.4): Set done lives on Lift. After an exercise's last set also "One more set"
+// (picture rest-one-more-phone): it comes next, and the rest goes on. Styles in `styles/workout.css`.
 //
 // The reward plays once per rest, about one second, when this screen opens: the ring grows or
 // the plate is won, a block drops, and "win" sounds for a plate. It never holds up a tap: Skip
@@ -23,14 +24,14 @@ import { play } from "../../lib/sound/player";
 import { readSounds, saveSounds } from "../../lib/sound/settings";
 import { formatClock } from "../../lib/time";
 import type { Units } from "../../lib/units";
-import { formatSet, thenLine } from "./format";
+import { formatSet, joinNames, thenLine } from "./format";
 import { WorkoutTop } from "./LiftField";
 import { PainSheet } from "./PainSheet";
 import { RewardStage } from "./RewardStage";
 import { setsDone, sinceLastRest, stackOf } from "./rewards";
 import { removeWithUndo, type UiEvent } from "./AllSets";
 import { SetEditor } from "./SetEditor";
-import type { LoggedSet, StepView, WorkoutState } from "./workoutMachine";
+import { type LoggedSet, oneMoreBlock, type StepView, type WorkoutState } from "./workoutMachine";
 
 /** A little longer than the landing (800 ms, spec §2.8), so it ends before it is taken away. */
 const LANDING_MS = 1000;
@@ -81,6 +82,7 @@ export function RestField({ state, next, units, healthConsent, remainingS, onEve
   const reward = sinceLastRest(state, units);
   const work = setsDone(state);
   const stack = stackOf(state);
+  const more = oneMoreBlock(state);
 
   const [muted, setMuted] = useState(() => readSounds().muted);
   const [editing, setEditing] = useState(false);
@@ -94,6 +96,14 @@ export function RestField({ state, next, units, healthConsent, remainingS, onEve
     focusNext.current = null;
     if (next) (next === "title" ? title : editButton).current?.focus();
   });
+  // One tap adds one set: a second one before the next render still sees the same workout.
+  const addedTo = useRef<WorkoutState | null>(null);
+  const addOne = (blockId: string) => {
+    if (addedTo.current === state) return;
+    addedTo.current = state;
+    onEvent({ type: "ADD_SET", blockId });
+    focusNext.current = "title"; // the button goes
+  };
   const [askingPain, setAskingPain] = useState(false);
 
   // Fresh: this rest's reward has not played yet, and the rest is still running. Read once, when
@@ -157,6 +167,23 @@ export function RestField({ state, next, units, healthConsent, remainingS, onEve
 
       <RewardStage reward={reward} work={work} units={units} landing={landing} />
 
+      {more && (
+        <div className="rest__row rest__more">
+          <p className="rest__done">
+            {t("workout.last_set_done")}
+            <span className="rest__done-name">
+              {joinNames(
+                t,
+                more.members.filter((m) => !m.skipped).map((m) => m.name),
+              )}
+            </span>
+          </p>
+          <Button size="small" onClick={() => addOne(more.id)}>
+            <Icon name="plus" />
+            {t(more.group ? "workout.one_more_round" : "workout.one_more_set")}
+          </Button>
+        </div>
+      )}
       {logged && (
         <div className="rest__row rest__set">
           <p className="rest__figures">{formatSet(t, logged, units, i18n.language)}</p>

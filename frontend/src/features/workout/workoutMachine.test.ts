@@ -7,11 +7,14 @@ import {
   supersetWorkout,
 } from "../../test/workoutFixtures";
 import {
+  canAddSet,
   changedSets,
   createWorkout,
   currentStep,
   isOut,
+  lastSetAction,
   MAX_GROUP_ROUNDS,
+  oneMoreBlock,
   reduce,
   timeLeftS,
   type WorkoutEvent,
@@ -515,4 +518,199 @@ test("time left leaves out the half that is skipped", () => {
   const state = start(supersetWorkout());
   expect(timeLeftS(state)).toBe(600);
   expect(timeLeftS(reduce(state, { type: "SKIP_ITEM", itemId: "m-b" }, T0))).toBe(300);
+});
+
+// ---- One set more or fewer on the spot (adjust-today design §6)
+
+/** Bench press (3 sets, 90 s rest), then a curl (2 sets). */
+function benchThenCurl(warmups: { kg: string; reps: number }[] = []) {
+  return prepared(
+    [
+      exerciseItem("i-bench", "bench_press", ["p1", "p2", "p3"].map((id) => repsSet(id, 90))),
+      exerciseItem("i-curl", "curl", [repsSet("c1", 60), repsSet("c2", 60)]),
+    ],
+    [
+      preparedItem("i-bench", "bench_press", "Bench press", { warmups }),
+      preparedItem("i-curl", "curl", "Curl"),
+    ],
+  );
+}
+
+/** Logs `count` sets a minute apart; the rest after the last one is still running. */
+function logSets(state: WorkoutState, count: number, from = T0): WorkoutState {
+  for (let i = 1; i <= count; i++) {
+    state = done(reduce(state, { type: "REST_SKIP" }, from + i * 60_000 - 1), from + i * 60_000);
+  }
+  return state;
+}
+
+const lifting = (state: WorkoutState, count: number) =>
+  reduce(logSets(state, count), { type: "REST_SKIP" }, T0 + count * 60_000 + 30_000);
+/** The last set of each member of the block on screen, as − Set takes them. */
+const lastSets = (state: WorkoutState) =>
+  state.blocks[state.cursor!.itemIndex]!.members.map((m) => m.sets.at(-1)!);
+
+test("one more set after the last set goes to the exercise just done and comes next, while the rest goes on", () => {
+  const resting = logSets(start(benchThenCurl()), 3);
+  expect(currentStep(resting)!.slug).toBe("curl");
+  const more = reduce(
+    resting,
+    { type: "ADD_SET", setKey: "x", blockId: oneMoreBlock(resting)!.id },
+    T0 + 190_000,
+  );
+
+  expect(currentStep(more)).toMatchObject({ slug: "bench_press", number: 4, count: 4 });
+  expect([more.phase, more.restEndsAt]).toEqual(["rest", resting.restEndsAt]);
+  expect(more.plannedChanges).toEqual([{ type: "add_set", itemId: "i-bench" }]);
+  expect(more.blocks[1]).toBe(resting.blocks[1]);
+});
+
+test("one more round after a superset's last round", () => {
+  const curl = exerciseItem("i-curl", "curl", [repsSet("c1", 60)]);
+  const resting = logSets(start(supersetWorkout(2, { after: [curl] })), 4);
+  expect([resting.phase, currentStep(resting)!.slug]).toEqual(["rest", "curl"]);
+  expect(oneMoreBlock(resting)!.id).toBe("g-1");
+
+  const more = reduce(resting, { type: "ADD_SET", setKey: "x", blockId: "g-1" }, T0 + 250_000);
+  expect(currentStep(more)).toMatchObject({ slug: "face_pull", number: 3, count: 3 });
+  expect(more.blocks[0]!.members.map((m) => m.sets.length)).toEqual([3, 3]);
+});
+
+test("no 'one more' after a warm-up, mid-exercise, at 20 rounds, or once it was added", () => {
+  expect(oneMoreBlock(start(benchThenCurl()))).toBeNull(); // no rest running
+  expect(oneMoreBlock(logSets(start(benchThenCurl([{ kg: "20.000", reps: 10 }])), 1))).toBeNull();
+  expect(oneMoreBlock(logSets(start(benchThenCurl()), 2))).toBeNull();
+
+  const curl = exerciseItem("i-curl", "curl", [repsSet("c1", 60)]);
+  const longest = supersetWorkout(MAX_GROUP_ROUNDS, { after: [curl] });
+  const full = logSets(start(longest), 2 * MAX_GROUP_ROUNDS);
+  expect(currentStep(full)!.slug).toBe("curl");
+  expect([oneMoreBlock(full), canAddSet(full, "g-1")]).toEqual([null, false]);
+
+  const last = logSets(start(benchThenCurl()), 3);
+  const added = reduce(last, { type: "ADD_SET", setKey: "x", blockId: "i-bench" }, T0 + 190_000);
+  expect(oneMoreBlock(added)).toBeNull();
+  // The set just logged was taken out again: it is open, so there is no last set done.
+  const removed = reduce(last, { type: "SET_REMOVE", setId: last.lastSetId! }, T0 + 190_000);
+  expect(oneMoreBlock(removed)).toBeNull();
+});
+
+test("a set cannot be added to an exercise that is skipped", () => {
+  const skipped = reduce(lifting(start(), 1), { type: "SKIP_ITEM" }, T0 + 100_000);
+  expect(skipped.status).toBe("finished");
+  expect(canAddSet(skipped, "i-bench")).toBe(false);
+  expect(reduce(skipped, { type: "ADD_SET", setKey: "x" }, T0 + 110_000)).toBe(skipped);
+});
+
+test("lastSetAction: 'remove' with 2 or 3 sets and the last not logged", () => {
+  expect(lastSetAction(start(benchThenCurl()))).toBe("remove"); // 0 of 3 logged
+  expect(lastSetAction(lifting(start(benchThenCurl()), 2))).toBe("remove");
+  expect(lastSetAction(lifting(start(benchThenCurl()), 3))).toBe("remove"); // curl, 2 sets
+  // An earlier set taken out again: the last one still goes, not the one on screen.
+  const state = lifting(start(benchThenCurl()), 1);
+  const again = reduce(state, { type: "SET_REMOVE", setId: state.lastSetId! }, T0 + 100_000);
+  expect(currentStep(again)!.number).toBe(1);
+  const fewer = reduce(again, { type: "REMOVE_SET", blockId: "i-bench" }, T0 + 110_000);
+  expect(fewer.blocks[0]!.members[0]!.sets.map((s) => s.prescriptionId)).toEqual(["p1", "p2"]);
+});
+
+test("lastSetAction: 'skip' with one set and nothing logged", () => {
+  let state = start(benchThenCurl());
+  for (let i = 0; i < 2; i++) state = reduce(state, { type: "REMOVE_SET", blockId: "i-bench" }, T0 + 1_000);
+  expect(currentStep(state)).toMatchObject({ slug: "bench_press", number: 1, count: 1 });
+  expect(lastSetAction(state)).toBe("skip");
+  // The only set never goes: that would leave an exercise without any.
+  expect(reduce(state, { type: "REMOVE_SET", blockId: "i-bench" }, T0 + 2_000)).toBe(state);
+});
+
+test("lastSetAction: null on a warm-up, with one side of the last set logged, and with a partner's set of the last round logged", () => {
+  expect(lastSetAction(start(benchThenCurl([{ kg: "20.000", reps: 10 }])))).toBeNull();
+
+  const each = ["p1", "p2"].map((id) => repsSet(id, 45, { side: "each" }));
+  const row = prepared(
+    [exerciseItem("i-row", "one_arm_row", each)],
+    [preparedItem("i-row", "one_arm_row", "One-arm row")],
+  );
+  expect(lastSetAction(lifting(start(row), 2))).toBe("remove");
+  expect(lastSetAction(lifting(start(row), 3))).toBeNull();
+
+  expect(lastSetAction(lifting(start(supersetWorkout(2)), 2))).toBe("remove");
+  expect(lastSetAction(lifting(start(supersetWorkout(2)), 3))).toBeNull();
+  expect(lastSetAction(logAll(start()).state)).toBeNull(); // finished
+});
+
+test("lastSetAction: null when the last set is logged and an earlier one was taken out again", () => {
+  const state = logSets(start(benchThenCurl()), 3);
+  const first = Object.values(state.sets).find((s) => s.setIndex === 0)!;
+  const again = reduce(state, { type: "SET_REMOVE", setId: first.id }, T0 + 200_000);
+  expect(currentStep(again)).toMatchObject({ slug: "bench_press", number: 1 });
+  expect(lastSetAction(again)).toBeNull();
+  expect(reduce(again, { type: "REMOVE_SET", blockId: "i-bench" }, T0 + 210_000)).toBe(again);
+});
+
+test("removing the last set left moves on; PUT_BACK_SET returns to it with its figures", () => {
+  let before = lifting(start(benchThenCurl()), 2);
+  before = reduce(before, { type: "ADJUST", field: "kg", value: "57.500" }, T0 + 160_000);
+  const sets = lastSets(before);
+  const moved = reduce(before, { type: "REMOVE_SET", blockId: "i-bench" }, T0 + 170_000);
+  expect(currentStep(moved)!.slug).toBe("curl");
+  expect(moved.liftStartedAt).toBe(T0 + 170_000);
+  expect(moved.plannedChanges).toEqual([{ type: "remove_set", itemId: "i-bench" }]);
+
+  const back = reduce(moved, { type: "PUT_BACK_SET", blockId: "i-bench", sets }, T0 + 180_000);
+  expect(currentStep(back)).toEqual(currentStep(before));
+  expect(currentStep(back)!.values.kg).toBe("57.500");
+  expect(back.plannedChanges).toEqual(before.plannedChanges);
+  // Once only.
+  expect(reduce(back, { type: "PUT_BACK_SET", blockId: "i-bench", sets }, T0 + 181_000)).toBe(back);
+});
+
+test("removing the last set of the workout finishes it, and PUT_BACK_SET reopens it", () => {
+  const before = lifting(start(), 2);
+  const finished = reduce(before, { type: "REMOVE_SET", blockId: "i-bench" }, T0 + 170_000);
+  expect(finished.status).toBe("finished");
+
+  const event = { type: "PUT_BACK_SET", blockId: "i-bench", sets: lastSets(before) } as const;
+  const back = reduce(finished, event, T0 + 180_000);
+  expect(back).toMatchObject({ status: "active", phase: "lift", endedAt: null });
+  expect(currentStep(back)).toEqual(currentStep(before));
+  expect(Object.values(back.sets).filter((s) => !s.removed)).toHaveLength(2);
+});
+
+test("a round put back goes to both exercises, also when nothing counts any more", () => {
+  let state = logSets(start(supersetWorkout(2)), 2);
+  state = reduce(state, { type: "REST_SKIP" }, T0 + 130_000);
+  const sets = lastSets(state);
+  const finished = reduce(state, { type: "REMOVE_SET", blockId: "g-1" }, T0 + 140_000);
+  expect(finished.status).toBe("finished");
+  const back = reduce(finished, { type: "PUT_BACK_SET", blockId: "g-1", sets }, T0 + 150_000);
+  expect(back.blocks[0]!.members.map((m) => m.sets.length)).toEqual([2, 2]);
+  expect(currentStep(back)).toMatchObject({ slug: "face_pull", number: 2 });
+  // A set for one of the two only is refused: a round is done together.
+  const half = { type: "PUT_BACK_SET", blockId: "g-1", sets: sets.slice(1) } as const;
+  expect(reduce(finished, half, T0 + 150_000)).toBe(finished);
+
+  const lone = reduce(start(), { type: "REMOVE_SET", blockId: "i-bench" }, T0 + 1_000);
+  const empty = reduce(lone, { type: "FINISH" }, T0 + 2_000);
+  expect(empty.phase).toBe("empty");
+  const third = start().blocks[0]!.members[0]!.sets.slice(-1);
+  const again = reduce(empty, { type: "PUT_BACK_SET", blockId: "i-bench", sets: third }, T0 + 3_000);
+  expect(currentStep(again)).toMatchObject({ number: 1, count: 3 });
+});
+
+test("a set put back after another was added takes the next number, so none is there twice", () => {
+  const before = lifting(start(), 2);
+  const sets = lastSets(before);
+  let state = reduce(before, { type: "REMOVE_SET", blockId: "i-bench" }, T0 + 170_000);
+  state = reduce(state, { type: "ADD_SET", setKey: "x" }, T0 + 175_000);
+  state = reduce(state, { type: "PUT_BACK_SET", blockId: "i-bench", sets }, T0 + 180_000);
+  expect(state.blocks[0]!.members[0]!.sets.map((s) => s.index)).toEqual([0, 1, 2, 3]);
+});
+
+test("rounds put back never go past the plan's 20", () => {
+  let state = start(supersetWorkout(MAX_GROUP_ROUNDS));
+  const sets = lastSets(state);
+  state = reduce(state, { type: "REMOVE_SET", blockId: "g-1" }, T0 + 1_000);
+  state = reduce(state, { type: "ADD_SET", setKey: "x", blockId: "g-1" }, T0 + 2_000);
+  expect(reduce(state, { type: "PUT_BACK_SET", blockId: "g-1", sets }, T0 + 3_000)).toBe(state);
 });

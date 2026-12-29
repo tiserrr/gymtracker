@@ -3,9 +3,10 @@
 // not logged yet does not open. A removed set is the next one to do again.
 //
 // Below, under "Change" and the name of the exercise on screen (in a superset only that one):
-// Swap exercise, Skip exercise (the screen closes the sheet and shows the next exercise), Do this exercise later, Add a set, Remove the last set, Add a note to the last set; then
-// Finish workout now, asked first. After finishing only Add a set and the note are left, for the
-// last exercise with a logged set. A skipped exercise says so with Bring back (spec §8).
+// Swap exercise, Skip exercise (the screen closes the sheet and shows the next exercise), Do this
+// exercise later, Add a note to the last set; then Finish workout now, asked first. One set more
+// or fewer is on Lift. After finishing only Add a set and the note are left, for the last exercise
+// with a logged set. A skipped exercise says so with Bring back (spec §8).
 //
 // The screen puts this in a sheet (a panel on the right on the desktop); Finish's "Nothing
 // logged yet" shows it flat. Styles in `styles/workout.css`.
@@ -22,6 +23,7 @@ import { SetEditor } from "./SetEditor";
 import {
   type Block,
   blockSteps,
+  canAddSet,
   currentBlockIndex,
   currentMember,
   type Cursor,
@@ -40,7 +42,7 @@ import {
 export type UiEvent =
   | Exclude<WorkoutEvent, { type: "SET_DONE" } | { type: "ADD_SET" }>
   | { type: "SET_DONE" }
-  | { type: "ADD_SET" };
+  | { type: "ADD_SET"; blockId?: string };
 
 /**
  * Take a logged set out, with a toast that can put it back (spec §2.4: Undo for 6 seconds).
@@ -383,15 +385,11 @@ function Changes({
               later === -1 || !changes(state, move),
             ),
           ]}
-          {action(
-            t("workout.add_set"),
-            once("add", () => onEvent({ type: "ADD_SET" })),
-          )}
-          {!finished &&
+          {finished &&
             action(
-              t("workout.remove_last_set"),
-              once("remove", () => onEvent({ type: "REMOVE_SET" })),
-              !changes(state, { type: "REMOVE_SET" }),
+              t("workout.add_set"),
+              once("add", () => onEvent({ type: "ADD_SET" })),
+              !canAddSet(state, block.id),
             )}
           {noting && lastSet ? (
             <NoteEditor

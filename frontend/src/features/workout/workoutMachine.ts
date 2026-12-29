@@ -224,8 +224,11 @@ export type WorkoutEvent =
   | { type: "SWAP"; itemId: string; slug: string }
   /** `itemId`: a member's; without it the exercise on screen. */
   | { type: "SKIP_ITEM"; itemId?: string }
-  | { type: "ADD_SET"; setKey: string }
-  | { type: "REMOVE_SET" }
+  /** `blockId`: the exercise or superset; without it the one the user is on. */
+  | { type: "ADD_SET"; setKey: string; blockId?: string }
+  | { type: "REMOVE_SET"; blockId?: string }
+  /** Undo of REMOVE_SET: the sets it took, one per member, in order. */
+  | { type: "PUT_BACK_SET"; blockId: string; sets: PlannedSet[] }
   | { type: "MOVE_ITEM"; itemId: string; toIndex: number }
   | { type: "FINISH" }
   | { type: "SET_EDIT"; setId: string; values: Partial<SetValues> }
@@ -827,14 +830,39 @@ function skipItem(state: WorkoutState, itemId: string | undefined, now: number):
   return liftAgainIfMoved(state, settle({ ...state, blocks }, now), now);
 }
 
-function addSet(state: WorkoutState, setKey: string, now: number): WorkoutState {
-  const index = currentBlockIndex(state);
+/** Where the block with this id is; without an id the one the user is on. */
+function blockIndex(state: WorkoutState, blockId: string | undefined): number {
+  return blockId === undefined
+    ? currentBlockIndex(state)
+    : state.blocks.findIndex((b) => b.id === blockId);
+}
+
+const workingSetsOf = (m: Member) => m.sets.filter((s) => s.kind === "working");
+
+/**
+ * Whether one more set (a superset: one more round) can go to this block. Not to one that is
+ * skipped: it is brought back first. A group's rounds are capped by the plan format; a longer
+ * one could never be synced.
+ */
+export function canAddSet(state: WorkoutState, blockId: string): boolean {
+  const block = state.blocks.find((b) => b.id === blockId);
+  if (!block || isOut(block)) return false;
+  if (block.group && block.members[0]!.sets.length >= MAX_GROUP_ROUNDS) return false;
+  return block.members.some((m) => workingSetsOf(m).length > 0);
+}
+
+function addSet(
+  state: WorkoutState,
+  setKey: string,
+  blockId: string | undefined,
+  now: number,
+): WorkoutState {
+  const index = blockIndex(state, blockId);
   const block = state.blocks[index];
-  if (!block) return state;
-  // A group's rounds are capped by the plan format; a longer one could never be synced.
-  if (block.group && block.members[0]!.sets.length >= MAX_GROUP_ROUNDS) return state;
+  // Nothing to add, or to copy: a finished workout stays finished.
+  if (!block || !canAddSet(state, block.id)) return state;
   const members = block.members.map((m, mi) => {
-    const working = m.sets.filter((s) => s.kind === "working");
+    const working = workingSetsOf(m);
     const model = working[working.length - 1];
     if (!model) return m;
     const key = block.group ? `${setKey}:${mi}` : setKey;
@@ -848,8 +876,6 @@ function addSet(state: WorkoutState, setKey: string, now: number): WorkoutState 
     };
     return { ...m, sets: [...m.sets, copy] };
   });
-  // No working set to copy anywhere: nothing added, and a finished workout stays finished.
-  if (members.every((m, mi) => m === block.members[mi])) return state;
   return touchSession(
     settle(
       {
@@ -863,36 +889,76 @@ function addSet(state: WorkoutState, setKey: string, now: number): WorkoutState 
   );
 }
 
-function removeSet(state: WorkoutState, now: number): WorkoutState {
-  const index = currentBlockIndex(state);
-  const block = state.blocks[index];
-  if (!block) return state;
+/**
+ * What taking away the last set of a block (a group: the last round) would do now: "remove" it;
+ * "skip" the exercise when it is the only one; null when any of it is logged. An earlier set taken
+ * out again changes nothing about that: removing from the middle would shift the numbers of sets
+ * already sent.
+ */
+function lastSetOf(state: WorkoutState, block: Block): "remove" | "skip" | null {
   const done = doneKeys(state.sets);
-  // The last working set (a group: the last round) goes, if none of it is logged and one stays.
-  const lastSets = block.members.map((m) => m.sets[m.sets.length - 1]);
-  const removable = block.members.every((m, mi) => {
-    const last = lastSets[mi];
-    return (
-      last?.kind === "working" &&
-      !isLogged(last, done) &&
-      m.sets.filter((s) => s.kind === "working").length > 1
-    );
-  });
-  if (!removable) return state;
-  return touchSession(
-    settle(
-      {
-        ...state,
-        blocks: mapBlock(state, index, (b) => ({
-          ...b,
-          members: b.members.map((m) => ({ ...m, sets: m.sets.slice(0, -1) })),
-        })),
-        plannedChanges: [...state.plannedChanges, { type: "remove_set", itemId: block.id }],
-      },
-      now,
-    ),
+  const working = block.members.map(workingSetsOf);
+  if (working.some((sets) => sets.length === 0 || isLogged(sets.at(-1)!, done))) return null;
+  return working.every((sets) => sets.length > 1) ? "remove" : "skip";
+}
+
+/** What − Set does now, for the set on screen; null: it is off. */
+export function lastSetAction(state: WorkoutState): "remove" | "skip" | null {
+  if (!state.cursor || plannedSetAt(state.blocks, state.cursor).kind === "warmup") return null;
+  return lastSetOf(state, state.blocks[state.cursor.itemIndex]!);
+}
+
+function removeSet(state: WorkoutState, blockId: string | undefined, now: number): WorkoutState {
+  const index = blockIndex(state, blockId);
+  const block = state.blocks[index];
+  if (!block || lastSetOf(state, block) !== "remove") return state;
+  const removed = settle(
+    {
+      ...state,
+      blocks: mapBlock(state, index, (b) => ({
+        ...b,
+        members: b.members.map((m) => ({ ...m, sets: m.sets.slice(0, -1) })),
+      })),
+      plannedChanges: [...state.plannedChanges, { type: "remove_set", itemId: block.id }],
+    },
     now,
   );
+  return touchSession(liftAgainIfMoved(state, removed, now), now);
+}
+
+/**
+ * Undo of REMOVE_SET: the sets go back to the end, numbered on (another may have been added
+ * since). A finished workout goes on again. Refused if they are there already.
+ */
+function putBackSet(
+  state: WorkoutState,
+  blockId: string,
+  sets: PlannedSet[],
+  now: number,
+): WorkoutState {
+  const index = blockIndex(state, blockId);
+  const block = state.blocks[index];
+  if (!block || sets.length !== block.members.length || !canAddSet(state, blockId)) return state;
+  const there = new Set(block.members.flatMap((m) => m.sets.map((s) => s.key)));
+  if (sets.some((set) => there.has(set.key))) return state;
+  const undone = state.plannedChanges.findLastIndex(
+    (c) => c.type === "remove_set" && c.itemId === blockId,
+  );
+  const back = settle(
+    {
+      ...reopen(state, now),
+      blocks: mapBlock(state, index, (b) => ({
+        ...b,
+        members: b.members.map((m, mi) => ({
+          ...m,
+          sets: [...m.sets, { ...sets[mi]!, index: workingSetsOf(m).length }],
+        })),
+      })),
+      plannedChanges: state.plannedChanges.filter((_, i) => i !== undone),
+    },
+    now,
+  );
+  return touchSession(liftAgainIfMoved(state, back, now), now);
 }
 
 function moveItem(state: WorkoutState, itemId: string, toIndex: number, now: number): WorkoutState {
@@ -1000,7 +1066,7 @@ function restoreLogged(state: WorkoutState, setId: string, now: number): Workout
 }
 
 /**
- * The cursor moved while lifting (a set removed or restored, an exercise skipped): the lift of the step now shown
+ * The cursor moved while lifting (a set taken out or put back, an exercise skipped): the lift of the step now shown
  * starts now, so the set logged there does not take its start from the earlier lift.
  */
 function liftAgainIfMoved(before: WorkoutState, after: WorkoutState, now: number) {
@@ -1021,8 +1087,17 @@ const SET_EVENTS = new Set<WorkoutEvent["type"]>([
  * What a finished workout and an empty one also take, besides the set events. A finished one
  * remembers that Finish played its reward (spec §4.4), so a reload does not play it again.
  */
-const AFTER_FINISH = new Set<WorkoutEvent["type"]>(["ADD_SET", "UNSKIP_ITEM", "REWARD_SHOWN"]);
-const WHEN_EMPTY = new Set<WorkoutEvent["type"]>(["UNSKIP_ITEM", "RESUME_EMPTY"]);
+const AFTER_FINISH = new Set<WorkoutEvent["type"]>([
+  "ADD_SET",
+  "PUT_BACK_SET",
+  "UNSKIP_ITEM",
+  "REWARD_SHOWN",
+]);
+const WHEN_EMPTY = new Set<WorkoutEvent["type"]>([
+  "PUT_BACK_SET",
+  "UNSKIP_ITEM",
+  "RESUME_EMPTY",
+]);
 
 function allowed(state: WorkoutState, type: WorkoutEvent["type"]): boolean {
   if (SET_EVENTS.has(type)) return true;
@@ -1061,9 +1136,11 @@ function apply(state: WorkoutState, event: WorkoutEvent, now: number): WorkoutSt
     case "SKIP_ITEM":
       return skipItem(state, event.itemId, now);
     case "ADD_SET":
-      return addSet(state, event.setKey, now);
+      return addSet(state, event.setKey, event.blockId, now);
     case "REMOVE_SET":
-      return removeSet(state, now);
+      return removeSet(state, event.blockId, now);
+    case "PUT_BACK_SET":
+      return putBackSet(state, event.blockId, event.sets, now);
     case "MOVE_ITEM":
       return moveItem(state, event.itemId, event.toIndex, now);
     case "FINISH":
@@ -1125,6 +1202,8 @@ export interface StepView {
   number: number;
   count: number;
   side: Side | null;
+  /** The other side of this set, when it is done right after this one. */
+  nextSide: Side | null;
   target: Target;
   values: SetValues;
   last: LastSet | undefined;
@@ -1142,6 +1221,8 @@ export function stepAt(state: WorkoutState, cursor: Cursor): StepView {
   const block = state.blocks[cursor.itemIndex]!;
   const exercise = block.members[cursor.memberIndex]!;
   const set = exercise.sets[cursor.setIndex]!;
+  const done = doneKeys(state.sets);
+  const after = cursor.side ? set.sides.slice(set.sides.indexOf(cursor.side) + 1) : [];
   return {
     cursor,
     key: stepKey(set, cursor.side),
@@ -1154,6 +1235,7 @@ export function stepAt(state: WorkoutState, cursor: Cursor): StepView {
     number: set.index + 1,
     count: exercise.sets.filter((s) => s.kind === set.kind).length,
     side: cursor.side,
+    nextSide: after.find((side) => !done.has(stepKey(set, side))) ?? null,
     target: set.target,
     values: set.values,
     last: lastTimeFor(state, exercise, set, cursor.side),
@@ -1183,6 +1265,19 @@ export function finishTimeS(state: WorkoutState): number {
 /** What to do now, or null when every set is logged (or the workout is finished). */
 export function currentStep(state: WorkoutState): StepView | null {
   return state.cursor ? stepAt(state, state.cursor) : null;
+}
+
+/**
+ * The exercise (or superset) whose last set was just done, while its rest runs: Rest offers one
+ * more set of it. Null in the middle of it, after a warm-up, and where no set can be added.
+ */
+export function oneMoreBlock(state: WorkoutState): Block | null {
+  const rested = state.phase === "rest" && state.restSetId ? state.sets[state.restSetId] : null;
+  if (!rested || rested.removed || rested.kind !== "working") return null;
+  const index = state.blocks.findIndex((b) => b.members.some((m) => m.itemId === rested.itemId));
+  const block = state.blocks[index];
+  if (!block || findCursor([block], state.sets) !== null) return null;
+  return canAddSet(state, block.id) ? block : null;
 }
 
 /** The predicted time still ahead, from the prediction per item and the steps left in each. */

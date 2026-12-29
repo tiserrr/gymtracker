@@ -339,23 +339,30 @@ test("Do this exercise later is off once the exercise has a logged set", () => {
   expect(screen.getByRole("button", { name: "Do this exercise later" })).toBeDisabled();
 });
 
-test("Add a set and Remove the last set change the exercise named above", async () => {
-  const { onEvent, user } = renderLive(logged(started(), "a"));
-
-  await user.click(screen.getByRole("button", { name: "Add a set" }));
-  expect(onEvent).toHaveBeenCalledWith({ type: "ADD_SET" });
-  expect(setsOf("Romanian deadlift")).toHaveLength(4);
-
-  await user.click(screen.getByRole("button", { name: "Remove the last set" }));
-  expect(onEvent).toHaveBeenCalledWith({ type: "REMOVE_SET" });
-  expect(setsOf("Romanian deadlift")).toHaveLength(3);
+test("neither Add a set nor Remove the last set during the workout: they are on Lift", () => {
+  renderLive(logged(started(), "a"));
+  const change = screen.getByRole("group", { name: "Change Romanian deadlift" });
+  expect(
+    within(change)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual([
+    "Swap exercise",
+    "Skip exercise",
+    "Do this exercise later",
+    "Add a note to the last set",
+  ]);
 });
 
-test("Remove the last set is off when that set is logged", () => {
-  // All three logged, then the first removed: it is the next to do, the last stays logged.
-  renderLive(apply(logged(started(), "a", "b", "c"), { type: "SET_REMOVE", setId: "a" }));
-  expect(screen.getByRole("group", { name: "Change Romanian deadlift" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Remove the last set" })).toBeDisabled();
+test("after finishing Add a set is off for an exercise that was skipped: Bring back is there", () => {
+  const skipped = ["i-rdl", "i-press", "i-plank"].reduce(
+    (state, itemId) => apply(state, { type: "SKIP_ITEM", itemId }),
+    logged(started(), "a"),
+  );
+  expect(skipped.status).toBe("finished");
+  renderLive(skipped);
+  expect(screen.getByRole("button", { name: "Add a set" })).toBeDisabled();
+  expect(screen.getAllByRole("button", { name: "Bring back" })).toHaveLength(3);
 });
 
 test("Swap exercise opens the swap", async () => {
@@ -376,8 +383,6 @@ test("each change acts once, also when tapped twice before the screen is drawn a
     "Swap exercise",
     "Skip exercise",
     "Do this exercise later",
-    "Add a set",
-    "Remove the last set",
   ]) {
     const button = screen.getByRole("button", { name });
     act(() => {
@@ -389,8 +394,6 @@ test("each change acts once, also when tapped twice before the screen is drawn a
   expect(onSkip).toHaveBeenCalledTimes(1);
   expect(onEvent.mock.calls.map(([event]) => (event as UiEvent).type)).toEqual([
     "MOVE_ITEM",
-    "ADD_SET",
-    "REMOVE_SET",
   ]);
 });
 
