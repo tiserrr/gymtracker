@@ -36,6 +36,10 @@ class PlanIn(_In):
     document: PlanDocument
 
 
+class PlanImport(PlanIn):
+    sample: bool = False  # the sample plan of the app, which an agent must not take for a choice
+
+
 class PlanChange(_In):
     base_revision_id: UUID
     ops: Annotated[list[Op], Field(min_length=1, max_length=MOST_OPS)]
@@ -138,10 +142,10 @@ async def create_plan(body: PlanIn, db: DbDep, current: CurrentUserDep) -> PlanO
 
 
 @router.post("/import", status_code=201)
-async def import_plan(body: PlanIn, db: DbDep, current: CurrentUserDep) -> PlanOut:
+async def import_plan(body: PlanImport, db: DbDep, current: CurrentUserDep) -> PlanOut:
     """Create a plan from a whole document made elsewhere (the reference fixture, or in stage 2
     the owner's private plan). The document is validated exactly like an editor's."""
-    plan = await service.create_plan(db, current.id, body.document, actor=YOU)
+    plan = await service.create_plan(db, current.id, body.document, actor=YOU, sample=body.sample)
     return await _out(db, plan)
 
 
@@ -243,6 +247,7 @@ async def _export_plans(db: AsyncSession) -> list[dict[str, Any]]:
                 "created_at": plan.created_at,
                 "archived_at": plan.archived_at,
                 "followed_since": plan.followed_since,
+                "is_sample": plan.is_sample,
                 "current_revision_id": plan.current_revision_id,
                 "revisions": [
                     {

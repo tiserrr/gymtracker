@@ -26,13 +26,13 @@ invented data instead.
 | Session records: hashed token, CSRF token, created and last-used times, browser user agent | Keeping a person signed in; seeing which device a session belongs to | `auth_sessions`; deleted when they expire or on sign-out |
 | Settings: units, time zone, language, weight increments, time defaults | Showing the app the way the person asked | `user_settings` |
 | When the terms, the consent to pain scores and the consent to Pain and limits were accepted | Proof of consent (GDPR Art. 7(1)) | `users` |
-| Plans, their full change history (who and when; for a change by an agent also the reason it gave and when the person looked at it; what each change did, in short lines), custom exercises | The service itself | `plans`, `plan_revisions`, `exercises` |
+| Plans, whether one was loaded as our sample plan, their full change history (who and when; for a change by an agent also the reason it gave and when the person looked at it; what each change did, in short lines), custom exercises | The service itself | `plans`, `plan_revisions`, `exercises` |
 | Logged workouts and sets: weight, reps, time, distance, side, rest taken, start and end times, notes; for a workout an agent logged (stage 2, switched off until it is finished) the name that agent gives itself, and that the times are made up | The service itself | `workout_sessions`, `performed_sets` |
 | About you (stage 2, switched off until it is finished): up to five short answers about goal, experience, days and time, place, likes and dislikes; who wrote each (the person, or an agent by the name it gives itself), when, whether the person has seen it, and the text an agent replaced, with its writer and date | An agent that plans for the person knows them, so they need not say it twice | `about_answers`, under row-level security; in the data download |
 | **Pain and limits (health data)**: a sixth answer there, such as an injury, with the same details (stage 2, as above) | An agent can plan around it | `about_answers`, only with an explicit consent of its own (`users.limits_consent_at`), off at first |
 | Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
-| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected, given fewer permissions, disconnected or signed out, one of its codes or tokens used twice, or a plan made or changed by it, as ids and a revision number only), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
+| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected, given fewer permissions, disconnected or signed out, one of its codes or tokens used twice, a plan made or changed by it, as ids and a revision number only, or that it updated About you, never which answer), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
 | IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten at the latest 15 minutes after its window (15 minutes, or an hour for demos) has passed: housekeeping sweeps every limit, about every 10 minutes (`test_maintenance_sweeps_every_limiter`). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
 | Account id with the times of the last minute's requests | A limit of 600 requests a minute per signed-in user | The API's memory only, swept as the row above |
 | Refusal lines: that a sign-in failed, a request lacked its CSRF token, a limit was reached, or something was asked for that is not the caller's | Noticing abuse | Container logs on the server. A code and the route's pattern only, never an address, id or token (`test_nothing_about_the_caller_is_logged`). The request line beside it in the same log does hold the IP address (risk R6) |
@@ -254,15 +254,19 @@ read a person's history, including pain scores, or change their plan.
   `backend/tests/security/test_cross_user.py`). No new data is kept: the time a change was looked at was
   there already (section 1).
 - About you (`backend/src/gymtracker/about/`), also still switched off. Agents with the permission to read
-  history will get the answers, Pain and limits included when it is on. **The company behind the agent
+  history get the answers with the profile, Pain and limits included when it is on
+  (`test_limits_are_saved_while_they_are_on`, `backend/tests/mcp/test_tools_about.py`), and only then
+  (`test_profile_misses_limits_only_while_they_are_on`). **The company behind the agent
   receives what is read**, under its own terms: the person chooses the agent, and the words at the switch
-  say so. An agent writes only over the version it has read
-  (`test_one_that_is_not_the_newest_keeps_all_out`), never clears, and never pushes out the person's own
-  words (`test_an_agent_never_pushes_out_the_persons_own_words`); the person can put them back. What an
+  say so. Writing needs the permission to edit plans (`test_an_agent_that_may_only_read`). An agent writes
+  only over the version it has read (`test_a_newer_answer_is_never_written_over`), never clears, and never pushes out the person's own
+  words (`test_an_agent_never_pushes_out_the_persons_own_words`); the person can put them back. How often
+  agents can write is limited (`test_how_often_agents_can_write`). What an
   agent wrote is marked as new until the person has looked. Nobody can read or change another person's
   answers (`test_another_users_answers_cannot_be_named`,
-  `test_the_database_keeps_each_to_their_own_answers`). The tools that read and write it, and the page,
-  are not built yet.
+  `test_the_database_keeps_each_to_their_own_answers`). Answers and agents' names reach an agent marked as
+  somebody's words, so an instruction hidden in one is not taken for ours
+  (`test_what_was_written_and_odd_names_arrive_marked`). The page is not built yet.
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 
@@ -284,7 +288,8 @@ read a person's history, including pain scores, or change their plan.
   Each of the two consents stays when the other is withdrawn. A demo account cannot give it.
 - **What withdrawing cannot undo:** it does not reach what an agent, and the company behind it, has
   received already, nor health details written elsewhere, such as in another answer, a note or the reason
-  for a plan change. Agents will be told not to write them there. We cannot check that by machine, so the
+  for a plan change. Agents are told not to write them there (`mcp_server/instructions.md`,
+  `coaching_guide.md`, `test_health_is_kept_out_of_reasons`). We cannot check that by machine, so the
   person sees every answer and can clear it. Backups keep a deleted answer until they age out (section 5).
 
 **After: low.**
@@ -303,7 +308,9 @@ read a person's history, including pain scores, or change their plan.
   body, never in its address, which the web server logs (`test_no_address_names_an_answer`). The request
   log does show, beside the IP address (R6), that the consent of About you was turned on or off. The
   security log holds only that the consent was given or withdrawn
-  (`test_the_log_knows_the_consent_and_no_more`).
+  (`test_the_log_knows_the_consent_and_no_more`). When an agent writes there, the security log and the
+  person's list of what agents did say that it updated About you, never which answer
+  (`test_logs_activity_and_audit_say_that_and_never_which`).
 - The audit log cannot be changed or deleted by the API's database role
   (`test_app_role_cannot_change_entries`, `backend/tests/test_audit.py`).
 

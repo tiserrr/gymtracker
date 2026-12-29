@@ -2206,6 +2206,15 @@ export interface components {
             /** Workouts */
             workouts?: components["schemas"]["Workout-Output"][];
         };
+        /** PlanImport */
+        PlanImport: {
+            document: components["schemas"]["PlanDocument-Input"];
+            /**
+             * Sample
+             * @default false
+             */
+            sample: boolean;
+        };
         /** PlanIn */
         PlanIn: {
             document: components["schemas"]["PlanDocument-Input"];
@@ -4726,7 +4735,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PlanIn"];
+                "application/json": components["schemas"]["PlanImport"];
             };
         };
         responses: {

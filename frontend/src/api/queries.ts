@@ -322,7 +322,9 @@ async function setUpSample(sample: Sample): Promise<PlanOut> {
   }
   // Loaded only when asked for, so the plan is not in the main bundle.
   const { default: document } = await import("../features/today/reference-plan.json");
-  const plan = await api<PlanOut>("/api/v1/plans/import", { method: "POST", json: { document } });
+  // Marked as ours: an agent must not take it for a plan this person chose.
+  const body = { document, sample: true };
+  const plan = await api<PlanOut>("/api/v1/plans/import", { method: "POST", json: body });
   sample.planId = plan.id;
   return activateSample(sample, plan.id);
 }

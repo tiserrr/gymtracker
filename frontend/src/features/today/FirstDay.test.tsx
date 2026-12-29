@@ -253,13 +253,16 @@ test("a workout still going on: Resume is the main button", async () => {
 
 test("the sample plan becomes the plan, and Today shows its workout", async () => {
   const user = userEvent.setup();
-  const { imports } = show();
+  const { fetchMock, imports } = show();
 
   await user.click(await useSample());
 
   expect(await screen.findByRole("heading", { level: 1, name: "Day B" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Start workout" })).toBeVisible();
   expect(imports()).toBe(1);
+  // Said to be ours, so that an agent does not take it for a plan they chose.
+  const [, sent] = fetchMock.mock.calls.find(([url]) => url === "/api/v1/plans/import")!;
+  expect(JSON.parse(sent!.body as string)).toMatchObject({ sample: true });
 });
 
 test("tapped twice, or again while it runs: one plan", async () => {

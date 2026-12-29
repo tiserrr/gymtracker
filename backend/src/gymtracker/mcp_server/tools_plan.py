@@ -51,6 +51,7 @@ from gymtracker.mcp_server.results import (
 )
 from gymtracker.mcp_server.sent import (
     MOST_NAMED,
+    NO_HEALTH_IN_PLANS,
     Reason,
     ReasonNotKept,
     ShortText,
@@ -133,7 +134,7 @@ Document = Annotated[
     Field(
         description="The whole plan, in the form get_plan gives it. weekday 0 is Monday, "
         "weights are kilograms, rest and times are seconds, `exercise` is a slug. Leave out every "
-        "`id`: they are made."
+        f"`id`: they are made. {NO_HEALTH_IN_PLANS}"
     ),
 ]
 _OPS_SCHEMA = OpList.json_schema()
@@ -443,7 +444,7 @@ async def change_plan(
             max_length=MOST_OPS,
             description="What to do, in order. All of it is done, or nothing. An `entity` has the "
             "same form as in the `document` of create_plan, and needs no `id`. The id of the plan "
-            'itself is "plan".',
+            f'itself is "plan". {NO_HEALTH_IN_PLANS}',
         ),
     ],
     reason: Reason,
@@ -703,6 +704,9 @@ async def create_plan(
 ) -> PlanMade:
     """Make a new plan next to those the person has. To change the plan they follow, use
     change_plan instead: small changes keep its history.
+
+    First get to know the person: get_coaching_guide says how. Read it before you ask or propose
+    anything, unless you have it already.
 
     Nothing else changes, unless `make_active` is true: then the new plan replaces the one the
     person follows. The old one is kept, and they can go back to it in the app. Without it they

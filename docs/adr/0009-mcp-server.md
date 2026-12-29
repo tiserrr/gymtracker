@@ -102,6 +102,17 @@ One tool, `log_workout`, with a permission of its own (`mcp_server/tools_log.py`
 - **Pain only with consent**, decided by `sync` as for the phone. The answer says when it was left out.
 - **Bounds:** those of the app for each set, 500 sets in a workout, and 50 workouts in 24 hours for one person over all agents.
 
+### What the coach's tools do
+
+Two tools (`mcp_server/tools_about.py`). `get_coaching_guide`, with the permission to read history, gives a text of ours on how to get to know a person before planning. It is a tool because every agent can call one, and it costs nothing until it is needed. `update_about_you`, with the permission to edit plans, saves what the person said to their About you page. `get_profile` gives those answers back, marked.
+
+- **No `reason`:** the text speaks for itself.
+- **Each answer comes with the version that was read**, so nothing newer is overwritten. All are saved, or none. The same text again changes nothing. One case is accepted: when the person clears an answer that was the first, and the call that wrote it is sent again after that, it is back.
+- **Pain and limits needs its own consent.** Without it that answer is left out and the agent is told so.
+- **Answers are never shortened,** because one that was cut and sent back would replace the whole. A profile that is too long loses names and then plans instead.
+- **Bounds:** 500 characters an answer, and 50 changes in 24 hours for one person over all agents, because each has a line in the security log, which nothing deletes from.
+- **Health stays out of plans because agents are asked to**, in the instructions, the guide and the descriptions of the arguments. We cannot check that by machine.
+
 ### What is kept
 
 `agent_activity` has a line per call that reaches a tool: which connection, which tool, when, whether it worked, an error code, and the plan revision or workout it made. Never what the agent sent or got.

@@ -1,7 +1,8 @@
 """One person's agent tries to read or change another person's data through the tools (spec §11).
 
 The owner has everything a tool can name: a plan they follow, a draft, changes, a finished workout,
-one that is open, an exercise of their own, and pain scores. The agent of somebody else, with every
+one that is open, an exercise of their own, pain scores, and answers in About you, Pain and
+limits too. The agent of somebody else, with every
 permission, then calls every tool with the owner's ids of every kind, also next to ids of its own
 person. Nothing of the owner's may come back, no error may tell that an id exists, and all of the
 owner's rows must stay as they were.
@@ -64,6 +65,7 @@ class Person:
     session: str
     open_session: str
     slug: str
+    goal: str  # the version of the answer in About you
 
     @property
     def names(self) -> list[str]:
@@ -113,6 +115,13 @@ async def person(http: httpx2.AsyncClient, tag: str) -> Person:
         for name in (SQUAT, slug)
     ]
     assert (await sync(http, [done, still_open], sets))["rejected"] == []
+    await http.post("/api/v1/me/about/consent")
+    versions = {}
+    for topic in ("goal", "limits"):
+        body = {"topic": topic, "text": f"{tag} wrist", "version": None}
+        written = await http.put("/api/v1/me/about", json=body)
+        assert written.status_code == 200, written.text
+        versions[topic] = written.json()["version"]
     return Person(
         plan=plan["id"],
         revision=now["revision_id"],
@@ -124,6 +133,7 @@ async def person(http: httpx2.AsyncClient, tag: str) -> Person:
         session=done["id"],
         open_session=still_open["id"],
         slug=slug,
+        goal=versions["goal"],
     )
 
 
@@ -193,7 +203,22 @@ def _log(theirs: Person, own: Person) -> list[Case]:
     ]
 
 
+def _about(theirs: Person, own: Person) -> list[Case]:
+    def told(topic: str, version: str) -> dict[str, Any]:
+        return {"answers": [{"topic": topic, "text": "Mine now", "version": version}]}
+
+    return [
+        (told("goal", theirs.goal), "about_changed"),
+        (told("days", theirs.goal), "about_changed"),
+        # The agent's own person has none about this, whatever the owner has.
+        (told("days", "none"), None),
+        (told("goal", own.goal), None),
+    ]
+
+
 CASES: dict[str, Cases] = {
+    "get_coaching_guide": lambda theirs, own: [({}, None)],
+    "update_about_you": _about,
     "get_profile": lambda theirs, own: [({}, None)],
     "search_exercises": lambda theirs, own: [
         ({"q": SECRET}, None),
@@ -291,7 +316,14 @@ async def test_nothing_of_somebody_else(
     owner_id = UUID((await owner.get("/api/v1/auth/me")).json()["id"])
     before = await everything_of(owner_engine, owner_id)
     # Otherwise the comparison would prove nothing.
-    for table in ("plans", "plan_revisions", "workout_sessions", "performed_sets", "exercises"):
+    for table in (
+        "plans",
+        "plan_revisions",
+        "workout_sessions",
+        "performed_sets",
+        "exercises",
+        "about_answers",
+    ):
         assert before[table], table
     agent = await connect(other)
 

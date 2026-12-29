@@ -40,6 +40,9 @@ class Plan(Base):
     archived_at: Mapped[datetime | None]
     # When the plan last became the active one; NULL while it has never been followed.
     followed_since: Mapped[datetime | None]
+    # Loaded as the app's sample plan. It stays true when the person changes the plan: whether it
+    # is still as we made it, `service.is_unchanged_sample` says.
+    is_sample: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class PlanRevision(Base):

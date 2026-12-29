@@ -45,6 +45,15 @@ def _check_says_something(value: str) -> str:
     return value
 
 
+# Asked of agents, not checked: no machine can tell. A plan and its history hold no health data.
+_NO_HEALTH = (
+    "Never name pain, an injury, an illness or a pregnancy in it: write 'changed to suit you'."
+)
+NO_HEALTH_IN_PLANS = (
+    "Never name pain, an injury, an illness or a pregnancy in any text of a plan, nor a body part "
+    "that hurts, also not in a substitution or in `protects`, which you leave as it is. A reason "
+    "can say 'changed to suit you'."
+)
 Text = Annotated[str, BeforeValidator(unmarked), AfterValidator(checkstorable)]
 Words = Annotated[Text, AfterValidator(_check_says_something)]
 ShortText = Annotated[Text, Field(min_length=1, max_length=200)]
@@ -53,7 +62,7 @@ Reason = Annotated[
     Field(
         min_length=1,
         max_length=LONGEST_REASON,
-        description="Why, in words the person will understand. They read it later.",
+        description=f"Why, in words the person will understand. They read it later. {_NO_HEALTH}",
     ),
 ]
 ReasonNotKept = Annotated[
@@ -61,7 +70,8 @@ ReasonNotKept = Annotated[
     Field(
         min_length=1,
         max_length=LONGEST_REASON,
-        description="Why, in words the person would understand. It is not kept, so tell them too.",
+        description="Why, in words the person would understand. It is not kept, so tell them "
+        f"too. {_NO_HEALTH}",
     ),
 ]
 

@@ -8,6 +8,7 @@ What is decided here is only what an agent may see, and in which form:
   to plans later is marked too. A slug the library does not know counts as somebody's words.
 - Pain is there only with the person's consent, asked at each call. Without it the scores are not
   read at all, so what is worked out from them (a held lift) does not tell either.
+- So it is with Pain and limits in About you, which has a consent of its own.
 - An answer has a bounded size. One that leaves something out has `cut`, which says how to go on.
 
 The docstrings and descriptions are read by agents. Weights are kilograms.
@@ -27,6 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gymtracker.about.service import About, Topic, read_about
 from gymtracker.errors import ApiError
 from gymtracker.exercises.models import Exercise
 from gymtracker.exercises.routes import exercise_detail, find_exercise, locale_of
@@ -35,6 +37,7 @@ from gymtracker.exercises.search import search_exercises as search
 from gymtracker.mcp_server.calls import tool_call
 from gymtracker.mcp_server.results import (
     LIST_BYTES,
+    MOST_BYTES,
     SHORTER,
     AgentToolError,
     UserText,
@@ -180,6 +183,42 @@ class PlanListed(BaseModel):
     followed: bool = Field(description="Whether this is the plan the person trains by.")
 
 
+class AboutAnswer(BaseModel):
+    topic: Topic
+    text: UserText
+    version: UUID = Field(description="What update_about_you takes to replace this answer.")
+    written_on: date
+    by: Literal["person", "agent"]
+    agent: UserText | None = Field(
+        default=None, exclude_if=_left_out, description="The name the agent gave itself."
+    )
+
+
+AboutYou = Annotated[
+    list[AboutAnswer],
+    Field(
+        description="What the person told about themselves, on their About you page or through an "
+        "agent. `limits` is Pain and limits."
+    ),
+]
+
+
+def about_you(about: About, zone: ZoneInfo) -> list[AboutAnswer]:
+    """Limits only with their consent, also if there should be an answer without it."""
+    return [
+        AboutAnswer(
+            topic=answer.topic,
+            text=marked(answer.text),
+            version=answer.version,
+            written_on=answer.written_at.astimezone(zone).date(),
+            by="agent" if answer.written_by == "agent" else "person",
+            agent=user_text(answer.agent),
+        )
+        for answer in about.answers
+        if answer.topic is not Topic.limits or about.limits_consent
+    ]
+
+
 class Profile(BaseModel):
     units: Literal["kg", "lb"] = Field(description="What the person sees. Tools always use kg.")
     time_zone: str
@@ -197,10 +236,41 @@ class Profile(BaseModel):
         exclude_if=_left_out,
         description="Not there for a rotation: its workouts have no fixed days.",
     )
+    followed_since: date | None = Field(
+        default=None,
+        exclude_if=_left_out,
+        description="Since when they follow this plan. Judge missed days only from then on.",
+    )
+    is_unchanged_sample_plan: bool = Field(
+        description="True: they follow our sample plan, as we made it. It is not their choice. "
+        "False also for a sample plan from before this was kept."
+    )
+    finished_workouts: int = Field(description="How many there are in all.")
+    first_workout: date | None = _MAYBE
+    last_workout: date | None = _MAYBE
+    about_you: AboutYou
+    missing_answers: list[Topic] = Field(
+        description="What About you does not say yet. `limits` only when it could be saved there."
+    )
     may_read_pain: bool = Field(description="Whether the person allows reading pain scores.")
+    may_edit_plans: bool = Field(
+        description="Whether you may change plans, and save to About you. If not, connecting again "
+        "lets the person change that."
+    )
+    may_log_workouts: bool
+    may_save_limits: bool = Field(
+        description="Whether you may save Pain and limits. False though you may edit plans: the "
+        "person has it off, and only they can turn it on, on the About you page."
+    )
+    next: str
     cut: Cut
 
 
+_READ_THE_GUIDE = (
+    "Before you talk about their training or a plan, call get_coaching_guide, unless you have it "
+    "already. It says how to begin with somebody new, and with somebody who trains here."
+)
+_SHORT_NAMES = "Long names of plans are shortened and end in an ellipsis."
 _FEWER_PLANS = "The oldest plans are left out. The person can see them in the app, under Plan."
 
 
@@ -217,21 +287,68 @@ async def _listed_plans(db: AsyncSession) -> list[PlanListed]:
     ]
 
 
-async def get_profile() -> Profile:
-    """Read this first: today's date where the person is, their units, the plan they follow and the
-    others they have.
+class _Trained(BaseModel):
+    finished_workouts: int
+    first_workout: date | None
+    last_workout: date | None
 
-    Talk to the person in their `units`. Without `active_plan_id` they follow no plan.
+
+async def _trained(db: AsyncSession, zone: ZoneInfo) -> _Trained:
+    started = WorkoutSession.started_at
+    count, first, last = (
+        await db.execute(
+            select(func.count(), func.min(started), func.max(started)).where(
+                WorkoutSession.status == "finished"
+            )
+        )
+    ).one()
+    return _Trained(
+        finished_workouts=count,
+        first_workout=first.astimezone(zone).date() if first else None,
+        last_workout=last.astimezone(zone).date() if last else None,
+    )
+
+
+def _with_fewer_plans(profile: Profile) -> Profile:
+    """Small enough, by the names of the plans and then by their number. The answers in About you
+    stay whole: one that was cut and sent back would replace what the person wrote."""
+    for longest in SHORTER:
+        names = [marked(shorten(plan.name, longest)["user_text"]) for plan in profile.plans]
+        plans = [
+            plan.model_copy(update={"name": name})
+            for plan, name in zip(profile.plans, names, strict=True)
+        ]
+        short = profile.model_copy(update={"plans": plans, "cut": _SHORT_NAMES})
+        if fits(short):
+            return short
+    fewer = profile.model_copy(update={"plans": [], "cut": f"{_FEWER_PLANS} {_SHORT_NAMES}"})
+    return fewer.model_copy(update={"plans": first_that_fit(plans, MOST_BYTES - size_of(fewer))})
+
+
+async def get_profile() -> Profile:
+    """Read this first: today's date where the person is, their units, their plans, how much they
+    have trained, what they told about themselves (`about_you`), and what you may do.
+
+    Talk to the person in their `units`. Without `active_plan_id` they follow no plan. Then read
+    get_coaching_guide, before you talk about their training or a plan.
     """
     async with tool_call("get_profile", Scope.HISTORY_READ) as call:
         settings = await settings_of(call.db)
         plan = await plans.active_plan(call.db)
-        planned = 0
+        planned, unchanged_sample = 0, False
         if plan is not None:
-            doc = plans.document_of(await plans.current_revision(call.db, plan))
+            revision = await plans.current_revision(call.db, plan)
+            unchanged_sample = plans.is_unchanged_sample(plan, revision)
+            doc = plans.document_of(revision)
             if doc.schedule == "weekdays":
                 planned = sum(workout.weekday is not None for workout in doc.workouts)
         today = local_today(call.at, settings.timezone)
+        zone = ZoneInfo(settings.timezone)
+        about = await read_about(call.db, call.grant.user_id)
+        answers = about_you(about, zone)
+        wanted = [topic for topic in Topic if topic is not Topic.limits or about.limits_consent]
+        may_edit = Scope.PLANS_WRITE in call.scopes
+        since = plan.followed_since if plan else None
         profile = Profile(
             units="lb" if settings.units == "lb" else "kg",
             time_zone=settings.timezone,
@@ -240,17 +357,21 @@ async def get_profile() -> Profile:
             active_plan_id=plan.id if plan else None,
             plans=await _listed_plans(call.db),
             planned_workouts_a_week=planned or None,
+            followed_since=since.astimezone(zone).date() if since else None,
+            is_unchanged_sample_plan=unchanged_sample,
+            **dict(await _trained(call.db, zone)),
+            about_you=answers,
+            missing_answers=[
+                topic for topic in wanted if topic not in {answer.topic for answer in answers}
+            ],
             may_read_pain=await has_health_consent(call.db, call.grant.user_id),
+            may_edit_plans=may_edit,
+            may_log_workouts=Scope.WORKOUTS_WRITE in call.scopes,
+            may_save_limits=may_edit and about.limits_consent,
+            next=_READ_THE_GUIDE,
             cut=None,
         )
-        if fits(profile):
-            return profile
-        profile.cut = _SHORTENED
-        profile = shortened(profile)
-        if not fits(profile):
-            profile.plans = first_that_fit(profile.plans)
-            profile.cut = f"{_FEWER_PLANS} {_SHORTENED}"
-        return profile
+        return profile if fits(profile) else _with_fewer_plans(profile)
 
 
 # --- Exercises ------------------------------------------------------------------------------
