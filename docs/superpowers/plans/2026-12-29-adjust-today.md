@@ -12,18 +12,15 @@
 
 ## Who does what
 
-One new chat per task, one after the other. The leading chat starts each reviewer; the reviewer built no part of the task and gets the design, this plan and the change.
+One new chat per row, one after the other, all in the worktree and branch `adjust-today`. The building chat starts its own reviewer: a fresh subagent on the model named here, which gets the design, this plan and the commits. The leading chat checks each result.
 
-| Task | Builder | Reviewer |
-|---|---|---|
-| 1 Skip | Opus | Opus |
-| 2 Sets | Sonnet | Opus |
-| 3 Exercise list on the phone | Opus | Opus, with a security check |
-| 4 Swap and add rules | Opus | Opus |
-| 5 Swap screens | Sonnet | Sonnet |
-| 6 Adjust today | Sonnet | Opus |
-| 7 Browser tests and older specs | Sonnet | Sonnet |
-| 8 Final review of everything | Opus, new to the code | Opus, a second one, checks any fixes |
+| Chat | Plan tasks | Builder | Reviewer |
+|---|---|---|---|
+| 1 Skip and sets | 1, 2 | Opus | Opus |
+| 2 Exercise list on the phone | 3 | Opus | Opus, with a security check |
+| 3 Swap and add rules | 4 | Opus | Opus |
+| 4 Screens, browser tests, older specs | 5, 6, 7 | Sonnet | Opus |
+| Final review | 8 | Opus, new to the code | Opus, a second one, checks any fixes |
 
 ## Global Constraints
 
@@ -35,10 +32,10 @@ One new chat per task, one after the other. The leading chat starts each reviewe
 - A new route needs a cross-user test. Row-level security is never bypassed.
 - Every string on screen comes from `frontend/src/i18n/en.json`. Buttons in the workout are at least 44 px high. Brass `#E0BE52` only for what was earned.
 - Undo toasts use `showNotice` (6 seconds). A second tap before the screen is drawn again acts once.
-- Test first. One commit per task, message ending `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>` (or the model that built it). No push.
+- Test first. One commit per plan task, and further ones for what the review finds; messages end `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>` (with the model that built it). No push.
 - Before each commit: lint, format and types of the side changed, and the tests of what changed and of what uses it. Task 3 touches shared offline storage: the whole frontend suite, and the backend tests named there.
-- One test run at a time on this Mac: `pgrep -fl 'pytest|vitest|playwright'` first, run under `nice`. Frontend needs Node 22 (`source ~/.nvm/nvm.sh; nvm use 22`). Backend tests use their own temporary containers, removed with their volumes afterwards.
-- Each task ends with `.superpowers/sdd/2026-12-29-adjust-today/handoff.md` (not committed): what was built, names that differ from this plan, checks run and not run.
+- One heavy run at a time on this Mac: every test run, `mypy` and `make check` as `lockf -k /tmp/gymtracker-tests.lock nice <command>`, also where a step below says only `nice`. Before it, `pgrep -f 'pytest|vitest|playwright'` must show nothing. Browser tests: only the files named, with `--no-deps --workers=2`. Frontend needs Node 22 (`source ~/.nvm/nvm.sh; nvm use 22`). Backend tests use their own temporary containers, removed with their volumes afterwards.
+- Each chat ends with `.superpowers/sdd/2026-12-29-adjust-today/handoff-task-<chat>.md` (not committed): what was built, choices made, names that differ from this plan, open points, what the review found and what was done, checks run and not run.
 
 ## Review Focus
 
@@ -565,6 +562,6 @@ test("swap, finish, save to the plan: the plan has the new exercise with its sid
 ### Task 8: Final review and the pull request
 
 - [ ] **Step 1:** A reviewer on Opus, new to the code, reads `git diff origin/main...adjust-today` against the design, this plan and the Review Focus. A second Opus reviewer checks the fixes.
-- [ ] **Step 2:** Merge the newest `origin/main` in, then `make check` once on the final code. Expected: passes, coverage limits included.
+- [ ] **Step 2:** Merge the newest `origin/main` in, run the browser files of the changed screens once, then `make check` once on the commit to be pushed. Expected: passes, coverage limits included.
 - [ ] **Step 3:** Search everything to be pushed (contents, messages, author addresses) with gitleaks and for personal data. Expected: nothing found.
 - [ ] **Step 4:** Report to the owner and ask before pushing one pull request. Merging is the owner's.
