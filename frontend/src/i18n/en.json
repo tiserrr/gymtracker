@@ -298,7 +298,7 @@
         "did": "updated About you",
         "tried": "tried to update About you"
       },
-      "get_profile": { "reads": "settings", "tried": "tried to read your settings" },
+      "get_profile": { "reads": "About you answers", "tried": "tried to read your About you answers" },
       "search_exercises": { "reads": "exercises", "tried": "tried to look up exercises" },
       "get_exercise": { "reads": "exercises", "tried": "tried to look up an exercise" },
       "get_plan": { "reads": "plan", "tried": "tried to read your plan" },

@@ -86,7 +86,10 @@ class SetToLog(BaseModel):
         description="0 to 10, only when the person said it. Kept only if they allow pain scores.",
     )
     note: Annotated[Text, AfterValidator(lambda note: note or None)] | None = Field(
-        default=None, max_length=500, description="The person's own words about this set."
+        default=None,
+        max_length=500,
+        description="The person's own words about this set. Leave out pain, an injury, an illness "
+        "or a pregnancy: a note has no consent for health data. A pain score goes into `pain`.",
     )
 
     @model_validator(mode="after")

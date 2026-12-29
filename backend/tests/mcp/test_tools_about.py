@@ -121,6 +121,10 @@ async def test_health_is_kept_out_of_reasons(ada: httpx2.AsyncClient, connect: C
         assert "changed to suit you" in described
     for described in [*parts, INSTRUCTIONS]:
         assert "`protects`" in described
+    # The note of a set is no part of a plan, but it has no consent for health data either.
+    [log] = [tool for tool in listed if tool["name"] == "log_workout"]
+    assert "a note has no consent for health data" in json.dumps(log["inputSchema"])
+    assert "the note of a set" in INSTRUCTIONS
 
 
 # --- Saving ---------------------------------------------------------------------------------

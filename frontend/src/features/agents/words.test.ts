@@ -43,9 +43,9 @@ describe("every tool has words", () => {
 describe("reading", () => {
   test("names each thing once, the plan first", () => {
     const read = line({ tools: ["get_profile", "get_workout_history", "get_plan", "get_plan"], calls: 40 });
-    expect(title(read)).toBe("Read your plan, workouts and settings");
+    expect(title(read)).toBe("Read your plan, workouts and About you answers");
     expect(detail(read)).toBe("10:08");
-    expect(activityWords(read, reader, "Claude").title).toBe("Claude read your plan, workouts and settings");
+    expect(activityWords(read, reader, "Claude").title).toBe("Claude read your plan, workouts and About you answers");
   });
 
   test("only the library is not something of the person's", () => {
@@ -63,7 +63,7 @@ describe("About you and the coach", () => {
 
   test("names the guide on its own, and leaves it out beside what says more", () => {
     expect(title(line({ tools: ["get_coaching_guide"] }))).toBe("Read the coaching guide");
-    expect(title(line({ tools: ["get_coaching_guide", "get_profile"] }))).toBe("Read your settings");
+    expect(title(line({ tools: ["get_coaching_guide", "get_profile"] }))).toBe("Read your About you answers");
     expect(detail(line({ tools: ["get_coaching_guide"], error_code: "internal_error" }))).toBe(
       "It did not work. 10:08",
     );
