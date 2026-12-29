@@ -11,22 +11,19 @@ import base64
 import binascii
 from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 from sqlalchemy import DateTime, Row, case, cast, func, literal, select, tuple_
-from sqlalchemy.dialects.postgresql import ARRAY, JSONPATH, aggregate_order_by
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from gymtracker.exercises.models import Exercise
 from gymtracker.mcp_server.activity import AgentActivity
 from gymtracker.oauth.models import AgentConnection, OAuthClient
-from gymtracker.plans.describe import ChangeLine
-from gymtracker.plans.models import Plan, PlanRevision
+from gymtracker.plans.changes import Change, changes_of
 from gymtracker.progress.facts import blocks_of, load_facts, records_of
-from gymtracker.progress.queries import exercise_names
 from gymtracker.users.models import UserSettings
 from gymtracker.workouts.models import WorkoutSession
 
@@ -44,28 +41,6 @@ READING = frozenset(
 )
 NOT_ALLOWED = "missing_permission"
 A_PAUSE = timedelta(hours=1)  # after it, the same thing is a new line
-
-
-class ChangedWorkout(BaseModel):
-    name: str
-    weekday: int | None  # 0 is Monday; None in a rotation
-
-
-class ShownExercise(BaseModel):
-    slug: str
-    name: str
-    images: list[str]
-
-
-class Change(BaseModel):
-    revision_id: UUID
-    plan_id: UUID | None  # None: the person deleted the plan since
-    kind: Literal["changed", "made", "undone"]  # "made": a new plan
-    # The workouts it was in, as they are after the change.
-    workouts: list[ChangedWorkout]
-    whole_plan: bool  # not, or not only, in workouts that can be named
-    lines: list[ChangeLine]
-    exercises: list[ShownExercise]  # those the lines name and the library still has
 
 
 class LoggedWorkout(BaseModel):
@@ -208,67 +183,6 @@ async def _lines(
 # --- What they made -------------------------------------------------------------------------
 
 
-def _changed_workouts(
-    lines: list[ChangeLine], names: list[str], weekdays: list[int | None]
-) -> tuple[list[ChangedWorkout], bool]:
-    """The workouts the lines name, and whether that leaves something out: the plan itself, a
-    workout that was taken away, or one of two with the same name."""
-    found: list[ChangedWorkout] = []
-    for name in dict.fromkeys(line.workout for line in lines):
-        if name is None or names.count(name) != 1:
-            return [], True
-        found.append(ChangedWorkout(name=name, weekday=weekdays[names.index(name)]))
-    return found, not found
-
-
-async def _changes(db: AsyncSession, revision_ids: Collection[UUID]) -> dict[UUID, Change]:
-    r = PlanRevision
-
-    def of_each_workout(field: str) -> Any:
-        """Not the whole document: a page of them would be megabytes."""
-        path = cast(f"$.workouts[*].{field}", JSONPATH)
-        return func.jsonb_path_query_array(r.snapshot, path).label(field)
-
-    query = (
-        select(r.id, r.number, r.undoes_revision_id, r.summary, r.plan_id, Plan.archived_at)
-        .add_columns(of_each_workout("name"), of_each_workout("weekday"))
-        .join(Plan, Plan.id == r.plan_id)
-        .where(r.id.in_(revision_ids))
-    )
-    rows = (await db.execute(query)).all()
-    lines = {row.id: [ChangeLine.model_validate(x) for x in row.summary or []] for row in rows}
-    exercises = await _exercises(
-        db, {slug for of_one in lines.values() for line in of_one for slug in line.exercises}
-    )
-    found = {}
-    for row in rows:
-        slugs = dict.fromkeys(slug for line in lines[row.id] for slug in line.exercises)
-        workouts, whole_plan = _changed_workouts(lines[row.id], row.name, row.weekday)
-        found[row.id] = Change(
-            revision_id=row.id,
-            plan_id=row.plan_id if row.archived_at is None else None,
-            kind="undone" if row.undoes_revision_id else "made" if row.number == 1 else "changed",
-            workouts=workouts,
-            whole_plan=whole_plan,
-            lines=lines[row.id],
-            exercises=[exercises[slug] for slug in slugs if slug in exercises],
-        )
-    return found
-
-
-async def _exercises(db: AsyncSession, slugs: Collection[str]) -> dict[str, ShownExercise]:
-    rows = (
-        await db.execute(
-            select(Exercise.id, Exercise.slug, Exercise.images).where(Exercise.slug.in_(slugs))
-        )
-    ).all()
-    names = await exercise_names(db, [row.id for row in rows])
-    return {
-        row.slug: ShownExercise(slug=row.slug, name=names[row.id], images=row.images)
-        for row in rows
-    }
-
-
 async def _workouts(
     db: AsyncSession, zone: ZoneInfo, session_ids: Collection[UUID]
 ) -> dict[UUID, LoggedWorkout]:
@@ -319,7 +233,7 @@ async def activity_page(
     revisions = {row.plan_revision_id for row in shown if row.plan_revision_id}
     sessions = {row.session_id for row in shown if row.session_id}
     agents = await _agents(db, user_id, {row.connection_id for row in shown}) if shown else {}
-    changes = await _changes(db, revisions) if revisions else {}
+    changes = await changes_of(db, revisions) if revisions else {}
     workouts = await _workouts(db, zone, sessions) if sessions else {}
     return ActivityPage(
         lines=[

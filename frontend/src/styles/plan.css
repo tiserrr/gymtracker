@@ -287,10 +287,42 @@
   overflow-wrap: anywhere;
 }
 
-.history__detail {
-  color: var(--ink-2);
-  font-size: 0.875rem;
+.history__title {
+  font-weight: 500;
+}
+
+.history__lines,
+.history__reason {
+  font-size: 0.9375rem;
   line-height: 1.25rem;
+}
+
+.history__reason,
+.history__when {
+  color: var(--ink-2);
+}
+
+.history__reason,
+.history__reason + .history__when {
+  margin-top: 4px;
+}
+
+.history__when {
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+}
+
+.history__all {
+  min-height: 44px;
+  margin: -6px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 /* ---- "Removed Bench press. Undo" and History's outcome of an undo. The live region stands
@@ -1420,4 +1452,364 @@
 .muscles__empty {
   margin-top: 6px;
   font-size: 0.8125rem;
+}
+
+/* ---- What an agent changed (spec redesign §8.1; pictures today-agent-change-*,
+   week-agent-change-desktop, change-review-*): one line, and the review. No brass: nothing here
+   was earned. */
+
+.agent-line {
+  display: flex;
+  flex-wrap: wrap; /* a long name, or large text */
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--space-4);
+  min-height: 44px;
+}
+
+.agent-line__said {
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* 36 high as the small button, with a 44 px target. */
+.agent-line__open {
+  position: relative;
+  min-height: 36px;
+  margin-left: auto;
+  padding: var(--space-1) var(--space-5);
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  cursor: pointer;
+}
+
+.agent-line__open::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+
+.agent-line__open:active {
+  background: var(--fill-press);
+}
+
+.frame__head > .agent-line {
+  margin-top: 10px;
+}
+
+.review {
+  overflow-wrap: anywhere;
+}
+
+.review__when,
+.review__quiet {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.modal__large-title:has(+ .review) {
+  margin-bottom: 2px;
+  overflow-wrap: anywhere;
+}
+
+.review__reason,
+.review__follows {
+  margin: 14px 0 22px;
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+}
+
+.review__workout {
+  margin-bottom: var(--space-1);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.625rem;
+}
+
+.review__when + .review__group,
+.review__when + .review__quiet {
+  margin-top: 14px;
+}
+
+.review__group + .review__group {
+  margin-top: var(--space-5);
+}
+
+.review__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: var(--space-2) 0;
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.review__row--plain {
+  display: block;
+  min-height: 0;
+  padding: 11px 0;
+}
+
+/* The hairline starts after the photo. */
+.review__row + .review__row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 62px;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.review__row--plain + .review__row--plain::before {
+  left: 0;
+}
+
+.review__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.review__name {
+  font-weight: 500;
+}
+
+.review__detail {
+  color: var(--ink-2);
+  text-wrap: pretty; /* a number stays with its unit */
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.review__entry {
+  margin-top: 30px;
+}
+
+.review__when + .review__entry {
+  margin-top: var(--space-5);
+}
+
+.review__entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.review__entry-title {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.review__entry .review__reason {
+  margin: 10px 0 6px;
+  line-height: 1.375rem;
+}
+
+.review__entry .review__workout {
+  margin-top: var(--space-3);
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.review__answered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+.review__answered > p[role="status"] {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.review__problem {
+  margin-top: var(--space-3);
+  color: var(--danger);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* Undo and Keep side by side; under each other when large text needs the room. */
+.review__answer {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.review__answer--one {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* On the phone Today's Start floats where a note would be: the note goes above it. */
+.shell:has(.today__dock) .toast {
+  bottom: calc(max(21px, env(safe-area-inset-bottom)) + 62px + 10px + 52px + var(--space-4));
+}
+
+@media (min-width: 900px) {
+  .shell:has(.today__dock) .toast {
+    bottom: var(--space-7);
+  }
+}
+
+@media (min-width: 1100px) {
+  /* On the week the button follows the words; above Today's exercises it is at the end. */
+  .frame__head > .agent-line {
+    justify-content: flex-start;
+    margin-top: 6px;
+  }
+
+  .frame__head > .agent-line .agent-line__open {
+    margin-left: 0;
+  }
+
+  .frame__head:has(> .agent-line) {
+    margin-bottom: 18px;
+  }
+
+  .today__exercises > .agent-line {
+    margin: -10px 0 14px;
+  }
+
+  .review-week {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 38.6%, 440px);
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+  }
+
+  /* Four workouts and more scroll sideways here, never the page. The padding leaves room for the
+     mark around a row, which is wider than the row. */
+  .review-week__days {
+    display: grid;
+    grid-auto-columns: minmax(180px, 1fr);
+    grid-auto-flow: column;
+    min-width: 0;
+    margin-left: -10px;
+    padding-left: 10px;
+    overflow-x: auto;
+  }
+
+  .review-week__day {
+    min-width: 0;
+    padding: 0 18px;
+    overflow-wrap: anywhere;
+  }
+
+  .review-week__day:first-child {
+    padding-left: 0;
+  }
+
+  .review-week__day + .review-week__day {
+    border-left: 0.5px solid var(--separator);
+  }
+
+  .review-week__day ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .review-day-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 64px;
+    margin: 0 -10px;
+    padding: 10px;
+  }
+
+  .review-day-row__text {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .review-day-row + .review-day-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 10px;
+    left: 68px;
+    height: 0.5px;
+    background: var(--separator);
+  }
+
+  .review-day-row--marked {
+    border-radius: var(--radius-row);
+    background: var(--fill);
+  }
+
+  /* Marked rows one after the other are one mark, without a hairline in or around it. */
+  .review-day-row--marked::before,
+  .review-day-row--marked + .review-day-row::before {
+    content: none !important;
+  }
+
+  .review-day-row--marked + .review-day-row--marked {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
+  .review-day-row--marked:has(+ .review-day-row--marked) {
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+
+  .review-week__review {
+    min-width: 0;
+    padding-left: 28px;
+    border-left: 0.5px solid var(--separator);
+  }
+
+  .review-week__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .review-week__head h2 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .review-week__close {
+    position: relative;
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-size: 1.0625rem;
+    line-height: 1.375rem;
+    cursor: pointer;
+  }
+
+  .review-week__close::after {
+    content: "";
+    position: absolute;
+    inset: -11px;
+  }
 }

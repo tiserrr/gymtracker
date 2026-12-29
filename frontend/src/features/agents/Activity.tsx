@@ -1,4 +1,5 @@
-// What agents did, day by day (agents-*, agent-*). A change leads to its plan's history and a
+// What agents did, day by day (agents-*, agent-*). A change leads to its review while the person has
+// not answered it, then to its plan's history; a
 // logged workout opens; what is gone since stays in the list and leads nowhere. A page showing
 // this stands inside `PastWorkouts`, which holds the opened workout.
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -43,6 +44,11 @@ interface LineProps {
   named: boolean;
 }
 
+const wayTo = (planId: string, unseen: boolean) =>
+  unseen
+    ? ({ to: "/plan/$planId", params: { planId }, search: { review: true } } as const)
+    : ({ to: "/plan/$planId/history", params: { planId } } as const);
+
 function Line({ line, reader, named }: LineProps) {
   const { t } = reader;
   const wide = useMediaQuery(WIDE);
@@ -57,7 +63,7 @@ function Line({ line, reader, named }: LineProps) {
     <Row
       title={title}
       detail={detail}
-      to={planId ? { to: "/plan/$planId/history", params: { planId } } : undefined}
+      to={planId ? wayTo(planId, change!.unseen) : undefined}
       onClick={workout ? () => open(workout) : undefined}
       trailing={
         (leads || pictures.length > 0) && (

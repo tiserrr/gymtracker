@@ -25,6 +25,7 @@ test("a Today answer kept by an older version gets an empty week", () => {
     plan_id: PLAN_ID,
     workouts: [{ workout_id: "A", name: "Day A", predicted_s: 3600, reason: "weekday" }],
     active_session_id: null,
+    unseen_agent_changes: [],
   };
 
   expect(readToday(old)).toEqual({ ...old, week: [], next: null, done_this_week: 0, ...NO_IDS });
@@ -49,6 +50,7 @@ test("a Today answer kept by this version is read as it is", () => {
     done_sessions: ["s-1"],
     rotated_from: null,
     active_session_id: null,
+    unseen_agent_changes: [],
   };
 
   expect(readToday(current)).toEqual(current);

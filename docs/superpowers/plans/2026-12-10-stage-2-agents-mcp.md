@@ -331,7 +331,7 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 - `create_exercise` takes muscles and equipment only in the words of the library, as the app's form does. Its `reason` is required but kept nowhere, and the description tells the agent to say it.
 - Bounds that were not planned: 500 operations and 150 KB in a change, 50 plans, 100 changes in 24 hours for a person over all agents. The constants are at the top of `tools_plan.py`.
 - Every change by an agent is in the security log (`agent_plan_change`), as the spec asks (§11): connection, plan and number of the revision.
-- `GET /plans/{id}/unseen-agent-changes` gives at most the newest 50. **Task 10** marks a change seen with the POST, also after it was undone: undoing does not do it.
+- `GET /plans/{id}/unseen-agent-changes` gives at most the newest 50. **Task 10** marks a change seen, also when it is undone (see there: both routes changed).
 - `OpError` says why (`why`), which only the tools use. `apply_ops` makes its index once, not for every operation: 500 operations on a big plan held up the server for seconds. The app's answers are the same.
 
 ---
@@ -398,7 +398,19 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 - The review: the agent's reason as plain text, then what changed by workout. "Undo" and "Keep". Undo uses the existing `UndoConflict` when needed. Several changes are listed newest first, each with its own Undo. Either answer marks it seen.
 - History says what changed, not only which exercise. A dictated workout says "Logged by Claude"; it can be corrected and deleted like any other.
 
-- [ ] **Failing tests:** HTML in a reason is shown as text; Undo restores; conflict; three changes; nothing unseen; an agent's change while the plan is open on the screen. The e2e changes a plan through a real MCP call. Implement, PASS, commit `feat(web): review and undo an agent's change`.
+- [x] **Failing tests:** HTML in a reason is shown as text; Undo restores; conflict; three changes; nothing unseen; an agent's change while the plan is open on the screen. The e2e changes a plan through a real MCP call. Implement, PASS, commit `feat(web): review and undo an agent's change`.
+
+**As built** (where it differs from the text above, or adds to it):
+
+- `POST /plans/{id}/revisions/seen {revision_ids}` replaces the route for one revision: "Keep all" names exactly what was on the screen. **Undoing marks the change seen in the same transaction**, so one cannot happen without the other. The undo answers with `as_it_was`: whether the whole plan, only the workouts of that change, or neither is as it was before. Where a later change is still in place the app says so.
+- `GET /today` and the plan carry `unseen_agent_changes`, ids only. The app asks for the rest when there are some, so Today does not wait for it. With agents on, an open screen asks about its own plan again every 30 seconds and when the person comes back to it. That another plan is followed now is noticed when they come back.
+- The files are `AgentLine`, `ChangeReview`, `ReviewWeek`, `useChangeReview` and `agentChanges`. Under 1100 px the review is a sheet over Today or the week; from there on it is the plan's week with a column beside it, as drawn.
+- Today speaks of the plan the person follows. A change to another plan has its line on that plan, and "New from an agent" in All plans. A new plan has no Undo: it says which plan was followed before, with a button to follow that one again.
+- "Put it back" undoes the undo. When the plan has changed again so that it cannot be done alone, nothing happens and the note leads to the history.
+- A review shows the changes it was opened with. One that comes meanwhile gets a line of its own.
+- Nothing of this depends on the switch for agents: changes that are there can be reviewed and undone when agents are off again. Without any, the app looks as before.
+- In a sentence an exercise is written small, without spoiling a name like "Romanian": `lib/exerciseName.ts`, one rule for the Agents page, the review and the history. A person's own exercise stays as they wrote it. `exerciseName.test.ts` reads the whole library.
+- The history says what each change did, the person's own too. Revisions without a `summary` keep the sentence they had.
 
 ---
 

@@ -63,7 +63,7 @@ and publish no ports (spec §16). TLS ends at the edge Caddy. Details and comman
 | `agents/` | The Agents page: the person's connections, taking permissions away, disconnecting (through `oauth/grants.py`), and what the agents did, read from the lines `mcp_server/` leaves (`activity.py`). Switched off with `oauth/` |
 | `users/` | Settings, terms, health-data consent, export, account deletion |
 | `exercises/` | The library (seeded from free-exercise-db plus the exercises we wrote), search, custom exercises |
-| `plans/` | The plan document, id-addressed operations, revisions and undo ([ADR 0003](adr/0003-plans-as-documents.md)), what a change did in words (`describe.py`), time prediction for a plan |
+| `plans/` | The plan document, id-addressed operations, revisions and undo ([ADR 0003](adr/0003-plans-as-documents.md)), what a change did in words (`describe.py`), which changes by agents the person has not looked at yet and what an undo really put back (`service.py`), time prediction for a plan |
 | `training/` | Pure rules with no database: rounding to increments, warm-ups, estimated one-rep max, double progression, time prediction, weekly sets |
 | `workouts/` | Preparing today's workout, offline sync (idempotent, newest edit wins; a finished workout stays finished, [ADR 0007](adr/0007-finished-stays-finished.md)), finishing and the summary. A workout an agent logged says so (`logged_by`), and that its times are made up (`times_known`) |
 | `progress/` | Strength, Wall, Plates, Compare, Time, Records with a page for each past month, and Today's figures, all from one training log; per-exercise series; held lifts; plates and personal bests as pure rules (`plates.py`, `bests.py`) |

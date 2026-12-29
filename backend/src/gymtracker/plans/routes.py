@@ -4,22 +4,24 @@ Every route goes through `service.py` inside the caller's row-level-security tra
 plan or revision id of another user is 404, never 403.
 """
 
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 from uuid import UUID
 
 from fastapi import APIRouter, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gymtracker.auth.deps import CurrentUserDep, DbDep, NowDep
 from gymtracker.plans import service
+from gymtracker.plans.changes import MOST_UNSEEN, AgentChange, unseen_changes, unseen_ids
 from gymtracker.plans.document import PlanDocument
 from gymtracker.plans.models import Plan, PlanRevision
 from gymtracker.plans.ops import MOST_OPS, Op
 from gymtracker.plans.prediction import PlanPrediction, predict_plan
-from gymtracker.plans.service import LONGEST_REASON, YOU, RevisionSummary, UndoMode
+from gymtracker.plans.service import LONGEST_REASON, YOU, AsItWas, RevisionSummary, UndoMode
 from gymtracker.users.export import register_exporter
 from gymtracker.workouts.models import WorkoutSession
 
@@ -42,9 +44,24 @@ class PlanChange(_In):
     revision_id: UUID | None = None
 
 
+RevisionIds = Annotated[list[UUID], Field(min_length=1, max_length=MOST_UNSEEN)]
+
+
 class UndoIn(_In):
     mode: UndoMode
     revision_id: UUID | None = None  # as in PlanChange
+    # Agents' later changes the person was shown, which "restore before" takes back as well.
+    seen: RevisionIds | None = None
+
+    @model_validator(mode="after")
+    def _seen_are_taken_back(self) -> Self:
+        if self.seen is not None and self.mode != "restore_before":
+            raise ValueError("only this change is undone, so no other can be marked seen")
+        return self
+
+
+class SeenIn(_In):
+    revision_ids: RevisionIds
 
 
 class PlanOut(BaseModel):
@@ -55,6 +72,25 @@ class PlanOut(BaseModel):
     prediction: PlanPrediction
     followed_since: datetime | None  # when it last became the active one
     workouts_done: int  # finished workouts of this plan
+    # Agents' changes the person has not looked at yet, the newest first. With their number a
+    # screen can keep room for the line about them, and ask for nothing when there are none.
+    unseen_agent_changes: list[UUID]
+
+
+class UndoneOut(PlanOut):
+    as_it_was: AsItWas | None  # None: later changes are still in place there
+
+
+@dataclass(frozen=True)
+class _About:
+    """What is asked for all plans of the list at once."""
+
+    done: dict[UUID, int]
+    unseen: dict[UUID, list[UUID]]
+
+
+async def _about(db: AsyncSession, plan_ids: list[UUID]) -> _About:
+    return _About(await _workouts_done(db, plan_ids), await unseen_ids(db, plan_ids))
 
 
 async def _workouts_done(db: AsyncSession, plan_ids: list[UUID]) -> dict[UUID, int]:
@@ -67,10 +103,9 @@ async def _workouts_done(db: AsyncSession, plan_ids: list[UUID]) -> dict[UUID, i
     return {plan_id: count for plan_id, count in rows if plan_id is not None}
 
 
-async def _out(db: AsyncSession, plan: Plan, done: dict[UUID, int] | None = None) -> PlanOut:
-    """`done` is passed by the list, which counts for all its plans in one query."""
-    if done is None:
-        done = await _workouts_done(db, [plan.id])
+async def _out(db: AsyncSession, plan: Plan, about: _About | None = None) -> PlanOut:
+    if about is None:
+        about = await _about(db, [plan.id])
     revision = await service.current_revision(db, plan)
     doc = service.document_of(revision)
     return PlanOut(
@@ -80,7 +115,8 @@ async def _out(db: AsyncSession, plan: Plan, done: dict[UUID, int] | None = None
         document=doc,
         prediction=await predict_plan(db, doc),
         followed_since=plan.followed_since,
-        workouts_done=done.get(plan.id, 0),
+        workouts_done=about.done.get(plan.id, 0),
+        unseen_agent_changes=about.unseen.get(plan.id, []),
     )
 
 
@@ -91,8 +127,8 @@ async def list_plans(db: DbDep) -> list[PlanOut]:
             select(Plan).where(Plan.archived_at.is_(None)).order_by(Plan.created_at, Plan.id)
         )
     ).all()
-    done = await _workouts_done(db, [plan.id for plan in plans])
-    return [await _out(db, plan, done) for plan in plans]
+    about = await _about(db, [plan.id for plan in plans])
+    return [await _out(db, plan, about) for plan in plans]
 
 
 @router.post("", status_code=201)
@@ -149,16 +185,17 @@ async def list_revisions(plan_id: UUID, db: DbDep) -> list[RevisionSummary]:
 
 
 @router.get("/{plan_id}/unseen-agent-changes")
-async def unseen_agent_changes(plan_id: UUID, db: DbDep) -> list[RevisionSummary]:
+async def unseen_agent_changes(plan_id: UUID, db: DbDep) -> list[AgentChange]:
     """What agents changed and the person has not looked at yet. Newest first."""
     await service.get_plan(db, plan_id)
-    return await service.unseen_agent_changes(db, plan_id)
+    return await unseen_changes(db, plan_id)
 
 
-@router.post("/{plan_id}/revisions/{revision_id}/seen", status_code=204, response_class=Response)
-async def mark_revision_seen(plan_id: UUID, revision_id: UUID, db: DbDep, at: NowDep) -> Response:
+@router.post("/{plan_id}/revisions/seen", status_code=204, response_class=Response)
+async def mark_revisions_seen(plan_id: UUID, body: SeenIn, db: DbDep, at: NowDep) -> Response:
+    """Those that were on the screen, by name: one that arrived meanwhile stays unseen."""
     await service.get_plan(db, plan_id)
-    await service.mark_seen(db, plan_id, revision_id, at)
+    await service.mark_seen(db, plan_id, body.revision_ids, at)
     return Response(status_code=204)
 
 
@@ -170,8 +207,8 @@ async def revision_conflicts(plan_id: UUID, revision_id: UUID, db: DbDep) -> lis
 
 @router.post("/{plan_id}/revisions/{revision_id}/undo")
 async def undo_revision(
-    plan_id: UUID, revision_id: UUID, body: UndoIn, db: DbDep, current: CurrentUserDep
-) -> PlanOut:
+    plan_id: UUID, revision_id: UUID, body: UndoIn, db: DbDep, current: CurrentUserDep, at: NowDep
+) -> UndoneOut:
     await service.undo_revision(
         db,
         current.id,
@@ -180,8 +217,13 @@ async def undo_revision(
         body.mode,
         actor=YOU,
         new_revision_id=body.revision_id,
+        seen_at=at,
+        seen=body.seen or (),
     )
-    return await _out(db, await service.get_plan(db, plan_id))
+    plan = await service.get_plan(db, plan_id)
+    out = await _out(db, plan)
+    as_it_was = await service.as_it_was(db, plan, revision_id)
+    return UndoneOut(**dict(out), as_it_was=as_it_was)
 
 
 async def _export_plans(db: AsyncSession) -> list[dict[str, Any]]:

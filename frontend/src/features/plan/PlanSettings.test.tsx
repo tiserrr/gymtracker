@@ -28,6 +28,7 @@ function show(ui: React.ReactNode) {
     revision_id: "rev-1",
     followed_since: null,
     workouts_done: 0,
+    unseen_agent_changes: [],
     document,
     prediction: { sets_by_muscle: {}, week_total_s: 0, workouts: {} },
   };

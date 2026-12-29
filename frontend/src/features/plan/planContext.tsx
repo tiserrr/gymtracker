@@ -66,9 +66,15 @@ function slugsIn(doc: PlanDocument): string[] {
   return [...slugs].sort();
 }
 
-/** Library entries for every exercise in the plan, one cached request per exercise. */
-export function useExercises(doc: PlanDocument | undefined) {
-  const slugs = useMemo(() => (doc ? slugsIn(doc) : []), [doc]);
+/**
+ * Library entries for every exercise in the plan, one cached request per exercise. `more`: others to
+ * be named, such as those that are no longer in it.
+ */
+export function useExercises(doc: PlanDocument | undefined, more?: string[]) {
+  const slugs = useMemo(
+    () => [...new Set([...(doc ? slugsIn(doc) : []), ...(more ?? [])])],
+    [doc, more],
+  );
   const results = useQueries({
     queries: slugs.map((slug) => ({ ...exerciseQuery(slug), retry: false })),
   });

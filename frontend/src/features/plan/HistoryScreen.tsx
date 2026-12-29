@@ -1,37 +1,70 @@
 // A plan's change history (plan-history-*, spec §9.2): every revision, newest first, as a sentence
-// ("You changed Barbell Squat in Day A") with the assistant's reason and when, each with "Undo".
+// ("You changed Romanian deadlift in Day B"), what is different, the agent's reason in its own words
+// and when, each with "Undo".
 // Undo reverses only that change, as a new revision.
 // If a later change touched the same things, UndoConflict explains it and offers the choice.
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiErrorClass, NETWORK_ERROR } from "../../api/client";
-import { meQuery, planQuery, revisionConflicts, revisionsQuery } from "../../api/queries";
+import {
+  changesAnswered,
+  meQuery,
+  planQuery,
+  revisionConflicts,
+  revisionsQuery,
+  type RevisionSummary,
+} from "../../api/queries";
 import { Button, buttonClass } from "../../components/Button";
 import { WIDE } from "../../components/Dialog";
 import { ErrorState } from "../../components/ErrorState";
 import { Icon } from "../../components/Icon";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { Page } from "../placeholders/Page";
-import { describeId, historyWhen, revisionSentence as sentence } from "./format";
-import { useExercises } from "./planContext";
+import type { ChangeWords } from "./changeWords";
+import { describeId, historyWhen } from "./format";
+import { historyWords } from "./historyWords";
+import { useExercises, useUnits } from "./planContext";
 import { UndoConflict, type UndoMode } from "./UndoConflict";
 import { ANSWER_LOST, usePlanMutation } from "./usePlanMutation";
 
 /** How long the outcome of an undo stays on the screen. */
 const SHOW_MS = 8000;
 
-/** "Two weeks at the top of the range. Yesterday": the reason ends like a sentence. */
-const ended = (reason: string) => (/[.!?…]$/.test(reason) ? reason : `${reason}.`);
+/** What a change did is short; a long list opens when asked for. */
+const LINES = 5;
+
+const slugsOf = (revisions: RevisionSummary[] | undefined) =>
+  (revisions ?? []).flatMap(({ summary }) => (summary ?? []).flatMap((line) => line.exercises ?? []));
+
+function Lines({ lines }: { lines: string[] }) {
+  const { t } = useTranslation();
+  const [all, setAll] = useState(false);
+  if (lines.length === 0) return null;
+  // One more line than fits takes no more room than the button would.
+  const shown = all || lines.length <= LINES + 1 ? lines : lines.slice(0, LINES);
+  return (
+    <>
+      <p className="history__lines">{shown.map((line) => t("plan.sentence", { text: line })).join(" ")}</p>
+      {shown.length < lines.length && (
+        <button type="button" className="history__all" onClick={() => setAll(true)}>
+          {t("history.show_all", { count: lines.length })}
+        </button>
+      )}
+    </>
+  );
+}
 
 export function HistoryScreen() {
   const { t, i18n } = useTranslation();
   const { planId } = useParams({ strict: false }) as { planId: string };
   const plan = useQuery(planQuery(planId));
   const revisions = useQuery(revisionsQuery(planId));
-  const { nameOf } = useExercises(plan.data?.document);
+  const slugs = useMemo(() => slugsOf(revisions.data), [revisions.data]);
+  const { nameOf, exerciseOf } = useExercises(plan.data?.document, slugs);
+  const units = useUnits();
   const { undo } = usePlanMutation(planId);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -54,11 +87,19 @@ export function HistoryScreen() {
     return t("history.undo_failed");
   };
 
+  const numberOf = (id: string) => revisions.data?.find((one) => one.id === id)?.number ?? 0;
+
   const runUndo = async (revisionId: string, mode: UndoMode) => {
     setBusy(revisionId);
     try {
-      await undo(revisionId, mode);
-      setMessage(t(mode === "only_this" ? "history.undone" : "history.restored"));
+      // "Restore the plan as it was" takes later changes back too. They are in this list, so an
+      // agent's among them have been seen.
+      const later = numberOf(revisionId);
+      const unseen = (plan.data?.unseen_agent_changes ?? []).filter((id) => numberOf(id) > later);
+      const taken = mode === "restore_before" ? unseen.slice(0, 50) : [];
+      const { as_it_was } = await undo(revisionId, mode, taken);
+      changesAnswered(planId, [revisionId, ...taken]);
+      setMessage(t(mode === "restore_before" && as_it_was === "plan" ? "history.restored" : "history.undone"));
       setConflict(null);
     } catch (error) {
       setConflict(null);
@@ -113,6 +154,12 @@ export function HistoryScreen() {
     );
   }
 
+  const words: ChangeWords = {
+    t,
+    exercise: (slug) => ({ name: nameOf(slug), own: exerciseOf(slug)?.is_custom ?? false }),
+    units,
+    locale: i18n.language,
+  };
   const list = [...(revisions.data ?? [])].reverse();
   const unanswered =
     !revisions.data && (revisions.isError || revisions.fetchStatus === "paused");
@@ -145,14 +192,17 @@ export function HistoryScreen() {
       )}
       <ol className="history">
         {list.map((revision) => {
-          const what = sentence(t, revision, plan.data?.document, nameOf);
-          const when = historyWhen(revision.created_at, i18n.language, zone);
+          const { title: what, lines } = historyWords(revision, plan.data?.document, words);
+          const when = historyWhen(t, revision.created_at, i18n.language, zone);
           return (
             <li key={revision.id} className="history__row">
               <div className="history__text">
-                <p>{what}</p>
-                <p className="history__detail">
-                  {revision.reason && `${ended(revision.reason)} `}
+                <p className="history__title">{what}</p>
+                <Lines lines={lines} />
+                {revision.reason && (
+                  <p className="history__reason">{t("review.reason", { reason: revision.reason })}</p>
+                )}
+                <p className="history__when">
                   <time dateTime={revision.created_at}>{when}</time>
                 </p>
               </div>

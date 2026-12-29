@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const OAUTH = "/api/v1/oauth";
 
@@ -128,4 +128,23 @@ export async function startAgent(
     },
     close: () => server.close(),
   };
+}
+
+/** Lets an agent in with everything it asks for; returns it with its tokens. */
+export async function connect(page: Page, name: string) {
+  const agent = await startAgent(name);
+  await page.goto(agent.address);
+  await expect(page.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
+  await page.waitForTimeout(800); // Allow counts once the question has been in view (`useInView`)
+  await page.getByRole("button", { name: "Allow", exact: true }).click();
+  const code = (await agent.answer).get("code")!;
+  const tokens = (await (await agent.exchange(code)).json()) as Tokens;
+  return { agent, tokens, use: agent.use.bind(null, tokens.access_token) };
+}
+
+/** Uses a tool that must work, and gives its answer. */
+export async function done<T>(asked: Promise<Used>): Promise<T> {
+  const { failed, status, text } = await asked;
+  expect(failed, `${status} ${text}`).toBe(false);
+  return JSON.parse(text!) as T;
 }

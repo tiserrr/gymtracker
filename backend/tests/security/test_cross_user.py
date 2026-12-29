@@ -184,6 +184,9 @@ def bodies(owner: Owner) -> dict[tuple[str, str], dict[str, Any]]:
             "ops": [{"op": "update", "id": "day-a", "fields": {"name": "Taken over"}}],
         },
         ("POST", "/api/v1/plans/{plan_id}/revisions/{revision_id}/undo"): {"mode": "only_this"},
+        ("POST", "/api/v1/plans/{plan_id}/revisions/seen"): {
+            "revision_ids": [owner.ids["revision_id"]]
+        },
         ("PUT", "/api/v1/exercises/{slug}"): {**CUSTOM_EXERCISE, "name": "Taken over"},
         ("POST", "/api/v1/oauth/requests/{request_id}/decision"): {
             "allow": True,

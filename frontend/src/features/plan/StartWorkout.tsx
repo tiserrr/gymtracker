@@ -11,7 +11,8 @@ import { usePlan } from "./planContext";
 import { planSettled } from "./usePlanMutation";
 import { useTodaysAnswer } from "./useTodaysAnswer";
 
-export function StartWorkout() {
+/** `quiet`: beside an agent's change, whose answer is the main button there. */
+export function StartWorkout({ quiet = false }: { quiet?: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -27,7 +28,7 @@ export function StartWorkout() {
   if (active) {
     return (
       <Button
-        variant="primary"
+        variant={quiet ? "secondary" : "primary"}
         size="small"
         onClick={() =>
           void navigate({ to: "/workout/$sessionId", params: { sessionId: active } })
@@ -45,7 +46,7 @@ export function StartWorkout() {
     <>
       {start.isError && <StartFailed />}
       <Button
-        variant="primary"
+        variant={quiet ? "secondary" : "primary"}
         size="small"
         busy={start.isPending}
         onClick={() => start.mutate(workout.id)}

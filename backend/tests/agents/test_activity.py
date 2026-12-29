@@ -370,6 +370,21 @@ async def test_a_change_says_what_where_and_with_which_exercises(
     assert set(exercises) == {SQUAT, ROW}
     assert exercises[SQUAT]["name"] == "Barbell Squat"
     assert exercises[SQUAT]["images"]
+    assert exercises[SQUAT]["is_custom"] is False
+
+
+async def test_a_change_says_whether_the_person_has_looked_at_it(
+    ada: httpx2.AsyncClient, connect: Connect
+) -> None:
+    agent, plan = await connect(ada), await followed(ada)
+    made = await swap(agent, plan)
+    assert (await lines(ada))[0]["change"]["unseen"] is True
+
+    seen = f"/api/v1/plans/{plan['id']}/revisions/seen"
+    answer = await ada.post(seen, json={"revision_ids": [made["revision_id"]]})
+
+    assert answer.status_code == 204, answer.text
+    assert (await lines(ada))[0]["change"]["unseen"] is False
 
 
 async def test_a_change_of_the_plan_itself_and_of_a_workout_that_is_gone(

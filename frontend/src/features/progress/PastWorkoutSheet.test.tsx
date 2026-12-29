@@ -54,6 +54,10 @@ function logged(slug: string, index: number, over: Partial<LoggedSet> = {}): Log
   };
 }
 
+/** What the server says besides the sets: who logged it and how long it took. */
+let told = { logged_by: null as string | null, seconds: 57 * 60 };
+afterEach(() => void (told = { logged_by: null, seconds: 57 * 60 }));
+
 const TWO = [
   logged("rdl", 0, { kg: "65.000", reps: 8 }),
   logged("rdl", 1, { kg: "70.000", reps: 8 }),
@@ -109,12 +113,12 @@ function serve(sets: LoggedSet[] = TWO, me: unknown = fakeMe) {
       if (last === "summary") {
         const before = { side: null, duration_s: null, distance_m: null, pain: null };
         const last_sets = [{ ...before, set_index: 0, kg: "62.500", reps: 8 }];
-        return json({ duration_s: 57 * 60, items: [{ exercise_slug: "rdl", last_sets }] });
+        return json({ duration_s: told.seconds, items: [{ exercise_slug: "rdl", last_sets }] });
       }
       // A lift's sessions are named "s-<day>" in the invented answers.
       const detail = rows.detail(last === "s-2026-12-09" ? ID : last);
       await server.slow;
-      return detail ? json(detail) : missing;
+      return detail ? json({ ...detail, logged_by: told.logged_by }) : missing;
     }),
   );
   return server;
@@ -163,11 +167,20 @@ test("a stack opens its workout: length, sets, weight, each set and last time, n
     "270 × 8done",
   ]);
   expect(rowsOf(dialog, "Plank")).toEqual(["140 sdone"]);
-  expect(dialog).not.toHaveTextContent(/pain/i);
+  expect(dialog).not.toHaveTextContent(/pain|Logged by/i);
   expect(within(dialog).queryByText("Not synced yet")).not.toBeInTheDocument();
 
   await user.click(within(dialog).getByRole("button", { name: "Close" }));
   expect(await stack()).toHaveFocus();
+});
+
+test("one that an agent logged says so, leaves out a length nobody told, and can be deleted", async () => {
+  told = { logged_by: "<b>Claude</b>", seconds: 0 };
+  serve();
+  const { dialog } = await openSheet();
+  expect(within(dialog).getByText("3 sets, 1.1 tonnes")).toBeInTheDocument();
+  expect(within(dialog).getByText("Logged by <b>Claude</b>")).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Delete this workout" })).toBeEnabled();
 });
 
 test("each kind of set reads as in All sets, in pounds too; two sides are one set", async () => {

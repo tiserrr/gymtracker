@@ -522,10 +522,11 @@ def test_whatever_changed_there_is_a_line(data: st.DataObject) -> None:
 # --- The words of the app -------------------------------------------------------------------
 
 
-def test_the_app_and_the_agents_use_the_same_words() -> None:
-    """The app words the lines through `en.json`, agents get `render_en`."""
-    catalogue = json.loads(EN_JSON.read_text("utf-8"))["plan_change"]
+def test_the_app_and_the_agents_have_words_for_every_line() -> None:
+    """The app words the lines through `en.json`, agents get `render_en`. The app's are shorter:
+    a line stands under the exercise's picture there."""
+    in_app = json.loads(EN_JSON.read_text("utf-8"))["plan_change"]
+    keys = set(get_args(ChangeKey))
 
-    in_app = {key: words.replace("{{", "{").replace("}}", "}") for key, words in catalogue.items()}
-
-    assert in_app == TEMPLATES
+    for words in (in_app, TEMPLATES):
+        assert {key for key in keys if key not in words and f"{key}_other" not in words} == set()

@@ -229,9 +229,11 @@ const shellPages = [
   createRoute({
     getParentRoute: () => shellRoute,
     path: "/plan/$planId",
-    // The plan list opens the week at one of its days.
-    validateSearch: (search: Record<string, unknown>): { day?: string } =>
-      typeof search.day === "string" ? { day: search.day } : {},
+    // The plan list opens the week at one of its days. `review`: with what agents changed open.
+    validateSearch: (search: Record<string, unknown>): { day?: string; review?: true } => ({
+      ...(typeof search.day === "string" && { day: search.day }),
+      ...(search.review === true && { review: true }),
+    }),
     component: PlanScreen,
   }),
   shellPage("/plan/$planId/history", HistoryScreen),

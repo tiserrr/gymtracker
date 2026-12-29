@@ -120,6 +120,15 @@ describe("the list", () => {
     expect(await screen.findByRole("dialog", { name: "Day C, 11 December" })).toBeInTheDocument();
   });
 
+  test("a change that waits for an answer leads to its review", async () => {
+    agentsServer({ connections: [claude], lines: [changed({ unseen: true })] });
+    renderApp("/agents");
+    expect(await screen.findByRole("link", { name: /^Claude changed Friday/ })).toHaveAttribute(
+      "href",
+      "/plan/91a00000-0000-4000-8000-000000000001?review=true",
+    );
+  });
+
   test("what is gone stays in the list and leads nowhere", async () => {
     agentsServer({ connections: [claude], lines: [changed({ plan_id: null }), logged({ workout: null })] });
     renderApp("/agents");

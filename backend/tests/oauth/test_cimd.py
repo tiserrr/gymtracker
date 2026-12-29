@@ -510,6 +510,8 @@ async def test_the_redirect_rules_hold(web: FakeWeb, redirects: object) -> None:
         ("\u3164\u2800\u115f\u1160\uffa0\u034f\u17b4\ufe0f\U000e0100", None),  # looks like nothing
         ("a" * 500, "a" * 100),
         ("\n", None),
+        (" YOU ", None),  # "You changed Friday" is the person's own change
+        ("Your helper", "Your helper"),
         (None, None),
     ],
 )

@@ -234,6 +234,16 @@ read a person's history, including pain scores, or change their plan.
   text, and an address nobody verified as "Address not verified". Nothing of this page is kept in the
   browser's storage. Nobody can read or change another person's connections or activity
   (`test_another_persons_connection_is_not_found`, `backend/tests/security/test_cross_user.py`).
+- What an agent changed is shown to the person on Today and in the plan until they answer it, with the
+  agent's reason, what changed, "Undo" and "Keep" (`frontend/src/features/plan/ChangeReview.tsx`). Only the
+  changes that were on the screen count as seen (`test_exactly_the_named_ones_are_seen_and_the_first_time_counts`),
+  and one that could not be undone stays to be looked at
+  (`test_a_change_that_could_not_be_taken_back_stays_to_be_looked_at`). The name and the reason are shown as
+  plain text, never as a link or HTML. This works also with agents switched off, so a change made before
+  can still be undone. A workout an agent logged says so where it is opened. Nobody can read or answer
+  another person's changes (`test_another_persons_change_cannot_be_named_beside_ones_own`,
+  `backend/tests/security/test_cross_user.py`). No new data is kept: the time a change was looked at was
+  there already (section 1).
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 

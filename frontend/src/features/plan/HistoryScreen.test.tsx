@@ -85,9 +85,8 @@ test("names the plan, leads back to it, and the first change has no Undo", async
   open([revision(1, []), revision(2, ["p1"], { reason: "Two weeks at the top of the range", created_at: ago(24 * 60) })]);
   expect(await screen.findByText("Invented plan")).toBeVisible();
   expect(screen.getByRole("link", { name: "Back to plan" })).toHaveAttribute("href", "/plan/plan-1");
-  expect((await screen.findByText(/^Two weeks at the top of the range\./)).textContent).toBe(
-    "Two weeks at the top of the range. Yesterday",
-  );
+  expect(await screen.findByText("“Two weeks at the top of the range”")).toBeVisible();
+  expect(screen.getByText(/^Yesterday, \d\d:\d\d$/)).toBeVisible();
   expect(screen.getAllByRole("button", { name: /^Undo/ })).toHaveLength(1);
 });
 
@@ -136,4 +135,82 @@ test("while one change is being undone, the others cannot be", async () => {
   await user.click(first);
   expect(first).toHaveAttribute("aria-busy", "true");
   expect(screen.getByRole("button", { name: /Undo: You changed Barbell Squat/ })).toBeDisabled();
+});
+
+describe("what is different", () => {
+  const row = async (title: string) =>
+    (await screen.findByText(title)).closest("li")!.querySelector(".history__lines")?.textContent;
+  const rest = (exercise: string, workout = "Day A") => ({
+    key: "rest" as const,
+    workout,
+    exercises: [exercise],
+    values: { from: 120, to: 90 },
+  });
+  const names = {
+    "GET /api/v1/exercises/leg_press": () =>
+      json({ ...exerciseSummary("leg_press", "Leg Press"), instructions: [], cues: [] }),
+  };
+
+  test("an agent's change by its workout, one's own by the exercise", async () => {
+    const swapped = { key: "exercise_swapped" as const, workout: "Day A", exercises: ["leg_press", "barbell_squat"], values: {} };
+    open(
+      [
+        revision(1, []),
+        revision(2, ["p1"], { summary: [rest("barbell_squat")] }),
+        revision(3, ["p1"], { summary: [swapped, rest("barbell_squat")], actor_kind: "agent", actor_label: "Claude", reason: "It is always taken." }),
+      ],
+      names,
+    );
+    await screen.findByText(/Barbell squat instead of leg press/);
+    expect(await row("Claude changed Day A")).toBe("Barbell squat instead of leg press. Barbell squat rest 1:30, was 2:00.");
+    expect(screen.getByText("“It is always taken.”")).toBeVisible();
+    expect(await row("You changed barbell squat in Day A")).toBe("Rest 1:30, was 2:00.");
+  });
+
+  test("several workouts are named with each line, and a long list opens when asked for", async () => {
+    const user = userEvent.setup();
+    const lines = Array.from({ length: 8 }, (_, i) => rest("barbell_squat", i < 4 ? "Day A" : "Day B"));
+    open([revision(1, []), revision(2, [], { summary: lines })]);
+    const shown = await row("You changed the plan");
+    expect(shown).toContain("Day B: Barbell squat rest 1:30, was 2:00.");
+    expect(shown!.match(/rest/g)).toHaveLength(5);
+    await user.click(screen.getByRole("button", { name: "Show all 8" }));
+    expect((await row("You changed the plan"))!.match(/rest/g)).toHaveLength(8);
+  });
+
+  test("a workout that was added, removed or given other notes is named", async () => {
+    const said = (key: "workout_added" | "workout_removed" | "workout_notes", workout: string) => ({
+      key,
+      workout,
+      exercises: [],
+      values: {},
+    });
+    const summary = [said("workout_added", "Day D"), said("workout_removed", "Day B"), said("workout_notes", "Day A")];
+    open([revision(1, []), revision(2, [], { summary })]);
+    expect(await row("You changed the plan")).toBe(
+      "Day D: Workout added. Day B: Workout removed. Day A: Notes changed.",
+    );
+  });
+
+  test("a change of the settings alone says no more than that", async () => {
+    const summary = [{ key: "plan_settings" as const, workout: null, exercises: [], values: {} }];
+    open([revision(1, []), revision(2, ["plan"], { summary })]);
+    expect(await row("You changed the plan's settings")).toBeUndefined();
+  });
+});
+
+test("restoring the plan as it was sends the agents' later changes along as seen", async () => {
+  const user = userEvent.setup();
+  const id = (n: number) => `rev-${n}`;
+  const undo = vi.fn(() => json({ ...plan, unseen_agent_changes: [id(2)], as_it_was: "plan" }));
+  open([revision(1, []), revision(2, ["p1"]), revision(3, ["p1"]), revision(4, ["p1"])], {
+    "GET /api/v1/plans/plan-1": () => json({ ...plan, unseen_agent_changes: [id(4), id(2)] }),
+    "GET /api/v1/plans/plan-1/revisions/rev-3/conflicts": () => json(["p1"]),
+    "POST /api/v1/plans/plan-1/revisions/rev-3/undo": undo,
+  });
+  await user.click((await screen.findAllByRole("button", { name: /^Undo: You changed Barbell Squat/ }))[1]!);
+  await user.click(await screen.findByRole("button", { name: "Restore the plan as it was" }));
+  await screen.findByText("Plan restored as it was before that change.");
+  const [, sent] = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/undo"))!;
+  expect(JSON.parse(String(sent!.body))).toMatchObject({ mode: "restore_before", seen: [id(4)] });
 });

@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs";
 
 import { expect, type Page, test } from "@playwright/test";
 
-import { startAgent, type Tokens } from "./agent";
+import { connect } from "./agent";
 import { expectStillAndAccessible, signUp } from "./helpers";
 
 const SIZES = { phone: { width: 390, height: 844 }, desktop: { width: 1440, height: 900 } };
@@ -28,18 +28,6 @@ async function check(page: Page, name: string) {
     mkdirSync(DIR, { recursive: true });
     await page.screenshot({ path: `${DIR}/state-${name}-${size}.png`, fullPage: true });
   }
-}
-
-/** Lets an agent in with everything it asks for; returns it with its tokens. */
-async function connect(page: Page, name: string) {
-  const agent = await startAgent(name);
-  await page.goto(agent.address);
-  await expect(page.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
-  await page.waitForTimeout(800); // Allow counts once the question has been in view (`useInView`)
-  await page.getByRole("button", { name: "Allow", exact: true }).click();
-  const code = (await agent.answer).get("code")!;
-  const tokens = (await (await agent.exchange(code)).json()) as Tokens;
-  return { agent, tokens, use: agent.use.bind(null, tokens.access_token) };
 }
 
 test("what an agent did, fewer permissions, and disconnecting", async ({ page }) => {
@@ -75,6 +63,15 @@ test("what an agent did, fewer permissions, and disconnecting", async ({ page })
   await page.goto("/");
   await page.getByRole("link", { name: "Agents" }).click();
   await page.getByRole("link", { name: /^Training helper changed/ }).click();
+  // Not looked at yet: its review. Afterwards the same line leads to the plan's history.
+  await expect(page).toHaveURL(new RegExp(`/plan/${plan_id}`));
+  await expect(page.getByText("“You asked for a note”")).toBeVisible();
+  await page.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(page.getByText("“You asked for a note”")).toHaveCount(0);
+  await page.getByRole("link", { name: "Agents" }).click();
+  const seen = page.getByRole("link", { name: /^Training helper changed/ });
+  await expect(seen).toHaveAttribute("href", `/plan/${plan_id}/history`);
+  await seen.click();
   await expect(page).toHaveURL(new RegExp(`/plan/${plan_id}/history$`));
   await page.goBack();
 

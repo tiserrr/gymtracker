@@ -38,10 +38,11 @@ class AgentClient(OAuthClientInformationFull):
 
 def clean_name(name: str | None) -> str | None:
     """A name chosen by a stranger, fit to show a person: no line breaks, and no invisible
-    characters, which can turn the reading direction around. Null when nothing is left."""
+    characters, which can turn the reading direction around. Null when nothing is left, and for
+    "You": that is what the app calls the person ("You changed Friday")."""
     visible = "".join(char for char in name or "" if char.isprintable())
-    visible = _DRAWN_AS_NOTHING.sub("", visible)
-    return visible.strip()[:MAX_NAME_LENGTH] or None
+    visible = _DRAWN_AS_NOTHING.sub("", visible).strip()[:MAX_NAME_LENGTH]
+    return None if visible.casefold() in ("", "you") else visible
 
 
 def as_agent_client(row: OAuthClient) -> AgentClient:

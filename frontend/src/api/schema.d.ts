@@ -640,6 +640,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plans/{plan_id}/revisions/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Revisions Seen
+         * @description Those that were on the screen, by name: one that arrived meanwhile stays unseen.
+         */
+        post: operations["mark_revisions_seen_api_v1_plans__plan_id__revisions_seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plans/{plan_id}/revisions/{revision_id}/conflicts": {
         parameters: {
             query?: never;
@@ -651,23 +671,6 @@ export interface paths {
         get: operations["revision_conflicts_api_v1_plans__plan_id__revisions__revision_id__conflicts_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/plans/{plan_id}/revisions/{revision_id}/seen": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Mark Revision Seen */
-        post: operations["mark_revision_seen_api_v1_plans__plan_id__revisions__revision_id__seen_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1092,6 +1095,43 @@ export interface components {
             more: string | null;
         };
         /**
+         * AgentChange
+         * @description A change to look at: the line on Today, and the review it opens.
+         */
+        AgentChange: {
+            /** Agent */
+            agent: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Exercises */
+            exercises: components["schemas"]["ShownExercise"][];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "changed" | "made" | "undone";
+            /** Lines */
+            lines: components["schemas"]["ChangeLine"][];
+            /** Plan Id */
+            plan_id: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+            /** Unseen */
+            unseen: boolean;
+            /** Whole Plan */
+            whole_plan: boolean;
+            /** Workouts */
+            workouts: components["schemas"]["ChangedWorkout"][];
+        };
+        /**
          * Balance
          * @description Sets. One that is on both sides of a pair counts in both.
          */
@@ -1135,6 +1175,8 @@ export interface components {
              * Format: uuid
              */
             revision_id: string;
+            /** Unseen */
+            unseen: boolean;
             /** Whole Plan */
             whole_plan: boolean;
             /** Workouts */
@@ -2042,6 +2084,8 @@ export interface components {
              * Format: uuid
              */
             revision_id: string;
+            /** Unseen Agent Changes */
+            unseen_agent_changes: string[];
             /** Workouts Done */
             workouts_done: number;
         };
@@ -2430,6 +2474,11 @@ export interface components {
             name: string | null;
             /** Seconds */
             seconds: number;
+        };
+        /** SeenIn */
+        SeenIn: {
+            /** Revision Ids */
+            revision_ids: string[];
         };
         /** SessionDetail */
         SessionDetail: {
@@ -2879,6 +2928,8 @@ export interface components {
         ShownExercise: {
             /** Images */
             images: string[];
+            /** Is Custom */
+            is_custom: boolean;
             /** Name */
             name: string;
             /** Slug */
@@ -3110,6 +3161,8 @@ export interface components {
             /** Plan Id */
             plan_id: string | null;
             rotated_from: components["schemas"]["RotatedFrom"] | null;
+            /** Unseen Agent Changes */
+            unseen_agent_changes: string[];
             /** Week */
             week: components["schemas"]["WeekWorkout"][];
             /** Workouts */
@@ -3158,6 +3211,33 @@ export interface components {
             mode: "only_this" | "restore_before";
             /** Revision Id */
             revision_id?: string | null;
+            /** Seen */
+            seen?: string[] | null;
+        };
+        /** UndoneOut */
+        UndoneOut: {
+            /** As It Was */
+            as_it_was: ("plan" | "workouts") | null;
+            document: components["schemas"]["PlanDocument-Output"];
+            /** Followed Since */
+            followed_since: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            prediction: components["schemas"]["PlanPrediction"];
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+            /** Unseen Agent Changes */
+            unseen_agent_changes: string[];
+            /** Workouts Done */
+            workouts_done: number;
         };
         /**
          * UpdateOp
@@ -4484,6 +4564,39 @@ export interface operations {
             };
         };
     };
+    mark_revisions_seen_api_v1_plans__plan_id__revisions_seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     revision_conflicts_api_v1_plans__plan_id__revisions__revision_id__conflicts_get: {
         parameters: {
             query?: never;
@@ -4504,36 +4617,6 @@ export interface operations {
                 content: {
                     "application/json": string[];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    mark_revision_seen_api_v1_plans__plan_id__revisions__revision_id__seen_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                plan_id: string;
-                revision_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4568,7 +4651,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PlanOut"];
+                    "application/json": components["schemas"]["UndoneOut"];
                 };
             };
             /** @description Validation Error */
@@ -4599,7 +4682,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RevisionSummary"][];
+                    "application/json": components["schemas"]["AgentChange"][];
                 };
             };
             /** @description Validation Error */

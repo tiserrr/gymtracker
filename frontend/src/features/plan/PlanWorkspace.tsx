@@ -2,7 +2,7 @@
 // and the selected exercise. What the picture leaves out is in one quiet row under them, then the
 // weekly sets per muscle. Times and sets update as you work.
 import { Link, useSearch } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, buttonClass } from "../../components/Button";
@@ -35,7 +35,7 @@ import { openerOf, useFocusSoon, useMoves } from "./weekFocus";
 const firstItemOf = (workout: Workout | undefined) =>
   workout && sectionsOf(workout).flatMap(itemsOf)[0]?.id;
 
-export function PlanWorkspace() {
+export function PlanWorkspace({ notice }: { notice?: ReactNode }) {
   const { t } = useTranslation();
   const { plan, change } = usePlan();
   const doc = plan.document;
@@ -109,6 +109,7 @@ export function PlanWorkspace() {
     <Page
       title={doc.name}
       subtitle={subtitle}
+      notice={notice}
       back={
         <Link to="/plans" className={buttonClass("secondary", "small")}>
           {t("plan.all_plans")}

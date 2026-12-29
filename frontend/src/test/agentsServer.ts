@@ -54,15 +54,16 @@ export function changed(change: Partial<Change> = {}, parts: Partial<ActivityLin
       kind: "changed",
       workouts: [{ name: "Day C", weekday: 4 }],
       whole_plan: false,
+      unseen: false,
       lines: [
         { key: "exercise_swapped", workout: "Day C", exercises: ["Leg_Press", "Barbell_Squat"], values: {} },
         { key: "rest", workout: "Day C", exercises: ["Plank"], values: { from: 120, to: 90 } },
         { key: "weight", workout: "Day C", exercises: ["Plank"], values: { from: "10", to: null } },
       ],
       exercises: [
-        { slug: "Leg_Press", name: "Leg press", images: [] },
-        { slug: "Barbell_Squat", name: "Barbell squat", images: [] },
-        { slug: "Plank", name: "Plank", images: [] },
+        { slug: "Leg_Press", name: "Leg press", images: [], is_custom: false },
+        { slug: "Barbell_Squat", name: "Barbell squat", images: [], is_custom: false },
+        { slug: "Plank", name: "Plank", images: [], is_custom: false },
       ],
       ...change,
     },
@@ -93,6 +94,7 @@ export const noPlan = {
   done_sessions: [],
   rotated_from: null,
   active_session_id: null,
+  unseen_agent_changes: [],
 };
 
 type Answers = Parameters<typeof stubFetch>[0];

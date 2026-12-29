@@ -1,8 +1,9 @@
-// Words for the plan screens: weekday names, an item at a glance, muscle names, "2 min ago".
+// Words for the plan screens: weekday names, an item at a glance, muscle names, "Today, 14:10".
 // Every function takes `t` (or a locale), so all text stays in the catalogue or comes from Intl.
 import type { TFunction } from "i18next";
 
 import type { RevisionSummary } from "../../api/queries";
+import { britishEnglish } from "../../components/charts/dates";
 import { roundedMinutes } from "../../lib/time";
 import { toDisplay, type Units } from "../../lib/units";
 import { dayIn } from "../today/offlineToday";
@@ -180,39 +181,32 @@ export function revisionSentence(
   return t("history.changed", { who, what });
 }
 
-/** "2 min ago", "yesterday": relative to now, in the user's language. */
-export function timeAgo(iso: string, locale: string, now = Date.now()): string {
-  const seconds = Math.round((new Date(iso).getTime() - now) / 1000);
-  const format = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-  const steps: [Intl.RelativeTimeFormatUnit, number][] = [
-    ["second", 60],
-    ["minute", 60],
-    ["hour", 24],
-    ["day", 7],
-    ["week", 4.35],
-    ["month", 12],
-    ["year", Infinity],
-  ];
-  let value = seconds;
-  for (const [unit, size] of steps) {
-    if (Math.abs(value) < size) return format.format(Math.round(value), unit);
-    value /= size;
-  }
-  return format.format(Math.round(value), "year");
-}
-
 /**
- * When a change was made, as History says it (plan-history-*): how long ago today, then
- * "Yesterday", then the day ("9 Dec", with the year once it is another one).
+ * When a change was made, as History says it (plan-history-*): "Today, 14:10", "Yesterday, 19:32",
+ * then the day ("9 Dec", with the year once it is another one).
  */
-export function historyWhen(iso: string, locale: string, zone: string, now = Date.now()): string {
+export function historyWhen(
+  t: TFunction,
+  iso: string,
+  locale: string,
+  zone: string,
+  now = Date.now(),
+): string {
   const day = dayIn(zone, Date.parse(iso));
   const today = dayIn(zone, now);
   const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
   let when: string;
-  if (day === today) when = timeAgo(iso, locale, now);
-  else if (day === yesterday) {
-    when = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-1, "day");
+  if (day === today || day === yesterday) {
+    const near = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    const time = new Intl.DateTimeFormat(britishEnglish(locale), {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: zone,
+    });
+    when = t("agents.at", {
+      day: near.format(day === today ? 0 : -1, "day"),
+      time: time.format(new Date(iso)),
+    });
   } else {
     const format = new Intl.DateTimeFormat(locale, {
       day: "numeric",

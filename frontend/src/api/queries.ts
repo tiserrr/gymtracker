@@ -18,6 +18,7 @@ import {
   userDate,
 } from "../offline/today";
 import { forgetPlanQueues } from "./planQueues";
+import { outdateAgents } from "./agents";
 import { outdateProgress, PROGRESS_KEY } from "./progress";
 import { noteSource } from "./savedHere";
 import {
@@ -339,6 +340,8 @@ async function activateSample(sample: Sample, planId: string): Promise<PlanOut> 
 export type ExerciseSummary = components["schemas"]["ExerciseSummary"];
 export type ExerciseDetail = components["schemas"]["ExerciseDetail"];
 export type RevisionSummary = components["schemas"]["RevisionSummary"];
+export type AgentChange = components["schemas"]["AgentChange"];
+export type UndoneOut = components["schemas"]["UndoneOut"];
 export type PlanDocumentIn = components["schemas"]["PlanDocument-Input"];
 
 export const plansQuery = queryOptions({
@@ -351,6 +354,55 @@ export const revisionsQuery = (planId: string) =>
     queryKey: ["plans", planId, "revisions"],
     queryFn: () => api<RevisionSummary[]>(`/api/v1/plans/${planId}/revisions`),
   });
+
+/** What agents changed in the plan and the person has not looked at yet, the newest first. */
+export const unseenQuery = (planId: string) =>
+  queryOptions({
+    queryKey: ["plans", planId, "unseen"],
+    queryFn: () => api<AgentChange[]>(`/api/v1/plans/${planId}/unseen-agent-changes`),
+    // One that failed takes the line away; the next look comes by itself (`useAgentChanges`).
+    retry: false,
+  });
+
+/**
+ * The person has seen these changes. Only these: one that arrived while they were looking is not
+ * among them, and stays to be looked at.
+ */
+export async function keepChanges(planId: string, revisionIds: string[]): Promise<void> {
+  await api<void>(`/api/v1/plans/${planId}/revisions/seen`, {
+    method: "POST",
+    signal: planTimeLimit(),
+    json: { revision_ids: revisionIds } satisfies components["schemas"]["SeenIn"],
+  });
+  changesAnswered(planId, revisionIds);
+}
+
+/** The server has them as seen: they leave every screen at once, before it is asked again. */
+export function changesAnswered(planId: string, revisionIds: string[]): void {
+  const client = getQueryClient();
+  const left = (ids: string[] | undefined) => (ids ?? []).filter((id) => !revisionIds.includes(id));
+  const without = <T extends { unseen_agent_changes: string[] }>(had: T): T => ({
+    ...had,
+    unseen_agent_changes: left(had.unseen_agent_changes),
+  });
+  // An answer still on its way may be from before.
+  void client.cancelQueries({ queryKey: unseenQuery(planId).queryKey });
+  client.setQueryData(unseenQuery(planId).queryKey, (had) =>
+    had?.filter((change) => !revisionIds.includes(change.revision_id)),
+  );
+  client.setQueryData(planQuery(planId).queryKey, (had) => had && without(had));
+  client.setQueryData(plansQuery.queryKey, (had) =>
+    had?.map((plan) => (plan.id === planId ? without(plan) : plan)),
+  );
+  client.setQueryData(todayQuery.queryKey, (had) =>
+    had?.plan_id === planId ? without(had) : had,
+  );
+  // Asked again as well: an answer still on its way may be from before, and past the fifty that are
+  // listed at once there may be more.
+  for (const { queryKey } of [unseenQuery(planId), planQuery(planId), plansQuery, todayQuery])
+    void client.invalidateQueries({ queryKey, exact: true });
+  void outdateAgents(); // their list says which can still be looked at
+}
 
 /** One exercise (its name, muscles, substitutes). Library text rarely changes. */
 export const exerciseQuery = (slug: string) =>
@@ -450,18 +502,20 @@ export const planTimeLimit = () => AbortSignal.timeout(20_000);
 
 /**
  * Undo one revision, recorded as a new one with the id `newId`: asked for again with that id, it is
- * done once. For the plan's queue, which shows the answer.
+ * done once. `seen`: agents' later changes that were on the screen, which "restore before" takes back
+ * as well. For the plan's queue, which shows the answer.
  */
 export function undoRevision(
   planId: string,
   revisionId: string,
   mode: "only_this" | "restore_before",
   newId: string,
-): Promise<PlanOut> {
-  return api<PlanOut>(`/api/v1/plans/${planId}/revisions/${revisionId}/undo`, {
+  seen: string[] = [],
+): Promise<UndoneOut> {
+  return api<UndoneOut>(`/api/v1/plans/${planId}/revisions/${revisionId}/undo`, {
     method: "POST",
     signal: planTimeLimit(),
-    json: { mode, revision_id: newId },
+    json: { mode, revision_id: newId, ...(seen.length > 0 && { seen }) },
   });
 }
 

@@ -51,12 +51,12 @@ test("only the plan's own fields: the plan's settings", () => {
   expect(revisionSubject(t, plan, ["plan", "w-a"], nameOf)).toBe("the plan");
 });
 
-test("history says when: how long ago today, then the day", () => {
+test("history says when: the time today and yesterday, then the day", () => {
   const now = Date.parse("2026-12-16T15:00:00Z");
-  const when = (iso: string) => historyWhen(iso, "en", "UTC", now);
-  expect(when("2026-12-16T13:00:00Z")).toBe("2 hours ago");
-  expect(when("2026-12-16T14:59:00Z")).toBe("1 minute ago");
-  expect(when("2026-12-15T23:00:00Z")).toBe("Yesterday");
+  const when = (iso: string) => historyWhen(t, iso, "en", "UTC", now);
+  expect(when("2026-12-16T13:00:00Z")).toBe("Today, 13:00");
+  expect(when("2026-12-16T14:59:00Z")).toBe("Today, 14:59");
+  expect(when("2026-12-15T23:00:00Z")).toBe("Yesterday, 23:00");
   expect(when("2026-12-09T10:00:00Z")).toBe("9 Dec");
   expect(when("2025-11-16T10:00:00Z")).toBe("16 Nov 2025");
   expect(when("2026-09-28T10:00:00Z")).toBe("28 Sep");

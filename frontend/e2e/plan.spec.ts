@@ -79,8 +79,8 @@ test("plan on a computer, undo from history, edit on a phone", async ({ page }) 
   await page.getByRole("link", { name: "History" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Plan history" })).toBeVisible();
   // The newest change names what it touched: the bench press in Workout 1.
-  await expect(page.getByText(/^You changed .*Bench Press.* in Workout 1/).first()).toBeVisible();
-  await page.getByRole("button", { name: /^Undo: You changed .*Bench Press/ }).first().click();
+  await expect(page.getByText(/^You changed .*bench press.* in Workout 1/).first()).toBeVisible();
+  await page.getByRole("button", { name: /^Undo: You changed .*bench press/ }).first().click();
   await expect(page.getByRole("status").filter({ hasText: "Undone." })).toBeVisible();
   await expect(page.getByText("You undid a change")).toBeVisible();
   await expectNoAxeViolations(page);

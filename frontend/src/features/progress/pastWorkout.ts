@@ -212,6 +212,8 @@ export interface PastWorkout extends PastWorkoutId {
   amount: Amount;
   /** Some of it is not on the server. */
   unsent: boolean;
+  /** The agent that logged it, by the name it gave itself; null: the person did. */
+  loggedBy: string | null;
 }
 
 export interface PastExercise {
@@ -261,6 +263,7 @@ function fromPhone(state: WorkoutState, unsent: boolean): PastWorkout {
     }),
     amount: amountOf(sets),
     unsent,
+    loggedBy: null, // one an agent logged is never on this phone
   };
 }
 
@@ -281,6 +284,7 @@ function fromServer(server: Server, { waiting, unsent }: Here): PastWorkout {
     exercises: exercisesOf(sets, ({ slug }) => ({ last: last.get(slug) ?? [] })),
     amount: amountOf(sets),
     unsent,
+    loggedBy: detail.logged_by,
   };
 }
 

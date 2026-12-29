@@ -33,6 +33,7 @@ import {
   syncDone,
   typeWeight,
 } from "./helpers";
+import { olderHistory, picturedTimes, withClaude } from "./pictured-agent";
 import {
   activate,
   asPictured,
@@ -63,26 +64,10 @@ import {
   signIn,
   skipRest,
   still,
+  todayAs,
   workToFinish,
 } from "./screens";
 
-/** Drawn and approved, and not built yet. The task that builds one takes it out of here. */
-const NOT_BUILT = [
-  // Stage 2 Task 10, what an agent changed or logged.
-  "today-agent-change-desktop",
-  "today-agent-change-phone",
-  "week-agent-change-desktop",
-  "change-review-desktop",
-  "change-review-phone",
-  "change-review-several-desktop",
-  "change-review-several-phone",
-  "change-undone-desktop",
-  "change-undone-phone",
-  "plan-history-agent-desktop",
-  "plan-history-agent-phone",
-  "past-workout-agent-desktop",
-  "past-workout-agent-phone",
-];
 const APPROVED = (LIST as [string, ...unknown[]][]).map(([name]) => name);
 
 /** Opens one screen: `bring` puts a page in its state and asserts what only that state shows. */
@@ -1196,6 +1181,114 @@ const agents: Group = {
   },
 };
 
+/** The account of `withClaude` in windows of its own, as the pictures have it. */
+async function seenBy(browser: Browser, name: string, owner: Page) {
+  const page = await open(browser, name, owner.context());
+  await followedForWeeks(page);
+  await todayAs(page, "today");
+  await picturedTimes(page);
+  return page;
+}
+
+const oneChange: Group = {
+  title: "one change by an agent, on Today, in the week and undone",
+  screens: [
+    "today-agent-change-desktop",
+    "today-agent-change-phone",
+    "week-agent-change-desktop",
+    "change-review-desktop",
+    "change-review-phone",
+    "change-undone-desktop",
+    "change-undone-phone",
+  ],
+  async run(show, browser) {
+    const claude = await withClaude(browser, "change-review-phone");
+    await claude.friday();
+    const line = (page: Page) => page.getByRole("button", { name: "Claude changed Friday. Review" });
+    for (const name of ["today-agent-change-desktop", "today-agent-change-phone"]) {
+      await show(name, async () => {
+        const page = await seenBy(browser, name, claude.page);
+        await page.goto("/");
+        await expect(line(page)).toBeVisible();
+        await photosDrawn(page);
+        return page;
+      });
+    }
+    const undone = ["change-undone-desktop", "change-undone-phone"];
+    for (const [i, name] of ["change-review-desktop", "change-review-phone"].entries()) {
+      const wide = i === 0;
+      const page = await seenBy(browser, name, claude.page);
+      await page.goto(wide ? `/plan/${claude.planId}` : "/");
+      await expect(line(page)).toBeVisible();
+      await photosDrawn(page);
+      if (wide) await show("week-agent-change-desktop", () => sized(page, "week-agent-change-desktop"));
+      await sized(page, name);
+      await line(page).click();
+      await expect(page.getByRole("heading", { name: "Claude changed Friday" })).toBeVisible();
+      await photosDrawn(page);
+      await show(name, () => Promise.resolve(page));
+      await sized(page, undone[i]!);
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      const putBack = page.getByRole("button", { name: "Put it back" });
+      await expect(page.getByText("Undone. Friday is as it was.")).toBeVisible();
+      await putBack.hover(); // the note stays while it is pointed at
+      await show(undone[i]!, () => Promise.resolve(page));
+      await claude.friday(); // done again, for the next window
+    }
+    claude.close();
+  },
+};
+
+const severalChanges: Group = {
+  title: "several changes by an agent, the plan's history and a dictated workout",
+  screens: [
+    "change-review-several-desktop",
+    "change-review-several-phone",
+    "plan-history-agent-desktop",
+    "plan-history-agent-phone",
+    "past-workout-agent-desktop",
+    "past-workout-agent-phone",
+  ],
+  async run(show, browser) {
+    const claude = await withClaude(browser, "change-review-several-phone");
+    await olderHistory(claude.page, claude.planId);
+    await claude.rowing();
+    await claude.superset();
+    await claude.deadlift();
+    await claude.friday();
+    for (const name of ["change-review-several-desktop", "change-review-several-phone"]) {
+      await show(name, async () => {
+        const page = await seenBy(browser, name, claude.page);
+        await page.goto(name.endsWith("phone") ? "/" : `/plan/${claude.planId}`);
+        await page.getByRole("button", { name: "Claude made 3 changes. Review" }).click();
+        await expect(page.getByRole("button", { name: "Keep all" })).toBeVisible();
+        await photosDrawn(page);
+        return page;
+      });
+    }
+    for (const name of ["plan-history-agent-desktop", "plan-history-agent-phone"]) {
+      await show(name, async () => {
+        const page = await seenBy(browser, name, claude.page);
+        await page.goto(`/plan/${claude.planId}/history`);
+        await expect(page.getByText(/Barbell squat instead of leg press\./)).toBeVisible();
+        await expect(page.getByText("You undid a change")).toBeVisible();
+        return page;
+      });
+    }
+    await claude.dictated();
+    for (const name of ["past-workout-agent-desktop", "past-workout-agent-phone"]) {
+      await show(name, async () => {
+        const page = await seenBy(browser, name, claude.page);
+        await page.goto("/progress?view=wall");
+        await page.getByRole("button", { name: /^Day C.*, 8 sets/ }).last().click();
+        await expect(page.getByRole("dialog").getByText("Logged by Claude")).toBeVisible();
+        return page;
+      });
+    }
+    claude.close();
+  },
+};
+
 // ---- The list and the run ---------------------------------------------------------------------
 
 const onTheirOwn = [
@@ -1210,12 +1303,14 @@ const onTheirOwn = [
   desktopWorkout,
   connecting,
   agents,
+  oneChange,
+  severalChanges,
 ];
 const onTheDemo = [today, exercise, views("desktop"), views("phone"), liftsAndMonth];
 
 test("every approved picture has a screen here, and every screen a picture", () => {
   const screens = [...onTheirOwn, ...onTheDemo].flatMap((group) => group.screens);
-  expect([...screens, ...NOT_BUILT].sort()).toEqual([...APPROVED].sort());
+  expect([...screens].sort()).toEqual([...APPROVED].sort());
 });
 
 // Each test opens its own windows.

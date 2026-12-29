@@ -56,7 +56,7 @@ describe("reading", () => {
 describe("a change", () => {
   test("is named by its day, with the first thing that changed and how many more", () => {
     expect(title(changed())).toBe("Changed Friday");
-    expect(detail(changed())).toBe("Barbell squat instead of Leg press, and 2 more. 10:10");
+    expect(detail(changed())).toBe("Barbell squat instead of leg press, and 2 more. 10:10");
   });
 
   test.each([
@@ -74,7 +74,7 @@ describe("a change", () => {
       { key: "warmup_on" as const, workout: "Day C", exercises: ["Plank"], values: {} },
       { key: "more" as const, workout: null, exercises: [], values: { count: 7 } },
     ] as ChangeLine[];
-    expect(detail(changed({ lines }))).toBe("Plank: warm-up on, and 7 more. 10:10");
+    expect(detail(changed({ lines }))).toBe("Plank warm-up on, and 7 more. 10:10");
   });
 
   test("shows figures as the person reads them", () => {
@@ -82,10 +82,10 @@ describe("a change", () => {
       { key: "weight" as const, workout: "Day C", exercises: ["Plank"], values: {}, ...figures },
     ];
     const weight = changed({ lines: only({ values: { from: "20", to: "22.5", sets: [1, 2] } }) });
-    expect(detail(weight)).toBe("Plank: weight from 20 kg to 22.5 kg (sets 1, 2). 10:10");
-    expect(activityWords(weight, { ...reader, units: "lb" }).detail).toMatch(/from 44(\.\d+)? lb to 49(\.\d+)? lb/);
+    expect(detail(weight)).toBe("Plank weight 22.5 kg, was 20 (sets 1, 2). 10:10");
+    expect(activityWords(weight, { ...reader, units: "lb" }).detail).toMatch(/^Plank weight 49(\.\d+)? lb, was 44(\.\d+)? \(/);
     const rest = changed({ lines: only({ key: "rest", values: { from: 120, to: 90 } }) });
-    expect(detail(rest)).toBe("Plank: rest from 2:00 to 1:30. 10:10");
+    expect(detail(rest)).toBe("Plank rest 1:30, was 2:00. 10:10");
   });
 
   test("one from before changes were kept in words says when", () => {

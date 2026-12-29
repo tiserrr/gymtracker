@@ -8,7 +8,7 @@ import type { Units } from "../../lib/units";
 import { userDate } from "../../offline/today";
 import en from "../../i18n/en.json";
 import { PERMISSIONS, withWords } from "../connect/permissions";
-import { changedPlaces, type ChangeLine, changeWords } from "../plan/changeWords";
+import { capitalised, changedPlaces, type ChangeLine, lineInSentence } from "../plan/changeWords";
 import { slugWords } from "../plan/format";
 import { dayIn } from "../today/offlineToday";
 
@@ -21,9 +21,6 @@ export interface Reader {
 }
 
 export const agentName = (t: TFunction, name: string | null) => name ?? t("agents.no_name");
-
-export const capitalised = (text: string, locale: string) =>
-  text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
 
 /** "Read history, edit plans, log workouts". */
 export function mayDo(t: TFunction, scopes: Connection["scopes"], locale: string): string {
@@ -51,6 +48,14 @@ function nearDay(t: TFunction, day: string): string | null {
   const today = userDate();
   if (day === today) return t("agents.today");
   return day === dayBefore(today) ? t("agents.yesterday") : null;
+}
+
+/** "Today, 14:10", "13 December, 10:05". */
+export function moment(at: string, reader: Reader): string {
+  const { t, zone, locale } = reader;
+  const day = dayIn(zone, Date.parse(at));
+  const said = nearDay(t, day) ?? dayMonth(day, locale);
+  return t("agents.at", { day: capitalised(said, locale), time: clock(at, reader) });
 }
 
 /** "Last used today, 14:10", "Signed out. Last used 9 December". */
@@ -145,17 +150,21 @@ function did(line: ActivityLine, reader: Reader): string {
   return t(`agents.tools.${tool}.did`);
 }
 
+type ShownExercise = NonNullable<ActivityLine["change"]>["exercises"][number];
+
+/** What an exercise that came with a change is called. One no longer in the library: its slug. */
+export const exerciseIn = (exercises: ShownExercise[]) => (slug: string) => {
+  const found = exercises.find((exercise) => exercise.slug === slug);
+  return found ? { name: found.name, own: found.is_custom } : { name: slugWords(slug), own: false };
+};
+
 /** The first thing that changed, and how many more there are. */
-function firstChange(lines: ChangeLine[], nameOf: (slug: string) => string, { t, units, locale }: Reader) {
+function firstChange(lines: ChangeLine[], exercises: ShownExercise[], { t, units, locale }: Reader) {
   const [first] = lines;
   if (!first) return null;
   const hidden = lines.find((line) => line.key === "more")?.values?.count;
   const count = lines.length - 1 + (hidden ? Number(hidden) - 1 : 0);
-  const names = (first.exercises ?? []).map(nameOf);
-  const said =
-    first.key === "exercise_swapped"
-      ? t("agents.line.swapped", { from: names[0], to: names[1] })
-      : changeWords(first, { t, nameOf, units, locale });
+  const said = lineInSentence(first, { t, exercise: exerciseIn(exercises), units, locale });
   return count > 0 ? t("agents.line.first_of", { first: said, count }) : said;
 }
 
@@ -172,8 +181,7 @@ function more(line: ActivityLine, reader: Reader): string | null {
     return t("agents.line.logged_on", { sets, day: dayMonth(line.workout.date, locale) });
   }
   if (line.change) {
-    const names = new Map(line.change.exercises.map(({ slug, name }) => [slug, name]));
-    const said = firstChange(line.change.lines, (slug) => names.get(slug) ?? slugWords(slug), reader);
+    const said = firstChange(line.change.lines, line.change.exercises, reader);
     if (said) return said;
   }
   // Also when only the way to it is gone: that is why the line leads nowhere.

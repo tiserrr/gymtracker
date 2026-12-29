@@ -171,6 +171,7 @@ test("without signal, Today answers with what it said earlier the same day", asy
     done_sessions: [],
     rotated_from: null,
     active_session_id: null,
+    unseen_agent_changes: [],
   };
   stubFetch({ "GET /api/v1/today": () => json(today) });
   await client.fetchQuery(todayQuery);
@@ -537,7 +538,8 @@ test("deleting a plan drops it from the cache and asks for today again", async (
     done_this_week: 0,
     done_sessions: [],
     rotated_from: null,
-    active_session_id: null });
+    active_session_id: null,
+    unseen_agent_changes: [] });
 
   await deletePlan("p-1");
 
