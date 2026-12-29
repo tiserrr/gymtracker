@@ -111,6 +111,17 @@ One tool, `log_workout`, with a permission of its own (`mcp_server/tools_log.py`
 - 90 days, and at most the newest 20,000 lines for one person. Without the second, an agent at its limit could write 15 million in that time, on the disk the workouts are on. A call past the limit of 120 has no line, and neither has one that the library refuses first, for a wrong name or wrong arguments.
 - Its only foreign key is to the connection, which goes with the account. One to the person as well would lock their row, and could deadlock with deleting the account.
 
+### What the person sees of it, and can take back
+
+The Agents page (`agents/`) reads those lines.
+
+- **Reading in a row is one line.** An agent looks many things up for one answer, and hundreds of "read your plan" would bury the one change. So calls that made nothing join while they come from the same connection, on the same day of the person, with no hour between them. Whatever was made stands alone. A refused permission is told for each tool, because that is a thing the person decides.
+- **Permissions are only taken away here.** What is left is what the connection has *and* the person kept, worked out while the row is locked. Two tabs, or a token being renewed at the same time, cannot bring one back. To give more, the agent asks again on the Connect page.
+- **A tool looks at the permissions again once it holds the connection.** The token was checked before the call waited. Without the second look, a call that waited for the person's change would still use what was just taken away. A call that already holds the row finishes first.
+- **Both are in the security log**, with the connection's id only. Taking a permission away is ending a part of the access, and the log has whatever gives or ends access.
+- **"Signed out" is not "disconnected".** An agent can end its own sign-in, or stay away until its token runs out. The connection and its permissions stay, and the page says that it is signed out. Only the person disconnects.
+- **Midnights are worked out in Python.** PostgreSQL does not know every name of a time zone that Python and browsers do (`Europe/Kiev`), so no such name goes into a query.
+
 ## Consequences
 
 - An update of `mcp` can change what we rely on: that it carries our record of the caller into the tasks it starts, that it answers 401, 403 and 421 as described, and what it logs. The tests in `backend/tests/mcp/` go through the real library over HTTP, and `test_every_logger_of_the_library` walks through all its loggers.

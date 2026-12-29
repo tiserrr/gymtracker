@@ -105,7 +105,7 @@ test.each(["/plan", "/plans", "/plan/p1", "/plan/p1/history"])(
   },
 );
 
-test("Rehab and Agents are in neither menu", async () => {
+test("Rehab, and Agents while they are switched off, are in neither menu", async () => {
   signedIn();
   renderAppAt("/");
   const { sidebar, tabBar } = await menus();
@@ -116,7 +116,7 @@ test("Rehab and Agents are in neither menu", async () => {
   }
 });
 
-test.each(["/rehab", "/agents"])("%s still shows the not-ready page", async (path) => {
+test.each(["/rehab"])("%s still shows the not-ready page", async (path) => {
   signedIn();
   renderAppAt(path);
 

@@ -22,6 +22,8 @@ interface SheetProps {
   largeTitle?: boolean;
   /** Fill the phone's screen, as an editor does. */
   full?: boolean;
+  /** "alertdialog" for a question that needs an answer. */
+  role?: "dialog" | "alertdialog";
   children: ReactNode;
 }
 
@@ -32,6 +34,7 @@ export function Sheet({
   cancel = false,
   largeTitle = false,
   full = false,
+  role,
   children,
 }: SheetProps) {
   const { t } = useTranslation();
@@ -44,6 +47,7 @@ export function Sheet({
       onClose={onClose}
       kind={wide ? (side ? "side" : "dialog") : "sheet"}
       full={full}
+      role={role}
     >
       {!wide && <Grabber onClose={onClose} />}
       <div className="modal__head">

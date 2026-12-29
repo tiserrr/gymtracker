@@ -375,7 +375,18 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 - A demo account sees the page with the reason it cannot connect.
 - From Task 4: "You already answered this" on `/connect` was drawn with "Open Agents". It says "Go to Today" until this page exists: change the button and its test (`CouldntConnect.tsx`). `lacks_reading` (`oauth/scopes.py`) is the rule for `PATCH`, and `agents` in `GET /auth/providers` says whether to show the menu entry.
 
-- [ ] Failing tests, implement, PASS, axe at 390 and 1440. Commit `feat(web): agents page`.
+- [x] Failing tests, implement, PASS, axe at 390 and 1440. Commit `feat(web): agents page`.
+
+**As built** (where it differs from the text above, or adds to it). The reasons are in `docs/adr/0009-mcp-server.md`:
+
+- `GET /agents/connections` also gives the address to copy, from the server's settings. `PATCH` answers with what is left: what the connection has and the person kept. `DELETE` twice is harmless. `signed_in` is false for an agent that signed itself out or stayed away for 30 days: the page says "Signed out".
+- `GET /agents/activity` has `before` as well, for the next page (`more` in the answer). Reading in a row is one line, so a line has `tools` and `calls`. A change comes with its workouts, what it did and its exercises. Disconnected agents stay in it.
+- Fewer permissions are in the security log too (`agent_permissions_reduced`), with the id of the connection only.
+- `tool_call` reads the permissions again once it holds the connection's row, so a call that waited for the change does not use the old ones.
+- Pages: `/agents`, `/agents/connect`, `/agents/activity?agent=`, `/agents/$connectionId`. With agents off there is nothing at these addresses. The menu asks `GET /auth/providers` on each load.
+- What an agent did is worded in the screen's own language from keys and slugs: `features/agents/words.ts`, and `features/plan/changeWords.ts` for what changed in a plan. A tool without words fails `words.test.ts`.
+- **For Task 10:** a change leads to the plan's history. Point it at the review (`Activity.tsx`), and use `changeWords` there. "Changed Friday" is `changedPlaces`.
+- **For Task 12:** the steps for Claude are worded as in the approved picture. Compare them with Claude's help page before going live.
 
 ---
 

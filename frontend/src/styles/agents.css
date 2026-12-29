@@ -1,0 +1,413 @@
+/* Agents (agents-*, agents-empty-*, agent-*): who is connected, what they did, how to connect.
+   Values the spec leaves open come from `docs/design/redesign/source/agents.js`. */
+
+/* ---- A section: its heading, perhaps a way on at the right, one quiet line. */
+
+.agents__section + .agents__section,
+.agents__did .agents__section,
+.agents__another .agents__section,
+.agents__say + .agents__section,
+.agents--steps .agents__section {
+  margin-top: 40px;
+}
+
+.agents--empty > div + div .agents__section:first-child,
+.agents--empty > .agents__section {
+  margin-top: 40px;
+}
+
+.agents__head {
+  display: flex;
+  flex-wrap: wrap; /* large text */
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--space-3);
+}
+
+/* A target of 44 that does not push its heading down. */
+.agents__head .agents__onward {
+  margin: -9px 0;
+}
+
+.agents__head + .agents__day {
+  margin-top: 14px;
+}
+
+.agents__quiet {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.agents__onward {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+
+.agents__onward .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.agents__problem {
+  margin-top: var(--space-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* A stranger's choice: a long one breaks, and marks piled on its letters cannot reach the lines
+   around it. */
+.agents__name {
+  display: block;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Rows with a hairline between them: agents, permissions, and what was done. */
+
+.agents__lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agents__lines > li + li,
+.agents__example + .agents__example {
+  border-top: 0.5px solid var(--separator);
+}
+
+.agents__lines .row__trailing > .icon:last-child {
+  width: 16px;
+  height: 16px;
+  color: var(--ink);
+}
+
+.agents__who .row {
+  padding: var(--space-3) 0;
+}
+
+.agents__about {
+  display: grid;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.agents__may {
+  margin-top: 6px;
+  color: var(--ink);
+}
+
+/* ---- What was done, day by day. */
+
+.agents__day + .agents__day {
+  margin-top: 18px;
+}
+
+.agents__date {
+  margin-bottom: 2px;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+}
+
+.agents__day .row {
+  min-height: 72px;
+}
+
+.agents__day .row__text {
+  overflow: hidden; /* the agent's name again */
+}
+
+/* Only what leads somewhere stands out. */
+.agents__day .row--action .row__title {
+  font-weight: 500;
+}
+
+.agents__day .row__trailing > .icon {
+  margin-left: var(--space-2);
+}
+
+.agents__blocks {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, var(--agents-block));
+  gap: 2px;
+}
+
+.agents__blocks img {
+  display: block;
+}
+
+.agents__earlier {
+  margin-top: var(--space-5);
+}
+
+.agents__kept {
+  margin-top: var(--space-5);
+}
+
+/* ---- The address to copy: a field that holds its button. */
+
+.agents__address {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  margin-top: 14px;
+  padding-right: 4px;
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--mark-2);
+}
+
+.agents__address input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 0 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  font-size: 1.0625rem;
+  text-overflow: ellipsis;
+}
+
+.agents__address .button {
+  flex: none;
+  min-height: 40px;
+}
+
+.agents__steps {
+  display: grid;
+  gap: var(--space-2);
+  margin: 14px 0 0;
+  padding-left: 22px;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+
+.agents__steps b {
+  font-weight: 600;
+}
+
+.agents__note {
+  margin-top: var(--space-3);
+}
+
+/* ---- What you can say. On the phone the examples follow the introduction without a heading. */
+
+.agents__examples {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agents__example {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 14px 0;
+}
+
+.agents__art {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  width: 92px;
+}
+
+.agents__art > .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.agents__words {
+  min-width: 0;
+}
+
+.agents__said {
+  margin-bottom: var(--space-1);
+  font-size: 1.0625rem;
+  font-weight: 500;
+  line-height: 1.4375rem;
+}
+
+.agents__line {
+  overflow: visible;
+}
+
+.agents__line polyline {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.agents__line circle {
+  fill: var(--brass);
+  stroke: var(--ink);
+  stroke-width: 1.6;
+}
+
+/* ---- One agent. */
+
+.agents__fact {
+  display: block;
+}
+
+.agents__access .agents__lines {
+  margin-top: 14px;
+}
+
+.agents__access .row {
+  min-height: 64px;
+  padding: 10px 0;
+}
+
+.agents__access .row__leading .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.agents__change {
+  min-height: 44px;
+  margin: var(--space-3) 0 var(--space-4);
+}
+
+.agents__end {
+  margin-top: var(--space-7);
+}
+
+/* ---- Fewer permissions, or none. */
+
+.agents__switches .switch-row {
+  min-height: 72px;
+  padding: var(--space-3) 0;
+}
+
+.agents__switches .switch-row + .switch-row {
+  border-top: 0.5px solid var(--separator);
+}
+
+.agents__switches .switch-row__hint {
+  font-size: 0.875rem;
+}
+
+.agents__switches .switch-row__text {
+  gap: 0;
+}
+
+.agents__warning {
+  margin: 14px 0 var(--space-5);
+}
+
+/* They say the agent's name too. */
+.agents__warning,
+.agents__stays {
+  overflow-wrap: anywhere;
+}
+
+.agents__stays {
+  margin-top: var(--space-2);
+  margin-bottom: 22px;
+}
+
+.agents__warning + .agents__problem,
+.agents__stays + .agents__problem {
+  margin: 0 0 var(--space-4);
+}
+
+.agents__answer {
+  display: flex;
+  gap: 10px;
+}
+
+.agents--steps,
+.agents--all {
+  max-width: 620px;
+}
+
+@media (max-width: 899px) {
+  .agents__fact {
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+  }
+
+  /* The list starts closer under the title than other content. */
+  .agents--connected {
+    margin-top: calc(-1 * var(--space-4));
+  }
+
+  .agents__access {
+    margin-top: 26px;
+  }
+
+  .agents__say .agents__head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (min-width: 900px) {
+  .agents__example {
+    gap: 28px;
+    padding: var(--space-5) 0;
+  }
+
+  .agents__art {
+    width: 146px;
+  }
+}
+
+/* Side by side from the width at which both sides have room. */
+@media (min-width: 1100px) {
+  .agents--connected,
+  .agents--one,
+  .agents--empty {
+    display: grid;
+    align-items: start;
+  }
+
+  .agents--connected {
+    grid-template: auto 1fr / minmax(0, 440fr) minmax(0, 620fr);
+    column-gap: 80px;
+  }
+
+  .agents--one {
+    grid-template: auto 1fr / minmax(0, 620fr) minmax(0, 440fr);
+    column-gap: 80px;
+  }
+
+  .agents--empty {
+    grid-template-columns: minmax(0, 560fr) minmax(0, 480fr);
+    column-gap: 100px;
+  }
+
+  .agents--connected .agents__did {
+    grid-area: 1 / 2 / span 2;
+    margin-top: var(--space-3);
+  }
+
+  .agents--one .agents__did {
+    grid-area: 1 / 1 / span 2;
+  }
+
+  .agents .agents__did .agents__section,
+  .agents--empty > div + div .agents__section:first-child,
+  .agents--empty > .agents__section {
+    margin-top: 0;
+  }
+}

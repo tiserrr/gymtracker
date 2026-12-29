@@ -7,7 +7,8 @@
 //     /workout/$sessionId                  terms accepted; full screen, dark, no menu (spec §2.1)
 //     (shell)                              terms accepted, else -> /onboarding; AppShell frame
 //       /, /plan, /plans, /plan/$planId, /plan/$planId/history,
-//       /exercises, /exercises/$slug, /progress, /progress/months/$month, /settings, /settings/sounds, /rehab, /agents
+//       /exercises, /exercises/$slug, /progress, /progress/months/$month, /settings, /settings/sounds, /rehab,
+//       and only with agents switched on /agents, /agents/connect, /agents/activity, /agents/$connectionId
 //
 // Guards read `Me` through the query cache (`ensureQueryData`), so a guard and the screens
 // share one request and one answer.
@@ -22,6 +23,7 @@ import {
   redirect,
   type RouterHistory,
   type SearchSchemaInput,
+  useParams,
   useRouter,
 } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -30,6 +32,8 @@ import { meQuery, providersQuery } from "./api/queries";
 import { AppShell } from "./components/AppShell";
 import { EmptyState } from "./components/EmptyState";
 import { ErrorState } from "./components/ErrorState";
+import { AgentScreen } from "./features/agents/AgentScreen";
+import { ActivityScreen, AgentsScreen, ConnectSteps } from "./features/agents/AgentsScreen";
 import { Onboarding } from "./features/auth/Onboarding";
 import { SignIn } from "./features/auth/SignIn";
 import { Verify } from "./features/auth/Verify";
@@ -187,6 +191,26 @@ function shellPage<TPath extends string>(path: TPath, component: () => React.Rea
   return createRoute({ getParentRoute: () => shellRoute, path, component });
 }
 
+/** With agents switched off these addresses are not there, as the server's are not. */
+async function requireAgents({ context: { queryClient } }: { context: RouterContext }) {
+  if (!(await queryClient.ensureQueryData(providersQuery)).agents) throw notFound();
+}
+
+function agentsPage<TPath extends string>(path: TPath, component: () => React.ReactNode) {
+  return createRoute({ getParentRoute: () => shellRoute, path, beforeLoad: requireAgents, component });
+}
+
+const activityRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: "/agents/activity",
+  validateSearch: (search: Record<string, unknown>): { agent?: string } =>
+    isRequestId(text(search.agent)) ? { agent: text(search.agent) } : {},
+  beforeLoad: requireAgents,
+  component: function Activity() {
+    return <ActivityScreen agent={activityRoute.useSearch().agent} />;
+  },
+});
+
 const shellPages = [
   createRoute({
     getParentRoute: () => shellRoute,
@@ -225,7 +249,12 @@ const shellPages = [
   shellPage("/settings", SettingsScreen),
   shellPage("/settings/sounds", SoundsScreen),
   shellPage("/rehab", () => <LaterPlaceholder title="nav.rehab" body="placeholder.rehab" />),
-  shellPage("/agents", () => <LaterPlaceholder title="nav.agents" body="placeholder.agents" />),
+  agentsPage("/agents", AgentsScreen),
+  agentsPage("/agents/connect", ConnectSteps),
+  agentsPage("/agents/$connectionId", function OneAgent() {
+    return <AgentScreen id={useParams({ from: "/authed/shell/agents/$connectionId" }).connectionId} />;
+  }),
+  activityRoute,
 ] as const;
 
 const routeTree = rootRoute.addChildren([

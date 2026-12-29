@@ -137,7 +137,7 @@ async def read_request(request_id: UUID, current: CurrentUserDep, at: NowDep) ->
         request, client = await open_request(db, request_id, current.id, at)
         return RequestOut(
             client_name=client.name,
-            client_host=urlsplit(client.client_id).hostname if client.kind == "cimd" else None,
+            client_host=client.host,
             redirect_host=shown_host(request.redirect_uri),
             local_only=stays_here(request.redirect_uri),
             scopes=[Scope(scope) for scope in request.scopes],

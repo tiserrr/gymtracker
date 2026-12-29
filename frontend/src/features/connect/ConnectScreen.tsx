@@ -15,6 +15,7 @@ import { signInErrorKey } from "../auth/errorMessage";
 import { Loading } from "../placeholders/Page";
 import { CouldntConnect, reasonInAddress, reasonInAnswer } from "./CouldntConnect";
 import { isRequestId } from "./pendingConnect";
+import { type Permission, permissionHint, PERMISSIONS, turned, withWords } from "./permissions";
 import { quotable } from "./quotable";
 
 type RequestOut = components["schemas"]["RequestOut"];
@@ -158,15 +159,6 @@ function useInView(): () => boolean {
   return () => performance.now() - since.current >= IN_VIEW_MS;
 }
 
-const READING = "history:read";
-/** What can be offered here, and its words in the catalogue. */
-const PERMISSIONS = {
-  [READING]: "read",
-  "plans:write": "edit",
-  "workouts:write": "log",
-} as const;
-type Permission = keyof typeof PERMISSIONS;
-
 interface QuestionProps {
   asked: RequestOut;
   me: Me;
@@ -178,31 +170,9 @@ interface QuestionProps {
 
 function Question({ asked, me, answering, failed, onDecide }: QuestionProps) {
   const { t } = useTranslation();
-  // One without words here could not be explained, so it is neither shown nor granted.
-  const offered = asked.scopes.filter((scope): scope is Permission => scope in PERMISSIONS);
+  const offered = withWords(asked.scopes);
   const [on, setOn] = useState<Permission[]>(offered);
   const inView = useInView();
-
-  /** Changing and logging need reading (spec §8.1), so the switches move together. */
-  const turn = (permission: Permission, to: boolean) =>
-    setOn((before) =>
-      offered.filter((other) => {
-        if (to) return other === permission || other === READING || before.includes(other);
-        return permission !== READING && other !== permission && before.includes(other);
-      }),
-    );
-
-  const needReading = offered.filter((permission) => permission !== READING);
-  const readingNeeded =
-    needReading.length === 1
-      ? t("connect.needed_by_one", { permission: t(`connect.${PERMISSIONS[needReading[0]!]}.label`) })
-      : t("connect.needed_by_both");
-
-  const hint = (permission: Permission) => {
-    if (permission !== READING) return t(`connect.${PERMISSIONS[permission]}.hint`);
-    const what = t(me.health_consent ? "connect.read.hint_with_pain" : "connect.read.hint");
-    return needReading.length === 0 || on.includes(READING) ? what : `${what} ${readingNeeded}`;
-  };
 
   // With a warning neither button is the dark one, so nothing pushes towards Allow.
   const careful = asked.client_host === null || asked.local_only;
@@ -247,9 +217,9 @@ function Question({ asked, me, answering, failed, onDecide }: QuestionProps) {
           <Switch
             key={permission}
             label={t(`connect.${PERMISSIONS[permission]}.label`)}
-            hint={hint(permission)}
+            hint={permissionHint(t, permission, { offered, on, pain: me.health_consent })}
             checked={on.includes(permission)}
-            onChange={(to) => turn(permission, to)}
+            onChange={(to) => setOn((before) => turned(offered, before, permission, to))}
           />
         ))}
       </div>

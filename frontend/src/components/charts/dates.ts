@@ -7,9 +7,12 @@ export function calendarDay(iso: string): Date {
   return new Date(`${iso}T00:00:00Z`);
 }
 
-/** A day in a sentence: "9 December". English is written the British way, day first. */
+/** English the way the app writes it: "9 December", "14:10", no comma before "and". */
+export const britishEnglish = (locale: string) => (locale.startsWith("en") ? "en-GB" : locale);
+
+/** A day in a sentence: "9 December". */
 export function formatDayMonth(date: Date, locale: string, withYear = false): string {
-  return new Intl.DateTimeFormat(locale.startsWith("en") ? "en-GB" : locale, {
+  return new Intl.DateTimeFormat(britishEnglish(locale), {
     day: "numeric",
     month: "long",
     year: withYear ? "numeric" : undefined,

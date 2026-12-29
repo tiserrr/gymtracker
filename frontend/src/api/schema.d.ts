@@ -21,6 +21,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Activity
+         * @description What the agents did, also those that are disconnected by now, or only one of them.
+         */
+        get: operations["read_activity_api_v1_agents_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Connections */
+        get: operations["list_connections_api_v1_agents_connections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/connections/{connection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** End Connection */
+        delete: operations["end_connection_api_v1_agents_connections__connection_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change Permissions
+         * @description Takes away every permission that is not in `scopes`, and gives none. The answer is what is
+         *     left.
+         */
+        patch: operations["change_permissions_api_v1_agents_connections__connection_id__patch"];
+        trace?: never;
+    };
     "/api/v1/auth/email/start": {
         parameters: {
             query?: never;
@@ -993,6 +1052,46 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * ActivityLine
+         * @description One call that made something, or several calls that say the same.
+         */
+        ActivityLine: {
+            /** Agent */
+            agent: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Calls */
+            calls: number;
+            change?: components["schemas"]["Change"] | null;
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Error Code */
+            error_code: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Made Something */
+            made_something: boolean;
+            /** Tools */
+            tools: string[];
+            workout?: components["schemas"]["LoggedWorkout"] | null;
+        };
+        /** ActivityPage */
+        ActivityPage: {
+            /** Lines */
+            lines: components["schemas"]["ActivityLine"][];
+            /** More */
+            more: string | null;
+        };
+        /**
          * Balance
          * @description Sets. One that is on both sides of a pair counts in both.
          */
@@ -1017,6 +1116,29 @@ export interface components {
             plates_total: number;
             /** Stacks */
             stacks: components["schemas"]["Stack"][];
+        };
+        /** Change */
+        Change: {
+            /** Exercises */
+            exercises: components["schemas"]["ShownExercise"][];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "changed" | "made" | "undone";
+            /** Lines */
+            lines: components["schemas"]["ChangeLine"][];
+            /** Plan Id */
+            plan_id: string | null;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+            /** Whole Plan */
+            whole_plan: boolean;
+            /** Workouts */
+            workouts: components["schemas"]["ChangedWorkout"][];
         };
         /**
          * ChangeLine
@@ -1045,6 +1167,13 @@ export interface components {
             /** Workout */
             workout?: string | null;
         };
+        /** ChangedWorkout */
+        ChangedWorkout: {
+            /** Name */
+            name: string;
+            /** Weekday */
+            weekday: number | null;
+        };
         /** ComparedToLast */
         ComparedToLast: {
             /** Kg Delta Top */
@@ -1066,6 +1195,36 @@ export interface components {
             totals_now: components["schemas"]["Totals4"];
             /** Went Up */
             went_up: number;
+        };
+        /** Connection */
+        Connection: {
+            /**
+             * Connected At
+             * Format: date-time
+             */
+            connected_at: string;
+            /** Host */
+            host: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Name */
+            name: string | null;
+            /** Scopes */
+            scopes: components["schemas"]["Scope"][];
+            /** Signed In */
+            signed_in: boolean;
+        };
+        /** Connections */
+        Connections: {
+            /** Address */
+            address: string;
+            /** Connections */
+            connections: components["schemas"]["Connection"][];
         };
         /** DayVolume */
         DayVolume: {
@@ -1665,6 +1824,23 @@ export interface components {
             /** Slug */
             slug: string;
         };
+        /** LoggedWorkout */
+        LoggedWorkout: {
+            /** Blocks */
+            blocks: boolean[];
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /**
          * MarksOut
          * @description A lift's marks as the phone gets them (`Marks` in `bests.py`; weights as kg decimals).
@@ -1770,6 +1946,11 @@ export interface components {
             date: string | null;
             /** Workout Id */
             workout_id: string;
+        };
+        /** Permissions */
+        Permissions: {
+            /** Scopes */
+            scopes: components["schemas"]["Scope"][];
         };
         /** PlanChange */
         PlanChange: {
@@ -2694,6 +2875,15 @@ export interface components {
             /** Units */
             units: string;
         };
+        /** ShownExercise */
+        ShownExercise: {
+            /** Images */
+            images: string[];
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+        };
         /**
          * SignedIn
          * @description What spending a link answers. `connecting_agent`: the link was asked for on the way to
@@ -3227,6 +3417,123 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    read_activity_api_v1_agents_activity_get: {
+        parameters: {
+            query?: {
+                connection_id?: string | null;
+                before?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_connections_api_v1_agents_connections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connections"];
+                };
+            };
+        };
+    };
+    end_connection_api_v1_agents_connections__connection_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_permissions_api_v1_agents_connections__connection_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Permissions"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Permissions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

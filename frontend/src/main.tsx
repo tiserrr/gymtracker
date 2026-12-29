@@ -7,6 +7,7 @@ import "./styles/controls.css";
 import "./styles/materials.css";
 import "./styles/shell.css";
 import "./styles/account.css";
+import "./styles/agents.css";
 import "./styles/exercises.css";
 import "./styles/today.css";
 import "./styles/workout.css";

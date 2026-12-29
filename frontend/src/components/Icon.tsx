@@ -22,6 +22,7 @@ export const ICON_NAMES = [
   "plan",
   "progress",
   "exercises",
+  "agents",
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];
@@ -80,6 +81,8 @@ const OUTLINE: Record<IconName, ReactNode> = {
   ),
   // A barbell seen from the side.
   exercises: <path d="M9 12h6M6.5 7.5v9M9 6v12M15 6v12M17.5 7.5v9M4 10.5v3M20 10.5v3" />,
+  // A plug.
+  agents: <path d="M9 3v5M15 3v5M12 17v4M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0Z" />,
 };
 
 /** The selected form of the menu icons. */
@@ -123,6 +126,12 @@ const FILLED: Partial<Record<IconName, ReactNode>> = {
         <rect x="5.5" y="6.5" width="4.25" height="11" rx="1.25" />
         <rect x="14.25" y="6.5" width="4.25" height="11" rx="1.25" />
       </g>
+    </>
+  ),
+  agents: (
+    <>
+      <path d="M9 3v5M15 3v5M12 17v4" />
+      <path d="M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0Z" fill="currentColor" />
     </>
   ),
 };

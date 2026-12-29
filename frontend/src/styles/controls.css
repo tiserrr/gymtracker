@@ -294,6 +294,14 @@ a.segments__item {
   background: var(--ink);
 }
 
+.switch-row[aria-disabled="true"] {
+  cursor: default;
+}
+
+.switch-row[aria-disabled="true"] .switch-row__track {
+  opacity: 0.45;
+}
+
 /* In the dark the track turns light, so the knob turns dark. */
 .switch-row[aria-checked="true"] .switch-row__track::after {
   background: var(--on-ink);

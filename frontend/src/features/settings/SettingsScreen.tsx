@@ -3,7 +3,7 @@
 // data and Account; one column on the phone. Each training choice is saved as it changes, as on
 // the phone's own settings: no Save button. The outcome shows as a note (lib/notices) that
 // outlasts the screen, and a failed save offers to send the settings again.
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,7 +11,8 @@ import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 
 import type { Me } from "../../api/client";
-import { meQuery, saveSettings, type SettingsIn } from "../../api/queries";
+import { connectionsQuery } from "../../api/agents";
+import { meQuery, providersQuery, saveSettings, type SettingsIn } from "../../api/queries";
 import { WIDE } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
 import { Row } from "../../components/Row";
@@ -94,6 +95,7 @@ export function SettingsScreen() {
         )
       }
     >
+      {!wide && <AgentsRow />}
       <div className="settings">
         <div className="settings__column">
           <TrainingSettings me={me} />
@@ -116,6 +118,30 @@ export function SettingsScreen() {
         </div>
       </div>
     </Page>
+  );
+}
+
+/** The phone's way to Agents (settings-agents-phone), which a computer has in its menu. */
+function AgentsRow() {
+  const { t } = useTranslation();
+  const on = useQuery(providersQuery).data?.agents === true;
+  const connected = useQuery({ ...connectionsQuery, enabled: on }).data?.connections.filter(
+    (agent) => agent.signed_in,
+  ).length;
+  if (!on) return null;
+  return (
+    <div className="grouped">
+      <Row
+        to={{ to: "/agents" }}
+        title={t("nav.agents")}
+        trailing={
+          <>
+            {connected ? t("agents.settings_connected", { count: connected }) : null}
+            <Icon name="chevron-right" />
+          </>
+        }
+      />
+    </div>
   );
 }
 

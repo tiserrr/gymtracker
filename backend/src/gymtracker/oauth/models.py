@@ -6,6 +6,7 @@ and tokens are stored as SHA-256 hashes, never in the clear.
 """
 
 from datetime import datetime
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from sqlalchemy import ARRAY, CheckConstraint, ForeignKey, Index, LargeBinary, String, text
@@ -32,6 +33,11 @@ class OAuthClient(Base):
     # Its site answered, and not with a good document. Null again once it does.
     document_refused_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+
+    @property
+    def host(self) -> str | None:
+        """The site that vouches for it. None if none does: then its name is only a claim."""
+        return urlsplit(self.client_id).hostname if self.kind == "cimd" else None
 
 
 class AgentConnection(Base):

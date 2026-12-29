@@ -30,7 +30,7 @@ invented data instead.
 | Logged workouts and sets: weight, reps, time, distance, side, rest taken, start and end times, notes; for a workout an agent logged (stage 2, switched off until it is finished) the name that agent gives itself, and that the times are made up | The service itself | `workout_sessions`, `performed_sets` |
 | Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
-| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected or signed out, one of its codes or tokens used twice, or a plan made or changed by it, as ids and a revision number only), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
+| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected, given fewer permissions, disconnected or signed out, one of its codes or tokens used twice, or a plan made or changed by it, as ids and a revision number only), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
 | IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten at the latest 15 minutes after its window (15 minutes, or an hour for demos) has passed: housekeeping sweeps every limit, about every 10 minutes (`test_maintenance_sweeps_every_limiter`). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
 | Account id with the times of the last minute's requests | A limit of 600 requests a minute per signed-in user | The API's memory only, swept as the row above |
 | Refusal lines: that a sign-in failed, a request lacked its CSRF token, a limit was reached, or something was asked for that is not the caller's | Noticing abuse | Container logs on the server. A code and the route's pattern only, never an address, id or token (`test_nothing_about_the_caller_is_logged`). The request line beside it in the same log does hold the IP address (risk R6) |
@@ -225,6 +225,15 @@ read a person's history, including pain scores, or change their plan.
 - Every tool of the closed list is called with somebody else's ids of every kind: nothing of theirs comes
   back or changes, and no error tells that an id exists (`backend/tests/security/test_mcp_cross_user.py`). A
   new tool fails that test until it has such cases (`test_every_tool_has_cases`).
+- The Agents page, also still switched off (`backend/tests/agents/`, `frontend/src/features/agents/`). The
+  person sees which agents are connected, what each may do and what it did, also after it is disconnected.
+  They can take permissions away, never give them (`test_nothing_comes_back`), from the agent's next call
+  (`test_a_permission_taken_away_is_gone_from_the_next_call`). Disconnecting ends every token and code
+  (`test_disconnecting_ends_every_token_and_code`), also when the agent renews its token at that moment
+  (`test_a_refresh_at_the_same_time_leaves_no_live_token`). A name an agent gave itself is shown as plain
+  text, and an address nobody verified as "Address not verified". Nothing of this page is kept in the
+  browser's storage. Nobody can read or change another person's connections or activity
+  (`test_another_persons_connection_is_not_found`, `backend/tests/security/test_cross_user.py`).
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 
