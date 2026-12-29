@@ -125,6 +125,7 @@ async def test_health_is_kept_out_of_reasons(ada: httpx2.AsyncClient, connect: C
     [log] = [tool for tool in listed if tool["name"] == "log_workout"]
     assert "a note has no consent for health data" in json.dumps(log["inputSchema"])
     assert "the note of a set" in INSTRUCTIONS
+    assert "say that you do not save it" in INSTRUCTIONS
 
 
 # --- Saving ---------------------------------------------------------------------------------
