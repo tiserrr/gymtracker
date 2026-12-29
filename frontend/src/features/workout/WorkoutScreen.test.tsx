@@ -617,20 +617,35 @@ async function takeOut(user: ReturnType<typeof userEvent.setup>, row: number) {
   await user.click(screen.getByRole("button", { name: "Close" }));
 }
 
-test("− Set takes away an Undo only when the place of that logged set goes", async () => {
-  const user = userEvent.setup();
+/** Sets 1 and 2 of 3 logged, then both taken out again: the Undo that shows is for set 2. */
+async function takenOutTwice(user: ReturnType<typeof userEvent.setup>) {
   await openWorkout();
   for (let i = 0; i < 2; i++) {
     await user.click(await screen.findByRole("button", { name: "Set done" }));
     await user.click(await screen.findByRole("button", { name: "Skip rest" }));
   }
   await takeOut(user, 0);
-  await user.click(setFewer()); // set 3 goes; set 1 can still come back
-  expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+  await takeOut(user, 0);
+}
 
-  await takeOut(user, 0); // set 2
-  await user.click(setFewer());
+test("− Set takes away the Undo of a logged set when its place goes, not before", async () => {
+  const user = userEvent.setup();
+  await takenOutTwice(user);
+  await user.click(setFewer()); // the place of set 3
+  expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+  await user.click(setFewer()); // of set 2
+  expect(await screen.findByText("Set 1 of 1")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+});
+
+test("− Set leaves the Undo of something else", async () => {
+  const user = userEvent.setup();
+  await takenOutTwice(user);
+  await user.click(setFewer());
+  act(() => showNotice({ message: "Other", actionLabel: "Undo", onAction: () => {} }));
+  await user.click(setFewer()); // the place of set 2, which was logged and taken out before
+  expect(await screen.findByText("Set 1 of 1")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
 });
 
 test("one more set from Rest is what comes next, on the exercise just done", async () => {

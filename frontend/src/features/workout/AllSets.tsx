@@ -57,6 +57,7 @@ export function removeWithUndo(
   onEvent({ type: "SET_REMOVE", setId });
   showNotice({
     message: t("workout.set_removed"),
+    about: setId,
     actionLabel: t("workout.undo"),
     onAction: () => {
       onEvent({ type: "SET_RESTORE", setId });

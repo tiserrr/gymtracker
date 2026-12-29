@@ -7,7 +7,7 @@ export interface Notice {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
-  /** What the action is about, for `dismissUndo`: the exercise a skip can be undone for. */
+  /** What the action is about, for `dismissUndo`: the skipped exercise, or the set taken out. */
   about?: string;
 }
 

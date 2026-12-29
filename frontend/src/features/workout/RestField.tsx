@@ -54,7 +54,7 @@ interface RestFieldProps {
 
 /**
  * The clock and the length of the running rest, in seconds. The clock never shows more than
- * the rest's length (the timer's last reading can be older than the rest).
+ * the rest's length (the phone's clock can be set back).
  */
 export function restClock(state: WorkoutState, remainingS: number) {
   const totalS = Math.max(0, ((state.restEndsAt ?? 0) - (state.restStartedAt ?? 0)) / 1000);

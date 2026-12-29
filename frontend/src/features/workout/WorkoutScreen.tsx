@@ -220,7 +220,9 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
     const sets = before.blocks[shown.cursor.itemIndex]!.members.map((m) => m.sets.at(-1)!);
     // A logged set taken out of the place that goes now cannot come back: nor can its Undo stay.
     const going = new Set(sets.flatMap((s) => [null, ...s.sides].map((side) => stepKey(s, side))));
-    if (Object.values(before.sets).some((s) => s.stepKey && going.has(s.stepKey))) dismissUndo();
+    for (const s of Object.values(before.sets)) {
+      if (s.stepKey && going.has(s.stepKey)) dismissUndo(s.id);
+    }
     onEvent({ type: "REMOVE_SET", blockId });
     if (currentStep(latest.current)?.blockId === blockId) return;
     focusTitle(); // of what comes next

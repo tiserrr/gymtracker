@@ -16,7 +16,9 @@ export const END_LATE_MS = 2000;
 
 /** Seconds of rest left (rounded up); 0 when not resting. */
 export function useRestTimer(restEndsAt: number | null, onElapsed: () => void): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [read, setRead] = useState(() => ({ restEndsAt, now: Date.now() }));
+  // A new rest is read before it is drawn: one that a skip starts can have begun a while ago.
+  if (read.restEndsAt !== restEndsAt) setRead(() => ({ restEndsAt, now: Date.now() }));
   const onElapsedRef = useRef(onElapsed);
   // The moments already dealt with, for this rest only. A ref, so they survive the effect running
   // twice (React's strict mode) and are never played twice.
@@ -40,7 +42,7 @@ export function useRestTimer(restEndsAt: number | null, onElapsed: () => void): 
 
     const check = () => {
       const current = Date.now();
-      setNow(current);
+      setRead({ restEndsAt, now: current });
       for (const tickS of TICKS_S) {
         const at = restEndsAt - tickS * 1000;
         if (due(at, current) && current - at <= TICK_LATE_MS) play("tick");
@@ -67,5 +69,5 @@ export function useRestTimer(restEndsAt: number | null, onElapsed: () => void): 
   }, [restEndsAt]);
 
   if (restEndsAt === null) return 0;
-  return Math.max(0, Math.ceil((restEndsAt - now) / 1000));
+  return Math.max(0, Math.ceil((restEndsAt - read.now) / 1000));
 }
