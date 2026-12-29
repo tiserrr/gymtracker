@@ -7,6 +7,8 @@ export interface Notice {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** What the action is about, for `dismissUndo`: the exercise a skip can be undone for. */
+  about?: string;
 }
 
 let current: Notice | null = null;
@@ -30,9 +32,12 @@ export function dismissNotice(id: number): void {
   emit();
 }
 
-/** Take the note away if it offers an action (Undo) that no longer fits what is on screen. */
-export function dismissUndo(): void {
-  if (current?.onAction) clearNotices();
+/**
+ * Take the note away if it offers an action (Undo) that no longer fits what is on screen; with
+ * `about` only if it is about that.
+ */
+export function dismissUndo(about?: string): void {
+  if (current?.onAction && (about === undefined || current.about === about)) clearNotices();
 }
 
 /** Take away whatever note shows (between tests). */

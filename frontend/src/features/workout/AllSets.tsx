@@ -76,6 +76,7 @@ export function skipWithUndo(
   onEvent({ type: "SKIP_ITEM", itemId });
   showNotice({
     message: t("workout.skipped_named", { name }),
+    about: itemId,
     actionLabel: t("workout.undo"),
     onAction: () => {
       onEvent({ type: "UNSKIP_ITEM", itemId });

@@ -443,6 +443,25 @@ test("Skip in a superset names and skips only the exercise on screen", async () 
   await waitFor(async () => expect(await skippedOf()).toEqual(["user", null]));
 });
 
+test("skipping the rest of a round rests; Undo there goes back to the exercise", async () => {
+  const user = userEvent.setup();
+  await openWorkout(supersetWorkout(), "Face pull");
+  await user.click(screen.getByRole("button", { name: "Set done" }));
+  await screen.findByRole("heading", { level: 1, name: "Lateral raise" });
+  await skipOnScreen(user);
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Rest" })).toHaveFocus();
+  expect(screen.getByText(/^Then /)).toBeVisible();
+  expect(screen.getByText("Skipped Lateral raise")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /One more/ })).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Lateral raise" })).toHaveFocus();
+  await waitFor(async () => expect(await skippedOf()).toEqual([null, null]));
+  const { phase, sets } = await loadWorkout(SESSION);
+  expect([phase, Object.values(sets).map((s) => s.restTakenS)]).toEqual(["lift", [null]]);
+});
+
 test("two taps on Skip before the next render skip one exercise", async () => {
   const user = userEvent.setup();
   await openWorkout(benchThenCurl());
@@ -579,17 +598,38 @@ test("Bring back takes the Undo of that skip away", async () => {
   await waitFor(async () => expect(await skippedOf()).toEqual([null, null]));
 });
 
-test("− Set takes away the Undo of a logged set taken out before", async () => {
+test("Bring back leaves the Undo of something else", async () => {
   const user = userEvent.setup();
   await openWorkout(benchThenCurl());
+  await skipOnScreen(user);
+  act(() => showNotice({ message: "Set removed", actionLabel: "Undo", onAction: () => {} }));
+  await user.click(screen.getByRole("button", { name: "All sets" }));
+  await user.click(screen.getByRole("button", { name: /^Bring back/ }));
+  expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+});
+
+/** Take the logged set in this row out again, in All sets. */
+async function takeOut(user: ReturnType<typeof userEvent.setup>, row: number) {
+  await user.click(screen.getByRole("button", { name: "All sets" }));
+  const sheet = screen.getByRole("dialog", { name: "All sets" });
+  await user.click(within(sheet).getAllByRole("button", { name: /52.5 × 8/ })[row]!);
+  await user.click(screen.getByRole("button", { name: "Remove set" }));
+  await user.click(screen.getByRole("button", { name: "Close" }));
+}
+
+test("− Set takes away an Undo only when the place of that logged set goes", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
   for (let i = 0; i < 2; i++) {
     await user.click(await screen.findByRole("button", { name: "Set done" }));
     await user.click(await screen.findByRole("button", { name: "Skip rest" }));
   }
-  act(() => showNotice({ message: "Set removed", actionLabel: "Undo", onAction: () => {} }));
-  await user.click(setMore());
+  await takeOut(user, 0);
+  await user.click(setFewer()); // set 3 goes; set 1 can still come back
+  expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+
+  await takeOut(user, 0); // set 2
   await user.click(setFewer());
-  // It could put a logged set back whose place has just gone.
   expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
 });
 

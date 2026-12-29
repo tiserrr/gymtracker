@@ -473,6 +473,104 @@ test("skip mid-round: the partner's set of this round comes next", () => {
   expect(currentStep(state)).toMatchObject({ slug: "lateral_raise", number: 2 });
 });
 
+// Skipping what was left of a round (design §4: the partner goes on with the same rest).
+
+/** Face pull's set of round 1 logged at 30 s; lateral raise, which comes at once, is on Lift. */
+const midRound = (workout = supersetWorkout()) => done(start(workout), T0 + 30_000);
+const skipAt = (state: WorkoutState, at: number) => reduce(state, { type: "SKIP_ITEM" }, at);
+
+/** A circuit: a third exercise after the superset's two. */
+function circuitWorkout() {
+  const workout = supersetWorkout();
+  const group = workout.session_template.workout.sections![0]!.items![0]!;
+  if (group.type !== "group") throw new Error("not a group");
+  group.members.push({ ...group.members[1]!, id: "m-c", exercise: "curl" });
+  workout.items.push(preparedItem("m-c", "curl", "Curl", { group_id: "g-1" }));
+  return workout;
+}
+
+test("skipping the rest of a round starts the round's rest, from its last logged set", () => {
+  const before = midRound();
+  expect(currentStep(before)).toMatchObject({ slug: "lateral_raise", number: 1 });
+  const state = skipAt(before, T0 + 40_000);
+
+  expect(state).toMatchObject({
+    phase: "rest",
+    restSetId: before.lastSetId,
+    restStartedAt: T0 + 30_000,
+    restEndsAt: T0 + 90_000,
+  });
+  expect(currentStep(state)).toMatchObject({ slug: "face_pull", number: 2 });
+  // Rounds are still to come: not the place for one more.
+  expect(oneMoreBlock(state)).toBeNull();
+  const lifting = reduce(state, { type: "REST_ELAPSED" }, T0 + 90_000);
+  expect(lifting.sets[before.lastSetId!]!.restTakenS).toBe(60);
+});
+
+test("skipping the rest of a round goes straight on when its rest is over, or is 0", () => {
+  expect(skipAt(midRound(), T0 + 90_000)).toMatchObject({
+    phase: "lift",
+    liftStartedAt: T0 + 90_000,
+  });
+  const none = supersetWorkout();
+  const group = none.session_template.workout.sections![0]!.items![0]!;
+  if (group.type === "group") group.rest_after_round_s = 0;
+  expect(skipAt(midRound(none), T0 + 40_000).phase).toBe("lift");
+});
+
+test("a rest already taken after a round does not come again when its other half is skipped", () => {
+  let state = reduce(start(supersetWorkout()), { type: "SKIP_ITEM", itemId: "m-b" }, T0);
+  state = reduce(done(state, T0 + 10_000), { type: "REST_SKIP" }, T0 + 12_000);
+  state = reduce(state, { type: "UNSKIP_ITEM", itemId: "m-b" }, T0 + 13_000);
+  expect(currentStep(state)).toMatchObject({ slug: "lateral_raise", number: 1 });
+  expect(skipAt(state, T0 + 14_000).phase).toBe("lift");
+});
+
+test("skipping before anything of the round is logged gives no rest", () => {
+  const state = skipAt(start(supersetWorkout()), T0 + 5_000);
+  expect([state.phase, currentStep(state)!.slug]).toEqual(["lift", "lateral_raise"]);
+});
+
+test("in a circuit the next exercise of the round comes at once, the rest after the last", () => {
+  const second = skipAt(midRound(circuitWorkout()), T0 + 40_000);
+  expect([second.phase, currentStep(second)!.slug]).toEqual(["lift", "curl"]);
+  const third = skipAt(second, T0 + 45_000);
+  expect(third).toMatchObject({ phase: "rest", restEndsAt: T0 + 90_000 });
+  expect(currentStep(third)).toMatchObject({ slug: "face_pull", number: 2 });
+});
+
+test("skipping the last thing to do in a superset shows the next exercise, without rest", () => {
+  const after = [exerciseItem("i-2", "curl", [repsSet("p9", 60)])];
+  const state = skipAt(midRound(supersetWorkout(1, { after })), T0 + 40_000);
+  expect([state.phase, currentStep(state)!.slug]).toEqual(["lift", "curl"]);
+});
+
+test("Undo in the rest a skip started ends it, and writes no rest time", () => {
+  const before = midRound();
+  const resting = skipAt(before, T0 + 40_000);
+  const back = reduce(resting, { type: "UNSKIP_ITEM", itemId: "m-b" }, T0 + 45_000);
+  expect(back).toMatchObject({ phase: "lift", restSetId: null, liftStartedAt: T0 + 45_000 });
+  expect(back.restEndsAt).toBeUndefined();
+  expect(back.sets[before.lastSetId!]!.restTakenS).toBeNull();
+  expect(currentStep(back)).toMatchObject({ slug: "lateral_raise", number: 1 });
+
+  // Skipped again: the same rest, and its reward, once shown, stays shown.
+  const shown = reduce(resting, { type: "REWARD_SHOWN", setId: before.lastSetId! }, T0 + 41_000);
+  const undone = reduce(shown, { type: "UNSKIP_ITEM", itemId: "m-b" }, T0 + 45_000);
+  const again = skipAt(undone, T0 + 50_000);
+  expect(again).toMatchObject({ phase: "rest", restEndsAt: T0 + 90_000 });
+  expect(again.rewardedSetId).toBe(again.restSetId);
+});
+
+test("Undo of a skip in another exercise's rest leaves that rest running", () => {
+  const after = [exerciseItem("i-2", "curl", [repsSet("p8", 60), repsSet("p9", 60)])];
+  let state = skipAt(start(supersetWorkout(1, { after })), T0);
+  state = done(skipAt(state, T0 + 1_000), T0 + 30_000);
+  expect(state.phase).toBe("rest");
+  const back = reduce(state, { type: "UNSKIP_ITEM", itemId: "m-b" }, T0 + 32_000);
+  expect([back.phase, back.restEndsAt]).toEqual(["rest", state.restEndsAt]);
+});
+
 test("a half brought back catches up its rounds, each with its rest", () => {
   let state = reduce(start(supersetWorkout()), { type: "SKIP_ITEM", itemId: "m-a" }, T0 + 1_000);
   for (const at of [1, 2]) {

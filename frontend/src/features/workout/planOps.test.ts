@@ -98,6 +98,16 @@ test("moves made around an exercise that is then skipped are read where they wer
   expect(planOps(fourAfter([...swapped, move("c", 1), skipA]))).toEqual({ ops: [], changes: [] });
 });
 
+test("a move past an exercise that is then skipped is not offered", () => {
+  const later = (itemId: string): WorkoutEvent => ({ type: "MOVE_ITEM", itemId, toIndex: 1 });
+  const skipB: WorkoutEvent = { type: "SKIP_ITEM", itemId: "b" };
+  const none = { ops: [], changes: [] };
+  // a put off, then b: the plan's order again, and it stays that without b.
+  expect(planOps(fourAfter([later("a"), later("b"), skipB]))).toEqual(none);
+  // Only b was passed, and b is not done today.
+  expect(planOps(fourAfter([later("a"), skipB]))).toEqual(none);
+});
+
 test("one half of a superset skipped: its swap is not offered, the partner's and the rounds are", () => {
   const events: WorkoutEvent[] = [
     { type: "SWAP", itemId: "m-a", slug: "band_pull_apart" },

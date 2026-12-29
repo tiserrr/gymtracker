@@ -35,6 +35,7 @@ import {
   endedElsewhere,
   lastSetAction,
   reduce,
+  stepKey,
   type StepView,
   type WorkoutEvent,
   type WorkoutState,
@@ -155,9 +156,10 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
 
   const healthConsent = me?.health_consent ?? false;
   const onEvent = (event: UiEvent) => {
-    if (event.type === "SET_DONE") setRestOver(false);
+    // A skip can start a rest and its Undo end it: neither is "Rest over".
+    if (["SET_DONE", "SKIP_ITEM", "UNSKIP_ITEM"].includes(event.type)) setRestOver(false);
     // Brought back by hand: the Undo of that skip has nothing left to undo.
-    if (event.type === "UNSKIP_ITEM") dismissUndo();
+    if (event.type === "UNSKIP_ITEM") dismissUndo(event.itemId);
     dispatch(event);
   };
 
@@ -216,8 +218,9 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
     if (what !== "remove") return;
     const { blockId } = shown;
     const sets = before.blocks[shown.cursor.itemIndex]!.members.map((m) => m.sets.at(-1)!);
-    // An older Undo could put a logged set back whose place goes now.
-    dismissUndo();
+    // A logged set taken out of the place that goes now cannot come back: nor can its Undo stay.
+    const going = new Set(sets.flatMap((s) => [null, ...s.sides].map((side) => stepKey(s, side))));
+    if (Object.values(before.sets).some((s) => s.stepKey && going.has(s.stepKey))) dismissUndo();
     onEvent({ type: "REMOVE_SET", blockId });
     if (currentStep(latest.current)?.blockId === blockId) return;
     focusTitle(); // of what comes next

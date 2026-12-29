@@ -28,7 +28,8 @@
 //
 // Rest: after a set, its own `rest_s`; between the two sides of a set, none; inside a group,
 // none between members and `rest_after_round_s` after the last member with something to do in
-// the round.
+// the round. Skipping what was left of a round ends it too: its rest then runs from the last set
+// logged in it (`restOfRound`).
 //
 // How a workout ends (spec §4.4): whatever leaves nothing to do finishes it, so the last set
 // logged, the last open exercise skipped or the last open set taken out all give "finished"
@@ -813,13 +814,61 @@ function withSkipped(blocks: Block[], itemId: string, skipped: Member["skipped"]
 const memberOf = (state: WorkoutState, itemId: string | undefined) =>
   state.blocks.flatMap((b) => b.members).find((m) => m.itemId === itemId);
 
+/**
+ * After a skip while lifting: the rest of a round that had only the skipped exercise left, counted
+ * from the last set logged in it. None before a set of the round is logged, when a later round of
+ * the same block does not come next, or when that rest was taken already or would be over.
+ */
+function restOfRound(before: WorkoutState, after: WorkoutState, now: number): WorkoutState {
+  const from = before.cursor;
+  const to = after.cursor;
+  if (before.phase !== "lift" || after.phase !== "lift" || !from || !to) return after;
+  const block = after.blocks[from.itemIndex]!;
+  if (!block.group || to.itemIndex !== from.itemIndex || to.setIndex <= from.setIndex) return after;
+  const round = new Set(
+    block.members.flatMap((m) => {
+      const set = m.sets[from.setIndex];
+      return set ? [null, ...set.sides].map((side) => stepKey(set, side)) : [];
+    }),
+  );
+  const last = liveSets(after)
+    .filter((set) => set.stepKey !== null && round.has(set.stepKey))
+    .reduce<LoggedSet | null>((a, b) => (a && a.completedAt > b.completedAt ? a : b), null);
+  if (!last || last.restTakenS !== null) return after;
+  const restEndsAt = last.completedAt + block.group.restAfterRoundS * 1000;
+  if (restEndsAt <= now) return after;
+  return {
+    ...after,
+    phase: "rest",
+    restStartedAt: last.completedAt,
+    restEndsAt,
+    restSetId: last.id,
+  };
+}
+
+/** Whether the running rest is no longer due: more of its round comes next. */
+function roundGoesOn(state: WorkoutState): boolean {
+  const rested = state.phase === "rest" && state.restSetId ? state.sets[state.restSetId] : null;
+  const to = state.cursor;
+  if (!rested || !to) return false;
+  const block = state.blocks[to.itemIndex]!;
+  const memberIndex = block.members.findIndex((m) => m.itemId === rested.itemId);
+  const set = block.members[memberIndex]?.sets[to.setIndex];
+  if (!block.group || !set) return false;
+  if (![null, ...set.sides].some((side) => stepKey(set, side) === rested.stepKey)) return false;
+  return restAfter(state.blocks, { ...to, memberIndex, side: rested.side }, state.sets) === 0;
+}
+
 /** Bring back a skipped exercise (also one left unlogged by finishing early). */
 function unskipItem(state: WorkoutState, itemId: string, now: number): WorkoutState {
   if (!memberOf(state, itemId)?.skipped) return state;
   const blocks = withSkipped(state.blocks, itemId, null);
   // With every set already logged there is nothing to go back to: only the mark goes.
   if (findCursor(blocks, state.sets) === null) return touchSession({ ...state, blocks }, now);
-  return liftAgainIfMoved(state, settle({ ...reopen(state, now), blocks }, now), now);
+  const back = settle({ ...reopen(state, now), blocks }, now);
+  // Brought back into the round that rests: it is on Lift at once, and no rest was taken.
+  if (roundGoesOn(back)) return { ...back, ...NO_REST, phase: "lift", liftStartedAt: now };
+  return liftAgainIfMoved(state, back, now);
 }
 
 /** Skip one exercise; of a superset only that one. Its logged sets stay. */
@@ -827,7 +876,8 @@ function skipItem(state: WorkoutState, itemId: string | undefined, now: number):
   const member = itemId ? memberOf(state, itemId) : currentMember(state);
   if (!member || member.skipped) return state;
   const blocks = withSkipped(state.blocks, member.itemId, "user");
-  return liftAgainIfMoved(state, settle({ ...state, blocks }, now), now);
+  const skipped = settle({ ...state, blocks }, now);
+  return restOfRound(state, liftAgainIfMoved(state, skipped, now), now);
 }
 
 /** Where the block with this id is; without an id the one the user is on. */

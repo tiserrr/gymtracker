@@ -183,7 +183,9 @@ export function planOps(state: WorkoutState): PlanOffer {
     const items = section.items ?? [];
     const planned = items.map((item) => item.id);
     const wanted = order.ids.filter((id) => planned.includes(id));
-    const sectionMoves = moveOps(section.id, planned, wanted);
+    // Today's workout went in the plan's order, but for what was left out: no move to offer.
+    const did = (ids: string[]) => ids.filter((id) => !leftOut.has(id)).join();
+    const sectionMoves = did(wanted) === did(planned) ? [] : moveOps(section.id, planned, wanted);
     moves.push(...sectionMoves);
     // The ops may shift neighbours too; the dialog names only what the user moved.
     if (sectionMoves.length > 0) {
