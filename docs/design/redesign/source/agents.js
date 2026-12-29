@@ -102,4 +102,32 @@ const at=(n,w)=>FULL.L.find(l=>l.n===n).pts.find(p=>p.w===w).sets;
 const pastBody=`<p class="d i2">${SAID.length} sets, ${S11.ton.toFixed(1)} tonnes</p><p class="d m" style="margin-bottom:14px">Logged by Claude</p>${['Leg press','Lat pulldown'].map((n,k)=>`<h2 class="b x" style="margin:${k?24:4}px 0 4px">${n}</h2>${at(n,10).map((s,i)=>setRow([s.join(' × '),at(n,9)[i].join(' × '),2],i)).join('')}`).join('')}<h2 class="b x" style="margin:24px 0 4px">Plank</h2>${['50 s','50 s'].map((s,i)=>setRow([s,'45 s',2],i)).join('')}${tail([['Delete this workout',1]])}`;
 SC.paM=()=>sheetA(dictated(SC.pM_Wall),730,pastBody,'<span></span><b class="c">Day C, 11 December</b><a class="b m r">Close</a>').replace('shh"','shh" style="grid-template-columns:50px 1fr 50px"');
 SC.paD=()=>dialogA(withAgents(dictated(SC.pD_Wall)),`<div class="shh" style="margin-top:-8px"><span></span><b class="c">Day C, 11 December</b><a class="b m r">Close</a></div>${pastBody}`);
+
+// ---- About you (coach design, 2026-12-29) ----
+const AB=[['Goal','Get stronger, and do ten pull-ups by summer.','Claude, today'],['Experience','Two years in the gym, on and off. Squats about 90 kg for 6.','Claude, today'],['Days and time','Three days a week, 45 minutes at most.','You, 9 December'],['Where you train','A full gym. The leg press is always taken on Friday evenings.','Claude, today'],['Likes and dislikes','Likes rowing. No burpees.','Claude, 28 November']];
+const LIM=['Pain and limits','The right wrist gets sore in long planks.','Claude, today'];
+const introB='What your agents know about you, so you never have to say it twice. Change or clear anything.';
+const ask={Goal:'What do you want from training?',Experience:'How long have you trained, and what do you lift?','Days and time':'Which days, and for how long?','Where you train':'A gym, or at home? What is there?','Likes and dislikes':'What do you enjoy? What will you never do?'};
+const ans=(m,[h,t,by],empty)=>`<div class="row" style="align-items:${m?'center':'baseline'};padding:${m?14:18}px 0"><div class="g" ${m?'':'style="display:grid;grid-template-columns:200px 1fr;gap:20px"'}><h2 class="d i2">${h}</h2><div>${empty?`<p class="b i2" style="margin-top:${m?2:0}px">${ask[h]}</p>`:`<p class="b" style="line-height:24px;margin-top:${m?2:0}px">${t}</p><p class="s i2" style="margin-top:4px">${by}</p>`}</div></div>${m?ic('right',16):btn(empty?'Write':'Change','sm','',`${empty?'Write':'Change'}: ${h}`)}</div>`;
+const answers=(m,empty)=>`<div>${AB.map(a=>ans(m,a,empty)).join('')}</div>`;
+const limits=(m,on)=>`<section style="margin-top:${m?30:0}px"><h2 class="t3" style="margin-bottom:10px">Pain and limits</h2><div class="gr" style="margin-bottom:12px">${row(`<div class="g"><p class="b">Keep pain and limits</p><p class="s i2">Health data. Your agents can read it and plan around it. Turning this off deletes it.</p></div>${sw(on,'Keep pain and limits')}`,'r72')}${on?row(`<div class="g"><p class="b" style="line-height:24px">${LIM[1]}</p><p class="s i2" style="margin-top:4px">${LIM[2]}</p></div>${ic('right',16)}`,'r72'):''}</div></section>`;
+const start=`<p class="d i2" style="margin-top:4px">Ask your agent to create a program. It asks you about these and saves what you agree to. You can also write them yourself.</p>`;
+const abM=(on,empty)=>phone('Settings',btn(ic('back',22),'ic k l','','Back to Settings'),`<h1 class="lt">About you</h1>${empty?start:`<p class="d i2" style="margin-top:4px">${introB}</p>`}<div style="margin-top:10px">${answers(1,empty)}</div>${limits(1,on)}`);
+const abD=(on,empty)=>deskA('Settings',btn('Back to Settings','sm'),`<h1 class="lt">About you</h1><div style="max-width:640px;margin-bottom:14px">${empty?start:`<p class="d i2" style="margin-top:4px">${introB}</p>`}</div><div style="display:grid;grid-template-columns:680px 1fr;gap:80px"><div>${answers(0,empty)}</div><div style="padding-top:14px">${limits(0,on)}</div></div>`);
+SC.abM=()=>abM(true);SC.abD=()=>abD(true);SC.abeM=()=>abM(false,1);SC.abeD=()=>abD(false,1);
+const box=t=>`<div role="textbox" aria-label="Goal" aria-multiline="true" tabindex="0" style="min-height:112px;border-radius:12px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--mark2);padding:12px 14px;font-size:17px;line-height:24px">${t}</div>`;
+const before=`<div style="display:flex;align-items:center;gap:16px;margin:18px 0 22px"><div class="g" style="flex:1"><p class="s i2">Before Claude changed it today</p><p class="d" style="margin-top:2px">Get stronger.</p></div>${btn('Put back','sm')}</div>`;
+SC.abcM=()=>sheetA(SC.abM(),400,`<h2 class="t1" style="margin-bottom:12px">Goal</h2>${box(AB[0][1])}${before}<div style="display:flex;gap:10px">${btn('Clear','','flex:1')}${btn('Save','p','flex:1')}</div>`,'<span class="d m">Cancel</span><span></span><span></span>');
+SC.abcD=()=>dialogA(SC.abD(),`<h2 class="t1" style="margin-bottom:12px">Goal</h2>${box(AB[0][1])}${before}<div style="display:flex;gap:10px">${btn('Cancel','','flex:1')}${btn('Clear','','flex:1')}${btn('Save','p','flex:1')}</div>`);
+SC.aboM=()=>sheetA(SC.abM(),268,`<h2 class="t1">Delete pain and limits?</h2><p class="d i2" style="margin:8px 0 22px">What is written there is deleted, and your agents can no longer read it. This cannot be undone.</p>${btn('Turn off and delete','dg','width:100%')}`,'<span class="d m">Cancel</span><span></span><span></span>');
+// The ways in
+const two=`<div class="gr">${go('About you','')}${go('Agents','2 connected')}</div>`;
+SC.sbM=()=>SC.seM().replace('Settings</h1>',`$&${two}`);
+SC.sbD=()=>withAgents(SC.seD()).replace('<div><h2',`<div><div class="gr">${go('About you','')}</div><h2`);
+const know=sec('About you',`<a class="d m lk" style="min-height:44px">See what they know${ic('right',14)}</a>`,'Your goal, your days and what you like. Agents read it so you never have to say it twice.');
+SC.abaD=()=>SC.agD().replace(more,know+more);
+// The first thing to say is what a new person wants: a program.
+const make=m=>`<div class="row" style="gap:${m?16:28}px;padding:${m?14:20}px 0"><div style="width:${m?92:146}px;flex:none;display:flex;gap:${m?4:7}px">${['Barbell_Squat','Romanian_Deadlift','Wide-Grip_Lat_Pulldown'].map(p=>pic(p,m?28:44)).join('')}</div><div class="g"><p class="b m" style="line-height:23px">${quote('Create a program for me.')}</p><p class="d i2" style="margin-top:4px">It asks about your goal, your days and what you like. Then it makes a plan with you.</p></div></div>`;
+SC.aecM=()=>SC.aeM().replace(says(1),make(1)+says(1));
+SC.aecD=()=>SC.aeD().replace(says(0),make(0)+says(0));
 }
