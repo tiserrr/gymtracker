@@ -18,6 +18,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gymtracker.about.service import AnswerIn, Topic, save_own
 from gymtracker.audit.service import AuditAction, record
 from gymtracker.auth.sessions import prune_expired
 from gymtracker.clock import Clock
@@ -43,6 +44,14 @@ MAINTENANCE_INTERVAL_S = 10 * 60
 MAINTENANCE_TIMEOUT_S = 3 * 60.0
 ACTIVITY_TIMEOUT_S = 60.0  # what agents did, person by person, after the rest
 SETUP = Actor("system", "Demo setup")
+# About an invented person, to go with the demo plan. Never Pain and limits.
+ANSWERS = {
+    Topic.goal: "Get stronger, and do ten pull-ups by summer.",
+    Topic.experience: "Two years in the gym, on and off.",
+    Topic.days: "Monday, Wednesday and Friday, about an hour each.",
+    Topic.place: "A full gym.",
+    Topic.likes: "Likes rowing. No burpees.",
+}
 
 
 # Held only for the short transaction that checks the cap and inserts the user (never while
@@ -85,6 +94,8 @@ async def seed_demo_user(db: AsyncSession, user: User, now: datetime) -> None:
     """Step two: the plan and twelve weeks of history, as that user (row-level security)."""
     await set_current_user(db, user.id)
     await _seed_history(db, user.id, now)
+    for topic, words in ANSWERS.items():
+        await save_own(db, user.id, AnswerIn(topic=topic, text=words, version=None), now)
 
 
 async def discard_demo_user(user: User) -> None:

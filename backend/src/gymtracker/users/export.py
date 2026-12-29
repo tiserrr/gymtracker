@@ -59,6 +59,7 @@ async def export_my_data(current: CurrentUserDep, at: NowDep) -> Response:
                 "created_at": user.created_at,
                 "terms_accepted_at": user.terms_accepted_at,
                 "health_consent_at": user.health_consent_at,
+                "limits_consent_at": user.limits_consent_at,
             },
             "settings": SettingsOut.model_validate(settings),
             **sections,

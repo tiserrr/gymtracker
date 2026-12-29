@@ -212,6 +212,28 @@ async def test_demo_cannot_export_or_withdraw_consent(app: FastAPI) -> None:
     assert deleted.status_code == 204  # leaving is always allowed
 
 
+async def test_demo_has_answers_about_an_invented_person(
+    settings: Settings, clock: FakeClock
+) -> None:
+    app = create_app(
+        settings.model_copy(update={"agents_enabled": True}), now=clock, maintenance_interval_s=None
+    )
+    async with new_client(app) as http:
+        await start_demo(http)
+        about = (await http.get("/api/v1/me/about")).json()
+        consent = await http.post("/api/v1/me/about/consent")
+        limits = await http.put(
+            "/api/v1/me/about", json={"topic": "limits", "text": "A knee.", "version": None}
+        )
+
+    topics = [answer["topic"] for answer in about["answers"]]
+    assert topics == ["goal", "experience", "days", "place", "likes"]
+    assert {answer["written_by"] for answer in about["answers"]} == {"you"}
+    assert about["limits_consent"] is False
+    assert consent.status_code == 403 and consent.json()["error"]["code"] == "not_in_demo"
+    assert limits.json()["error"]["code"] == "limits_consent_required"
+
+
 async def test_demo_rate_limited(app: FastAPI) -> None:
     async with new_client(app) as http:
         for _ in range(5):
@@ -321,6 +343,7 @@ async def test_demo_expires_and_is_deleted(
             "workout_sessions",
             "performed_sets",
             "time_corrections",
+            "about_answers",
         ):
             count = (await conn.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()
             assert count == 0, table

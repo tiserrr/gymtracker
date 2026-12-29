@@ -25,9 +25,11 @@ invented data instead.
 | Google account id (`sub`) | Sign-in with Google | `auth_identities` |
 | Session records: hashed token, CSRF token, created and last-used times, browser user agent | Keeping a person signed in; seeing which device a session belongs to | `auth_sessions`; deleted when they expire or on sign-out |
 | Settings: units, time zone, language, weight increments, time defaults | Showing the app the way the person asked | `user_settings` |
-| When the terms and the health-data consent were accepted | Proof of consent (GDPR Art. 7(1)) | `users` |
+| When the terms, the consent to pain scores and the consent to Pain and limits were accepted | Proof of consent (GDPR Art. 7(1)) | `users` |
 | Plans, their full change history (who and when; for a change by an agent also the reason it gave and when the person looked at it; what each change did, in short lines), custom exercises | The service itself | `plans`, `plan_revisions`, `exercises` |
 | Logged workouts and sets: weight, reps, time, distance, side, rest taken, start and end times, notes; for a workout an agent logged (stage 2, switched off until it is finished) the name that agent gives itself, and that the times are made up | The service itself | `workout_sessions`, `performed_sets` |
+| About you (stage 2, switched off until it is finished): up to five short answers about goal, experience, days and time, place, likes and dislikes; who wrote each (the person, or an agent by the name it gives itself), when, whether the person has seen it, and the text an agent replaced, with its writer and date | An agent that plans for the person knows them, so they need not say it twice | `about_answers`, under row-level security; in the data download |
+| **Pain and limits (health data)**: a sixth answer there, such as an injury, with the same details (stage 2, as above) | An agent can plan around it | `about_answers`, only with an explicit consent of its own (`users.limits_consent_at`), off at first |
 | Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
 | Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected, given fewer permissions, disconnected or signed out, one of its codes or tokens used twice, or a plan made or changed by it, as ids and a revision number only), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
@@ -47,11 +49,14 @@ invented data instead.
 | The id of the request of an agent that someone is connecting, kept while they sign in first (stage 2, as above). A random id only, no name and no address | Coming back to the question after signing in | The browser's `localStorage`; forgotten once used, and not used after 30 minutes (`frontend/src/features/connect/pendingConnect.ts`) |
 | The last month whose page was announced on Today and opened or closed, with the account id, on the person's own device. Which month only, no figures | Saying "Your November is ready" once | The browser's `localStorage`; cleared on sign-out and account deletion, and when someone else signs in |
 
-**Health data categories.** Stage 1 stores one: **pain scores** per set. Stage 4 adds **heart
+**Health data categories.** Stage 1 stores one: **pain scores** per set. Stage 2 adds **Pain and
+limits**, a short text in About you, with a consent of its own because the consent to pain scores does
+not cover it. Stage 4 adds **heart
 rate** (Apple Watch import) and optional **body measurements** (body weight and others). All are
 special-category data (GDPR Art. 9) and follow the same rules: separate explicit consent,
 withdrawal deletes them, never in logs. A free-text set note could contain health details the
-person chooses to write, and so could the notes in a plan or the reason for a swap.
+person chooses to write, and so could the notes in a plan, the reason for a swap or another answer in
+About you.
 They are treated as personal data, kept in the account, and never logged. They leave it only in the
 person's own export, and to an agent the person connected (section 4, R3).
 
@@ -81,6 +86,8 @@ server → kept 14 days → pulled to the owner's Mac daily, kept 30 days. Diagr
 |---|---|
 | Account, plans, workouts, settings | Contract: the service the person signed up for (Art. 6(1)(b)) |
 | Pain scores | Explicit consent (Art. 9(2)(a)), separate from the terms, withdrawable at any time in Settings; withdrawing deletes them |
+| About you, without Pain and limits | Contract (Art. 6(1)(b)): the person writes it, or agrees to what their agent writes, so that their plans fit |
+| Pain and limits in About you | Explicit consent (Art. 9(2)(a)) of its own, off at first. Only the person can give it, on the page, never an agent. It says that agents they connect can read it, so the company behind them receives it. Withdrawable at any time, also with agents switched off; withdrawing deletes the answer and the one before it |
 | Security log, rate limits, request logs | Legitimate interests (Art. 6(1)(f)): keeping accounts and the service safe. The log holds no health data and no email addresses |
 | Backups | Same basis as the data they copy; used only to recover the service |
 | Demo accounts | No personal data beyond the IP address used for rate limits; the demo's content is invented |
@@ -89,6 +96,8 @@ server → kept 14 days → pulled to the owner's Mac daily, kept 30 days. Diagr
 
 - Only what the features need is collected: no name, age, sex, location or phone number.
 - Pain scores are optional per set, and the fields stay hidden until consent is given.
+- Every answer in About you is optional, at most 500 characters, and can be changed or cleared one by
+  one. Of an answer that an agent replaced only one earlier text is kept, not a history.
 - Sign-in stores no password; links and session tokens are stored only as hashes.
 - People can download everything as one JSON file (Settings → Download my data) and delete
   their account and all its data at once (Settings → Delete my account). Demo accounts are
@@ -244,6 +253,16 @@ read a person's history, including pain scores, or change their plan.
   another person's changes (`test_another_persons_change_cannot_be_named_beside_ones_own`,
   `backend/tests/security/test_cross_user.py`). No new data is kept: the time a change was looked at was
   there already (section 1).
+- About you (`backend/src/gymtracker/about/`), also still switched off. Agents with the permission to read
+  history will get the answers, Pain and limits included when it is on. **The company behind the agent
+  receives what is read**, under its own terms: the person chooses the agent, and the words at the switch
+  say so. An agent writes only over the version it has read
+  (`test_one_that_is_not_the_newest_keeps_all_out`), never clears, and never pushes out the person's own
+  words (`test_an_agent_never_pushes_out_the_persons_own_words`); the person can put them back. What an
+  agent wrote is marked as new until the person has looked. Nobody can read or change another person's
+  answers (`test_another_users_answers_cannot_be_named`,
+  `test_the_database_keeps_each_to_their_own_answers`). The tools that read and write it, and the page,
+  are not built yet.
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 
@@ -257,6 +276,16 @@ read a person's history, including pain scores, or change their plan.
   `backend/tests/test_users.py`) and on the device (`frontend/src/offline/queue.test.ts`,
   "withdrawn consent removes every pain score from this device").
 - Consent and withdrawal are recorded in the security log without the data itself.
+- Pain and limits cannot be stored without its own consent, by the person or by an agent
+  (`test_limits_need_their_own_consent`, `test_limits_are_left_out_while_they_are_off`), also not when the
+  consent is withdrawn at that very moment (`test_nothing_about_limits_slips_in_after_a_withdrawal`).
+  Withdrawing deletes it with the text before (`test_withdrawing_deletes_limits_and_nothing_else`) and
+  works also with agents switched off (`test_with_agents_off_only_taking_away_and_the_export_work`).
+  Each of the two consents stays when the other is withdrawn. A demo account cannot give it.
+- **What withdrawing cannot undo:** it does not reach what an agent, and the company behind it, has
+  received already, nor health details written elsewhere, such as in another answer, a note or the reason
+  for a plan change. Agents will be told not to write them there. We cannot check that by machine, so the
+  person sees every answer and can clear it. Backups keep a deleted answer until they age out (section 5).
 
 **After: low.**
 
@@ -270,6 +299,11 @@ read a person's history, including pain scores, or change their plan.
   message and traceback, which could quote a row or an address
   (`test_unexpected_error_uses_the_envelope_and_logs_type_and_route_only`). Libraries still log
   their own trouble: the database pool, for one, a connection it could not close.
+- That there is an answer about pain is health data too. So which answer a request is about is in its
+  body, never in its address, which the web server logs (`test_no_address_names_an_answer`). The request
+  log does show, beside the IP address (R6), that the consent of About you was turned on or off. The
+  security log holds only that the consent was given or withdrawn
+  (`test_the_log_knows_the_consent_and_no_more`).
 - The audit log cannot be changed or deleted by the API's database role
   (`test_app_role_cannot_change_entries`, `backend/tests/test_audit.py`).
 
@@ -338,6 +372,8 @@ lift is held because of pain.
 |---|---|
 | Account, plans, workouts, sets, settings | While the account exists; deleted at once when the person deletes the account (`test_delete_account_removes_everything`) |
 | Pain scores | Until consent is withdrawn or the account is deleted |
+| About you | Until the person clears the answer or deletes the account. The text an agent replaced: until it is put back, the person writes or clears the answer, or an agent replaces the answer again (the person's own words stay) |
+| Pain and limits in About you | As above, and at the latest when its consent is withdrawn |
 | Pending sign-in links | 15 minutes, then pruned |
 | IP and email addresses, and account ids, in rate limits | API memory only; at most 15 minutes longer than the limit's window (1 minute to 1 hour) |
 | Sessions | 30 days after last use, or until sign-out |

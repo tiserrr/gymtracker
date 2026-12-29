@@ -9,6 +9,7 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from httpx2 import AsyncBaseTransport
 from starlette.middleware.sessions import SessionMiddleware
 
+from gymtracker.about import routes as about_routes
 from gymtracker.agents import routes as agent_routes
 from gymtracker.auth.csrf import install_csrf
 from gymtracker.auth.google import STATE_COOKIE, STATE_MAX_AGE_S, build_oauth
@@ -127,6 +128,7 @@ def create_app(
     api.include_router(demo_routes.router)
     for users_router in (settings_routes.router, consent.router, export.router, delete.router):
         api.include_router(users_router)
+    api.include_router(about_routes.router)
     api.include_router(exercise_routes.router)
     api.include_router(plan_routes.router)
     api.include_router(progress_routes.router)

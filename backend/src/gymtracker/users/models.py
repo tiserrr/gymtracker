@@ -30,6 +30,8 @@ class User(Base):
     terms_accepted_at: Mapped[datetime | None]
     # Separate, withdrawable consent for health data such as pain scores.
     health_consent_at: Mapped[datetime | None]
+    # Another one, for "Pain and limits" in About you, which connected agents can read.
+    limits_consent_at: Mapped[datetime | None]
     deleted_at: Mapped[datetime | None]
 
 
