@@ -68,6 +68,36 @@ test("skipping does not disturb the order offered for moved exercises", () => {
   expect(planOps(both).changes).toEqual(plain.changes);
 });
 
+/** Four exercises of one set each, a to d, after these events. */
+function fourAfter(events: WorkoutEvent[]) {
+  const ids = ["a", "b", "c", "d"];
+  const workout = prepared(
+    ids.map((id) => exerciseItem(id, `lift_${id}`, [repsSet(`p-${id}`, 60)])),
+    ids.map((id) => preparedItem(id, `lift_${id}`, `Lift ${id}`)),
+  );
+  return events.reduce<WorkoutState>(
+    (state, event) => reduce(state, event, T0),
+    createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: workout }),
+  );
+}
+
+test("moves made around an exercise that is then skipped are read where they were made", () => {
+  const move = (itemId: string, toIndex: number): WorkoutEvent => ({
+    type: "MOVE_ITEM",
+    itemId,
+    toIndex,
+  });
+  // a, then b, put off: c b a d. Without a, c comes before b.
+  const swapped = [move("a", 1), move("a", 2), move("b", 1)];
+  const skipA: WorkoutEvent = { type: "SKIP_ITEM", itemId: "a" };
+  const offer = planOps(fourAfter([...swapped, skipA]));
+  expect(offer.ops).toEqual([{ op: "move", id: "c", parent_id: "s-main", index: 1 }]);
+  expect(offer.changes).toEqual([{ type: "move", itemId: "b" }]);
+
+  // c put off as well: b and c are in the plan's order again, so there is nothing to offer.
+  expect(planOps(fourAfter([...swapped, move("c", 1), skipA]))).toEqual({ ops: [], changes: [] });
+});
+
 test("one half of a superset skipped: its swap is not offered, the partner's and the rounds are", () => {
   const events: WorkoutEvent[] = [
     { type: "SWAP", itemId: "m-a", slug: "band_pull_apart" },

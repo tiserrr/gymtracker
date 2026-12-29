@@ -817,8 +817,8 @@ const memberOf = (state: WorkoutState, itemId: string | undefined) =>
 function unskipItem(state: WorkoutState, itemId: string, now: number): WorkoutState {
   if (!memberOf(state, itemId)?.skipped) return state;
   const blocks = withSkipped(state.blocks, itemId, null);
-  // An exercise with every set already logged brings nothing back to do.
-  if (findCursor(blocks, state.sets) === null) return state;
+  // With every set already logged there is nothing to go back to: only the mark goes.
+  if (findCursor(blocks, state.sets) === null) return touchSession({ ...state, blocks }, now);
   return liftAgainIfMoved(state, settle({ ...reopen(state, now), blocks }, now), now);
 }
 
@@ -1066,8 +1066,9 @@ function restoreLogged(state: WorkoutState, setId: string, now: number): Workout
 }
 
 /**
- * The cursor moved while lifting (a set taken out or put back, an exercise skipped): the lift of the step now shown
- * starts now, so the set logged there does not take its start from the earlier lift.
+ * The cursor moved while lifting (a set taken out or put back, an exercise skipped): the lift of
+ * the step now shown starts now, so the set logged there does not take its start from the earlier
+ * lift.
  */
 function liftAgainIfMoved(before: WorkoutState, after: WorkoutState, now: number) {
   if (after.phase !== "lift" || before.phase !== "lift") return after;

@@ -141,19 +141,31 @@ function moveOps(sectionId: string, current: string[], wanted: string[]): PlanOp
 
 /**
  * The items in the order the user moved them to, without the moves of what was then left out:
- * those keep their place in the plan. The moves are made again, one by one, from the plan's order.
+ * those keep their place in the plan. The moves are made again, one by one, in two orders: `all`
+ * as the user saw it, and `ids` where what is left out never moved. A move goes between the same
+ * two others in both, so the others always end in the order the user gave them.
  */
 function movedOrder(state: WorkoutState, leftOut: Set<string>): { ids: string[]; moved: Set<string> } {
   const sections = state.prepared.session_template.workout.sections ?? [];
-  const ids = sections.flatMap((section) => (section.items ?? []).map((item) => item.id));
+  const all = sections.flatMap((section) => (section.items ?? []).map((item) => item.id));
+  const ids = [...all];
   const moved = new Set<string>();
+  const stays = (id: string) => !leftOut.has(id);
   for (const change of state.plannedChanges) {
-    if (change.type !== "move" || leftOut.has(change.itemId)) continue;
-    const from = ids.indexOf(change.itemId);
+    if (change.type !== "move") continue;
+    const { itemId, toIndex } = change;
+    const from = all.indexOf(itemId);
     if (from === -1) continue; // not one of the plan's items
-    ids.splice(from, 1);
-    ids.splice(change.toIndex, 0, change.itemId);
-    moved.add(change.itemId);
+    all.splice(from, 1);
+    all.splice(toIndex, 0, itemId);
+    if (!stays(itemId)) continue;
+    const before = all.slice(0, toIndex).findLast(stays);
+    const after = all.slice(toIndex + 1).find(stays);
+    ids.splice(ids.indexOf(itemId), 1);
+    const first = before === undefined ? 0 : ids.indexOf(before) + 1;
+    const last = after === undefined ? ids.length : ids.indexOf(after);
+    ids.splice(Math.min(Math.max(toIndex, first), last), 0, itemId);
+    moved.add(itemId);
   }
   return { ids, moved };
 }

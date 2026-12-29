@@ -382,7 +382,7 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
     >
       {desktop && plates && <div className="finish__aside">{plates}</div>}
       <div className="finish__main">
-        <h1 id="finish-title" className="finish__title">
+        <h1 id="finish-title" tabIndex={-1} className="finish__title">
           {t("finish.title", { name: state.prepared.session_template.workout.name })}
         </h1>
         <p className="finish__line num">{line}</p>
@@ -509,7 +509,7 @@ export function NothingLogged({
     <section className="nothing" aria-labelledby="workout-phase">
       {/* An installed app has no Back button: the way out is always on screen. */}
       <WorkoutTop state={state} />
-      <h1 id="workout-phase" className="nothing__title">
+      <h1 id="workout-phase" tabIndex={-1} className="nothing__title">
         {t("workout.nothing_logged")}
       </h1>
       <div className="nothing__actions">

@@ -491,6 +491,21 @@ test("a half brought back catches up its rounds, each with its rest", () => {
   expect([state.phase, currentStep(state)!.slug]).toEqual(["lift", "lateral_raise"]);
 });
 
+test("bringing back an exercise with every set logged only takes the mark off", () => {
+  // As in a workout kept from before: the superset was skipped as a whole, face pull was through.
+  const { state: finished } = logAll(start(supersetWorkout(1)), T0 + 30_000);
+  const marked: WorkoutState = {
+    ...finished,
+    blocks: finished.blocks.map((b) => ({
+      ...b,
+      members: b.members.map((m) => (m.itemId === "m-a" ? { ...m, skipped: "user" as const } : m)),
+    })),
+  };
+  const back = reduce(marked, { type: "UNSKIP_ITEM", itemId: "m-a" }, T0 + 900_000);
+  expect(back.blocks).toEqual(finished.blocks);
+  expect([back.status, back.endedAt]).toEqual(["finished", finished.endedAt]);
+});
+
 test("skipping a started exercise leaves out only the sets not logged", () => {
   let state = reduce(done(start(supersetWorkout()), T0 + 30_000), { type: "SKIP_ITEM", itemId: "m-a" }, T0 + 31_000);
   expect(Object.values(state.sets).map((s) => [s.slug, s.removed])).toEqual([["face_pull", false]]);

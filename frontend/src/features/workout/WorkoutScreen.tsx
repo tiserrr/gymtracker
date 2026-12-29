@@ -121,8 +121,8 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
     void saveChange(null, initial).then(syncNow, () => undefined);
   }, [initial]);
 
-  // After Undo its button, which had the focus, is gone: the focus goes to the title of the screen
-  // that shows then (Lift, or Rest), once it is there.
+  // After Skip, − Set or Undo the button that had the focus can be gone: the focus goes to the
+  // title of the screen that shows then (Lift, Rest, Finish), once it is there.
   const titleNext = useRef(false);
   const focusTitle = () => {
     titleNext.current = true;
@@ -156,6 +156,8 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const healthConsent = me?.health_consent ?? false;
   const onEvent = (event: UiEvent) => {
     if (event.type === "SET_DONE") setRestOver(false);
+    // Brought back by hand: the Undo of that skip has nothing left to undo.
+    if (event.type === "UNSKIP_ITEM") dismissUndo();
     dispatch(event);
   };
 
@@ -214,6 +216,8 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
     if (what !== "remove") return;
     const { blockId } = shown;
     const sets = before.blocks[shown.cursor.itemIndex]!.members.map((m) => m.sets.at(-1)!);
+    // An older Undo could put a logged set back whose place goes now.
+    dismissUndo();
     onEvent({ type: "REMOVE_SET", blockId });
     if (currentStep(latest.current)?.blockId === blockId) return;
     focusTitle(); // of what comes next
@@ -231,6 +235,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   const skip = (exercise: StepView) => {
     setCover(null);
     skipWithUndo(t, onEvent, exercise, focusTitle);
+    focusTitle(); // of what comes next: the button that was tapped may be gone
   };
 
   const allSets = (

@@ -1250,6 +1250,9 @@ button.allsets__row {
 /* Titles and rows that only hold the focus for a moment (after a set is removed) draw no ring
    after a tap or click; for a keyboard user the ring shows (spec §2.1). */
 .rest__title:focus:not(:focus-visible),
+.lift__name:focus:not(:focus-visible),
+.finish__title:focus:not(:focus-visible),
+.nothing__title:focus:not(:focus-visible),
 div.allsets__row:focus:not(:focus-visible) {
   outline: none;
 }

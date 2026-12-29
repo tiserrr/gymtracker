@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 
 import { App } from "../../App";
 import { fetchMe, getQueryClient, ME_KEY, setQueryClient } from "../../api/client";
-import { clearNotices } from "../../lib/notices";
+import { clearNotices, showNotice } from "../../lib/notices";
 import { play } from "../../lib/sound/player";
 import { createAppRouter } from "../../router";
 import { userDeleted } from "../../test/deletes";
@@ -421,7 +421,8 @@ test("Skip closes All sets, shows the next exercise and can be undone", async ()
   await openWorkout(benchThenCurl());
   await skipOnScreen(user);
 
-  expect(await screen.findByRole("heading", { level: 1, name: "Curl" })).toBeVisible();
+  // The button that was tapped is gone: the focus goes to what comes next.
+  expect(await screen.findByRole("heading", { level: 1, name: "Curl" })).toHaveFocus();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.getByText("Skipped Bench press")).toBeVisible();
 
@@ -463,7 +464,7 @@ test("skipping the last exercise shows the toast on Finish, and Undo goes back t
   await user.click(await screen.findByRole("button", { name: "Skip rest" }));
   await skipOnScreen(user);
 
-  expect(await screen.findByRole("heading", { level: 1, name: "Day A done" })).toBeVisible();
+  expect(await screen.findByRole("heading", { level: 1, name: "Day A done" })).toHaveFocus();
   expect(screen.getByText("Skipped Bench press")).toBeVisible();
   expect(screen.queryByText("Save these changes to your plan?")).not.toBeInTheDocument();
 
@@ -520,7 +521,7 @@ test("removing the last set of the workout says so on Finish; Undo goes back to 
   }
   await user.click(await screen.findByRole("button", { name: "One set fewer" }));
 
-  expect(await screen.findByRole("heading", { level: 1, name: "Day A done" })).toBeVisible();
+  expect(await screen.findByRole("heading", { level: 1, name: "Day A done" })).toHaveFocus();
   expect(screen.getByText("Removed a set")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(await screen.findByText("Set 3 of 3")).toBeVisible();
@@ -558,6 +559,38 @@ test("− Set on a single set skips the exercise and says so, once", async () =>
   expect(screen.getByText("Skipped Bench press")).toBeVisible();
   await waitFor(async () => expect(await skippedOf()).toEqual(["user", null]));
   expect(await plannedSets()).toEqual([1, 2]);
+});
+
+test("skipping the only exercise with nothing logged goes to 'Nothing logged yet'", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+  await skipOnScreen(user);
+  expect(await screen.findByRole("heading", { level: 1, name: "Nothing logged yet" })).toHaveFocus();
+});
+
+test("Bring back takes the Undo of that skip away", async () => {
+  const user = userEvent.setup();
+  await openWorkout(benchThenCurl());
+  await skipOnScreen(user);
+  await user.click(screen.getByRole("button", { name: "All sets" }));
+  expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /^Bring back/ }));
+  expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  await waitFor(async () => expect(await skippedOf()).toEqual([null, null]));
+});
+
+test("− Set takes away the Undo of a logged set taken out before", async () => {
+  const user = userEvent.setup();
+  await openWorkout(benchThenCurl());
+  for (let i = 0; i < 2; i++) {
+    await user.click(await screen.findByRole("button", { name: "Set done" }));
+    await user.click(await screen.findByRole("button", { name: "Skip rest" }));
+  }
+  act(() => showNotice({ message: "Set removed", actionLabel: "Undo", onAction: () => {} }));
+  await user.click(setMore());
+  await user.click(setFewer());
+  // It could put a logged set back whose place has just gone.
+  expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
 });
 
 test("one more set from Rest is what comes next, on the exercise just done", async () => {
