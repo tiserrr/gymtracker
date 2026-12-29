@@ -27,16 +27,18 @@ Strength-training planner and logger with a rehab knowledge base, usable by peop
 The chat the owner opens leads the work. It plans, splits, checks and reports. For anything bigger than one small change:
 
 1. **Plan first.** Ask what is unclear, write the plan, show pictures of new screens, and wait for the owner's yes before any code.
-2. **Split it into tasks,** as many as the work needs. Each ends in something that works and can be checked alone, usually one commit. Show the owner the list with the model of each task and why. A small fix stays in the chat it was asked in, as one task.
-3. **Choose the model for each task.** Quality first, savings only where they make no real difference:
+2. **Split it into tasks,** as many as the work needs. Each ends in something that works and can be checked alone, usually one commit. Show the owner the list: for each task the model that builds it, the model that reviews it, and why. A small fix stays in the chat it was asked in, as one task.
+3. **Choose both models for each task before it starts,** the builder's and the reviewer's. Quality first, savings only where they make no real difference:
    - **Sonnet 5.6** (`claude-sonnet-5-6`): well described and not difficult, with a pattern in the code to follow. For example a screen that has an approved picture, texts, a simple route, documents.
    - **Opus 5.6** (`claude-opus-5-6`): complicated or risky. Sign-in, permissions, row-level security, health data, migrations of existing data, offline sync, training rules, unclear bugs. Always for the final review of the whole plan and for security checks.
+   - **The reviewer** is never weaker than the builder. Opus reviews everything Opus built, and anything that touches the risky things above. Sonnet may review a simple Sonnet task.
    - In doubt, Opus. If a Sonnet task gets stuck or its review finds serious problems, Opus takes it over.
    - The leading chat runs on Opus: a chat cannot start one with a stronger model than its own. If it runs on something weaker, say so before splitting.
-4. **One new chat for each task,** with the chosen model set when it is started (`start_session`), one after the other. Two at once only if they share no files, and still one test run at a time. The brief names the plan and the task, the files, the limits (checks, Docker, no push), and what done means. It says that this chat does only that task, and does not split it into more chats.
-5. **The task chat** builds test first, has a fresh subagent review the change, commits locally, removes its own Docker containers with their volumes, writes `.superpowers/sdd/<plan>/handoff.md` for the next one (not committed), and stops.
-6. **The leading chat checks the result itself** (the diff, the tests that were run, the pictures) before it believes the report. It tells the owner in plain words what was built, and starts the next task on their yes. If the app does not let it start a chat, it offers a card to click.
-7. **At the end:** the full check, a final review on Opus, a search of everything that would be pushed for personal data and secrets, then one pull request. Pushing needs the owner's yes, and merging is the owner's.
+4. **One new chat for each task,** with the chosen model set when it is started (`start_session`), one after the other. Two at once only if they share no files, and still one test run at a time. The brief names the plan and the task, the files, the reviewer's model, the limits (checks, Docker, no push), and what done means. It says that this chat does only that task, and does not split it into more chats.
+5. **The task chat** builds test first, has the change reviewed, commits locally, removes its own Docker containers with their volumes, writes `.superpowers/sdd/<plan>/handoff.md` for the next one (not committed), and stops.
+6. **Every task has its own reviewer:** a fresh subagent with the chosen model, which did not write the code and gets the task, the plan and the diff, not the builder's opinion of it. The task chat checks each finding, fixes the real ones, and has serious fixes looked at again before it commits. The handoff says which model reviewed, what it found and what was done.
+7. **The leading chat checks the result itself** (the diff, the tests that were run, the pictures) before it believes the report. It tells the owner in plain words what was built, and starts the next task on their yes. If the app does not let it start a chat, it offers a card to click.
+8. **At the end:** the full check, a final review on Opus, a search of everything that would be pushed for personal data and secrets, then one pull request. Pushing needs the owner's yes, and merging is the owner's.
 
 ## Never
 
