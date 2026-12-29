@@ -8,10 +8,18 @@ cd "$(dirname "$0")/.."
 NAME=gymtracker-try-agent
 WEB_PORT=5190
 API_PORT=8110
-DB_PORT=55440
+DB_PORT=15440
 
 if [ "$(node -p 'process.versions.node.split(".")[0]')" != "$(tr -d 'v\n' <.nvmrc | cut -d. -f1)" ]; then
   echo "This needs the Node version in .nvmrc. Run: source ~/.nvm/nvm.sh && nvm use" >&2
+  exit 1
+fi
+if ! docker info >/dev/null 2>&1; then
+  echo "Docker is not running. Open Docker Desktop, wait until it says it is running, try again." >&2
+  exit 1
+fi
+if [ ! -d frontend/node_modules ]; then
+  echo "Run this once first: (cd frontend && pnpm install)" >&2
   exit 1
 fi
 if docker container inspect "$NAME" >/dev/null 2>&1; then
@@ -28,14 +36,18 @@ export GT_E2E_API_PORT="$API_PORT" # where Vite's e2e mode finds the API
 
 pids=()
 stop() {
-  trap - EXIT INT TERM
+  set +e
+  trap - EXIT
+  trap '' INT TERM HUP # Ctrl-C twice, or a closed window, must not stop the clean-up
   echo "Stopping, and deleting the test data."
   for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null || true; done
   wait 2>/dev/null || true
   docker rm -f -v "$NAME" >/dev/null 2>&1 || true
+  rm -f "$DATASET"
 }
+DATASET=$(mktemp)
 trap stop EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT TERM HUP
 
 docker run -d --rm --name "$NAME" -p "127.0.0.1:$DB_PORT:5432" \
   -e POSTGRES_USER=gymtracker -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=gymtracker \
@@ -49,7 +61,12 @@ done
 
 cd backend
 uv run alembic upgrade head
-uv run python -m gymtracker.exercises.seed --dataset tests/data/free-exercise-sample.json
+# The whole library, but not its photos: they are 100 MB and this copy does not show them.
+echo "Loading the exercises (needs the internet)."
+curl -fsSL --retry 2 -o "$DATASET" "$(uv run python -c \
+  'from gymtracker.exercises.seed import DATASET_URL; print(DATASET_URL)')"
+uv run python -m gymtracker.exercises.seed --dataset "$DATASET"
+uv run python scripts/try_agent_person.py
 uv run uvicorn gymtracker.main:create_app --factory --port "$API_PORT" --log-level warning &
 pids+=($!)
 answers() {
@@ -67,4 +84,6 @@ pids+=($!)
 answers "http://localhost:$WEB_PORT"
 echo
 echo "Ready: http://localhost:$WEB_PORT  (sign-in links are printed here; Ctrl-C stops it)"
+echo "Somebody who has trained here for three months: trained@example.org"
+echo "Somebody new: any other address that ends in @example.org"
 wait
