@@ -6,7 +6,7 @@
 // 2. Another device, or cleared storage: the session is read back from the server
 //    (GET /sessions/{id}), its workout prepared again, and the logged sets matched onto it.
 import { api, ApiErrorClass, getQueryClient, isNoAnswer, ME_KEY, type Me } from "../../api/client";
-import { askedFor, prepareQuery } from "../../api/queries";
+import { askedFor, exerciseListQuery, prepareQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { ClearedMeanwhile, clearings } from "../../offline/clearings";
 import { cachedPrepared, cachePrepared, rememberedUser, type ServerCopy } from "../../offline/db";
@@ -240,6 +240,8 @@ export async function preparedWorkout(
 export async function prefetchPrepared(planId: string, workoutIds: string[]): Promise<void> {
   await Promise.all(workoutIds.map((id) => preparedWorkout(planId, id).catch(() => undefined)));
   await refreshShown().catch(() => undefined);
+  // The list of all exercises, for Swap and Add. Last: it is big, and nothing needs it to start.
+  await getQueryClient().prefetchQuery(exerciseListQuery);
 }
 
 // ---- Workouts this device holds

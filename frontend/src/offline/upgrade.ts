@@ -22,7 +22,7 @@ type Substitute = PreparedItem["substitutes"][number];
 type KeptItem = Omit<Kept<PreparedItem, "marks" | "substitute_marks">, "substitutes"> & {
   substitutes: Kept<Substitute, "reason" | "held">[];
 };
-type KeptPrepared = Omit<Kept<PreparedWorkout, "totals" | "stacks">, "items"> & {
+type KeptPrepared = Omit<Kept<PreparedWorkout, "totals" | "stacks" | "pace">, "items"> & {
   items: KeptItem[];
 };
 type KeptMember = Omit<Kept<Member, "skipped">, "sets"> & { sets: Kept<PlannedSet, "adjusted">[] };
@@ -63,10 +63,14 @@ export function readKeptToday(
   return { finished: null, ...record, today: readToday(record.today) };
 }
 
+/** The server's defaults, for a prepared workout from before it said the user's own. */
+const USUAL_PACE = { seconds_per_rep: 3, setup_s: 60 };
+
 /**
  * A kept prepared workout; older versions kept no marks, totals or stacks, and for a substitute
  * neither its reason nor whether it is held (then it counts as not held). Totals stay null ("not
- * known", never zero): a zero would make the next workout win the first plates.
+ * known", never zero): a zero would make the next workout win the first plates. Without the user's
+ * timings it gets the usual ones.
  */
 export function readPrepared(kept: unknown): PreparedWorkout {
   const prepared = kept as KeptPrepared;
@@ -74,6 +78,7 @@ export function readPrepared(kept: unknown): PreparedWorkout {
     ...prepared,
     totals: prepared.totals ?? null,
     stacks: prepared.stacks ?? [],
+    pace: prepared.pace ?? USUAL_PACE,
     items: prepared.items.map((item) => ({
       marks: null,
       substitute_marks: {},

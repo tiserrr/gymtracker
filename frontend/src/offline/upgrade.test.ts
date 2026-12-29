@@ -87,6 +87,12 @@ test("a prepared workout kept by an older version knows no marks, totals or stac
   expect(prepared.session_template).toEqual(keptPrepared.prepared.session_template);
 });
 
+test("a prepared workout kept without pace gets 3 seconds per rep and 60 seconds of setup", () => {
+  expect(readPrepared(keptPrepared.prepared).pace).toEqual({ seconds_per_rep: 3, setup_s: 60 });
+  const own = { seconds_per_rep: 4, setup_s: 90 };
+  expect(readPrepared({ ...keptPrepared.prepared, pace: own }).pace).toEqual(own);
+});
+
 test("a substitute kept by a version before its reason has none, and is not held", () => {
   const leg = { ...exerciseSummary("leg_press", "Leg press") }; // neither reason nor held
   const old = {

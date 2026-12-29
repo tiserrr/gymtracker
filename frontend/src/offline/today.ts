@@ -31,6 +31,7 @@ import {
   allPrepared,
   carried,
   changeFolds,
+  EXERCISES,
   type FinishedWorkout,
   getMeta,
   listed,
@@ -40,6 +41,7 @@ import {
   stacksWithout,
   staying,
 } from "./db";
+import { type KeptExercises, keptExerciseList } from "./exerciseList";
 import { deletedByUser, onServerAgain } from "./marks";
 import { currentSessionId, drop, hear, inTurn, listWorkouts, statesHere } from "./queue";
 import { readKeptToday } from "./upgrade";
@@ -49,6 +51,8 @@ const TODAY = "today";
 const BOARD = "board";
 const TODAY_KEY = ["today"] as const;
 export const BOARD_KEY = ["progress", "board"] as const;
+/** Under "prepare": what makes every prepared workout old makes the list of all exercises old. */
+export const EXERCISES_KEY = ["prepare", "exercises"] as const;
 
 /** The workout Today shows. */
 export interface Chosen {
@@ -272,6 +276,7 @@ function without<T>(entries: Record<string, T>, id: string): Record<string, T> {
 /** Change the kept answers, then what is on screen. `owner`: whose workout it is about, if known. */
 async function change(changes: {
   owner?: string;
+  /** Of each prepared workout, and of the list of all exercises. */
   prepared: Parameters<typeof changeFolds>[1];
   today: (record: KeptToday) => KeptToday;
   board: (record: KeptBoard) => KeptBoard;
@@ -282,6 +287,11 @@ async function change(changes: {
   if (today) await setMetaSince(since, TODAY, changes.today(today));
   const board = await getMeta<KeptBoard>(BOARD);
   if (board) await setMetaSince(since, BOARD, changes.board(board));
+  const list = await getMeta<KeptExercises>(EXERCISES);
+  if (list) {
+    const folds = changes.prepared(list.folds, list.answer.stacks);
+    if (folds !== list.folds) await setMetaSince(since, EXERCISES, { ...list, folds });
+  }
   await refresh();
 }
 
@@ -368,7 +378,8 @@ export function renameFinished(oldId: string, newId: string): Promise<void> {
 /**
  * Put what the kept answers say now into the query cache, over answers from before: Today would
  * otherwise show the old "to go" until the server answers or the request fails. Both queries are
- * always stale, so they are still asked again when Today opens.
+ * always stale, so they are still asked again when Today opens. The list of all exercises is not:
+ * it keeps its age, and stays marked as old if it was.
  */
 async function refresh(): Promise<void> {
   const client = getQueryClient();
@@ -381,6 +392,14 @@ async function refresh(): Promise<void> {
   put(TODAY_KEY, await keptToday(userDate()));
   for (const { queryKey } of client.getQueryCache().findAll({ queryKey: BOARD_KEY })) {
     put(queryKey, await keptBoard(queryKey[BOARD_KEY.length] as Chosen | null));
+  }
+  if (client.getQueryData(EXERCISES_KEY) === undefined) return;
+  const list = await keptExerciseList();
+  const was = client.getQueryState(EXERCISES_KEY);
+  if (!list || was?.data === undefined || since !== clearings()) return;
+  client.setQueryData(EXERCISES_KEY, list, { updatedAt: was.dataUpdatedAt });
+  if (was.isInvalidated) {
+    void client.invalidateQueries({ queryKey: EXERCISES_KEY, refetchType: "none" });
   }
 }
 

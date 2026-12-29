@@ -28,6 +28,7 @@ import {
   weightPlatesBetween,
 } from "../../lib/plates";
 import { toDisplay, type Units } from "../../lib/units";
+import type { ListedExercise } from "./exerciseList";
 import {
   type LoggedSet,
   liveSets,
@@ -497,34 +498,54 @@ export function plannedSlugs(prepared: PreparedWorkout): Map<string, string> {
   return slugs;
 }
 
+const oldestFirst = (folds: Fold[]) => [...folds].sort((a, b) => a.startedAt - b.startedAt);
+
+/** A lift's marks after these workouts (`oldestFirst`); unchanged if it is in none of them. */
+function marksAfter(marks: Marks | null, slug: string | undefined, ordered: Fold[]): Marks | null {
+  return ordered.reduce((m, fold) => {
+    const sets = slug === undefined ? undefined : fold.lifts[slug];
+    return sets ? addSession(m, sets) : m;
+  }, marks);
+}
+
+/**
+ * The list of all exercises with finished workouts counted into the marks, as `withFolds` does. One
+ * never done before has no last time: only the server's next answer says that.
+ */
+export function listWithFolds(list: ListedExercise[], folds: Fold[]): ListedExercise[] {
+  if (folds.length === 0) return list;
+  const ordered = oldestFirst(folds);
+  return list.map((exercise) => {
+    const before = exercise.done?.marks ?? null;
+    const marks = marksAfter(before, exercise.slug, ordered);
+    if (marks === null || marks === before) return exercise;
+    return { ...exercise, done: { last: null, held: null, ...exercise.done, marks } };
+  });
+}
+
 /**
  * The prepared workout with finished workouts counted in, oldest first. Marks and totals stay
  * as they are while totals are not known (kept by an older version): only the stacks change.
  */
 export function withFolds(prepared: PreparedWorkout, folds: Fold[]): PreparedWorkout {
   if (folds.length === 0) return prepared;
-  const ordered = [...folds].sort((a, b) => a.startedAt - b.startedAt);
+  const ordered = oldestFirst(folds);
   const stacks = ordered
     .reduce((all, fold) => (fold.stack ? withStack(all, fold.stack) : all), prepared.stacks)
     .slice(-STACKS);
   const totals = prepared.totals;
   if (totals === null) return { ...prepared, stacks };
 
-  const after = (marks: Marks | null, slug: string | undefined): Marks | null =>
-    ordered.reduce((m, fold) => {
-      const sets = slug === undefined ? undefined : fold.lifts[slug];
-      return sets ? addSession(m, sets) : m;
-    }, marks);
   const planned = plannedSlugs(prepared);
   const items = prepared.items.map((item) => {
     const substituteMarks = { ...item.substitute_marks };
     for (const { slug } of item.substitutes) {
-      const marks = after(substituteMarks[slug] ?? null, slug);
+      const marks = marksAfter(substituteMarks[slug] ?? null, slug, ordered);
       if (marks) substituteMarks[slug] = marks;
     }
     return {
       ...item,
-      marks: after(item.marks, planned.get(item.item_id)),
+      marks: marksAfter(item.marks, planned.get(item.item_id), ordered),
       substitute_marks: substituteMarks,
     };
   });

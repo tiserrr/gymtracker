@@ -111,6 +111,31 @@ export function prepared(
     deload_week: false,
     totals: { workouts: 0, sets: 0, volume_kg: "0" },
     stacks: [],
+    pace: { seconds_per_rep: 3, setup_s: 60 },
+    ...extra,
+  };
+}
+
+/** An exercise as the phone's list of all exercises has it; never done unless `extra` says so. */
+export function listedExercise(
+  slug: string,
+  name: string,
+  extra: Partial<Schemas["ListedExercise"]> = {},
+): Schemas["ListedExercise"] {
+  return {
+    slug,
+    name,
+    aliases: [],
+    equipment: "barbell",
+    measure: "weight_reps",
+    is_unilateral: false,
+    primary_muscles: [],
+    secondary_muscles: [],
+    images: [],
+    is_custom: false,
+    step_kg: "2.500",
+    pace: null,
+    done: null,
     ...extra,
   };
 }

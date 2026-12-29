@@ -6,10 +6,12 @@ import { clearOfflineData, rememberedUser, rememberUser } from "../offline/db";
 import { dropAllHealthData, inTurn, startDelete, type Unsynced, unsynced } from "../offline/queue";
 import { type Ask, ask, outdateAsks } from "../offline/asks";
 import { sendDelete, syncer } from "../offline/sync";
+import { type ExerciseList, keepExerciseList, keptExerciseList } from "../offline/exerciseList";
 import { holdBack } from "../offline/unsaved";
 import {
   BOARD_KEY,
   type Chosen,
+  EXERCISES_KEY,
   keepBoard,
   keepToday,
   keptBoard,
@@ -20,7 +22,7 @@ import {
 import { forgetPlanQueues } from "./planQueues";
 import { outdateAgents } from "./agents";
 import { outdateProgress, PROGRESS_KEY } from "./progress";
-import { noteSource } from "./savedHere";
+import { cameFromPhone, noteSource } from "./savedHere";
 import {
   api,
   ApiErrorClass,
@@ -33,6 +35,7 @@ import {
   showTo,
   signedInAs,
 } from "./client";
+import type { ListedExercise } from "../features/workout/exerciseList";
 import type { components } from "./schema";
 
 export type Settings = components["schemas"]["SettingsOut"];
@@ -268,6 +271,39 @@ export const prepareQuery = (planId: string, workoutId: string) =>
   });
 
 /**
+ * Every exercise in short form, to swap to or add any of them, with the workouts finished on this
+ * phone counted in. Without signal: the list kept last, which does not count as new. It is a big
+ * answer, so a new one is asked for less often than the workouts are; what changes it here (a sync,
+ * the settings, the plan) makes it old at once.
+ */
+export const exerciseListQuery = queryOptions({
+  queryKey: EXERCISES_KEY,
+  queryFn: async ({ queryKey }): Promise<ListedExercise[]> => {
+    try {
+      const asked = await ask();
+      const list = await keepExerciseList(
+        asked,
+        await api<ExerciseList>("/api/v1/workouts/exercises"),
+      );
+      noteSource(queryKey, false);
+      return list;
+    } catch (error) {
+      const kept = isNoAnswer(error) ? await keptExerciseList() : null;
+      if (kept) {
+        noteSource(queryKey, true);
+        return kept;
+      }
+      throw error;
+    }
+  },
+  staleTime: ({ queryKey }) => (cameFromPhone(queryKey) ? 0 : 5 * 60_000),
+});
+
+/** "Held" in the list of all exercises goes by the plan followed. */
+const outdateExerciseList = () =>
+  getQueryClient().invalidateQueries({ queryKey: EXERCISES_KEY });
+
+/**
  * `plan` as the server has it now. What is in memory was prepared from another revision of it if
  * the plan was changed in another tab or on another device: that counts as old from here on,
  * however new it is, and is asked for again where it is on the screen.
@@ -331,6 +367,7 @@ async function activateSample(sample: Sample, planId: string): Promise<PlanOut> 
   const plan = await api<PlanOut>(`/api/v1/plans/${planId}/activate`, { method: "POST" });
   delete sample.planId; // done: asked for later, it is a new one
   await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+  await outdateExerciseList();
   await (await outdateProgress(getQueryClient())).asked; // the followed plan says which are held
   return plan;
 }
@@ -439,6 +476,7 @@ export async function createPlan(document: PlanDocumentIn): Promise<PlanOut> {
   if (!plans.some((p) => p.is_active)) {
     plan = await api<PlanOut>(`/api/v1/plans/${plan.id}/activate`, { method: "POST" });
     await getQueryClient().invalidateQueries({ queryKey: todayQuery.queryKey });
+    await outdateExerciseList();
     await (await outdateProgress(getQueryClient())).asked;
   }
   getQueryClient().setQueryData(planQuery(plan.id).queryKey, plan);
@@ -461,6 +499,7 @@ export async function planChanged(planId: string): Promise<{ asked: Promise<unkn
   const client = getQueryClient();
   const workedOut: { queryKey: QueryKey; exact?: boolean }[] = [
     { queryKey: ["prepare", planId] },
+    { queryKey: EXERCISES_KEY },
     { queryKey: todayQuery.queryKey },
     { queryKey: plansQuery.queryKey, exact: true },
   ];
@@ -482,6 +521,7 @@ export async function deletePlan(planId: string): Promise<void> {
   client.removeQueries({ queryKey: planQuery(planId).queryKey });
   client.removeQueries({ queryKey: ["prepare", planId] });
   await Promise.all([
+    outdateExerciseList(),
     client.invalidateQueries({ queryKey: plansQuery.queryKey, exact: true }),
     client.invalidateQueries({ queryKey: todayQuery.queryKey }),
     outdateProgress(client).then(({ asked }) => asked),
@@ -534,6 +574,7 @@ export async function createExercise(body: ExerciseIn): Promise<ExerciseDetail> 
   const exercise = await api<ExerciseDetail>("/api/v1/exercises", { method: "POST", json: body });
   getQueryClient().setQueryData(exerciseQuery(exercise.slug).queryKey, exercise);
   await getQueryClient().invalidateQueries({ queryKey: ["exercises"] });
+  await outdateExerciseList();
   return exercise;
 }
 
