@@ -1,6 +1,6 @@
 # The redesign, in pictures
 
-- `screens/`: the 122 approved screens, 31 of them for agents (stage 2, approved on 2026-12-28). Names ending in `-phone` are 390 px wide, `-desktop` 1440 px. All data is invented.
+- `screens/`: 136 screens, 31 of them for agents (stage 2, approved on 2026-12-28) and 14 for adjusting a workout (`source/adjust.js`, drawn on 2026-12-29). Names ending in `-phone` are 390 px wide, `-desktop` 1440 px. All data is invented.
 - `source/`: the drawing code behind them. Open `source/m.html?s=tD` in a browser through a local web server; `list.mjs` has the address of each picture. `node shot.mjs` draws them again (needs `pnpm install` in `frontend/`). This is throwaway code: the app never imports it.
 - `brand/`: logo, icons and the licence texts of the two fonts whose letter shapes the logo uses.
 
