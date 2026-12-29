@@ -11,7 +11,7 @@ Strength-training planner and logger with a rehab knowledge base, usable by peop
 
 ## Commands
 
-`<root>` is the full path of your checkout. `<ports>` are the variables of your own containers, typed out in the command, for example `GT_TEST_DB_PORT=25432 GT_TEST_SMTP_PORT=21025 GT_TEST_MAILPIT_PORT=28025`: `GT_TEST_*` for pytest and `make check`, `GT_E2E_*` for `pnpm e2e` (see Docker). Without `<file>`, pytest and `pnpm test` run the whole side.
+`<root>` is the full path of your checkout. `<ports>` are the variables of your own containers, typed out in the command, for example `GT_TEST_DB_PORT=25432 GT_TEST_SMTP_PORT=21025 GT_TEST_MAILPIT_PORT=28025`: `GT_TEST_*` for pytest and `make check`, `GT_E2E_*` for `pnpm e2e` (see Docker).
 
 ```bash
 # Once in a new worktree
@@ -20,12 +20,14 @@ source ~/.nvm/nvm.sh && cd <root>/frontend && nvm use && pnpm install --frozen-l
 
 # Backend
 cd <root>/backend && uv run ruff check . && uv run ruff format --check .
-cd <root>/backend && lockf -k /tmp/gymtracker-tests.lock nice uv run mypy
-cd <root>/backend && <ports> lockf -k /tmp/gymtracker-tests.lock nice uv run pytest tests/<file>
+cd <root>/backend && nice uv run mypy
+cd <root>/backend && <ports> nice uv run pytest tests/<file>
+cd <root>/backend && <ports> lockf -k /tmp/gymtracker-tests.lock nice uv run pytest   # the whole side
 
 # Frontend: always Node 22, with an older one the tests silently do not run
 source ~/.nvm/nvm.sh && cd <root>/frontend && nvm use && pnpm lint && pnpm typecheck
-source ~/.nvm/nvm.sh && cd <root>/frontend && nvm use && lockf -k /tmp/gymtracker-tests.lock nice pnpm test src/<file>
+source ~/.nvm/nvm.sh && cd <root>/frontend && nvm use && nice pnpm test src/<file> --maxWorkers=2
+source ~/.nvm/nvm.sh && cd <root>/frontend && nvm use && lockf -k /tmp/gymtracker-tests.lock nice pnpm test   # the whole side
 source ~/.nvm/nvm.sh && cd <root>/frontend && nvm use && <ports> lockf -k /tmp/gymtracker-tests.lock nice pnpm e2e <file> --no-deps --workers=2
 
 # After changing a route or its models. Commit the result, GitHub fails without it
@@ -35,8 +37,9 @@ source ~/.nvm/nvm.sh && cd <root> && nvm use && make gen-api
 source ~/.nvm/nvm.sh && cd <root> && nvm use && <ports> lockf -k /tmp/gymtracker-tests.lock nice make check
 ```
 
-- Every test run, `mypy` and `make check` goes through the lock, also in a form not shown here. It lets one heavy run at a time use this Mac (8 GB, in use while you work), across all chats, and waits its turn. It covers only the one program after it: folder, Node and ports come before `lockf`, and each heavy command after `&&` needs its own.
-- Run what uses the lock in the background, because the wait can be long. Do not pipe it (`| tail` hides a failure): write to a file and read its end.
+- Heavy runs go through the lock, also in a form not shown here: more than about ten test files at once, a whole side's tests, `make check` and every browser test. It lets one of them at a time use this Mac (8 GB, in use while you work), across all chats, and waits its turn. It covers only the one program after it: folder, Node and ports come before `lockf`, and each heavy command after `&&` needs its own.
+- A few test files (up to about ten), lint and types do not wait: run them at once, also beside another chat's heavy run, with `nice` and one at a time in your own chat. Every backend run rebuilds its database: use your own containers, and never start a backend test while another run on the same ports is going, your own `make check` and your subagents' runs included.
+- Run what uses the lock in the background, because the wait can be long. Do not pipe any test run (`| tail` hides a failure): write to a file and read its end.
 - Do not run `prettier --write`: the project does not use its defaults.
 - If you stop your own run, check that its tests stopped too. Never stop another chat's run.
 
