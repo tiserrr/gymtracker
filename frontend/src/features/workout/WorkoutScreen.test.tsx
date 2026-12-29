@@ -387,6 +387,7 @@ test("in a superset Swap changes only the exercise on screen", async () => {
   expect(within(swap).getByRole("heading", { name: "Instead of Lateral raise" })).toBeVisible();
   expect(within(swap).queryByText("Band pull-apart")).not.toBeInTheDocument();
   await user.click(within(swap).getByRole("button", { name: /Cable lateral raise/ }));
+  await user.click(within(swap).getByRole("button", { name: "Swap" }));
 
   expect(
     await screen.findByRole("heading", { level: 1, name: "Cable lateral raise" }),
@@ -674,18 +675,38 @@ test("an Undo still showing from an earlier visit is gone when the workout opens
   expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
 });
 
-test("Swap exercise opens the swap sheet; Cancel goes back to All sets", async () => {
+test("Cancel in Swap goes back to the workout, not to All sets", async () => {
   const user = userEvent.setup();
   await openWorkout();
 
   await user.click(screen.getByRole("button", { name: "All sets" }));
   await user.click(screen.getByRole("button", { name: "Swap exercise" }));
   const swap = screen.getByRole("dialog", { name: "Swap" });
-  expect(within(swap).getByText("No substitutes for this exercise.")).toBeVisible();
   expect(screen.queryByRole("dialog", { name: "All sets" })).not.toBeInTheDocument();
 
   await user.click(within(swap).getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("dialog", { name: "All sets" })).toBeVisible();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: "Bench press" })).toBeVisible();
+});
+
+test("after a swap Lift shows the new exercise and its first side", async () => {
+  const workout = benchWorkout();
+  workout.items[0]!.substitutes = [
+    { ...substitute("one_arm_press", "One-arm press"), is_unilateral: true },
+  ];
+  const user = userEvent.setup();
+  await openWorkout(workout);
+
+  await user.click(screen.getByRole("button", { name: "All sets" }));
+  await user.click(screen.getByRole("button", { name: "Swap exercise" }));
+  const swap = screen.getByRole("dialog", { name: "Swap" });
+  await user.click(within(swap).getByRole("button", { name: /One-arm press/ }));
+  expect(within(swap).getByRole("switch", { name: /Each side/ })).toBeChecked();
+  await user.click(within(swap).getByRole("button", { name: "Swap" }));
+
+  const title = await screen.findByRole("heading", { level: 1, name: "One-arm press" });
+  await waitFor(() => expect(title).toHaveFocus());
+  expect(screen.getByText(/right/i)).toBeVisible();
 });
 
 test("a failed save shows its message and keeps the figures", async () => {

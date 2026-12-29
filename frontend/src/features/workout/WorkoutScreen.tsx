@@ -26,17 +26,19 @@ import { isUnsaved } from "../../offline/unsaved";
 import { FinishSummary, NothingLogged } from "./FinishSummary";
 import { LiftField } from "./LiftField";
 import { RestField, restClock, useSpokenRest } from "./RestField";
-import { fromPrepared } from "./exerciseList";
-import { firstEachSide } from "./exerciseSwap";
-import { SwapSheet } from "./SwapSheet";
+import { ExercisePicker } from "./ExercisePicker";
 import { AllSets, skipWithUndo, type UiEvent } from "./AllSets";
 import { useRestTimer } from "./useRestTimer";
 import { useWakeLock } from "./useWakeLock";
 import {
+  currentMember,
   currentStep,
   endedElsewhere,
   lastSetAction,
+  openSets,
+  preparedItemOf,
   reduce,
+  startSideOf,
   stepKey,
   type StepView,
   type WorkoutEvent,
@@ -166,6 +168,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
   };
 
   const step = currentStep(state);
+  const member = currentMember(state);
   const lifting = state.phase === "lift" && step !== null;
   // All sets belongs to the Lift it was opened from: when the workout moves on without it
   // (nothing left to log, finished on another device), it does not come back by itself.
@@ -289,19 +292,26 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           <Notices />
         </Sheet>
       )}
-      {sheetOpen && cover === "swap" && (
-        <SwapSheet
-          name={step.name}
-          substitutes={state.prepared.items.find((i) => i.item_id === step.itemId)?.substitutes ?? []}
-          onPick={(slug) => {
-            const exercise = fromPrepared([state.prepared]).find((e) => e.slug === slug);
-            if (exercise) {
-              const to = { exercise, eachSide: firstEachSide(exercise) };
-              dispatch({ type: "SWAP", itemId: step.itemId, to });
-            }
-            setCover(null);
+      {sheetOpen && cover === "swap" && member && (
+        <ExercisePicker
+          mode={{
+            kind: "swap",
+            insteadOf: member,
+            sets: openSets(state, member),
+            startSide: startSideOf(state, step.itemId),
           }}
-          onCancel={() => setCover("all-sets")}
+          suggested={preparedItemOf(state, member)?.substitutes ?? []}
+          prepared={state.prepared}
+          planId={state.planId}
+          exclude={state.blocks.flatMap((b) => b.members.map((m) => m.slug))}
+          units={units}
+          onPick={(to) => {
+            dispatch({ type: "SWAP", itemId: step.itemId, to });
+            setCover(null);
+            focusTitle(); // of the exercise now in its place
+          }}
+          // Where Swap was opened from: the workout, not All sets.
+          onCancel={() => setCover(null)}
         />
       )}
       {state.phase === "rest" && step && (

@@ -1235,6 +1235,116 @@ button.allsets__row {
   left: 58px;
 }
 
+/* Swap and Add in the workout (pictures swap-search-*, swap-check-phone). */
+.pick__find {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.pick__find .library__search {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick__find .menu__button .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.pick__heading,
+.adjust__heading {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.375rem;
+}
+
+.pick__list .row {
+  min-height: 64px;
+}
+
+/* The hairlines start after the photo, as in Swap. */
+.pick__list .row + .row::before {
+  left: 58px;
+}
+
+.pick__note {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.pick__exercise {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-1) 0 var(--space-4);
+}
+
+.pick__title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.pick__title:focus {
+  outline: none;
+}
+
+.pick__instead {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.pick__rows {
+  margin-bottom: var(--space-5);
+}
+
+.pick__exercise + .pick__note {
+  margin-bottom: var(--space-5);
+}
+
+.pick__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 72px;
+  border-top: 0.5px solid var(--separator);
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.pick__weight {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--ink-2);
+}
+
+.pick__weight input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: right;
+}
+
+.pick__weight input::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
+}
+
 /* A saved note under its set's figures: one quiet line (Footnote, --ink-2). */
 .allsets__note-text {
   display: block;

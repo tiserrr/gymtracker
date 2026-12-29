@@ -916,10 +916,16 @@ export function carryForward(state: WorkoutState): WorkoutState {
 export const isWarmup = (set: PlannedSet) => set.kind === "warmup";
 
 /** The side the plan starts with, for an item done on both sides. */
-function startSideOf({ prepared }: WorkoutState, itemId: string): Side {
+export function startSideOf({ prepared }: WorkoutState, itemId: string): Side {
   const sections = prepared.session_template.workout.sections ?? [];
   const item = sections.flatMap((s) => s.items ?? []).find((i) => i.id === itemId);
   return (item?.type === "exercise" ? item.start_side : null) ?? "right";
+}
+
+/** The working sets of a member with nothing logged: what another exercise would take. */
+export function openSets(state: WorkoutState, member: Member): PlannedSet[] {
+  const done = doneKeys(state.sets);
+  return member.sets.filter((set) => !isWarmup(set) && !isLogged(set, done));
 }
 
 /** A set with one side logged is done when another exercise comes: its other side goes. */
