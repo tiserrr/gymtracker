@@ -382,6 +382,50 @@ for (const { width, height, text } of [
   }
 }
 
+// The widest letters a device may have, with the largest text: what stands side by side goes under
+// each other then, and the page never scrolls sideways.
+test("wide letters and text 200%: Today, Adjust, Swap, Lift and Rest are no wider than the phone", async ({
+  page,
+}) => {
+  const wider: string[] = [];
+  const measure = async (screen: string) => {
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty("--font", "Verdana, 'DejaVu Sans', sans-serif"),
+    );
+    const parts = await page.evaluate(() =>
+      [document.documentElement, ...document.querySelectorAll("[role=dialog], [role=dialog] *, main, main *")]
+        .filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 200)
+        .filter((el) => getComputedStyle(el).overflowX !== "visible" || el === document.documentElement)
+        .map((el) => `${el.tagName}.${el.className}: ${el.scrollWidth - el.clientWidth} px`),
+    );
+    wider.push(...parts.map((part) => `${screen}: ${part}`));
+  };
+  await page.setViewportSize({ width: 375, height: 667 });
+  await signUp(page, "e2e-layout-wide");
+  await textSize(page, 200);
+  await followPlan(page, onePress());
+
+  await expect(page.getByRole("button", { name: "Adjust" })).toBeVisible();
+  await measure("Today");
+  await page.getByRole("button", { name: "Adjust" }).click();
+  await measure("Adjust today");
+  await page.getByRole("button", { name: /^Swap / }).click();
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  await measure("Swap");
+  await page.getByRole("searchbox").fill("row");
+  await page.getByRole("dialog").getByRole("button", { name: /^One-Arm Dumbbell Row/ }).click();
+  await measure("the check");
+  await page.getByRole("dialog").getByRole("button", { name: "Swap", exact: true }).click();
+  await page.getByRole("button", { name: "Start workout" }).last().click();
+  await expect(page.getByRole("button", { name: "Set done" })).toBeVisible();
+  await measure("Lift");
+  await page.getByRole("button", { name: "Set done" }).click();
+  await page.getByRole("button", { name: "Set done" }).click(); // the other side
+  await expect(page.getByRole("button", { name: "Skip rest" })).toBeVisible();
+  await measure("Rest");
+  expect(wider).toEqual([]);
+});
+
 for (const [width, height] of [
   [390, 844],
   [375, 667],
