@@ -78,10 +78,10 @@ receives what the agent reads:
 
 | What | When |
 |---|---|
-| Plans, also drafts and old ones, with their notes, protected body areas and changes, and who made those and why; finished workouts with their notes; progress; the exercises, the person's own included; units and time zone; the plan followed; five answers of About you | With the permission to read history, which every connection has |
+| Plans, also drafts and old ones, with their notes, protected body areas and changes, and who made those and why; finished workouts with their notes, and which agent logged one; the name of a workout that is still open, when the agent logs one for that day; progress; the exercises, the person's own included; units and time zone; the plan followed; five answers of About you, and who wrote each; whether each of the two health consents is on | With the permission to read history, which every connection has |
 | Pain scores, and what the app works out from them | The same, and only while the consent to pain scores is on |
 | Pain and limits | The same, and only while its own consent is on |
-| Email address, sign-ins, the security log, the data download, other agents' activity | Never |
+| Email address, sign-ins, the security log, the data download, the list of what agents did (`agent_activity`) | Never. But the names of other agents and the reasons they gave stand with the changes above |
 
 Notes, reasons and the other answers are free text. The person can have written about their health
 there, and it goes out without either consent, because we cannot tell by machine. The privacy page says

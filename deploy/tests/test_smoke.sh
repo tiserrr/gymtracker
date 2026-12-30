@@ -122,14 +122,15 @@ test_agents_switched_off() {
 
   grep -q "agents are switched off" "$tmp/output" || fail "it does not say that they are off"
   for request in "GET $server_path" "GET $resource_path" "POST /mcp" \
-    "GET /api/v1/oauth/authorize" "POST /api/v1/oauth/register" "POST /api/v1/oauth/token"; do
+    "GET /api/v1/oauth/authorize" "POST /api/v1/oauth/register" "POST /api/v1/oauth/token" \
+    "POST /api/v1/oauth/revoke" "GET /api/v1/agents/connections"; do
     grep -qxF "$request" "$tmp/requests" || fail "it never asked: $request"
   done
 }
 
 test_switched_off_but_something_still_answers() {
   for path in "$server_path" "$resource_path" /mcp /api/v1/oauth/authorize \
-    /api/v1/oauth/register /api/v1/oauth/token; do
+    /api/v1/oauth/register /api/v1/oauth/token /api/v1/oauth/revoke /api/v1/agents/connections; do
     (
       setup_site
       switched_off

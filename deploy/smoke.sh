@@ -8,7 +8,7 @@
 # and `/media/` is answered by the media file server (a 404, never the app or a listing).
 # Always too, the door for people's agents. The site says itself whether it is open. Open: both
 # documents name this very site, and `/mcp` asks for a token and says where to get one. Shut:
-# every address of it is a 404 of the API. With --agents the site must also be as you say.
+# what agents call, and the Agents page's own address, are 404s of the API. With --agents the site must also be as you say.
 # With --headers it also compares the security headers and cache rules with the expected values
 # in backend/tests/security/test_headers.py, the one place they are written down, and checks
 # that the service worker and manifest are served.
@@ -189,6 +189,8 @@ agents_are_off() {
   absent get /api/v1/oauth/authorize
   absent post /api/v1/oauth/register
   absent post /api/v1/oauth/token
+  absent post /api/v1/oauth/revoke
+  absent get /api/v1/agents/connections
   ok "nothing for agents is there"
 }
 

@@ -44,6 +44,7 @@ test("says where the consent for Pain and limits is withdrawn, also with agents 
   const said = async (heading: string) =>
     (await screen.findByRole("heading", { name: heading })).nextElementSibling?.textContent;
   const also = /on the About you page or, while agents are switched off, in Settings/;
+  expect(await said("About you")).toMatch(/change or clear them there while agents are switched on/);
   expect(await said("About you")).toMatch(/turn it off on that page or, while agents are switched off, in Settings/);
   expect(await said("Lawful basis")).toMatch(also);
   expect(await said("Export or delete")).toMatch(also);
@@ -55,7 +56,7 @@ test("says what an agent receives, who holds it then, and how to stop it", async
   const agents = (await screen.findByRole("heading", { name: "AI agents you connect" }))
     .nextElementSibling?.textContent;
   // What the tools that read give (backend/tests/mcp/test_tools_read.py).
-  for (const part of ["also drafts and old ones", "finished workouts", "progress", "time zone", "About you"])
+  for (const part of ["also drafts and old ones", "who made them, your workouts, your progress", "time zone", "About you"])
     expect(agents).toContain(part);
   expect(agents).toMatch(/Pain scores, and Pain and limits, only while your consent to each is on/);
   expect(agents).toMatch(/never gets your email address/);

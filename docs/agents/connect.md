@@ -69,7 +69,7 @@ question.
 | You allow | The rules | What it means |
 |---|---|---|
 | Only reading | `mcp__gymtracker__get_*`, `mcp__gymtracker__search_*`, `mcp__gymtracker__list_*` | Claude looks at your plan, workouts, progress and About you without asking. It still asks before every change. **We suggest this one** |
-| Everything | `mcp__gymtracker__*` | Claude Code never asks. Claude is told to get your yes in the chat before it changes something, but nothing forces it to. You see each change to your plan in the app and can undo it, and you can correct or delete a workout it logged. If it makes another plan the one you follow, the app does not announce that: look at the list of what it did |
+| Everything | `mcp__gymtracker__*` | Claude Code never asks. Claude is told to get your yes in the chat before it changes something, but nothing forces it to. You see each change to your plan in the app and can undo it, and you can correct or delete a workout it logged. It can then also add exercises and rewrite your answers on About you without a question; you can put an answer back. If it makes another plan the one you follow, the app does not announce that: look at the list of what it did |
 
 Only reading, as a whole settings file:
 
@@ -108,6 +108,9 @@ when the browser opens.
 
 If the page says "This app did not verify its web address", anybody could have chosen the name you see. Go on only
 if you started this yourself just now, and look at where the answer goes.
+
+If the page shows a verified address and also says "The answer goes to …" with another website, one site speaks for the
+agent and another gets the access. Go on only if you know both.
 
 ## See what it does, change it, end it
 
