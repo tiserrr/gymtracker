@@ -66,27 +66,30 @@ export function formatTarget(t: TFunction, target: Target): string {
   }
 }
 
+/** The lines beside − Set and + Set on Lift; null: not shown. */
+export interface LiftLines {
+  side: string | null;
+  set: string;
+  partner: string | null;
+}
+
 /**
- * The line under the name on Lift (picture lift-*): "Set 2 of 3", "Warm-up 1 of 2", with the
- * side and the superset partners when they apply: "Set 2 of 3, superset with Lateral raise".
+ * What is under the name on Lift (pictures lift-sets-*, lift-one-side-*): "Set 2 of 3" or
+ * "Warm-up 1 of 2"; one side at a time "Right side" over "Set 2 of 3, left is next"; in a superset
+ * "With Lateral raise" under it.
  */
-export function liftLine(t: TFunction, step: StepView, partners: string[]): string {
-  const where =
-    step.kind === "warmup"
-      ? t("workout.warmup_of", { n: step.number, count: step.count })
-      : t("workout.set_of", { n: step.number, count: step.count });
-  const withSide =
-    step.side === null
-      ? where
-      : t("workout.with_side", {
-          set: where,
-          side: t(step.side === "right" ? "workout.side_right" : "workout.side_left"),
-        });
-  if (partners.length === 0) return withSide;
-  // Names exactly as stored, also inside a sentence (ruling R9): changing their case would
-  // break "Romanian" or "EZ-bar".
-  const names = joinNames(t, partners);
-  return t("workout.superset_with", { set: withSide, names });
+export function liftLines(t: TFunction, step: StepView, partners: string[]): LiftLines {
+  const counts = { n: step.number, count: step.count };
+  const set = t(step.kind === "warmup" ? "workout.warmup_of" : "workout.set_of", counts);
+  const next = step.nextSide === "right" ? "workout.right_next" : "workout.left_next";
+  return {
+    side: step.side && t(step.side === "right" ? "workout.side_right" : "workout.side_left"),
+    set: step.nextSide ? t(next, { set }) : set,
+    // Names exactly as stored, also inside a sentence (ruling R9): changing their case would
+    // break "Romanian" or "EZ-bar".
+    partner:
+      partners.length > 0 ? t("workout.with_partner", { names: joinNames(t, partners) }) : null,
+  };
 }
 
 /**

@@ -1111,6 +1111,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workouts/exercises": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List For The Phone
+         * @description Every exercise in short form, with what the caller did of it, to swap without signal.
+         */
+        get: operations["list_for_the_phone_api_v1_workouts_exercises_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workouts/prepare": {
         parameters: {
             query?: never;
@@ -1534,6 +1554,16 @@ export interface components {
             substitutions: components["schemas"]["SubstitutionOut"][];
         };
         /**
+         * ExerciseDone
+         * @description What the user did of an exercise, in finished workouts.
+         */
+        ExerciseDone: {
+            /** Held */
+            held: ("pain" | "deload") | null;
+            last: components["schemas"]["LastSession"] | null;
+            marks: components["schemas"]["MarksOut"];
+        };
+        /**
          * ExerciseIn
          * @description What a user sends to create or replace a custom exercise.
          */
@@ -1658,6 +1688,13 @@ export interface components {
              */
             type: "exercise";
             warmup?: components["schemas"]["WarmupConfig"];
+        };
+        /** ExerciseList */
+        ExerciseList: {
+            /** Exercises */
+            exercises: components["schemas"]["ListedExercise"][];
+            /** Stacks */
+            stacks: components["schemas"]["Stack"][];
         };
         /** ExerciseProgress */
         ExerciseProgress: {
@@ -2024,6 +2061,34 @@ export interface components {
             /** Limits */
             limits: boolean;
         };
+        /** ListedExercise */
+        ListedExercise: {
+            /** Aliases */
+            aliases: string[];
+            done: components["schemas"]["ExerciseDone"] | null;
+            /** Equipment */
+            equipment: string;
+            /** Images */
+            images: string[];
+            /** Is Custom */
+            is_custom: boolean;
+            /** Is Unilateral */
+            is_unilateral: boolean;
+            /** Measure */
+            measure: string;
+            /** Name */
+            name: string;
+            /** Pace */
+            pace: number | null;
+            /** Primary Muscles */
+            primary_muscles: string[];
+            /** Secondary Muscles */
+            secondary_muscles: string[];
+            /** Slug */
+            slug: string;
+            /** Step Kg */
+            step_kg: string;
+        };
         /** LoggedWorkout */
         LoggedWorkout: {
             /** Blocks */
@@ -2146,6 +2211,16 @@ export interface components {
             date: string | null;
             /** Workout Id */
             workout_id: string;
+        };
+        /**
+         * PaceOut
+         * @description The user's own timings, for exercises the prediction does not have (a swap, an extra).
+         */
+        PaceOut: {
+            /** Seconds Per Rep */
+            seconds_per_rep: number;
+            /** Setup S */
+            setup_s: number;
         };
         /** Permissions */
         Permissions: {
@@ -2383,6 +2458,7 @@ export interface components {
             deload_week: boolean;
             /** Items */
             items: components["schemas"]["PreparedItem"][];
+            pace: components["schemas"]["PaceOut"];
             prediction: components["schemas"]["WorkoutPrediction"];
             session_template: components["schemas"]["SessionTemplate"];
             /** Stacks */
@@ -5531,6 +5607,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Today"];
+                };
+            };
+        };
+    };
+    list_for_the_phone_api_v1_workouts_exercises_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseList"];
                 };
             };
         };

@@ -17,6 +17,10 @@ export function noteSource(asked: QueryKey, fromPhone: boolean): void {
   getQueryClient().setQueryData(query(asked).queryKey, fromPhone);
 }
 
+/** Whether the last answer under this key came from this phone. */
+export const cameFromPhone = (asked: QueryKey): boolean =>
+  getQueryClient().getQueryData<boolean>(query(asked).queryKey) === true;
+
 /** `onScreen`: the keys of the answers shown now; one without an answer is passed as nothing. */
 export function useSavedHere(...onScreen: (QueryKey | undefined)[]): boolean {
   const queries = onScreen.filter((key) => key !== undefined).map(query);

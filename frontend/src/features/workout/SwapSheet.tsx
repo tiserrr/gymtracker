@@ -1,7 +1,7 @@
-// Swap the exercise you are on for one of its substitutes (picture swap-phone): a sheet with
-// Cancel at the start, "Instead of …", and one row per substitute with its photo and why it suits. Sets already
-// logged keep their exercise; the rest of the exercise is done as the substitute. A 480 px
-// dialog on the desktop (spec §8).
+// Swap an exercise of the plan for one of its substitutes, in the plan's editor (picture
+// swap-phone): a sheet with Cancel at the start, "Instead of …", and one row per substitute with its
+// photo and why it suits. A 480 px dialog on the desktop. The workout's own swap, which takes any
+// exercise, is ExercisePicker.
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 

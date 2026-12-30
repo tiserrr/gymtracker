@@ -28,6 +28,7 @@ import {
   startFromOtherDay,
   taps,
   typeWeight,
+  usualFont,
 } from "./helpers";
 
 const DAY_A = "Day A: squat and push";
@@ -86,12 +87,8 @@ test("log a workout from the reference plan and see the summary", async ({ page 
   await expect(page.getByText(/^\d+ minutes?, 1 set\b/)).toBeVisible(); // warm-ups do not count
   await expect(page.getByRole("button", { name: "Fix a set" })).toBeVisible();
 
-  // The skipped exercises can go into the plan.
-  await expect(
-    page.getByRole("heading", { name: "Save these changes to your plan?" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Save to plan" }).click();
-  await expect(page.getByText("Saved to your plan.")).toBeVisible();
+  // What was left out was for that day only: the plan is not asked about.
+  await expect(page.getByRole("button", { name: "Save to plan" })).toHaveCount(0);
 
   // The server has the finished session with the three sets, the weight change included. The
   // sets can be there before the finish is, so the status is waited for first.
@@ -112,9 +109,9 @@ const SMALL_PHONE = { width: 375, height: 667 };
 
 const WHOLE = "Invented full workout";
 
-/** The line under the exercise's name on Lift: "Set 1 of 2, right side". */
-function setLine(page: Page) {
-  return page.locator(".lift__set");
+/** The lines under the exercise's name on Lift: "Right side", "Set 1 of 2, left is next". */
+function setLines(page: Page) {
+  return page.locator(".lift__lines p");
 }
 
 for (const [size, screen] of [
@@ -147,8 +144,8 @@ for (const [size, screen] of [
       await countTaps(page);
       let setsDone = 0;
       let restsSkipped = 0;
-      const setDone = async (line: string | RegExp) => {
-        await expect(setLine(page)).toHaveText(line);
+      const setDone = async (...lines: string[]) => {
+        await expect(setLines(page)).toHaveText(lines);
         await page.getByRole("button", { name: "Set done" }).click();
         setsDone += 1;
       };
@@ -163,7 +160,7 @@ for (const [size, screen] of [
 
       // The squat: its warm-up, then two working sets, each followed by a rest.
       await expect(page.getByRole("heading", { level: 1, name: "Barbell Squat" })).toBeVisible();
-      await expect(setLine(page)).toHaveText("Warm-up 1 of 1");
+      await expect(setLines(page)).toHaveText(["Warm-up 1 of 1"]);
       await expectStillAndAccessible(page);
       await setDone("Warm-up 1 of 1");
       await expect(page.getByRole("heading", { level: 1, name: "Rest" })).toBeVisible();
@@ -176,7 +173,7 @@ for (const [size, screen] of [
 
       // The superset: no rest between its two exercises, a rest after each round.
       // All sets, for axe: a look, not part of the workout's taps.
-      await expect(setLine(page)).toHaveText("Set 1 of 2, superset with One-Arm Dumbbell Row");
+      await expect(setLines(page)).toHaveText(["Set 1 of 2", "With One-Arm Dumbbell Row"]);
       const beforeLooking = await taps(page);
       await page.getByRole("button", { name: "All sets" }).click();
       const sheet = page.getByRole("dialog", { name: "All sets" });
@@ -186,17 +183,17 @@ for (const [size, screen] of [
       await expect(sheet).toHaveCount(0);
       const looking = (await taps(page)) - beforeLooking;
       expect(looking).toBe(2);
-      await setDone("Set 1 of 2, superset with One-Arm Dumbbell Row");
+      await setDone("Set 1 of 2", "With One-Arm Dumbbell Row");
       await expect(page.getByRole("heading", { level: 1, name: "One-Arm Dumbbell Row" })).toBeVisible();
-      await setDone("Set 1 of 2, superset with Dumbbell Bench Press");
+      await setDone("Set 1 of 2", "With Dumbbell Bench Press");
       await skipRest();
-      await setDone("Set 2 of 2, superset with One-Arm Dumbbell Row");
-      await setDone("Set 2 of 2, superset with Dumbbell Bench Press");
+      await setDone("Set 2 of 2", "With One-Arm Dumbbell Row");
+      await setDone("Set 2 of 2", "With Dumbbell Bench Press");
       await skipRest();
 
       // One-sided: right, then left at once, then the rest.
-      await setDone("Set 1 of 1, right side");
-      await setDone("Set 1 of 1, left side");
+      await setDone("Right side", "Set 1 of 1, left is next");
+      await setDone("Left side", "Set 1 of 1");
       await skipRest();
 
       // Timed: seconds, not reps. The last set finishes the workout: no Finish to press.
@@ -230,6 +227,7 @@ for (const [language, name] of [
     test("a long name with a side and a superset line fits, Set done on screen", async ({
       page,
     }) => {
+      await usualFont(page); // whether it fits is measured below
       await signUp(page, "e2e-small-phone");
       const slug = await createExercise(page, {
         name,
@@ -251,9 +249,11 @@ for (const [language, name] of [
       );
       await page.getByRole("button", { name: "Start workout" }).click();
       await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
-      await expect(setLine(page)).toHaveText(
-        "Set 1 of 2, right side, superset with Dumbbell Bench Press",
-      );
+      await expect(setLines(page)).toHaveText([
+        "Right side",
+        "Set 1 of 2, left is next",
+        "With Dumbbell Bench Press",
+      ]);
       await settle(page);
 
       // At the default size everything fits: Lift (its own scroller) has nothing to scroll, so
@@ -341,7 +341,8 @@ test.describe("the desktop when room is short", () => {
     await expect(page.getByText("Not synced yet")).toBeVisible();
     await settle(page);
     expect(Math.abs((await top(".lift__plate")) - 210)).toBeLessThanOrEqual(2);
-    expect(Math.abs((await top(".lift__name")) - 242)).toBeLessThanOrEqual(2);
+    // 11 above the picture: − Set and + Set make the centred column 22 higher.
+    expect(Math.abs((await top(".lift__name")) - 231)).toBeLessThanOrEqual(2);
     await check("Lift");
     await page.getByRole("button", { name: "Set done" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Rest" })).toBeVisible();

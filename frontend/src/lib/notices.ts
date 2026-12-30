@@ -7,6 +7,8 @@ export interface Notice {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** What the action is about, for `dismissUndo`: the skipped exercise, or the set taken out. */
+  about?: string;
 }
 
 let current: Notice | null = null;
@@ -28,6 +30,14 @@ export function dismissNotice(id: number): void {
   if (current?.id !== id) return;
   current = null;
   emit();
+}
+
+/**
+ * Take the note away if it offers an action (Undo) that no longer fits what is on screen; with
+ * `about` only if it is about that.
+ */
+export function dismissUndo(about?: string): void {
+  if (current?.onAction && (about === undefined || current.about === about)) clearNotices();
 }
 
 /** Take away whatever note shows (between tests). */

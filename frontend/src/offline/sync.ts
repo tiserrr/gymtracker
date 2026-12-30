@@ -60,7 +60,7 @@ import {
   type SentSession,
   undoDelete,
 } from "./queue";
-import { countEnded, hearOf, refreshShown, renameFinished, unfold } from "./today";
+import { countEnded, hearOf, outdateExerciseList, refreshShown, renameFinished, unfold } from "./today";
 import { clearUnsaved, holdOn } from "./unsaved";
 
 type Schemas = components["schemas"];
@@ -568,6 +568,7 @@ export async function onSynced(): Promise<void> {
   const client = getQueryClient();
   await Promise.all([
     ...TRAINING_KEYS.map((queryKey) => client.invalidateQueries({ queryKey })),
+    outdateExerciseList(),
     outdateProgress(client).then(({ asked }) => asked),
   ]);
 }
@@ -583,6 +584,7 @@ export function onDeleted(): void {
     const refetchType = queryKey[0] === "today" ? "all" : "active";
     void client.invalidateQueries({ queryKey, refetchType });
   }
+  void outdateExerciseList();
   void outdateProgress(client);
 }
 

@@ -369,7 +369,7 @@ def _planned_item(snapshot: Workout, item_id: str) -> ExerciseItem | None:
         for item in section.items:
             if item.id == item_id and isinstance(item, ExerciseItem):
                 return item
-    return None  # a group member, or an exercise added during the session
+    return None  # a group member
 
 
 def _as_logged(planned: ExerciseItem, item_sets: list[PerformedSet]) -> ExerciseItem | None:
@@ -391,7 +391,7 @@ async def _learn_pace(db: AsyncSession, user_id: UUID, session: WorkoutSession) 
     for (item_id, slug), item_sets in group_by_item(await _live_sets(db, session.id)).items():
         planned = _planned_item(snapshot, item_id)
         if planned is None or planned.exercise != slug:
-            continue  # nothing was predicted for this exercise here (added, or swapped)
+            continue  # logged before a swap: the snapshot predicts the new exercise here
         done = _as_logged(planned, item_sets)
         if done is None:
             continue

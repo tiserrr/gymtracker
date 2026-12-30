@@ -7,11 +7,13 @@ interface SwitchProps {
   onChange: (checked: boolean) => void;
   label: string;
   hint?: string;
+  /** Only the track is drawn, beside a row that already shows the name; `label` still names it. */
+  bare?: boolean;
   /** Stays as it is. It can still be reached and read, so that nobody wonders where it went. */
   disabled?: boolean;
 }
 
-export function Switch({ checked, onChange, label, hint, disabled = false }: SwitchProps) {
+export function Switch({ checked, onChange, label, hint, bare = false, disabled = false }: SwitchProps) {
   const id = useId();
   return (
     <button
@@ -21,10 +23,10 @@ export function Switch({ checked, onChange, label, hint, disabled = false }: Swi
       aria-labelledby={`${id}-label`}
       aria-describedby={hint ? `${id}-hint` : undefined}
       aria-disabled={disabled || undefined}
-      className="switch-row"
+      className={bare ? "switch-row switch-row--bare" : "switch-row"}
       onClick={disabled ? undefined : () => onChange(!checked)}
     >
-      <span className="switch-row__text">
+      <span className={bare ? "visually-hidden" : "switch-row__text"}>
         <span id={`${id}-label`} className="switch-row__label">
           {label}
         </span>

@@ -158,6 +158,7 @@ Screens and rules in detail: `2026-12-16-redesign-design.md` §4.
 - **Per set, optional:** pain 0–10, a note.
 - **Swap exercise** mid-workout, using the exercise's substitutions.
 - **Skip, reorder, or add** exercises and sets during a session without changing the plan; at the end, offer to save the changes to the plan.
+- Swapping for any exercise, sets on Lift and leaving things out for the day: `2026-12-29-adjust-today-design.md`, which wins here.
 - **Timestamps:** record start and end of every set and section (needed for time prediction and Apple Watch splitting).
 - **Finish:** what was earned and what changed compared with last time.
 - **Offline:** logging must work with no signal. Sets are stored on the device and synced when back online; the server de-duplicates using a client-generated id per set. The user can see when something hasn't synced yet.

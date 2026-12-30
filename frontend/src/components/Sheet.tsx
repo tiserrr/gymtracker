@@ -16,8 +16,8 @@ interface SheetProps {
   title: string;
   onClose: () => void;
   side?: boolean;
-  /** "Cancel" at the start of the bar instead of "Close" at its end. */
-  cancel?: boolean;
+  /** "Cancel" (or "Back", to the step before) at the start of the bar instead of "Close" at its end. */
+  cancel?: boolean | "back";
   /** The title as Title 1 above the content instead of in the bar. */
   largeTitle?: boolean;
   /** No button in the bar: the content holds every way out (Escape and the grabber still close). */
@@ -60,7 +60,7 @@ export function Sheet({
       <div className="modal__head">
         {cancel && (
           <button type="button" className="modal__close modal__close--start" onClick={onClose}>
-            {t("controls.cancel")}
+            {t(cancel === "back" ? "controls.back" : "controls.cancel")}
           </button>
         )}
         {!largeTitle && (

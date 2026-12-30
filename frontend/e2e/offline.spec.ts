@@ -114,7 +114,7 @@ test("sets logged offline survive a reload and sync when back online", async ({
   await expect(syncLine).toHaveText(NOT_SYNCED);
   const name = await page.getByRole("heading", { level: 1 }).textContent();
   const where = await page.locator(".lift__set").textContent();
-  expect(where).toMatch(/left side/);
+  await expect(page.locator(".lift__side")).toHaveText("Left side");
   // The line shows after the first set is saved; wait for the second to be on the device too.
   await expect.poll(() => storedSetCount(page, sessionId)).toBe(2);
 
@@ -123,6 +123,7 @@ test("sets logged offline survive a reload and sync when back online", async ({
   await expectLift(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(name!);
   await expect(page.locator(".lift__set")).toHaveText(where!);
+  await expect(page.locator(".lift__side")).toHaveText("Left side");
   await expect(syncLine).toHaveText(NOT_SYNCED);
   await page.screenshot({ path: "test-results/offline-not-synced.png" });
 
@@ -225,6 +226,55 @@ test("on a later day without signal: choose a workout and start it", async ({ pa
   await expectLift(page);
 });
 
+test("without signal: swap for a one-arm exercise found by search, log both sides, finish", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  const DAY = "Invented row day";
+  await signUp(page, "e2e-offline-swap");
+  await followPlan(
+    page,
+    planOf(DAY, [{ exercise: "barbell_squat", sets: 1, reps: [8, 8], kg: "60", rest: 60 }]),
+  );
+  await serviceWorkerActive(page);
+  await expect.poll(() => preparedCount(page)).toBe(1);
+  await expect.poll(() => keptExercisesExist(page)).toBe(true);
+  await context.setOffline(true);
+
+  await page.getByRole("button", { name: "Start workout" }).click();
+  const id = await sessionIdOf(page);
+  await page.getByRole("button", { name: "All sets" }).click();
+  await page.getByRole("button", { name: "Swap exercise" }).click();
+  const swap = page.getByRole("dialog", { name: "Swap" });
+  await swap.getByRole("searchbox").fill("one arm row");
+  await swap.getByRole("button", { name: /^One-Arm Dumbbell Row/ }).click();
+  await expect(swap.getByRole("switch", { name: "Each side" })).toBeChecked();
+  await swap.getByRole("textbox", { name: "Weight" }).fill("20");
+  await swap.getByRole("button", { name: "Swap", exact: true }).click();
+
+  // The first side, then the app opened again: the other side is what is left.
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toHaveText("One-Arm Dumbbell Row");
+  await page.getByRole("button", { name: "Set done" }).click();
+  await expect.poll(() => storedSetCount(page, id)).toBe(1);
+  await page.reload();
+  await expectLift(page);
+  await expect(heading).toHaveText("One-Arm Dumbbell Row");
+  await page.getByRole("button", { name: "Set done" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `${DAY} done` })).toBeVisible();
+
+  await context.setOffline(false);
+  await expect
+    .poll(async () => (await readSession(page, id))?.status, { timeout: 15_000 })
+    .toBe("finished");
+  const { sets } = (await (await page.request.get(`/api/v1/sessions/${id}`)).json()) as {
+    sets: { exercise_slug: string; side: string | null }[];
+  };
+  expect(sets.map((set) => set.exercise_slug)).toEqual(Array(2).fill("one-arm_dumbbell_row"));
+  expect(sets.map((set) => set.side).sort()).toEqual(["left", "right"]);
+});
+
 // An installed app from before the redesign (Review Focus 5): its service worker and its cache
 // are the old ones, and it still holds sets that never reached the server. Loading the new
 // build replaces the old cache and sends the sets.
@@ -319,18 +369,23 @@ test("today kept by the previous version opens offline", async ({ page, context 
   await expect(page.getByText(/could not|went wrong|no connection/i)).toHaveCount(0);
 });
 
-/** Whether the phone holds a kept Today answer yet. */
-function keptTodayExists(page: Page): Promise<boolean> {
+const keptTodayExists = (page: Page) => isKept(page, "today");
+/** The list of exercises, which Swap searches without signal. */
+const keptExercisesExist = (page: Page) => isKept(page, "exercises");
+
+/** Whether the phone keeps this record of `meta`. */
+function isKept(page: Page, key: string): Promise<boolean> {
   return page.evaluate(
-    () =>
+    (record) =>
       new Promise<boolean>((resolve, reject) => {
         const open = indexedDB.open("gymtracker");
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
-          const read = open.result.transaction("meta").objectStore("meta").get("today");
+          const read = open.result.transaction("meta").objectStore("meta").get(record);
           read.onsuccess = () => resolve(read.result !== undefined);
           read.onerror = () => reject(read.error);
         };
       }),
+    key,
   );
 }

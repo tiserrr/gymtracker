@@ -113,6 +113,13 @@ class PreparedItem(BaseModel):
     substitute_marks: dict[str, MarksOut]  # by slug, for the substitutes that were done
 
 
+class PaceOut(BaseModel):
+    """The user's own timings, for exercises the prediction does not have (a swap, an extra)."""
+
+    seconds_per_rep: float
+    setup_s: int
+
+
 class PreparedWorkout(BaseModel):
     session_template: SessionTemplate
     items: list[PreparedItem]
@@ -120,6 +127,7 @@ class PreparedWorkout(BaseModel):
     deload_week: bool
     totals: Totals  # everything finished so far
     stacks: list[Stack]  # the last 5 workouts, oldest first
+    pace: PaceOut
 
 
 # --- Dates --------------------------------------------------------------------------------
@@ -205,7 +213,7 @@ async def _substitutes(
     return result
 
 
-def _last_session(lift: list[LoggedFact]) -> LastSession | None:
+def last_session(lift: list[LoggedFact]) -> LastSession | None:
     """The lift's latest finished session, with its working sets (None: never done)."""
     sets = last_sets_of(lift)
     if not sets:
@@ -213,7 +221,7 @@ def _last_session(lift: list[LoggedFact]) -> LastSession | None:
     return LastSession(date=sets[0].day, sets=[last_set_out(logged) for logged in sets])
 
 
-def _marks(history: dict[str, list[LoggedFact]], slug: str) -> MarksOut | None:
+def marks_of(history: dict[str, list[LoggedFact]], slug: str) -> MarksOut | None:
     lift = history.get(slug)
     return MarksOut.of(marks([logged.fact for logged in lift])) if lift else None
 
@@ -306,7 +314,7 @@ async def prepare_workout(
         equipment = exercise[0].equipment if exercise else ""
         body_region = exercise[0].body_region if exercise else ""
         step = increment_for(equipment, increments)
-        last = _last_session(history.get(p.slug, []))
+        last = last_session(history.get(p.slug, []))
         suggestion = _rounded(
             suggest(
                 p.rule,
@@ -344,11 +352,11 @@ async def prepare_workout(
                 suggestion=suggestion,
                 warmups=warmups,
                 step_kg=step,
-                marks=_marks(history, p.slug),
+                marks=marks_of(history, p.slug),
                 substitute_marks={
                     sub.slug: found
                     for sub in substitutes.get(p.slug, [])
-                    if (found := _marks(history, sub.slug)) is not None
+                    if (found := marks_of(history, sub.slug)) is not None
                 },
             )
         )
@@ -357,9 +365,10 @@ async def prepare_workout(
     # sets too, so the time is not overstated and pace learning compares like with like.
     # (Suggestions above use the full plan: `suggest` applies the deload factor itself.)
     today_workout = deloaded(workout, set_factor) if deload_week else workout
+    timings = prediction_settings(settings)
     prediction = predict_workout(
         today_workout,
-        settings=prediction_settings(settings),
+        settings=timings,
         # Groups have no warm-ups; an exercise item has as many as were prepared.
         warmup_counts={i.item_id: len(i.warmups) for i in items if i.group_id is None},
         corrections=await load_corrections(db),
@@ -371,4 +380,5 @@ async def prepare_workout(
         deload_week=deload_week,
         totals=totals_of(facts),
         stacks=await recent_stacks(db, zone, STACKS, facts),
+        pace=PaceOut(seconds_per_rep=timings.seconds_per_rep, setup_s=timings.setup_s),
     )

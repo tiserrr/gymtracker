@@ -19,10 +19,13 @@ import {
   benchWorkout,
   exerciseItem,
   exerciseSummary,
+  listedExercise,
   prepared,
   preparedItem,
   repsSet,
   substitute,
+  supersetWorkout,
+  swapTo,
 } from "../../test/workoutFixtures";
 import {
   beatLastTime,
@@ -33,6 +36,7 @@ import {
   liftPlate,
   type Reward,
   sessionReward,
+  setsDone,
   sinceLastRest,
   withFolds,
 } from "./rewards";
@@ -363,10 +367,10 @@ test("a swapped exercise's sets count for the exercise done (ADR row 14)", () =>
     substitute_marks: { good_morning: marks("40.000", "40.000") },
   });
   // A substitute never done before has no start yet: sets done, not a plate.
-  const fresh = reduce(begin(workout), { type: "SWAP", itemId: "i-rdl", slug: "front_squat" }, T0);
+  const fresh = reduce(begin(workout), swapTo("i-rdl", "front_squat", workout), T0);
   expect(liftPlate(fresh, step(fresh), "kg")).toMatchObject({ kind: "work" });
 
-  let state = reduce(begin(workout), { type: "SWAP", itemId: "i-rdl", slug: "good_morning" }, T0);
+  let state = reduce(begin(workout), swapTo("i-rdl", "good_morning", workout), T0);
   state = lift(state, "a", "50.000", 8, T0 + MIN);
 
   expect(sinceLastRest(state, "kg").plates).toEqual([
@@ -413,6 +417,14 @@ test("the work plate counts sets done of the whole workout", () => {
   // A skipped exercise leaves the count.
   state = reduce(state, { type: "SKIP_ITEM", itemId: "i-rdl" }, T0 + 4 * MIN);
   expect(liftPlate(state, step(state), "kg")).toEqual({ kind: "work", done: 1, total: 2 });
+});
+
+test("sets of a skipped member do not count towards the total", () => {
+  let state = reduce(begin(supersetWorkout()), { type: "SET_DONE", setId: "a1" }, T0 + MIN);
+  expect(setsDone(state)).toEqual({ kind: "work", done: 1, total: 6 });
+  // The set logged stays; the two not done leave, the partner's three stay.
+  state = reduce(state, { type: "SKIP_ITEM", itemId: "m-a" }, T0 + 2 * MIN);
+  expect(setsDone(state)).toEqual({ kind: "work", done: 1, total: 4 });
 });
 
 test("work, not a goal, without plates for the equipment or without known totals", () => {
@@ -536,7 +548,7 @@ test("Finish: a first time, a swap and a timed lift", () => {
     ],
   );
   // Swapped: last time was another exercise, so there is no comparison.
-  let state = reduce(begin(workout), { type: "SWAP", itemId: "i-rdl", slug: "good_morning" }, T0);
+  let state = reduce(begin(workout), swapTo("i-rdl", "good_morning", workout), T0);
   state = lift(state, "a", "90.000", 8, T0 + MIN);
   state = lift(skipRest(state, T0 + MIN), "b", "60.000", 8, T0 + 2 * MIN);
   state = skipRest(state, T0 + 2 * MIN);
@@ -551,6 +563,25 @@ test("Finish: a first time, a swap and a timed lift", () => {
       last: { kg: null, reps: null, seconds: 35, meters: null },
       today: { kg: null, reps: null, seconds: 40, meters: null },
     },
+  ]);
+});
+
+test("an exercise swapped in from the list: its own bests decide its plate and 'Beat last time'", () => {
+  const press = listedExercise("machine_press", "Machine press", {
+    done: {
+      last: lastSession([["57.500", 8, null]]),
+      marks: marks("40.000", "57.500"),
+      held: null,
+    },
+  });
+  const workout = rdlWorkout(marks("62.500", "200.000"), {}, {}, 1);
+  const swap = { type: "SWAP", itemId: "i-rdl", to: { exercise: press, eachSide: false } } as const;
+  const state = lift(reduce(begin(workout), swap, T0), "a", "60.000", 8, T0 + MIN);
+  expect(sessionReward(state, "kg").plates).toEqual([
+    weightPlate(60, "machine_press", "Machine press"),
+  ]);
+  expect(beatLastTime(state)).toMatchObject([
+    { slug: "machine_press", last: { kg: "57.500" }, today: { kg: "60.000" } },
   ]);
 });
 
@@ -636,7 +667,7 @@ test("folding keeps the last five stacks and updates substitutes and group membe
     marks: marks("100.000", "100.000"),
   });
   const withStale = { ...base, items: [...base.items, stale] };
-  let state = reduce(begin(base), { type: "SWAP", itemId: "i-rdl", slug: "good_morning" }, T0);
+  let state = reduce(begin(base), swapTo("i-rdl", "good_morning", base), T0);
   state = reduce(lift(state, "a", "50.000", 8, T0 + MIN), { type: "FINISH" }, T0 + 2 * MIN);
 
   const folded = withFolds(withStale, [foldOf(state)]);
@@ -684,7 +715,7 @@ test("sets without weight or reps count as sets, not as weight lifted, as on the
 test("a lift missing from the library still has plates, on the 10 kg ladder", () => {
   const missing = rdlWorkout(marks("62.500", "75.000"), { exercise: null });
   const state = lift(begin(missing), "a", "80.000", 6, T0 + MIN);
-  expect(sinceLastRest(state, "kg").plates).toEqual([weightPlate(80, RDL, RDL)]);
+  expect(sinceLastRest(state, "kg").plates).toEqual([weightPlate(80, RDL, "Romanian deadlift")]);
 });
 
 test("a prepared workout without sections or items folds into totals only", () => {

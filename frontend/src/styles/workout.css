@@ -72,7 +72,22 @@ body:has(.workout) {
   overflow-wrap: anywhere;
 }
 
+/* The set at the left; − Set and + Set at the right, 44 high (pictures lift-sets-*). */
+.lift__line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 44px;
+}
+
+.lift__lines {
+  min-width: 0;
+}
+
+.lift__side,
 .lift__set,
+.lift__partner,
 .lift__last,
 .lift__why {
   font-size: 1.0625rem;
@@ -80,8 +95,43 @@ body:has(.workout) {
 }
 
 .lift__set,
+.lift__partner,
 .lift__last {
   color: var(--ink-2);
+}
+
+.lift__side {
+  font-weight: 600;
+}
+
+.lift__partner {
+  overflow-wrap: anywhere;
+}
+
+/* As far to the right as the steppers' + below. */
+.lift__sets {
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.lift__sets .button,
+.rest__more .button {
+  min-height: 44px;
+  padding: 0 14px;
+  gap: var(--space-1);
+}
+
+/* Drawn 44 high, so the target needs no more room around it. */
+.lift__sets .button::after,
+.rest__more .button::after {
+  content: none;
+}
+
+.lift__sets .icon,
+.rest__more .icon {
+  width: 18px;
+  height: 18px;
 }
 
 /* The plate's box takes what is left: 228 at most, 140 at least. The drawing fills the box's
@@ -194,7 +244,7 @@ body:has(.workout) {
     grid-area: name;
   }
 
-  .lift__set {
+  .lift__line {
     grid-area: set;
     margin-bottom: 26px;
   }
@@ -381,6 +431,36 @@ body:has(.workout) {
   line-height: 1.375rem;
 }
 
+/* The exercise just done, with one more set of it (picture rest-one-more-phone). */
+.rest__more {
+  min-height: 60px;
+}
+
+.rest__more .button {
+  flex: none;
+  padding: 0 var(--space-4);
+  gap: 6px;
+}
+
+.rest__done {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.rest__done-name {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.125rem;
+}
+
+.rest__reward:has(~ .rest__more) {
+  margin: 16px 0 14px;
+}
+
 .rest__figures {
   flex: 1;
   min-width: 0;
@@ -455,7 +535,7 @@ body:has(.workout) {
     position: relative;
     display: grid;
     grid-template-columns: 520px 360px;
-    grid-template-rows: minmax(64px, 1fr) repeat(7, auto) 1fr;
+    grid-template-rows: minmax(64px, 1fr) repeat(8, auto) 1fr;
     grid-template-areas:
       ". reward"
       "title reward"
@@ -463,6 +543,7 @@ body:has(.workout) {
       "bar reward"
       "then reward"
       "actions reward"
+      "more reward"
       "set reward"
       "pain reward"
       ". reward";
@@ -513,7 +594,8 @@ body:has(.workout) {
   }
 
   /* As Lift's plate: centred, and below the leave bar when the window is short. */
-  .rest__reward {
+  .rest__reward,
+  .rest__reward:has(~ .rest__more) {
     grid-area: reward;
     align-self: safe center;
     margin: 64px 0;
@@ -544,8 +626,17 @@ body:has(.workout) {
     padding-top: 0;
   }
 
+  .rest__more {
+    grid-area: more;
+    border-top: 0;
+  }
+
   .rest__set {
     grid-area: set;
+  }
+
+  .rest__actions + .rest__set,
+  .rest__reward + .rest__set {
     border-top: 0;
   }
 
@@ -892,8 +983,8 @@ body:has(.workout) {
 }
 
 /* A skipped exercise reads quieter, with "Skipped" and Bring back (spec §8). */
-.allsets__exercise--skipped .allsets__name,
-.allsets__exercise--skipped .allsets__figures,
+.allsets__member--skipped .allsets__name,
+.allsets__member--skipped .allsets__figures,
 .allsets__skipped {
   color: var(--ink-2);
 }
@@ -1144,6 +1235,284 @@ button.allsets__row {
   left: 58px;
 }
 
+/* Swap and Add in the workout (pictures swap-search-*, swap-check-phone). */
+.pick__find {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.pick__find .library__search {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick__find .menu {
+  flex: none;
+}
+
+.pick__find .menu__button .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.pick__heading,
+.adjust__heading {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.375rem;
+}
+
+.pick__list .row {
+  min-height: 64px;
+}
+
+/* The hairlines start after the photo, as in Swap. */
+.pick__item + .pick__item .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 58px;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.pick__note {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.pick__exercise {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-1) 0 var(--space-4);
+}
+
+.pick__title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.pick__title:focus {
+  outline: none;
+}
+
+.pick__instead {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.pick__rows {
+  margin-bottom: var(--space-5);
+}
+
+.pick__exercise + .pick__note {
+  margin-bottom: var(--space-5);
+}
+
+.pick__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 72px;
+  border-top: 0.5px solid var(--separator);
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.pick__weight {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--ink-2);
+}
+
+.pick__weight input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: right;
+}
+
+.pick__weight input::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
+}
+
+/* Adjust today (pictures adjust-today-*, adjust-during-phone). */
+.adjust {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.adjust__heading {
+  margin-top: 0;
+  margin-bottom: var(--space-2);
+}
+
+.adjust__parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.adjust__part {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: 22px;
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.adjust__part[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.adjust__part .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.adjust__list {
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+}
+
+.adjust__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 58px;
+  padding: 7px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+/* The hairlines start after the photo. */
+.adjust__list li + li .adjust__row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 58px;
+  height: 0.5px;
+  background: var(--separator);
+}
+
+.adjust__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.adjust__name {
+  overflow-wrap: anywhere;
+}
+
+.adjust__detail {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.adjust__row--out .adjust__name {
+  color: var(--ink-2);
+}
+
+.adjust__row--out .photo {
+  opacity: 0.45;
+}
+
+.adjust__swap {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.adjust__add {
+  cursor: pointer;
+}
+
+.adjust__plus {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: var(--fill);
+}
+
+/* Scrolled to with the focus, they stand clear of the time and the button. */
+.adjust__swap,
+.adjust__add {
+  scroll-margin-bottom: 180px;
+}
+
+/* The time and the button stay in sight over a long list. */
+.adjust__foot {
+  --below: calc(var(--space-7) + env(safe-area-inset-bottom));
+
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  margin-bottom: calc(-1 * var(--below));
+  padding: var(--space-3) 0 var(--below);
+  background: var(--raised);
+}
+
+.modal--dialog .adjust__foot {
+  --below: var(--space-6);
+}
+
+.adjust__time {
+  margin: 0 0 var(--space-3);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
 /* A saved note under its set's figures: one quiet line (Footnote, --ink-2). */
 .allsets__note-text {
   display: block;
@@ -1159,6 +1528,36 @@ button.allsets__row {
 /* Titles and rows that only hold the focus for a moment (after a set is removed) draw no ring
    after a tap or click; for a keyboard user the ring shows (spec §2.1). */
 .rest__title:focus:not(:focus-visible),
+.lift__name:focus:not(:focus-visible),
+.finish__title:focus:not(:focus-visible),
+.nothing__title:focus:not(:focus-visible),
 div.allsets__row:focus:not(:focus-visible) {
   outline: none;
+}
+
+/* ---- The toast in the workout (picture lift-skipped-phone): quiet, over the buttons at the foot
+   (56 high, 12 above them), whatever the safe area under them. */
+
+.workout > .toast,
+.finish > .toast {
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 1.0625rem;
+}
+
+.workout > .toast .toast__action:focus-visible,
+.finish > .toast .toast__action:focus-visible {
+  outline-color: var(--focus);
+}
+
+@media (max-width: 899px) {
+  .workout > .toast,
+  .finish > .toast {
+    bottom: calc(max(20px, env(safe-area-inset-bottom) + 16px) + 68px);
+  }
+}
+
+/* "Nothing logged yet" has two buttons at the foot, at every width. */
+.workout:has(.nothing) > .toast {
+  bottom: calc(max(20px, env(safe-area-inset-bottom) + 16px) + 134px);
 }

@@ -1,0 +1,523 @@
+{
+  "id": "00000000-0000-4000-8000-0000000000c2",
+  "state": {
+    "sessionId": "00000000-0000-4000-8000-0000000000c2",
+    "owner": "00000000-0000-4000-8000-000000000001",
+    "planId": "00000000-0000-4000-8000-0000000000b1",
+    "prepared": {
+      "session_template": {
+        "plan_revision_id": "00000000-0000-4000-8000-0000000000aa",
+        "workout": {
+          "id": "w-a",
+          "name": "Day A",
+          "notes": "",
+          "weekday": 0,
+          "sections": [
+            {
+              "id": "s-main",
+              "name": "Main",
+              "items": [
+                {
+                  "type": "exercise",
+                  "id": "i-bench",
+                  "exercise": "bench_press",
+                  "sets": [
+                    {
+                      "id": "p1",
+                      "rest_s": 90,
+                      "side": null,
+                      "target": {
+                        "kind": "reps",
+                        "min": 8,
+                        "max": 10
+                      },
+                      "weight_kg": "50.000"
+                    }
+                  ],
+                  "cues": "",
+                  "notes": ""
+                },
+                {
+                  "type": "group",
+                  "id": "g-1",
+                  "kind": "superset",
+                  "rounds": 2,
+                  "rest_after_round_s": 60,
+                  "members": [
+                    {
+                      "id": "m-a",
+                      "exercise": "face_pull",
+                      "cues": "",
+                      "side": null,
+                      "target": {
+                        "kind": "reps",
+                        "min": 12,
+                        "max": 15
+                      },
+                      "weight_kg": "20.000"
+                    },
+                    {
+                      "id": "m-b",
+                      "exercise": "lateral_raise",
+                      "cues": "",
+                      "side": null,
+                      "target": {
+                        "kind": "reps",
+                        "min": 12,
+                        "max": 15
+                      },
+                      "weight_kg": "20.000"
+                    }
+                  ]
+                },
+                {
+                  "type": "exercise",
+                  "id": "i-curl",
+                  "exercise": "curl",
+                  "sets": [
+                    {
+                      "id": "p2",
+                      "rest_s": 60,
+                      "side": null,
+                      "target": {
+                        "kind": "reps",
+                        "min": 8,
+                        "max": 10
+                      },
+                      "weight_kg": "20.000"
+                    },
+                    {
+                      "id": "p3",
+                      "rest_s": 60,
+                      "side": null,
+                      "target": {
+                        "kind": "reps",
+                        "min": 8,
+                        "max": 10
+                      },
+                      "weight_kg": "20.000"
+                    }
+                  ],
+                  "cues": "",
+                  "notes": ""
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "items": [
+        {
+          "item_id": "i-bench",
+          "group_id": null,
+          "exercise": {
+            "slug": "bench_press",
+            "name": "Bench press",
+            "measure": "weight_reps",
+            "body_areas": [],
+            "body_region": "upper",
+            "category": "strength",
+            "equipment": "barbell",
+            "images": [],
+            "is_custom": false,
+            "is_unilateral": false,
+            "pattern": "push",
+            "primary_muscles": [],
+            "secondary_muscles": [],
+            "source": "seed"
+          },
+          "substitutes": [],
+          "last": null,
+          "suggestion": {
+            "reason": "no_history",
+            "sets": []
+          },
+          "warmups": [],
+          "step_kg": "2.500",
+          "marks": null,
+          "substitute_marks": {}
+        },
+        {
+          "item_id": "m-a",
+          "group_id": "g-1",
+          "exercise": {
+            "slug": "face_pull",
+            "name": "Face pull",
+            "measure": "weight_reps",
+            "body_areas": [],
+            "body_region": "upper",
+            "category": "strength",
+            "equipment": "barbell",
+            "images": [],
+            "is_custom": false,
+            "is_unilateral": false,
+            "pattern": "push",
+            "primary_muscles": [],
+            "secondary_muscles": [],
+            "source": "seed"
+          },
+          "substitutes": [],
+          "last": null,
+          "suggestion": {
+            "reason": "no_history",
+            "sets": []
+          },
+          "warmups": [],
+          "step_kg": "2.500",
+          "marks": null,
+          "substitute_marks": {}
+        },
+        {
+          "item_id": "m-b",
+          "group_id": "g-1",
+          "exercise": {
+            "slug": "lateral_raise",
+            "name": "Lateral raise",
+            "measure": "weight_reps",
+            "body_areas": [],
+            "body_region": "upper",
+            "category": "strength",
+            "equipment": "barbell",
+            "images": [],
+            "is_custom": false,
+            "is_unilateral": false,
+            "pattern": "push",
+            "primary_muscles": [],
+            "secondary_muscles": [],
+            "source": "seed"
+          },
+          "substitutes": [],
+          "last": null,
+          "suggestion": {
+            "reason": "no_history",
+            "sets": []
+          },
+          "warmups": [],
+          "step_kg": "2.500",
+          "marks": null,
+          "substitute_marks": {}
+        },
+        {
+          "item_id": "i-curl",
+          "group_id": null,
+          "exercise": {
+            "slug": "curl",
+            "name": "Curl",
+            "measure": "weight_reps",
+            "body_areas": [],
+            "body_region": "upper",
+            "category": "strength",
+            "equipment": "barbell",
+            "images": [],
+            "is_custom": false,
+            "is_unilateral": false,
+            "pattern": "push",
+            "primary_muscles": [],
+            "secondary_muscles": [],
+            "source": "seed"
+          },
+          "substitutes": [
+            {
+              "slug": "hammer_curl",
+              "name": "Hammer curl",
+              "measure": "weight_reps",
+              "body_areas": [],
+              "body_region": "upper",
+              "category": "strength",
+              "equipment": "barbell",
+              "images": [],
+              "is_custom": false,
+              "is_unilateral": false,
+              "pattern": "push",
+              "primary_muscles": [],
+              "secondary_muscles": [],
+              "source": "seed",
+              "reason": null,
+              "held": null
+            }
+          ],
+          "last": null,
+          "suggestion": {
+            "reason": "no_history",
+            "sets": []
+          },
+          "warmups": [],
+          "step_kg": "2.500",
+          "marks": null,
+          "substitute_marks": {}
+        }
+      ],
+      "prediction": {
+        "total_s": 600,
+        "by_item": {
+          "g-1": 600
+        },
+        "by_section": {}
+      },
+      "deload_week": false,
+      "totals": {
+        "workouts": 0,
+        "sets": 0,
+        "volume_kg": "0"
+      },
+      "stacks": []
+    },
+    "blocks": [
+      {
+        "id": "i-bench",
+        "sectionId": "s-main",
+        "group": null,
+        "members": [
+          {
+            "itemId": "i-bench",
+            "plannedSlug": "bench_press",
+            "slug": "bench_press",
+            "name": "Bench press",
+            "measure": "weight_reps",
+            "preparedIndex": 0,
+            "sets": [
+              {
+                "key": "i-bench:p1",
+                "prescriptionId": "p1",
+                "added": false,
+                "kind": "working",
+                "index": 0,
+                "sides": [],
+                "planSide": null,
+                "restS": 90,
+                "target": {
+                  "kind": "reps",
+                  "min": 8,
+                  "max": 10
+                },
+                "planWeightKg": "50.000",
+                "values": {
+                  "kg": "50.000",
+                  "reps": 8,
+                  "duration_s": null,
+                  "distance_m": null
+                },
+                "adjusted": false
+              }
+            ]
+          }
+        ],
+        "skipped": null
+      },
+      {
+        "id": "g-1",
+        "sectionId": "s-main",
+        "group": {
+          "kind": "superset",
+          "restAfterRoundS": 60
+        },
+        "members": [
+          {
+            "itemId": "m-a",
+            "plannedSlug": "face_pull",
+            "slug": "face_pull",
+            "name": "Face pull",
+            "measure": "weight_reps",
+            "preparedIndex": 1,
+            "sets": [
+              {
+                "key": "m-a:r0",
+                "prescriptionId": null,
+                "added": false,
+                "kind": "working",
+                "index": 0,
+                "sides": [],
+                "planSide": null,
+                "restS": 0,
+                "target": {
+                  "kind": "reps",
+                  "min": 12,
+                  "max": 15
+                },
+                "planWeightKg": "20.000",
+                "values": {
+                  "kg": "20.000",
+                  "reps": 12,
+                  "duration_s": null,
+                  "distance_m": null
+                },
+                "adjusted": false
+              },
+              {
+                "key": "m-a:r1",
+                "prescriptionId": null,
+                "added": false,
+                "kind": "working",
+                "index": 1,
+                "sides": [],
+                "planSide": null,
+                "restS": 0,
+                "target": {
+                  "kind": "reps",
+                  "min": 12,
+                  "max": 15
+                },
+                "planWeightKg": "20.000",
+                "values": {
+                  "kg": "20.000",
+                  "reps": 12,
+                  "duration_s": null,
+                  "distance_m": null
+                },
+                "adjusted": false
+              }
+            ]
+          },
+          {
+            "itemId": "m-b",
+            "plannedSlug": "lateral_raise",
+            "slug": "lateral_raise",
+            "name": "Lateral raise",
+            "measure": "weight_reps",
+            "preparedIndex": 2,
+            "sets": [
+              {
+                "key": "m-b:r0",
+                "prescriptionId": null,
+                "added": false,
+                "kind": "working",
+                "index": 0,
+                "sides": [],
+                "planSide": null,
+                "restS": 0,
+                "target": {
+                  "kind": "reps",
+                  "min": 12,
+                  "max": 15
+                },
+                "planWeightKg": "20.000",
+                "values": {
+                  "kg": "20.000",
+                  "reps": 12,
+                  "duration_s": null,
+                  "distance_m": null
+                },
+                "adjusted": false
+              },
+              {
+                "key": "m-b:r1",
+                "prescriptionId": null,
+                "added": false,
+                "kind": "working",
+                "index": 1,
+                "sides": [],
+                "planSide": null,
+                "restS": 0,
+                "target": {
+                  "kind": "reps",
+                  "min": 12,
+                  "max": 15
+                },
+                "planWeightKg": "20.000",
+                "values": {
+                  "kg": "20.000",
+                  "reps": 12,
+                  "duration_s": null,
+                  "distance_m": null
+                },
+                "adjusted": false
+              }
+            ]
+          }
+        ],
+        "skipped": "user"
+      },
+      {
+        "id": "i-curl",
+        "sectionId": "s-main",
+        "group": null,
+        "members": [
+          {
+            "itemId": "i-curl",
+            "plannedSlug": "curl",
+            "slug": "hammer_curl",
+            "name": "Hammer curl",
+            "measure": "weight_reps",
+            "preparedIndex": 3,
+            "sets": [
+              {
+                "key": "i-curl:p2",
+                "prescriptionId": "p2",
+                "added": false,
+                "kind": "working",
+                "index": 0,
+                "sides": [],
+                "planSide": null,
+                "restS": 60,
+                "target": {
+                  "kind": "reps",
+                  "min": 8,
+                  "max": 10
+                },
+                "planWeightKg": "20.000",
+                "values": {
+                  "kg": null,
+                  "reps": 8,
+                  "duration_s": null,
+                  "distance_m": null
+                },
+                "adjusted": false
+              },
+              {
+                "key": "i-curl:p3",
+                "prescriptionId": "p3",
+                "added": false,
+                "kind": "working",
+                "index": 1,
+                "sides": [],
+                "planSide": null,
+                "restS": 60,
+                "target": {
+                  "kind": "reps",
+                  "min": 8,
+                  "max": 10
+                },
+                "planWeightKg": "20.000",
+                "values": {
+                  "kg": null,
+                  "reps": 8,
+                  "duration_s": null,
+                  "distance_m": null
+                },
+                "adjusted": false
+              }
+            ]
+          }
+        ],
+        "skipped": null
+      }
+    ],
+    "cursor": {
+      "itemIndex": 2,
+      "memberIndex": 0,
+      "setIndex": 0,
+      "side": null
+    },
+    "phase": "lift",
+    "status": "active",
+    "startedAt": 1796666400000,
+    "endedAt": null,
+    "liftStartedAt": 1796666520000,
+    "lastSetId": "00000000-0000-4000-8000-0000000000e1",
+    "restSetId": null,
+    "rewardedSetId": null,
+    "plannedChanges": [
+      {
+        "type": "swap",
+        "itemId": "i-curl",
+        "from": "curl",
+        "to": "hammer_curl"
+      }
+    ],
+    "sessionUpdatedAt": 1796666400000
+  },
+  "synced": 0,
+  "failed": null,
+  "renamed": false,
+  "reopened": false
+}

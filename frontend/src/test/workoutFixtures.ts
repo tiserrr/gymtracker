@@ -1,6 +1,9 @@
 // Invented workouts for the workout logging tests. Built the way `POST /workouts/prepare`
 // answers, so the reducer and the screens are tested against the real response shape.
 import type { components } from "../api/schema";
+import { fromPrepared } from "../features/workout/exerciseList";
+import type { WorkoutEvent } from "../features/workout/workoutMachine";
+import { readableSlug } from "../features/today/workoutList";
 
 type Schemas = components["schemas"];
 export type PreparedWorkout = Schemas["PreparedWorkout"];
@@ -111,6 +114,31 @@ export function prepared(
     deload_week: false,
     totals: { workouts: 0, sets: 0, volume_kg: "0" },
     stacks: [],
+    pace: { seconds_per_rep: 3, setup_s: 60 },
+    ...extra,
+  };
+}
+
+/** An exercise as the phone's list of all exercises has it; never done unless `extra` says so. */
+export function listedExercise(
+  slug: string,
+  name: string,
+  extra: Partial<Schemas["ListedExercise"]> = {},
+): Schemas["ListedExercise"] {
+  return {
+    slug,
+    name,
+    aliases: [],
+    equipment: "barbell",
+    measure: "weight_reps",
+    is_unilateral: false,
+    primary_muscles: [],
+    secondary_muscles: [],
+    images: [],
+    is_custom: false,
+    step_kg: "2.500",
+    pace: null,
+    done: null,
     ...extra,
   };
 }
@@ -151,4 +179,53 @@ export function benchWorkout(extra: Partial<PreparedItem> = {}): PreparedWorkout
       }),
     ],
   );
+}
+
+/** A superset of face pull (`m-a`) and lateral raise (`m-b`), 60 s of rest after each round. */
+export function supersetWorkout(
+  rounds = 3,
+  { after = [], ...extra }: Partial<PreparedWorkout> & { after?: ExerciseItem[] } = {},
+): PreparedWorkout {
+  const member = (id: string, exercise: string) => ({
+    id,
+    exercise,
+    cues: "",
+    side: null,
+    target: { kind: "reps" as const, min: 12, max: 15 },
+    weight_kg: "20.000",
+  });
+  const group: GroupItem = {
+    type: "group",
+    id: "g-1",
+    kind: "superset",
+    rounds,
+    rest_after_round_s: 60,
+    members: [member("m-a", "face_pull"), member("m-b", "lateral_raise")],
+  };
+  return prepared(
+    [group, ...after],
+    [
+      preparedItem("m-a", "face_pull", "Face pull", { group_id: "g-1" }),
+      preparedItem("m-b", "lateral_raise", "Lateral raise", { group_id: "g-1" }),
+      ...after.map((item) => preparedItem(item.id, item.exercise, readable(item.exercise))),
+    ],
+    { prediction: { total_s: 600, by_item: { "g-1": 600 }, by_section: {} }, ...extra },
+  );
+}
+
+/** "bench_press" -> "Bench press". */
+const readable = (slug: string) => (slug[0]!.toUpperCase() + slug.slice(1)).replaceAll("_", " ");
+
+/**
+ * The event that swaps to this exercise as today's sheet would: what the prepared workout knows of
+ * it (a substitute), else one never done.
+ */
+export function swapTo(
+  itemId: string,
+  slug: string,
+  workout?: Pick<PreparedWorkout, "items">,
+): Extract<WorkoutEvent, { type: "SWAP" }> {
+  const known = workout && fromPrepared([workout]).find((e) => e.slug === slug);
+  const exercise = known ?? listedExercise(slug, readableSlug(slug));
+  return { type: "SWAP", itemId, to: { exercise, eachSide: exercise.is_unilateral } };
 }

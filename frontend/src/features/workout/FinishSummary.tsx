@@ -52,7 +52,7 @@ import {
   type Stack,
 } from "./rewards";
 import { before, plateWords, wonLabel } from "./RewardStage";
-import { finishRewardKey, finishTimeS, liveSets, type WorkoutState } from "./workoutMachine";
+import { factsOf, finishRewardKey, finishTimeS, liveSets, type WorkoutState } from "./workoutMachine";
 import { saveChange } from "./workoutStore";
 
 type SessionSummary = components["schemas"]["SessionSummary"];
@@ -133,9 +133,10 @@ class NotSynced extends Error {}
 function namesBySlug(state: WorkoutState): Map<string, string> {
   const names = new Map<string, string>();
   for (const item of state.prepared.items) {
-    if (item.exercise) names.set(item.exercise.slug, item.exercise.name);
     for (const substitute of item.substitutes) names.set(substitute.slug, substitute.name);
   }
+  for (const { slug, name } of Object.values(state.exercises)) names.set(slug, name);
+  for (const { exercise } of state.prepared.items) if (exercise) names.set(exercise.slug, exercise.name);
   return names;
 }
 
@@ -143,20 +144,21 @@ function changeText(
   t: TFunction,
   change: ExpressedChange,
   state: WorkoutState,
-  names: Map<string, string>,
 ) {
+  const called = (slug: string) => factsOf(state, slug).name;
   const block = state.blocks.find(
     (b) => b.id === change.itemId || b.members.some((m) => m.itemId === change.itemId),
   );
-  const name = joinNames(t, block?.members.map((m) => names.get(m.plannedSlug) ?? m.name) ?? []);
+  const name = joinNames(t, block?.members.map((m) => called(m.plannedSlug)) ?? []);
   switch (change.type) {
-    case "skip":
-      return t("summary.change_skip", { name });
-    case "swap":
-      return t("summary.change_swap", {
-        from: names.get(change.from) ?? change.from,
-        to: names.get(change.to) ?? change.to,
-      });
+    case "swap": {
+      const names = { from: called(change.from), to: called(change.to) };
+      if (change.sides === "each") return t("summary.change_swap_each", names);
+      if (change.sides === "both") return t("summary.change_swap_both", names);
+      return t("summary.change_swap", names);
+    }
+    case "add_exercise":
+      return t("summary.change_add_exercise", { name: called(change.slug) });
     case "add_set":
       return t("summary.change_add_set", { name });
     case "remove_set":
@@ -170,7 +172,6 @@ function changeText(
 function SaveChanges({ state }: { state: WorkoutState }) {
   const { t } = useTranslation();
   const { ops, changes } = planOps(state);
-  const names = namesBySlug(state);
   const save = useMutation({
     mutationFn: () =>
       api(`/api/v1/plans/${state.planId}`, {
@@ -186,7 +187,7 @@ function SaveChanges({ state }: { state: WorkoutState }) {
   if (!state.planId || ops.length === 0 || dismissed) return null;
 
   // Exactly the changes the ops express, once each.
-  const lines = [...new Set(changes.map((c) => changeText(t, c, state, names)))];
+  const lines = [...new Set(changes.map((c) => changeText(t, c, state)))];
   const failed = save.error instanceof ApiErrorClass && save.error.code === "plan_changed";
 
   return (
@@ -384,7 +385,7 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
     >
       {desktop && plates && <div className="finish__aside">{plates}</div>}
       <div className="finish__main">
-        <h1 id="finish-title" className="finish__title">
+        <h1 id="finish-title" tabIndex={-1} className="finish__title">
           {t("finish.title", { name: state.prepared.session_template.workout.name })}
         </h1>
         <p className="finish__line num">{line}</p>
@@ -456,7 +457,14 @@ export function FinishSummary({ state, units, healthConsent, onEvent }: FinishSu
       {cover === "all-sets" && (
         // The toasts sit inside the sheet while it is open, so Tab reaches Undo.
         <Sheet title={t("workout.all_sets")} side onClose={() => setCover(null)}>
-          <AllSets state={state} units={units} onEvent={onEvent} onSwap={() => undefined} />
+          <AllSets
+            state={state}
+            units={units}
+            onEvent={onEvent}
+            onSwap={() => undefined}
+            onAdjust={() => undefined}
+            onSkip={() => undefined}
+          />
           <Notices />
         </Sheet>
       )}
@@ -499,7 +507,7 @@ export function NothingLogged({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const skipped = state.blocks.filter((block) => block.skipped !== null);
+  const skipped = state.blocks.flatMap((block) => block.members).filter((m) => m.skipped !== null);
   const [choosing, setChoosing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const bringBack = (itemId: string) => {
@@ -511,7 +519,7 @@ export function NothingLogged({
     <section className="nothing" aria-labelledby="workout-phase">
       {/* An installed app has no Back button: the way out is always on screen. */}
       <WorkoutTop state={state} />
-      <h1 id="workout-phase" className="nothing__title">
+      <h1 id="workout-phase" tabIndex={-1} className="nothing__title">
         {t("workout.nothing_logged")}
       </h1>
       <div className="nothing__actions">
@@ -521,7 +529,7 @@ export function NothingLogged({
             size="workout"
             block
             onClick={() =>
-              skipped.length === 1 ? bringBack(skipped[0]!.id) : setChoosing(true)
+              skipped.length === 1 ? bringBack(skipped[0]!.itemId) : setChoosing(true)
             }
           >
             {t("workout.bring_back")}
@@ -543,14 +551,14 @@ export function NothingLogged({
       {choosing && (
         <Sheet title={t("workout.bring_back")} onClose={() => setChoosing(false)}>
           <div className="allsets__actions">
-            {skipped.map((block) => (
+            {skipped.map((exercise) => (
               <button
-                key={block.id}
+                key={exercise.itemId}
                 type="button"
                 className="allsets__action"
-                onClick={() => bringBack(block.id)}
+                onClick={() => bringBack(exercise.itemId)}
               >
-                <span>{joinNames(t, block.members.map((m) => m.name))}</span>
+                <span>{exercise.name}</span>
                 <Icon name="chevron-right" />
               </button>
             ))}

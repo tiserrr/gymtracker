@@ -333,6 +333,23 @@
   margin-inline: auto;
 }
 
+/* Under each other where the words are too wide for one line (large text). */
+.today__start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Adjust is as wide as its word, or the whole line when alone on it; Start takes the rest. */
+.today__start .button {
+  flex: 1 1 auto;
+}
+
+.today__start .button--block {
+  flex: 9999 1 0;
+  width: auto;
+}
+
 @media (max-width: 899.98px) {
   /* On the phone the time and the week line are two short lines of the same size. */
   .frame:has(.today) .frame__subtitle,

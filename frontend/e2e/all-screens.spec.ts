@@ -333,7 +333,7 @@ const plans: Group = {
 
 const week: Group = {
   title: "the plan's week and an exercise in it",
-  screens: ["week-desktop", "week-phone", "edit-exercise-phone"],
+  screens: ["week-desktop", "week-phone", "edit-exercise-phone", "swap-phone"],
   async run(show, browser) {
     const owner = await open(browser, "week-phone");
     await setUp(owner);
@@ -349,6 +349,14 @@ const week: Group = {
       ).toBeVisible();
       // The picture has the top of the week behind the sheet.
       await page.evaluate(() => window.scrollTo(0, 0));
+      return page;
+    });
+    // The plan's own Swap, among its substitutes. (Its picture was drawn over the workout.)
+    await show("swap-phone", async () => {
+      const page = await openWeek(browser, owner.context(), planId, "swap-phone");
+      await page.getByRole("button", { name: /^Romanian Deadlift/ }).click();
+      await page.getByRole("dialog").getByRole("button", { name: /^Swap/ }).first().click();
+      await expect(page.getByRole("heading", { name: "Instead of Romanian Deadlift" })).toBeVisible();
       return page;
     });
   },
@@ -724,8 +732,8 @@ async function sized(page: Page, name: string) {
   return page;
 }
 
-const liftToSwap: Group = {
-  title: "the workout: Lift, Rest, All sets and Swap",
+const liftToAllSets: Group = {
+  title: "the workout: Lift, Rest and All sets",
   screens: [
     "lift-phone",
     "lift-small-phone",
@@ -734,7 +742,6 @@ const liftToSwap: Group = {
     "rest-won-phone",
     "allsets-phone",
     "allsets-end-phone",
-    "swap-phone",
   ],
   async run(show, browser) {
     const page = await doneOnce(browser, "lift-phone", dayB);
@@ -765,7 +772,7 @@ const liftToSwap: Group = {
     });
     await skipRest(page).click();
 
-    // All sets with the second set open to fix, then its end, then Swap.
+    // All sets with the second set open to fix, then its end.
     const sets = page.getByRole("dialog", { name: "All sets" });
     await show("allsets-phone", async () => {
       await page.getByRole("button", { name: "All sets" }).click();
@@ -783,10 +790,119 @@ const liftToSwap: Group = {
       await expect(sets.getByRole("button", { name: "Finish workout now" })).toBeInViewport({ ratio: 1 });
       return page;
     });
-    await show("swap-phone", async () => {
+  },
+};
+
+const adjusting: Group = {
+  title: "Adjust today, on the demo",
+  screens: ["today-adjust-phone", "adjust-today-phone", "adjust-today-desktop"],
+  async run(show, browser) {
+    await show("today-adjust-phone", async () => {
+      const page = await openDemo(browser, "today-adjust-phone");
+      await showToday(page, "today");
+      await expect(page.getByRole("button", { name: "Adjust", exact: true })).toBeVisible();
+      return page;
+    });
+    for (const name of ["adjust-today-phone", "adjust-today-desktop"]) {
+      await show(name, async () => {
+        const page = await openDemo(browser, name);
+        await showToday(page, "today");
+        await page.getByRole("button", { name: "Adjust", exact: true }).click();
+        const sheet = page.getByRole("dialog", { name: "Adjust today" });
+        await sheet.getByRole("button", { name: "Legs" }).click();
+        await expect(sheet.getByText(/^About \d+ min, was \d+\. Your plan stays the same\.$/)).toBeVisible();
+        // Nothing lies over it, such as the tab bar.
+        await sheet.getByRole("button", { name: "Start workout" }).click({ trial: true });
+        await photosDrawn(page);
+        return page;
+      });
+    }
+  },
+};
+
+const setsSkipSwap: Group = {
+  title: "the workout: sets, Skip, Swap and Adjust today",
+  screens: [
+    "lift-sets-phone",
+    "lift-sets-small-phone",
+    "swap-search-phone",
+    "swap-search-results-phone",
+    "swap-check-phone",
+    "lift-one-side-phone",
+    "lift-one-side-small-phone",
+    "rest-one-more-phone",
+    "lift-skipped-phone",
+    "lift-sets-superset-phone",
+    "adjust-during-phone",
+  ],
+  async run(show, browser) {
+    const page = await doneOnce(browser, "lift-phone", dayB);
+    const sets = page.getByRole("dialog", { name: "All sets" });
+    const openAllSets = () => page.getByRole("button", { name: "All sets" }).click();
+    for (const name of ["lift-sets-phone", "lift-sets-small-phone"]) {
+      await show(name, async () => {
+        await expect(page.getByRole("button", { name: "One set more" })).toBeVisible();
+        return sized(page, name);
+      });
+    }
+
+    const swap = page.getByRole("dialog", { name: "Swap" });
+    await show("swap-search-phone", async () => {
+      await openAllSets();
       await sets.getByRole("button", { name: "Swap exercise" }).click();
-      await expect(page.getByRole("dialog", { name: "Swap" }).getByText("Leg Press")).toBeVisible();
-      return sized(page, "swap-phone");
+      await expect(swap.getByRole("region", { name: "Suggested" }).getByText("Leg Press")).toBeVisible();
+      return sized(page, "swap-search-phone");
+    });
+    await show("swap-search-results-phone", async () => {
+      await swap.getByRole("searchbox").fill("row");
+      await expect(swap.getByRole("region", { name: "Exercises" }).getByRole("button").first()).toBeVisible();
+      return sized(page, "swap-search-results-phone");
+    });
+    await show("swap-check-phone", async () => {
+      await swap.getByRole("button", { name: /^One-Arm Dumbbell Row/ }).click();
+      await expect(swap.getByRole("switch", { name: "Each side" })).toBeChecked();
+      return sized(page, "swap-check-phone");
+    });
+    await swap.getByRole("textbox", { name: "Weight" }).fill("20");
+    await swap.getByRole("button", { name: "Swap", exact: true }).click();
+    await setDone(page).click();
+    for (const name of ["lift-one-side-phone", "lift-one-side-small-phone"]) {
+      await show(name, async () => {
+        await expect(liftHeading(page)).toHaveText("One-Arm Dumbbell Row");
+        await expect(page.locator(".lift__side")).toHaveText("Left side");
+        return sized(page, name);
+      });
+    }
+
+    await show("rest-one-more-phone", async () => {
+      for (;;) {
+        await setDone(page).click();
+        await expect(skipRest(page).or(setDone(page))).toBeVisible();
+        if (await page.getByRole("button", { name: "One more set" }).isVisible()) break;
+        if (await skipRest(page).isVisible()) await skipRest(page).click();
+      }
+      return sized(page, "rest-one-more-phone");
+    });
+    await skipRest(page).click();
+    await show("lift-skipped-phone", async () => {
+      await openAllSets();
+      await sets.getByRole("button", { name: "Skip exercise" }).click();
+      await expect(page.getByText("Skipped Face Pull")).toBeVisible();
+      return sized(page, "lift-skipped-phone");
+    });
+    await show("lift-sets-superset-phone", async () => {
+      await page.getByRole("button", { name: "Undo" }).click();
+      await expect(liftHeading(page)).toHaveText("Face Pull");
+      return sized(page, "lift-sets-superset-phone");
+    });
+    await show("adjust-during-phone", async () => {
+      await setDone(page).click();
+      await openAllSets();
+      await sets.getByRole("button", { name: "Adjust today" }).click();
+      const sheet = page.getByRole("dialog", { name: "Adjust today" });
+      await sheet.getByRole("button", { name: "Shoulders" }).click();
+      await expect(sheet.getByText("3 of 3 sets done")).toBeVisible();
+      return sized(page, "adjust-during-phone");
     });
   },
 };
@@ -812,7 +928,7 @@ const supersetToFinish: Group = {
         if (name === "Side Lateral Raise" && line.startsWith("Set 1 of 2")) {
           await show("lift-superset-phone", async () => {
             await expect(page.getByText("Not synced yet")).toBeVisible();
-            await expect(page.locator(".lift__set")).toContainText("superset with Face Pull");
+            await expect(page.locator(".lift__partner")).toHaveText("With Face Pull");
             return sized(page, "lift-superset-phone");
           });
           await page.unroute("**/api/v1/sync");
@@ -823,15 +939,11 @@ const supersetToFinish: Group = {
             await expect(page.getByText(/you noted pain then/)).toBeVisible();
             return sized(page, "lift-held-phone");
           });
-          await page.getByRole("button", { name: "All sets" }).click();
-          const sets = page.getByRole("dialog", { name: "All sets" });
-          await sets.getByRole("button", { name: "Add a set" }).click();
-          if (await sets.isVisible()) await sets.getByRole("button", { name: "Close" }).click();
-          await expect(sets).toHaveCount(0);
+          await page.getByRole("button", { name: "One set more" }).click();
         }
-        if (name === "Plank" && line.includes("left side")) {
+        if (name === "Plank" && line.startsWith("Left side")) {
           await show("lift-timed-phone", async () => {
-            await expect(page.locator(".lift__set")).toContainText("left side");
+            await expect(page.locator(".lift__side")).toHaveText("Left side");
             await expect(page.locator(".stepper__unit").filter({ hasText: "seconds" })).toBeVisible();
             return sized(page, "lift-timed-phone");
           });
@@ -1456,7 +1568,8 @@ const onTheirOwn = [
   plans,
   week,
   ...firstWeeks,
-  liftToSwap,
+  liftToAllSets,
+  setsSkipSwap,
   supersetToFinish,
   noPlate,
   desktopWorkout,
@@ -1466,7 +1579,7 @@ const onTheirOwn = [
   oneChange,
   severalChanges,
 ];
-const onTheDemo = [today, exercise, views("desktop"), views("phone"), liftsAndMonth];
+const onTheDemo = [today, adjusting, exercise, views("desktop"), views("phone"), liftsAndMonth];
 
 test("every approved picture has a screen here, and every screen a picture", () => {
   const screens = [...onTheirOwn, ...onTheDemo].flatMap((group) => group.screens);
