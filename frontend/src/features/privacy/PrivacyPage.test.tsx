@@ -44,7 +44,52 @@ test("says where the consent for Pain and limits is withdrawn, also with agents 
   const said = async (heading: string) =>
     (await screen.findByRole("heading", { name: heading })).nextElementSibling?.textContent;
   const also = /on the About you page or, while agents are switched off, in Settings/;
-  expect(await said("About you and AI agents")).toMatch(/turn it off on that page or, while agents are switched off, in Settings/);
+  expect(await said("About you")).toMatch(/turn it off on that page or, while agents are switched off, in Settings/);
   expect(await said("Lawful basis")).toMatch(also);
   expect(await said("Export or delete")).toMatch(also);
+});
+
+test("says what an agent receives, who holds it then, and how to stop it", async () => {
+  renderScreen(<PrivacyPage />, "/privacy");
+
+  const agents = (await screen.findByRole("heading", { name: "AI agents you connect" }))
+    .nextElementSibling?.textContent;
+  // What the tools that read give (backend/tests/mcp/test_tools_read.py).
+  for (const part of ["also drafts and old ones", "finished workouts", "progress", "time zone", "About you"])
+    expect(agents).toContain(part);
+  expect(agents).toMatch(/Pain scores, and Pain and limits, only while your consent to each is on/);
+  expect(agents).toMatch(/never gets your email address/);
+  // Free text goes out as it was written, whatever is in it.
+  expect(agents).toMatch(/notes .* also without those consents/);
+  expect(agents).toMatch(/company behind the agent then holds what the agent received/);
+  expect(agents).toMatch(/disconnect it on the Agents page/);
+  expect(agents).toMatch(/does not delete what it already received/);
+});
+
+test("says what is kept about agents, and for how long", async () => {
+  renderScreen(<PrivacyPage />, "/privacy");
+
+  const kept = (await screen.findByRole("heading", { name: "What is kept about your agents" }))
+    .nextElementSibling?.textContent;
+  expect(kept).toMatch(/until you delete your account/);
+  expect(kept).toMatch(/at most 90 days/);
+  expect(kept).toMatch(/never what was sent or received/);
+  expect(kept).toMatch(/has not used its access for 30 days/);
+});
+
+test("the security log names what it holds about agents", async () => {
+  renderScreen(<PrivacyPage />, "/privacy");
+
+  const audit = (await screen.findByRole("heading", { name: "Security log" })).nextElementSibling
+    ?.textContent;
+  // One phrase for each kind of entry (backend/src/gymtracker/audit).
+  for (const part of [
+    "was connected",
+    "given fewer permissions",
+    "disconnected or signed itself out",
+    "made, changed or chose a plan",
+    "updated About you, never which answer",
+    "used twice",
+  ])
+    expect(audit).toContain(part);
 });

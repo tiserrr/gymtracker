@@ -1,8 +1,10 @@
-# Data protection impact assessment: stage 1
+# Data protection impact assessment: stages 1 and 2
 
-Written 2026-12-11, before public launch (spec §11). It covers GymTracker as built in stage 1
-(usable at the gym). Stages 2–4 add agent connections, rehab search and Apple Watch import;
-each of them updates this document before it goes live. The app's own privacy page
+Written 2026-12-11, before public launch, and updated on 2026-12-30 for stage 2, before agents go
+live (spec §11). It covers GymTracker as built in stage 1 (usable at the gym) and stage 2 (people
+connect their own AI agent). Stage 2 is built and switched off by `GT_AGENTS_ENABLED`: what is
+marked "stage 2" below begins when the owner switches it on. Stages 3 and 4 add rehab search and
+Apple Watch import; each of them updates this document before it goes live. The app's own privacy page
 (`frontend/src/features/privacy/PrivacyPage.tsx`, text in `frontend/src/i18n/en.json` under
 `privacy`) is the short version of this file and must say the same things.
 
@@ -21,32 +23,32 @@ invented data instead.
 
 | Data | Why | Where it lives |
 |---|---|---|
-| Email address | Sign-in (emailed link, or the address Google confirms) | `users`, `auth_identities`; while a link is pending also `login_tokens` (pruned once expired). That row also says yes or no: was the person connecting an agent when they asked for the link (stage 2, switched off until it is finished)? Not which agent, and not which request |
+| Email address | Sign-in (emailed link, or the address Google confirms) | `users`, `auth_identities`; while a link is pending also `login_tokens` (pruned once expired). That row also says yes or no: was the person connecting an agent when they asked for the link (stage 2)? Not which agent, and not which request |
 | Google account id (`sub`) | Sign-in with Google | `auth_identities` |
 | Session records: hashed token, CSRF token, created and last-used times, browser user agent | Keeping a person signed in; seeing which device a session belongs to | `auth_sessions`; deleted when they expire or on sign-out |
 | Settings: units, time zone, language, weight increments, time defaults | Showing the app the way the person asked | `user_settings` |
 | When the terms, the consent to pain scores and the consent to Pain and limits were accepted | Proof of consent (GDPR Art. 7(1)) | `users` |
 | Plans, whether one was loaded as our sample plan, their full change history (who and when; for a change by an agent also the reason it gave and when the person looked at it; what each change did, in short lines), custom exercises | The service itself | `plans`, `plan_revisions`, `exercises` |
-| Logged workouts and sets: weight, reps, time, distance, side, rest taken, start and end times, notes; for a workout an agent logged (stage 2, switched off until it is finished) the name that agent gives itself, and that the times are made up | The service itself | `workout_sessions`, `performed_sets` |
-| About you (stage 2, switched off until it is finished): up to five short answers about goal, experience, days and time, place, likes and dislikes; who wrote each (the person, or an agent by the name it gives itself), when, whether the person has seen it, and the text an agent replaced, with its writer and date | An agent that plans for the person knows them, so they need not say it twice | `about_answers`, under row-level security; in the data download |
-| **Pain and limits (health data)**: a sixth answer there, such as an injury, with the same details (stage 2, as above) | An agent can plan around it | `about_answers`, only with an explicit consent of its own (`users.limits_consent_at`), off at first |
+| Logged workouts and sets: weight, reps, time, distance, side, rest taken, start and end times, notes; for a workout an agent logged (stage 2) the name that agent gives itself, and that the times are made up | The service itself | `workout_sessions`, `performed_sets` |
+| About you (stage 2): up to five short answers about goal, experience, days and time, place, likes and dislikes; who wrote each (the person, or an agent by the name it gives itself), when, whether the person has seen it, and the text an agent replaced, with its writer and date | An agent that plans for the person knows them, so they need not say it twice | `about_answers`, under row-level security; in the data download |
+| **Pain and limits (health data)**: a sixth answer there, such as an injury, with the same details (stage 2) | An agent can plan around it | `about_answers`, only with an explicit consent of its own (`users.limits_consent_at`), off at first |
 | Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
 | Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected, given fewer permissions, disconnected or signed out, one of its codes or tokens used twice, a plan made, changed or made the followed one by it, as ids and a revision number only, or that it updated About you, never which answer), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
 | IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten at the latest 15 minutes after its window (15 minutes, or an hour for demos) has passed: housekeeping sweeps every limit, about every 10 minutes (`test_maintenance_sweeps_every_limiter`). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
 | Account id with the times of the last minute's requests | A limit of 600 requests a minute per signed-in user | The API's memory only, swept as the row above |
 | Refusal lines: that a sign-in failed, a request lacked its CSRF token, a limit was reached, or something was asked for that is not the caller's | Noticing abuse | Container logs on the server. A code and the route's pattern only, never an address, id or token (`test_nothing_about_the_caller_is_logged`). The request line beside it in the same log does hold the IP address (risk R6) |
-| Agent programs (stage 2, switched off until it is finished): the name and redirect addresses each one gives, its id (for some, the address of its public document), and when it was first seen. Nothing about a person | Knowing which agent is asking | `oauth_clients`. One that nobody connected is deleted a day after it registered, or a day after its document ran out (`test_cleanup_of_clients_nobody_connected`) |
-| Agent connections (stage 2, as above): which agent an account let in, what it may do, when it was connected, last used and disconnected | Letting the agent in, and showing and ending connections | `agent_connections`; kept until the account is deleted, also after disconnecting, because the plan changes an agent made name it. In the data download, without tokens (`test_the_export_names_the_connections`) |
-| Agent sign-ins under way, codes and tokens (stage 2, as above): the request (agent, account, permissions, redirect address, and the agent's own `state` text), and codes and tokens as SHA-256 hashes only | The sign-in itself | `oauth_requests` (30 minutes), `oauth_codes` (60 seconds), `oauth_tokens` (1 hour, or 30 days for a refresh token); then deleted by housekeeping, within about 15 minutes (`test_cleanup_keeps_what_is_still_needed`) |
+| Agent programs (stage 2): the name and redirect addresses each one gives, its id (for some, the address of its public document), and when it was first seen. Nothing about a person | Knowing which agent is asking | `oauth_clients`. One that nobody connected is deleted a day after it registered, or a day after its document ran out (`test_cleanup_of_clients_nobody_connected`) |
+| Agent connections (stage 2): which agent an account let in, what it may do, when it was connected, last used and disconnected | Letting the agent in, and showing and ending connections | `agent_connections`; kept until the account is deleted, also after disconnecting, because the plan changes an agent made name it. In the data download, without tokens (`test_the_export_names_the_connections`) |
+| Agent sign-ins under way, codes and tokens (stage 2): the request (agent, account, permissions, redirect address, and the agent's own `state` text), and codes and tokens as SHA-256 hashes only | The sign-in itself | `oauth_requests` (30 minutes), `oauth_codes` (60 seconds), `oauth_tokens` (1 hour, or 30 days for a refresh token); then deleted by housekeeping, within about 15 minutes (`test_cleanup_keeps_what_is_still_needed`) |
 | IP address, or for IPv6 its /64 network, of whoever registers an agent, names an agent's document, asks for access or calls the token endpoints; and the document's address or the agent's id | Limits on all four (ADR 0008) | The API's memory only, swept as the rows above; windows of 1 minute to an hour |
-| What a connected agent did (stage 2, as above): a line per tool call with the connection, the tool's name, when, whether it worked, an error code, and the id of the plan revision or workout it made. Never what the agent sent or got | Showing the person what their agents do | `agent_activity`, under row-level security. 90 days, and at most the newest 20,000 lines for one person; goes with the account (`test_lines_are_kept_for_90_days_for_everyone`, `test_a_person_has_a_bounded_number_of_lines`, `test_the_lines_go_with_the_account`). In the data download |
+| What a connected agent did (stage 2): a line per tool call with the connection, the tool's name, when, whether it worked, an error code, and the id of the plan revision or workout it made. Never what the agent sent or got | Showing the person what their agents do | `agent_activity`, under row-level security. 90 days, and at most the newest 20,000 lines for one person; goes with the account (`test_lines_are_kept_for_90_days_for_everyone`, `test_a_person_has_a_bounded_number_of_lines`, `test_the_lines_go_with_the_account`). In the data download |
 | The id of an agent's connection, with the times of its last minute's requests and tool calls; and the IP address, or for IPv6 its /64 network, of whoever sends a wrong token | Limits on agents (ADR 0009) | The API's memory only, swept as the rows above; windows of 1 minute |
 | Unsynced workouts, pain scores included, on the person's own device | Logging with no signal (spec §9.3) | The browser's IndexedDB, until the server has them; cleared on sign-out and account deletion. Withdrawing consent removes the pain scores |
 | The last answers for Today and the workouts prepared from the plan, on the person's own device. With consent they say the highest pain of an exercise's last session and that a lift is held because of pain | Starting a workout and seeing Today with no signal (spec §9.3) | The browser's IndexedDB, replaced by each newer answer; cleared and stripped as the row above |
 | The account as last seen on this device: email address and settings, with the account id, without the sign-in token | Knowing whose the data on the device is, and using the app with no signal | The browser's IndexedDB; cleared on sign-out and account deletion, and replaced when someone else signs in |
 | The sound choices (what plays, how loud, the mute). Not tied to an account | Sounding the way this device was set | The browser's `localStorage`; stays on the device, also after sign-out |
-| The id of the request of an agent that someone is connecting, kept while they sign in first (stage 2, as above). A random id only, no name and no address | Coming back to the question after signing in | The browser's `localStorage`; forgotten once used, and not used after 30 minutes (`frontend/src/features/connect/pendingConnect.ts`) |
+| The id of the request of an agent that someone is connecting, kept while they sign in first (stage 2). A random id only, no name and no address | Coming back to the question after signing in | The browser's `localStorage`; forgotten once used, and not used after 30 minutes (`frontend/src/features/connect/pendingConnect.ts`) |
 | The last month whose page was announced on Today and opened or closed, with the account id, on the person's own device. Which month only, no figures | Saying "Your November is ready" once | The browser's `localStorage`; cleared on sign-out and account deletion, and when someone else signs in |
 
 **Health data categories.** Stage 1 stores one: **pain scores** per set. Stage 2 adds **Pain and
@@ -68,6 +70,27 @@ person's own export, and to an agent the person connected (section 4, R3).
 | Transactional email provider (chosen at go-live, spec §16) | The email address and the sign-in link | Sending sign-in links |
 | Google | That a Google account signed in to GymTracker | Only for people who choose "Continue with Google" |
 
+**Who receives data because the person says so (stage 2).** The company behind an agent that the
+person connects, for example Anthropic for Claude. It is not our processor: we have no contract with
+it and give it no task. The person chooses the agent, allows it on our page, and has an account with
+that company, which handles what it receives under its own terms. It may be outside the EU. It
+receives what the agent reads:
+
+| What | When |
+|---|---|
+| Plans, also drafts and old ones, with their notes, protected body areas and changes, and who made those and why; finished workouts with their notes; progress; the exercises, the person's own included; units and time zone; the plan followed; five answers of About you | With the permission to read history, which every connection has |
+| Pain scores, and what the app works out from them | The same, and only while the consent to pain scores is on |
+| Pain and limits | The same, and only while its own consent is on |
+| Email address, sign-ins, the security log, the data download, other agents' activity | Never |
+
+Notes, reasons and the other answers are free text. The person can have written about their health
+there, and it goes out without either consent, because we cannot tell by machine. The privacy page says
+so in plain words. Disconnecting an agent, or taking a permission away, counts from its next call. It
+does not delete what the company has already: only the company can do that.
+
+For an agent that identifies itself by a public document, our server fetches that document from the
+agent's website. That site sees our server's address, and nothing about the person.
+
 The owner's own Mac is not a processor but a storage place of the controller: it receives the
 encrypted nightly database copies and holds the only key that decrypts them (the off-server
 backup, spec §16).
@@ -75,7 +98,8 @@ backup, spec §16).
 GitHub (code, CI and image registry) never receives user data: the repository, tests, fixtures
 and demo use invented data only (spec §11), and secret scanning runs on every change.
 
-**Data flow.** Browser → edge web server on the VPS (TLS) → GymTracker's web container →
+**Data flow.** With an agent (stage 2): the agent's company, or a program on the person's computer →
+the same edge web server (TLS) → `/mcp` → PostgreSQL, and the answer back. Without one: browser → edge web server on the VPS (TLS) → GymTracker's web container →
 API → PostgreSQL. Nightly: PostgreSQL → `pg_dump` → encrypted with `age` to a public key on the
 server → kept 14 days → pulled to the owner's Mac daily, kept 30 days. Diagram:
 [`docs/architecture.md`](../architecture.md).
@@ -158,17 +182,17 @@ provider's backups, which depend on the provider.
 ### R3. Agent misuse (stage 2)
 
 Stage 2 lets people connect their own AI agent over MCP. A manipulated or careless agent could
-read a person's history, including pain scores, or change their plan.
+read a person's history, including pain scores, or change their plan. All of this is built and switched
+off; the review of it is `docs/security/asvs-stage-2.md`.
 
-- Not possible in stage 1: there is no MCP endpoint and no agent token.
-- Planned in stage 2 (spec §9.8): per-connection permissions approved on a consent screen;
+- In short (spec §9.8): per-connection permissions approved on a consent screen;
   short-lived tokens; agents can never export, delete the account or manage connections; demo
   accounts cannot connect agents; every agent plan change is a revision with the agent's name
   and a required reason, visible and undoable in one tap; untrusted text returned marked as
   user data; MCP rate limits; cross-user tests through MCP. Plans already change only through
   validated, id-addressed operations with full history and undo
   ([ADR 0003](../adr/0003-plans-as-documents.md)), which is what stage 2 builds on.
-- Built so far, switched off by `GT_AGENTS_ENABLED`: how an agent identifies itself
+- How an agent identifies itself
   ([ADR 0008](../adr/0008-authorization-server-library.md)). A code can only be sent to an address
   the agent registered (`backend/tests/oauth/test_redirects.py`). A mistake in
   the request of an agent that registered itself is shown on our own page, so nobody can make a link
@@ -177,7 +201,7 @@ read a person's history, including pain scores, or change their plan.
   security, because a token is read before its user is known; only `oauth/` and `agents/` may touch
   them (`test_agent_tables_only_in_oauth_and_agents`), and all of a person's rows go with the
   account (`test_everything_of_a_person_goes_with_the_account`).
-- Also built, and still switched off: the sign-in itself. The first signed-in person to open a request
+- The sign-in itself. The first signed-in person to open a request
   owns it, for anyone else it is not there (`test_the_first_person_to_open_a_request_owns_it`,
   `test_cross_user.py`); permissions can only shrink (`test_permissions_can_only_shrink`); demo accounts
   are refused (`test_a_demo_cannot_connect_an_agent`). Tokens are stored as hashes
@@ -186,12 +210,12 @@ read a person's history, including pain scores, or change their plan.
   sign-in (`test_a_spent_refresh_token_revokes_the_family`).
 - The page where the person decides (`frontend/src/features/connect/`) says whether the agent's address
   is verified. When it is not, the page warns, puts the name in quotation marks and names the website
-  the answer goes to. The browser goes only where the server's answer sends it, never where an address
+  the answer goes to. It also names that website when another one vouches for the agent. The browser goes only where the server's answer sends it, never where an address
   or anything kept in the browser says (`ConnectScreen.test.tsx`). Allow does not count in the first
   moment, so another page cannot trick someone into it with a double click
   (`Allow does not count just after`). Editing plans or logging workouts without reading history is
   refused by the server too (`test_changing_and_logging_need_reading`).
-- The MCP server, also still switched off ([ADR 0009](../adr/0009-mcp-server.md)).
+- The MCP server ([ADR 0009](../adr/0009-mcp-server.md)).
   Every request needs a token made for this server and no other, looked up each time
   (`test_a_token_for_another_server_is_refused`,
   `test_access_taken_away_ends_at_the_next_call`,
@@ -199,7 +223,7 @@ read a person's history, including pain scores, or change their plan.
   data only as the person who let the agent in, and only with the permission it needs
   (`test_a_tool_sees_only_its_persons_rows`, `test_a_permission_the_person_did_not_give`). One connection gets 120 calls a minute
   (`test_calls_of_one_connection_are_limited`). Every call that reaches a tool leaves a line for the person, also one that failed (`test_a_failing_tool_changes_nothing_and_still_leaves_its_line`).
-- The tools that read, also still switched off (`backend/tests/mcp/test_tools_read.py`). With the
+- The tools that read (`backend/tests/mcp/test_tools_read.py`). With the
   permission to read history an agent gets the person's units, time zone, exercises, every plan they
   have (also drafts and old ones, but none they deleted) with its changes, finished workouts with
   their notes, and progress. Never the email address.
@@ -211,7 +235,7 @@ read a person's history, including pain scores, or change their plan.
   hold health details they chose to write: they go out with the history and the plan, without that
   consent. What a person wrote is marked as such (`test_whatever_a_person_wrote_is_marked`).
   What the agent's maker then does with the data is outside our control: the person chooses the agent.
-- The tools that change a plan, also still switched off (`backend/tests/mcp/test_tools_plan.py`). They
+- The tools that change a plan (`backend/tests/mcp/test_tools_plan.py`). They
   need the permission to edit plans (`test_only_with_the_permission_to_edit`) and a reason
   (`test_no_reason_no_change`), and leave a revision with the agent's name that can be undone
   (`test_a_change_has_the_agents_name_and_reason`). A change is made whole or not at all
@@ -228,7 +252,7 @@ read a person's history, including pain scores, or change their plan.
   make is limited (`test_how_much_agents_can_make`). The reason is free text an agent writes, so it can
   repeat a health detail the person told it. It is kept with the plan and never logged
   (`test_nothing_that_was_sent_is_logged`).
-- The tool that logs a workout, also still switched off (`backend/tests/mcp/test_tools_log.py`). It needs a
+- The tool that logs a workout (`backend/tests/mcp/test_tools_log.py`). It needs a
   permission of its own (`test_only_with_the_permission_to_log`) and makes one new workout, whole or not at
   all. It cannot change or remove one that is there, nor one that is open on the phone
   (`test_nothing_that_was_there_changes`, `test_a_workout_open_on_the_phone_is_left_alone`), and does not log
@@ -240,7 +264,7 @@ read a person's history, including pain scores, or change their plan.
 - Every tool of the closed list is called with somebody else's ids of every kind: nothing of theirs comes
   back or changes, and no error tells that an id exists (`backend/tests/security/test_mcp_cross_user.py`). A
   new tool fails that test until it has such cases (`test_every_tool_has_cases`).
-- The Agents page, also still switched off (`backend/tests/agents/`, `frontend/src/features/agents/`). The
+- The Agents page (`backend/tests/agents/`, `frontend/src/features/agents/`). The
   person sees which agents are connected, what each may do and what it did, also after it is disconnected.
   They can take permissions away, never give them (`test_nothing_comes_back`), from the agent's next call
   (`test_a_permission_taken_away_is_gone_from_the_next_call`). Disconnecting ends every token and code
@@ -259,7 +283,7 @@ read a person's history, including pain scores, or change their plan.
   another person's changes (`test_another_persons_change_cannot_be_named_beside_ones_own`,
   `backend/tests/security/test_cross_user.py`). No new data is kept: the time a change was looked at was
   there already (section 1).
-- About you (`backend/src/gymtracker/about/`), also still switched off. Agents with the permission to read
+- About you (`backend/src/gymtracker/about/`). Agents with the permission to read
   history get the answers with the profile, Pain and limits included when it is on
   (`test_limits_are_saved_while_they_are_on`, `backend/tests/mcp/test_tools_about.py`), and only then
   (`test_profile_misses_limits_only_while_they_are_on`). **The company behind the agent
@@ -280,10 +304,19 @@ read a person's history, including pain scores, or change their plan.
   the consent is on, never anything about an answer, and holds that in memory only
   (`test_the_consent_can_be_asked_alone`, `test_nobody_learns_another_users_consent`). The privacy page names
   the page, this consent, and that the company behind an agent receives what the agent reads.
-- Stage 2 must update this section with its tests before agents go live. The privacy page must
-  then name the agent rows of section 1 too.
+- What stays possible: an agent that is allowed to read can be talked into something by text it reads
+  elsewhere, for example on a web page, and pass on what it has read. We cannot prevent that from our
+  side. Marking people's words, asking for only the permissions needed and showing every change make it
+  less likely and easier to notice.
+- An agent's access has no end of its own while the agent keeps using it. It ends when the person
+  disconnects it, or after 30 days without use (`test_how_long_tokens_last`,
+  `test_an_agent_that_stayed_away_too_long_is_signed_out`). Whether it should also end after a fixed time
+  is an open question for the owner (S2-2 in `docs/superpowers/followups/2026-12-stage-2.md`).
+- The privacy page (`PrivacyPage.test.tsx`) says what an agent receives, that the company behind it then
+  holds it, that free text goes out as written, how to disconnect, what is kept about agents, and what
+  the security log holds about them.
 
-**After (stage 2, planned): possible × medium → medium**, limited by permissions and undo.
+Before: likely × high. **After: possible × medium → medium**, limited by permissions and undo.
 
 ### R4. Health data used without valid consent
 
@@ -416,13 +449,12 @@ whole service after a failure.
 
 ## 6. Residual risk and sign-off
 
-With the mitigations above, the residual risk is **low** for stage 1, with two **medium**
-items: the VPS provider's unencrypted server backups (accepted, R2), and request-log retention
-(R6, to fix before public launch). No residual risk is high, so no consultation with a
+With the mitigations above, the residual risk is **low**, with three **medium** items: the VPS
+provider's unencrypted server backups (accepted, R2), request-log retention (R6, to fix before public
+launch) and, once agents are switched on, agent misuse (R3). No residual risk is high, so no consultation with a
 supervisory authority is needed (GDPR Art. 36).
 
-Review this assessment when a stage adds new data (stage 2 agents, stage 3 rehab answers,
-stage 4 heart rate and measurements), when a processor changes, and at every stage's security
+Review this assessment when a stage adds new data (stage 3 rehab answers, stage 4 heart rate and measurements), when a processor changes, and at every stage's security
 review.
 
-Owner review: _pending (owner reads and signs off before public launch)_.
+Owner review: _pending (owner reads and signs off before agents are switched on, and before public launch)_.
