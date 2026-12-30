@@ -742,8 +742,11 @@ describe("what an agent changed", () => {
     await user.click(await review());
     expect(screen.getByRole("dialog", { name: "Claude changed Monday" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Keep" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.queryByRole("button", { name: /Review$/ })).toBeNull();
+    // The sheet closes at once; the line goes with the new data, a moment later.
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("button", { name: /Review$/ })).toBeNull();
+    });
     expect(screen.getByRole("heading", { level: 1, name: "Day A" })).toHaveFocus();
   });
 
