@@ -28,6 +28,7 @@ import {
   startFromOtherDay,
   taps,
   typeWeight,
+  usualFont,
 } from "./helpers";
 
 const DAY_A = "Day A: squat and push";
@@ -226,6 +227,7 @@ for (const [language, name] of [
     test("a long name with a side and a superset line fits, Set done on screen", async ({
       page,
     }) => {
+      await usualFont(page); // whether it fits is measured below
       await signUp(page, "e2e-small-phone");
       const slug = await createExercise(page, {
         name,

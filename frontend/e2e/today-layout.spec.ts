@@ -310,7 +310,7 @@ test("a failed Start is said on the page's own ground, edge to edge", async ({ p
   const message = await box(page, ".today__start-failed");
   expect(message.x).toBeLessThanOrEqual(0);
   expect(message.right).toBeGreaterThanOrEqual(PHONE.width);
-  expect((await box(page, ".today__dock .button")).y).toBeCloseTo(message.bottom, 0);
+  expect((await box(page, ".today__dock .button--primary")).y).toBeCloseTo(message.bottom, 0);
 });
 
 test("sign out anyway is one line; could not save stands clear on Finish", async ({ page }) => {
@@ -391,7 +391,7 @@ for (const [width, height] of [
     await signUp(page, "e2e-layout-start-first");
     await followPlan(page, onePress());
     await expect(page.locator(".today__dock")).toHaveCSS("position", "fixed");
-    expect((await box(page, ".today__dock .button")).bottom).toBeLessThanOrEqual(height);
+    expect((await box(page, ".today__dock .button--primary")).bottom).toBeLessThanOrEqual(height);
   });
 }
 
@@ -461,7 +461,7 @@ for (const { day, slug, lift, now } of SAMPLE_DAYS) {
         () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
       );
       await page.evaluate(() => window.scrollTo(0, 0));
-      const start = await box(page, ".today__dock .button");
+      const start = await box(page, ".today__dock .button--primary");
       const bar = await box(page, ".tab-bar__nav");
       if (start.bottom > bar.y) hidden.push(`${width}x${height}: ${Math.round(start.bottom - bar.y)} px`);
       expect(await overlappingText(page, ".frame")).toEqual([]);
