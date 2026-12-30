@@ -160,7 +160,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Deploy script tests
-        run: bash deploy/tests/test_remote_deploy.sh
+        run: |
+          bash deploy/tests/test_remote_deploy.sh
+          bash deploy/tests/test_smoke.sh
       - name: Shell scripts (shellcheck)
         run: shellcheck -x deploy/*.sh deploy/tests/*.sh
       # Build context is the repository root, as in deploy/docker-compose.yml.

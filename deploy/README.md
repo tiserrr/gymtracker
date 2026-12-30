@@ -20,7 +20,7 @@ server's address and `<domain>` is GymTracker's host name (`gymtracker.` on the 
 | `postgres-roles.sh` | Creates the production database roles on the first start (with `backend/src/gymtracker/db/roles.sql`). |
 | `edge-site/gymtracker.caddy` | Our site on the edge: `/opt/edge/sites/gymtracker.caddy`. |
 | `remote-deploy.sh` | Runs on the server for each deploy. Tests: `bash deploy/tests/test_remote_deploy.sh`. |
-| `smoke.sh` | Checks a running stack; `--headers` also checks the security headers and caching. |
+| `smoke.sh` | Checks a running stack, and that the door for agents is open or shut as the site itself says; `--headers` also checks the security headers and caching, `--agents on` or `off` that the switch is where you want it. Tests: `bash deploy/tests/test_smoke.sh`. |
 | `scan-image.sh` | Trivy on a built image (CI and the weekly scan). Reviewed exceptions: `/.trivyignore.yaml`. |
 | `backup.sh`, `systemd/` | Nightly encrypted `pg_dump` on the server. |
 | `pull-backups.sh`, `install-backup-pull.sh` | The Mac's daily pull of those backups. |
