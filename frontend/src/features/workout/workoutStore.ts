@@ -587,12 +587,18 @@ export function restoreSession(
     logged,
     list,
   );
+  const { prediction } = base.prepared;
   const sets = Object.fromEntries(onSteps(base, logged).map((set) => [set.id, set]));
 
   const last = liveSets({ sets }).at(-1);
   const startedAt = new Date(detail.started_at).getTime();
   const restored: WorkoutState = {
     ...base,
+    // As it was started: Adjust today may have made it shorter.
+    prepared: {
+      ...base.prepared,
+      prediction: { ...prediction, total_s: detail.predicted_s ?? prediction.total_s },
+    },
     sets,
     startedAt,
     liftStartedAt: Date.now(),

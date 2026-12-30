@@ -9,7 +9,7 @@ import {
   liveSets,
   type Member,
   type PlannedSet,
-  stepKey,
+  stepsOf,
   type WorkoutState,
 } from "./workoutMachine";
 
@@ -45,15 +45,14 @@ export function partsOf(primaryMuscles: string[]): BodyPart[] {
 const workingSets = (m: Member): PlannedSet[] => m.sets.filter((set) => !isWarmup(set));
 
 /** How many of a member's working sets are done, both sides where it has two; `over`: all sets are. */
-export function setsDone(state: WorkoutState, m: Member): { done: number; all: number; over: boolean } {
+export function memberDone(state: WorkoutState, m: Member): { done: number; all: number; over: boolean } {
   const logged = new Set(liveSets(state).map((set) => set.stepKey));
-  const steps = (set: PlannedSet) =>
-    (set.sides.length > 0 ? set.sides : [null]).map((side) => logged.has(stepKey(set, side)));
+  const isDone = (set: PlannedSet) => stepsOf(set).every((step) => logged.has(step));
   const sets = workingSets(m);
   return {
-    done: sets.filter((set) => steps(set).every(Boolean)).length,
+    done: sets.filter(isDone).length,
     all: sets.length,
-    over: m.sets.length > 0 && m.sets.every((set) => steps(set).every(Boolean)),
+    over: m.sets.length > 0 && m.sets.every(isDone),
   };
 }
 
@@ -74,7 +73,7 @@ export function bodyParts(state: WorkoutState): { part: BodyPart; itemIds: strin
   const open = state.blocks
     .filter((block) => !warmups.has(block.sectionId))
     .flatMap((block) => block.members)
-    .filter((m) => !setsDone(state, m).over)
+    .filter((m) => !memberDone(state, m).over)
     .map((m) => ({ itemId: m.itemId, parts: partsOf(factsOf(state, m.slug).primaryMuscles) }));
   return BODY_PARTS.map((part) => ({
     part,
@@ -107,7 +106,7 @@ export function adjustRows(state: WorkoutState): AdjustRow[] {
       }
       continue;
     }
-    const over = block.members.every((m) => setsDone(state, m).over);
+    const over = block.members.every((m) => memberDone(state, m).over);
     const row = rows.find((r) => r.kind === "warmup" && r.key === block.sectionId);
     if (row?.kind === "warmup") {
       row.members.push(...block.members);

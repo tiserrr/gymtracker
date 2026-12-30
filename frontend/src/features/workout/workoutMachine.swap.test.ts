@@ -31,7 +31,14 @@ const PLANK = listedExercise("plank", "Plank", { measure: "time" });
 const swap = (exercise: ListedExercise, eachSide: boolean, kg?: string, itemId = BENCH) =>
   ({ type: "SWAP", itemId, to: { exercise, eachSide, kg } }) as const;
 const add = (exercise: ListedExercise, eachSide = false, kg?: string) =>
-  ({ type: "ADD_EXERCISE", itemId: "new", choice: { exercise, eachSide, kg }, sets: 3 }) as const;
+  ({
+    type: "ADJUST_TODAY",
+    adjustments: {
+      off: [],
+      swaps: {},
+      added: [{ itemId: "new", choice: { exercise, eachSide, kg }, sets: 3 }],
+    },
+  }) satisfies WorkoutEvent;
 
 function start(workout: PreparedWorkout, ...events: WorkoutEvent[]): WorkoutState {
   const created = createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: workout });
@@ -229,11 +236,7 @@ test("an added exercise comes last: 3 sets, 8 to 12, rest 90, both sides when as
   expect(reduce(state, add(ROW, true), T0)).toBe(state);
 });
 
-test("an exercise can be added where nothing was left to do, not to a finished workout", () => {
-  const empty = start(benchWorkout(), { type: "SKIP_ITEM", itemId: BENCH });
-  expect(empty.phase).toBe("empty");
-  expect(currentStep(send(empty, add(PRESS)))!.slug).toBe("machine_press");
-
+test("nothing is added to a finished workout", () => {
   const finished = log(start(benchWorkout()), 3);
   expect(finished.status).toBe("finished");
   expect(send(finished, add(PRESS))).toBe(finished);
@@ -439,17 +442,16 @@ test("a set taken away while swapped leaves no gap in the numbers after going ba
   expect(setsOf(state).map((set) => set.index)).toEqual([0, 1, 2, 3, 4, 5]);
 });
 
-test("an uneven plan swapped twice: the last set keeps both sides when it is taken out again", () => {
+test("an uneven plan swapped twice, a set done between: the last set keeps both its sides", () => {
   const twice = send(
-    start(uneven()),
-    swap(PRESS, false, undefined, "i-raise"),
+    log(send(start(uneven()), swap(PRESS, false, undefined, "i-raise"))),
     swap(ROW, true, "20.000", "i-raise"),
   );
   const last = setsOf(twice).at(-1)!;
   expect(last.sides).toHaveLength(2);
-  const all = log(twice, 7); // to the first side of the last set
+  const all = log(twice, 5); // to the first side of the last set
   const both = send(all, { type: "SET_DONE", setId: "last" });
-  const out = send(both, { type: "SET_REMOVE", setId: idOf(all, 6) }, { type: "SET_REMOVE", setId: "last" });
+  const out = send(both, { type: "SET_REMOVE", setId: idOf(all, 5) }, { type: "SET_REMOVE", setId: "last" });
   expect(setsOf(out).at(-1)!.sides).toHaveLength(2);
 });
 
@@ -469,4 +471,47 @@ test("Adjust today leaves an exercise not reached before Finish as it was: its s
   });
   expect(adjusted.blocks.map((b) => b.members[0]!.skipped)).toEqual([null, "unlogged", null]);
   expect(planOps(adjusted).ops).toEqual(expect.arrayContaining(offered));
+});
+
+test("two swaps before a set is done are as one: the first leaves nothing behind", () => {
+  const first = swap(PRESS, false, undefined, "i-raise");
+  const second = swap(ROW, true, "20.000", "i-raise");
+  const twice = send(start(uneven()), first, second);
+  expect(setsOf(twice)).toEqual(setsOf(send(start(uneven()), second)));
+
+  // Through an exercise in time, which has no warm-ups, they are there again.
+  const press = swap(PRESS, false);
+  const back = send(start(warm()), swap(PLANK, false), press);
+  expect(setsOf(back)).toEqual(setsOf(send(start(warm()), press)));
+});
+
+describe("a warm-up of the planned exercise, taken out after a swap", () => {
+  const warmups = (state: WorkoutState) => setsOf(state).filter((set) => set.kind === "warmup");
+
+  test("is one of the new exercise: its weight is asked for", () => {
+    const swapped = send(log(start(warm())), swap(PRESS, false));
+    const setId = idOf(swapped, 0);
+    const out = send(swapped, { type: "SET_REMOVE", setId });
+    expect(currentStep(out)).toMatchObject({
+      slug: "machine_press",
+      kind: "warmup",
+      number: 1,
+      typeWeight: true,
+      values: { kg: null },
+    });
+    const again = send(out, { type: "SET_RESTORE", setId });
+    expect(currentStep(again)).toMatchObject({ kind: "warmup", number: 2 });
+  });
+
+  test("goes when the new one has none, and Undo puts it back in its place", () => {
+    const swapped = send(log(start(warm())), swap(PLANK, false));
+    const setId = idOf(swapped, 0);
+    const out = send(swapped, { type: "SET_REMOVE", setId });
+    expect(warmups(out)).toEqual([]);
+    expect(currentStep(out)).toMatchObject({ slug: "plank", kind: "working" });
+    const again = send(out, { type: "SET_RESTORE", setId });
+    expect(warmups(again)).toHaveLength(1);
+    expect(setsOf(again)[0]).toMatchObject({ kind: "warmup", index: 0 });
+    expect(logged(again)).toEqual([["bench_press", 0, null]]);
+  });
 });

@@ -14,7 +14,7 @@ import { roundedMinutes } from "../../lib/time";
 import type { Units } from "../../lib/units";
 import { newId } from "../plan/ops";
 import { StartFailed } from "../today/startWorkout";
-import { type AdjustRow, adjustRows, allOff, bodyParts, setsDone, togglePart } from "./adjustToday";
+import { type AdjustRow, adjustRows, allOff, bodyParts, memberDone, togglePart } from "./adjustToday";
 import type { SwapChoice } from "./exerciseSwap";
 import { ExercisePicker } from "./ExercisePicker";
 import { formatTarget } from "./format";
@@ -137,7 +137,7 @@ export function AdjustSheet({
   }
 
   const nothing = left.blocks.every((b) =>
-    b.members.every((m) => m.skipped !== null || setsDone(left, m).over),
+    b.members.every((m) => m.skipped !== null || memberDone(left, m).over),
   );
   const was = roundedMinutes(timeLeftS(state));
   const now = roundedMinutes(timeLeftS(left));
@@ -246,7 +246,7 @@ function ExerciseRow({
   const members = row.kind === "warmup" ? row.members : [row.member];
   const [first] = members;
   const ids = members.map((m) => m.itemId);
-  const over = row.kind === "warmup" ? row.over : setsDone(state, row.member).over;
+  const over = row.kind === "warmup" ? row.over : memberDone(state, row.member).over;
   const out = !over && allOff(off, ids);
   const name = row.kind === "warmup" ? row.name : row.member.name;
   // Not when only the other side of the last set is left: there is no set to take.
@@ -290,7 +290,7 @@ function Detail({ state, row, out }: { state: WorkoutState; row: AdjustRow; out:
     return out ? t("adjust.left_out") : t("today.moves", { count: row.members.length });
   }
   const { member, group } = row;
-  const { done, all } = setsDone(state, member);
+  const { done, all } = memberDone(state, member);
   if (done > 0) return t(out ? "adjust.sets_done_out" : "adjust.sets_done", { done, count: all });
   if (out) return t("adjust.left_out");
   const sets = member.sets.filter((set) => !isWarmup(set));

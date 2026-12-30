@@ -212,7 +212,8 @@ function itemOps(item: PlanItem, block: Block, deload: boolean): PlanOffer {
     return { ops, changes };
   }
   const m = block.members[0]!;
-  const now = new Set(m.sets.map((s) => s.prescriptionId));
+  // Of a swapped exercise, what the plan had: only sets the user took out are missing there.
+  const now = new Set((m.before ?? m.sets).map((s) => s.prescriptionId));
   // Where sets go with their side, which of them were also taken out by hand cannot be told.
   const gone = setsWithoutSide(item, m);
   const stays = (s: SetPrescription) => (gone.size > 0 ? !gone.has(s.id) : now.has(s.id));

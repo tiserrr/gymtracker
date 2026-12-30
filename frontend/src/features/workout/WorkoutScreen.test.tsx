@@ -15,6 +15,7 @@ import { fakeMe, json, stubFetch } from "../../test/render";
 import {
   benchWorkout,
   exerciseItem,
+  listedExercise,
   prepared,
   preparedItem,
   repsSet,
@@ -24,6 +25,7 @@ import {
 import { clearOfflineData, db } from "../../offline/db";
 import { hear, inTurn, listWorkouts, loadSession, queueChanged } from "../../offline/queue";
 import { syncer } from "../../offline/sync";
+import { currentStep } from "./workoutMachine";
 import { findResumable, loadWorkout, startWorkout } from "./workoutStore";
 
 vi.mock("../../lib/sound/player", () => ({ play: vi.fn(), unlock: vi.fn() }));
@@ -730,6 +732,35 @@ test("with only the other side of the last set to do, there is no set to swap", 
   await user.click(screen.getByRole("button", { name: "Set done" }));
   await user.click(await screen.findByRole("button", { name: "All sets" }));
   expect(screen.getByRole("button", { name: "Swap exercise" })).toBeDisabled();
+});
+
+test("the check's weight is the one Lift then shows, also from the third set on", async () => {
+  const user = userEvent.setup();
+  await openWorkout();
+  const sets = ["40.000", "50.000", "60.000"].map((kg, set_index) => ({
+    set_index, side: null, kg, reps: 10, duration_s: null, distance_m: null, pain: null,
+  }));
+  const done = { last: { date: "2026-12-01", sets } } as never;
+  const exercises = [listedExercise("machine_press", "Machine press", { done })];
+  stubFetch({ "GET /api/v1/workouts/exercises": () => json({ exercises, stacks: [] }) });
+  for (let i = 0; i < 2; i++) {
+    await user.click(await screen.findByRole("button", { name: "Set done" }));
+    await user.click(await screen.findByRole("button", { name: "Skip rest" }));
+  }
+  await user.click(await screen.findByRole("button", { name: "All sets" }));
+  await user.click(screen.getByRole("button", { name: "Swap exercise" }));
+  const swap = screen.getByRole("dialog", { name: "Swap" });
+  await user.type(within(swap).getByRole("searchbox"), "machine");
+  await user.click(await within(swap).findByRole("button", { name: /^Machine press/ }));
+  expect(within(swap).getByRole("textbox", { name: /Weight/ })).toHaveValue("60");
+  await user.click(within(swap).getByRole("button", { name: "Swap" }));
+  await screen.findByRole("heading", { level: 1, name: "Machine press" });
+  await waitFor(async () =>
+    expect(currentStep(await loadWorkout(SESSION))).toMatchObject({
+      slug: "machine_press",
+      values: { kg: "60.000" },
+    }),
+  );
 });
 
 test("after a swap Lift shows the new exercise and its first side", async () => {

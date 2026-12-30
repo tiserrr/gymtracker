@@ -312,7 +312,12 @@ function Check({
   const { t } = useTranslation();
   const [eachSide, setEachSide] = useState(() => firstEachSide(exercise));
   const [sets, setSets] = useState(NEW_SETS);
-  const last = firstValues(exercise, targetFor(exercise.measure, NEW_TARGET), 0).kg;
+  // What the first set starts with: of a swap, the next one to do, which may be the third.
+  const [last] = useState(() =>
+    mode.kind === "swap"
+      ? (mode.setsWith({ exercise, eachSide })[0]?.values.kg ?? null)
+      : firstValues(exercise, targetFor(exercise.measure, NEW_TARGET), 0).kg,
+  );
   const offered = last === null ? "" : String(toDisplay(last, units));
   const [weight, setWeight] = useState(offered);
   const line = useSetsLine(exercise, mode, eachSide, sets);

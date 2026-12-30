@@ -259,11 +259,9 @@ export type WorkoutEvent =
   | { type: "SET_NOTE"; setId: string; note: string }
   /** The planned exercise itself: back to the plan. */
   | { type: "SWAP"; itemId: string; to: SwapChoice }
-  /** An exercise at the end of the workout; `itemId` is new. */
-  | { type: "ADD_EXERCISE"; itemId: string; choice: SwapChoice; sets: number }
-  /** `itemId`: a member's; without it the exercise on screen. */
   /** Adjust today, all at once: what is left out, swapped and added. */
   | { type: "ADJUST_TODAY"; adjustments: Adjustments }
+  /** `itemId`: a member's; without it the exercise on screen. */
   | { type: "SKIP_ITEM"; itemId?: string }
   /** `blockId`: the exercise or superset; without it the one the user is on. */
   | { type: "ADD_SET"; setKey: string; blockId?: string }
@@ -578,7 +576,7 @@ export function liveSets(state: Pick<WorkoutState, "sets">): LoggedSet[] {
 }
 
 /** The steps of a planned set: one per side, or one. */
-const stepsOf = (set: PlannedSet): string[] =>
+export const stepsOf = (set: PlannedSet): string[] =>
   (set.sides.length ? set.sides : [null]).map((side) => stepKey(set, side));
 
 /** A planned set with at least one half logged (and not removed). */
@@ -984,6 +982,10 @@ function targetNow(measure: string, set: PlannedSet, own: Target | undefined): T
   return own && targetFor(measure, own) === own ? own : targetFor(measure, set.target);
 }
 
+/** Whether anything logged for this member was done with another exercise than the plan's. */
+const doneByOther = (state: WorkoutState, m: Member) =>
+  liveSets(state).some((s) => s.itemId === m.itemId && s.slug !== m.plannedSlug);
+
 /** The member's sets once another exercise does those not started. */
 function setsFor(state: WorkoutState, m: Member, { exercise, eachSide, kg }: SwapChoice) {
   const done = doneKeys(state.sets);
@@ -1003,7 +1005,13 @@ function setsFor(state: WorkoutState, m: Member, { exercise, eachSide, kg }: Swa
       adjusted: false, // a change the user made was for the other exercise
     };
   };
-  const working = m.sets.filter((set) => !isWarmup(set));
+  // A second swap starts from the plan's sets again, or what the first dropped would stay away:
+  // the warm-ups always, the working sets as long as the first exercise did none of them.
+  const mine = new Map(m.sets.map((set) => [set.key, set]));
+  const fromPlan = (m.before ?? m.sets).map((set) =>
+    started(set) ? (mine.get(set.key) ?? set) : set,
+  );
+  const working = (doneByOther(state, m) ? m.sets : fromPlan).filter((set) => !isWarmup(set));
   const open = convertSides(
     working.filter((set) => !started(set)),
     (set) => set.planSide,
@@ -1017,9 +1025,8 @@ function setsFor(state: WorkoutState, m: Member, { exercise, eachSide, kg }: Swa
     // One taken out before a logged set keeps its place, or the logged ones would lose theirs.
     return kept.get(set.key) ?? (i < lastStarted ? forIt(withSide(set, null)) : []);
   });
-  const warmups = m.sets.filter(isWarmup);
   return [
-    ...warmups.flatMap((set) => (started(set) ? set : broughtWarmups([set], exercise.measure))),
+    ...fromPlan.filter(isWarmup).flatMap((set) => (started(set) ? set : broughtWarmups([set], exercise.measure))),
     ...numbered(next, started),
   ];
 }
@@ -1054,9 +1061,8 @@ function backToPlan(state: WorkoutState, m: Member): Member {
     typedKg: null,
     before: null,
   };
-  const others = liveSets(state).some((s) => s.itemId === m.itemId && s.slug !== m.plannedSlug);
   // Nothing done with another exercise: as if it had never come, also a set half done.
-  if (!others) {
+  if (!doneByOther(state, m)) {
     const working = numbered(before.filter((set) => !isWarmup(set)), started);
     return { ...m, ...facts, sets: [...before.filter(isWarmup), ...working].map(again) };
   }
@@ -1129,7 +1135,7 @@ function swapped(state: WorkoutState, itemId: string, to: SwapChoice): WorkoutSt
 /** The sets this swap would give the new exercise: what its check says. */
 export function setsAfterSwap(state: WorkoutState, itemId: string, to: SwapChoice): PlannedSet[] {
   const after = swapped(state, itemId, to);
-  const member = memberOf(after, itemId);
+  const member = memberOf(carryForward(after), itemId); // with the figures Lift will show
   return member ? openSets(after, member) : [];
 }
 
@@ -1213,7 +1219,11 @@ export function withAdjustments(
   }
   const blocks = next.blocks.map((block) => ({
     ...block,
-    members: block.members.map((m) => ({ ...m, skipped: leaves(m) ? (m.skipped ?? ("user" as const)) : null })),
+    members: block.members.map((m) => ({
+      ...m,
+      // One not reached before Finish stays that: it was not left out by the user.
+      skipped: leaves(m) ? (m.skipped ?? ("user" as const)) : null,
+    })),
   }));
   return { ...next, blocks };
 }
@@ -1363,14 +1373,48 @@ function asNow(state: WorkoutState, m: Member, set: PlannedSet, other: boolean):
 }
 
 /**
+ * The place of a warm-up another exercise did, once that is taken out or put back: free, it is a
+ * warm-up of the exercise now there, which has none if it is done in time or distance.
+ */
+function warmupPlaces(state: WorkoutState, m: Member, logged: LoggedSet): PlannedSet[] {
+  const live = liveSets(state);
+  const plan = (m.before ?? setsInPlan(state, m)).filter(isWarmup);
+  const warmups = m.sets.filter(isWarmup);
+  if (live.some((s) => s.id === logged.id)) {
+    // Put back: its place may have gone.
+    const here = new Set(warmups.map((set) => set.key));
+    const all = plan.filter((set) => here.has(set.key) || isOfSet(set)(logged));
+    if (all.length <= warmups.length) return m.sets;
+    const now = new Map(warmups.map((set) => [set.key, set]));
+    return [...all.map((set) => now.get(set.key) ?? set), ...workingSetsOf(m)];
+  }
+  if (logged.slug === m.slug) return m.sets;
+  return m.sets.flatMap((set) => {
+    if (!isWarmup(set) || !isOfSet(set)(logged)) return [set];
+    return isBrought(m)
+      ? broughtWarmups([set], m.measure)
+      : (plan.find((own) => own.key === set.key) ?? set);
+  });
+}
+
+/**
  * A logged set was taken out, or put back. With nothing more logged of it, its place is one for the
  * exercise now there. Else, if another exercise did it, it has the sides that are logged and no more.
  */
 function placeOf(state: WorkoutState, logged: LoggedSet): WorkoutState {
   const index = state.blocks.findIndex((b) => b.members.some((m) => m.itemId === logged.itemId));
   const m = memberOf(state, logged.itemId);
-  const set = m?.sets.find((s) => !isWarmup(s) && isOfSet(s)(logged));
-  if (!m || !set) return state;
+  if (!m) return state;
+  const withSets = (sets: PlannedSet[]): WorkoutState => ({
+    ...state,
+    blocks: mapBlock(state, index, (b) => ({
+      ...b,
+      members: b.members.map((one) => (one === m ? { ...m, sets } : one)),
+    })),
+  });
+  if (logged.kind === "warmup") return withSets(warmupPlaces(state, m, logged));
+  const set = m.sets.find((s) => !isWarmup(s) && isOfSet(s)(logged));
+  if (!set) return state;
   const other = logged.slug !== m.slug;
   const there = liveSets(state).filter(isOfSet(set));
   let now = set;
@@ -1382,12 +1426,7 @@ function placeOf(state: WorkoutState, logged: LoggedSet): WorkoutState {
     now = { ...set, sides, planSide: sides.length > 1 ? "each" : (sides[0] ?? null) };
   }
   if (now === set) return state;
-  const sets = m.sets.map((s) => (s === set ? now : s));
-  const blocks = mapBlock(state, index, (b) => ({
-    ...b,
-    members: b.members.map((one) => (one === m ? { ...m, sets } : one)),
-  }));
-  return { ...state, blocks };
+  return withSets(m.sets.map((s) => (s === set ? now : s)));
 }
 
 /** What swapping back returns to follows the sets added and taken away meanwhile. */
@@ -1656,7 +1695,6 @@ const AFTER_FINISH = new Set<WorkoutEvent["type"]>([
   "REWARD_SHOWN",
 ]);
 const WHEN_EMPTY = new Set<WorkoutEvent["type"]>([
-  "ADD_EXERCISE",
   "PUT_BACK_SET",
   "UNSKIP_ITEM",
   "RESUME_EMPTY",
@@ -1696,8 +1734,6 @@ function apply(state: WorkoutState, event: WorkoutEvent, now: number): WorkoutSt
       return editSet(state, event.setId, { note: event.note.trim() || null }, now);
     case "SWAP":
       return movedOn(state, swapped(state, event.itemId, event.to), now);
-    case "ADD_EXERCISE":
-      return movedOn(state, withExercise(state, event.itemId, event.choice, event.sets), now);
     case "ADJUST_TODAY": {
       const adjusted = movedOn(state, withAdjustments(state, event.adjustments), now);
       return restOfRound(state, adjusted, now);

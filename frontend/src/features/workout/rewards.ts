@@ -36,7 +36,7 @@ import {
   type PreparedWorkout,
   type SetValues,
   type StepView,
-  stepKey,
+  stepsOf,
   type WorkoutState,
 } from "./workoutMachine";
 
@@ -269,7 +269,7 @@ export function setsDone(state: WorkoutState): { kind: "work"; done: number; tot
     for (const member of block.members) {
       for (const set of member.sets) {
         if (set.kind !== "working") continue;
-        const keys = (set.sides.length ? set.sides : [null]).map((side) => stepKey(set, side));
+        const keys = stepsOf(set);
         if (keys.every((key) => logged.has(key))) done += 1;
         if (!member.skipped || keys.some((key) => logged.has(key))) total += 1;
       }

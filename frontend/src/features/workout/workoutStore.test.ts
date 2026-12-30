@@ -1087,6 +1087,11 @@ describe("a workout read back from the server", () => {
     expect(Object.values(state.sets).map((s) => s.removed)).toEqual([false, false, false]);
   });
 
+  test("the time it was started with stays: Adjust today may have made it shorter", () => {
+    const shorter = { ...detail("active", []), predicted_s: 1234 };
+    expect(restoreSession(shorter, benchWorkout()).prepared.prediction.total_s).toBe(1234);
+  });
+
   test("an active one with sets to go goes on", () => {
     const state = restoreSession(detail("active", [serverSet(0, 2)]), benchWorkout());
     expect(state).toMatchObject({ status: "active", phase: "lift" });
@@ -1133,11 +1138,10 @@ describe("a workout read back from the server", () => {
   const NEW = "00000000-0000-4000-8000-0000000000bb";
   const swap = (itemId: string, exercise: typeof ROW, eachSide: boolean, kg?: string) =>
     ({ type: "SWAP", itemId, to: { exercise, eachSide, kg } }) as const;
+  const choice = { exercise: ROW, eachSide: true, kg: "20.000" };
   const add: WorkoutEvent = {
-    type: "ADD_EXERCISE",
-    itemId: NEW,
-    choice: { exercise: ROW, eachSide: true, kg: "20.000" },
-    sets: 3,
+    type: "ADJUST_TODAY",
+    adjustments: { off: [], swaps: {}, added: [{ itemId: NEW, choice, sets: 3 }] },
   };
   const DONE = "log";
 

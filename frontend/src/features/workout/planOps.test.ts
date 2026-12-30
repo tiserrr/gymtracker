@@ -255,10 +255,12 @@ const PLANK = listedExercise("plank", "Plank", { measure: "time" });
 const swap = (itemId: string, exercise: typeof ROW, eachSide: boolean, kg?: string) =>
   ({ type: "SWAP", itemId, to: { exercise, eachSide, kg } }) as const;
 const ADD: WorkoutEvent = {
-  type: "ADD_EXERCISE",
-  itemId: "new",
-  choice: { exercise: ROW, eachSide: true, kg: "20.000" },
-  sets: 3,
+  type: "ADJUST_TODAY",
+  adjustments: {
+    off: [],
+    swaps: {},
+    added: [{ itemId: "new", choice: { exercise: ROW, eachSide: true, kg: "20.000" }, sets: 3 }],
+  },
 };
 const doneSet = (setId: string): WorkoutEvent => ({ type: "SET_DONE", setId });
 const NO_REST: WorkoutEvent = { type: "REST_SKIP" };
@@ -378,7 +380,10 @@ test("an added exercise is inserted at the end of the last section once a set is
 test("moves around an added exercise give the order the user had", () => {
   const choice = { exercise: listedExercise("dip", "Dip"), eachSide: false };
   const state = workoutAfter([
-    { type: "ADD_EXERCISE", itemId: "new", choice, sets: 1 },
+    {
+      type: "ADJUST_TODAY",
+      adjustments: { off: [], swaps: {}, added: [{ itemId: "new", choice, sets: 1 }] },
+    },
     { type: "MOVE_ITEM", itemId: "new", toIndex: 0 },
     { type: "MOVE_ITEM", itemId: "i-raise", toIndex: 1 },
   ]);
@@ -417,4 +422,13 @@ test("what Adjust today swapped and added is offered as if done in the workout",
   expect(
     by([{ type: "ADJUST_TODAY", adjustments: { off: [], swaps: { "i-raise": choice }, added: [] } }]),
   ).toEqual(one);
+});
+
+test.each([
+  ["at once", []],
+  ["with a set done between", [doneSet("a"), NO_REST]],
+])("right x4, left x3 swapped twice %s: the plan keeps both sides, nothing was removed", (_, between) => {
+  const second = swap("i-raise", ROW, true);
+  const twice = unevenAfter([swap("i-raise", PRESS, false), ...between, second]);
+  expect(planOps(twice)).toEqual(planOps(unevenAfter([second])));
 });
