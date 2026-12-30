@@ -110,9 +110,12 @@ cleanup_old_images() {
 # backwards: the older release runs on the newer schema (deploy/README.md, Migrations).
 start_without_migrating='alembic() { :; }; . /usr/local/bin/api-entrypoint'
 
+# Whole or not at all: a full disk must not cut a stack file short.
+copy_whole() { cp "$1" "$2.new" && mv "$2.new" "$2"; }
+
 restore_good_stack_file() {
   # Missing only until the first release that this version of the script deployed.
-  [ ! -f docker-compose.good.yml ] || cp docker-compose.good.yml docker-compose.yml
+  [ ! -f docker-compose.good.yml ] || copy_whole docker-compose.good.yml docker-compose.yml
 }
 
 # However the script ends: the stack file on the server is that of the release that runs, so that a
@@ -169,7 +172,7 @@ main() {
     die "release $sha failed; $previous_sha is running again (why: $app_dir/failed-release.log)"
   fi
   mv image.env.new image.env
-  cp docker-compose.yml docker-compose.good.yml
+  copy_whole docker-compose.yml docker-compose.good.yml
   rm -f docker-compose.back.yml failed-release.log
 
   update_edge_site

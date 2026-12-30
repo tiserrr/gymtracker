@@ -256,6 +256,11 @@ Rollback never touches the edge's own files or other apps.
   echo 'services: {api: {entrypoint: ["sh", "-c", "alembic() { :; }; . /usr/local/bin/api-entrypoint"]}}' | sudo -u deploy tee /opt/gymtracker/docker-compose.back.yml
   ```
 
+- Do not cancel a deploy that is running: it could stop between the release that failed and the one
+  brought back. Let it end, then run it again.
+- After going back by hand or with such an older job, tell the script what runs now. In
+  `/opt/gymtracker`, as `deploy`: `cp docker-compose.yml docker-compose.good.yml`.
+
 Database migrations are not reverted: roll back only to a version that works with the current
 schema, or restore a backup.
 
