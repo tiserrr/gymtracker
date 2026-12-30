@@ -59,7 +59,7 @@ def build_oauth(settings: Settings, transport: AsyncBaseTransport | None = None)
             client_id=settings.google_client_id.get_secret_value(),
             client_secret=settings.google_client_secret.get_secret_value(),
             server_metadata_url=DISCOVERY_URL,
-            client_kwargs={"scope": "openid email profile", "transport": transport},
+            client_kwargs={"scope": "openid email", "transport": transport},
         )
     return oauth
 

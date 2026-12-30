@@ -119,7 +119,7 @@ async def begin(api: httpx2.AsyncClient) -> dict[str, str]:
     assert f"{location.scheme}://{location.netloc}{location.path}" == (f"{ISSUER}/o/oauth2/v2/auth")
     query = {key: values[0] for key, values in parse_qs(location.query).items()}
     assert query["client_id"] == CLIENT_ID
-    assert query["scope"] == "openid email profile"
+    assert query["scope"] == "openid email"  # least scope: the name and picture are not used
     assert query["redirect_uri"] == "https://testserver/api/v1/auth/google/callback"
     return query
 
