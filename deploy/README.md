@@ -218,7 +218,9 @@ Rollback never touches the edge's own files or other apps.
 **Look first at the migrations.** Every start runs `alembic upgrade head`. An older version does not know a
 newer migration, stops with "Can't locate revision", and the app is down. So go back only to a version whose
 last file in `backend/migrations/versions` is the same as that of the version now running. Otherwise mend it with
-a new version, or restore a backup.
+a new version. Migrations are not reverted. The last way out is a backup from before the migration, and it loses
+everything since: set `IMAGE_TAG` in `image.env` to the older version and run `dc pull` first, then restore. With
+the newer version still named there, the restored data would be brought forward again.
 
 - Easiest: in the Actions tab, re-run the `deploy` job of an earlier successful run on `main`. Its
   images are still in ghcr.io, and it ships that commit's compose file and site file.
@@ -232,9 +234,6 @@ a new version, or restore a backup.
   dc pull && dc up -d --no-build --remove-orphans --wait
   sudo -u deploy docker logout ghcr.io
   ```
-
-Database migrations are not reverted: roll back only to a version that works with the current
-schema, or restore a backup.
 
 ## Backups and restore drill
 

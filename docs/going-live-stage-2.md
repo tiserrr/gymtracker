@@ -79,7 +79,10 @@ and nothing for agents is reachable. Only `GT_AGENTS_ENABLED=true` opens the doo
 **Claude, with the owner's yes:** steps 10 and 11 with `false`, then
 `bash deploy/smoke.sh --headers --agents off https://<domain>`.
 
-- No agent can read or change anything from that moment. The rest of the app goes on.
+- **If the last deploy failed, do not apply settings.** `image.env` still names the version before it, and that
+  version may not start on the database any more (below). Set the switch in `.env`, and let the next good deploy
+  apply it. Is an agent doing harm right now? Then end all connections as below: that needs no restart.
+- No agent can read or change anything from the moment it is applied. The rest of the app goes on.
 - What agents changed stays, and people can still look at it and undo it. A plan an agent made stays too.
 - Pain and limits can still be withdrawn, in Settings.
 - **Connections are only asleep.** If agents are switched on again within 30 days, they work again without a new
@@ -100,11 +103,11 @@ before has the same newest migration.
   whole app is down. Compare the last file of `backend/migrations/versions` in both versions: only if it is the same
   can you go back (runbook, "Rollback").
 - Stage 2's pull requests bring new migrations, `0014` and `0015` among them. So after they are merged there is no way
-  back to the version before them, only forward. The one other way is to restore a backup, and that loses everything
-  since that night.
+  back to the version before them, only forward. The one other way is to restore a backup from before the
+  merge, and that loses everything since that night. Name the older version first, or the restored data is brought
+  forward again (runbook, "Rollback").
 - Within the same migrations, copies of the app that are newer than the API may miss something for a while, until they
-  update themselves at the next opening with a connection. For example, "Use the sample plan" fails if the API does
-  not know that request. Nothing is lost.
+  update themselves at the next opening with a connection.
 
 **An agent did harm in one account:** the person undoes the change in the plan's history, corrects or deletes the
 workout, and disconnects the agent. The Agents page says what it did. The security log has the connection's id and
