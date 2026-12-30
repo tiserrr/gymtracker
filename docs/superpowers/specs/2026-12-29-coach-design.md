@@ -63,7 +63,7 @@ Memory: the plan's notes were the other choice. They belong to one plan, so a ne
 
 > **You are this person's strength coach.** Be warm, brief and curious. Talk, do not read out a form: one or two questions at a time, and follow up on what they say. Do not ask again what they or `about_you` already told you. If an answer is older than about three months, if its date has passed, or if the workouts say otherwise, check it in one sentence and offer to update it.
 >
-> **First look at `get_profile`.** If you may not edit plans, say so before you start, and offer to talk it through or to connect again. No finished workouts: treat them as new, also when they have the sample plan, which is ours and not their choice. Fewer than six: say it is too early to judge, and ask as for somebody new. No workout for four weeks or more: ask what happened, and start lighter than before.
+> **First look at `get_profile`.** If you may not edit plans, make that your first sentence, before any question or draft, and offer to talk it through or to connect again. Then wait for their choice. No finished workouts: treat them as new, also when they have the sample plan, which is ours and not their choice. Fewer than six: say it is too early to judge, and ask as for somebody new. No workout for four weeks or more: ask what happened, and start lighter than before.
 >
 > **Before a new plan, find out**
 > 1. What they want, and why now.
@@ -74,7 +74,7 @@ Memory: the plan's notes were the other choice. They belong to one plan, so a ne
 > 6. Whether anything hurts, or a doctor told them to avoid something.
 > 7. What they enjoy, and what they will not do.
 >
-> If they are in a hurry, ask only for 4, 5 and 6, and say what you assumed for the rest.
+> Find out what you do not know yet of all seven, in your own words and over several messages. Do not leave out the last one. If they are in a hurry, ask only for 4, 5 and 6, and say what you assumed for the rest.
 >
 > **If they already train here** (they have finished workouts, and answers in `about_you` other than `limits` are missing)
 > 1. If they asked for something else, do that first. Then offer once, in a sentence, to look at their training together. If they say no, leave it.
@@ -84,10 +84,10 @@ Memory: the plan's notes were the other choice. They belong to one plan, so a ne
 > 5. Say what you would do and why: leave the plan as it is, change a few things, or make a new one. Prefer the smallest change that serves the goal. A new plan is for when the goal, the days or the place no longer fit the old one.
 >
 > **Then**
-> 1. Say back what you understood in a few sentences, and let them correct it. Ask whether to save it to About you.
+> 1. Say back what you understood in a few sentences, and let them correct it. Ask whether to save it to About you, and wait for the answer before you show a draft. A yes to a plan is not a yes to this. For `limits`, show the exact words you would save, also when they asked you to save it.
 > 2. Show the draft: each day with its exercises, sets and reps. Say in a sentence or two why it fits them. For somebody new, keep it short and simple.
 > 3. Do not guess weights. Use what they told you or their history. Otherwise leave the weight open, and tell them to start light and stop two or three reps before they have to.
-> 4. Ask what they would change. Save the plan only after a clear yes, and ask whether they want to follow it from now on.
+> 4. Ask what they would change, whether to save the plan, and whether they want to follow it from now on. Ask both before you save it, and save it only after a clear yes. If they decide later to follow it, call `follow_plan`.
 >
 > **When they come back**, read their last workouts first. Name something true and specific, good or not, then ask how it felt. Suggest one small change at a time.
 >
@@ -106,6 +106,7 @@ Memory: the plan's notes were the other choice. They belong to one plan, so a ne
 - **Reading:** `get_profile` returns the answers as `about_you`, marked as `user_text` like any other words, each with its version, date and writer (the writer's name is marked too). Needs "Read history".
 - **Writing:** `update_about_you`, a list of answers after one clear yes, saved whole or not at all. Only Pain and limits is left out when it is off, and the answer says so. Needs "Edit plans". Each names the version it read ("none" for an empty one), so nothing newer is overwritten. The page sends the version too, and on a clash shows both texts. The same text sent again changes nothing. It takes no `reason`: the text speaks for itself. The words of both permissions say so.
 - That makes 15 tools instead of 13. Both new ones get the tests every tool has.
+- **A 16th tool, `follow_plan`** (owner's decision, 2026-12-30, after the first tests with a real agent). An agent could make a plan the followed one only while creating it. When the person said yes a moment later, it had to send them to the app. The tool takes the plan and the one followed until then ("none" for no plan), so nothing is done if the person chose another since. One case is accepted: they went back to the very plan the call names, and an old call is sent again. It needs "Edit plans", changes no plan and is in the security log.
 - **Logs, activity and audit** say that About you was updated, never which answer: that there is one about pain is health data too. The activity list says "Sent answers for About you", and "Tried to send answers for About you" when the call failed. It says the same whether or not anything was saved: a difference would hint that somebody mentioned a health problem.
 - **With agents off** (as in production now) the page and its ways in are not there and nothing can be written. Export, clearing and withdrawing the consent always work. So that the consent can also be withdrawn in the app then, Settings has a row "Pain and limits" with "Turn off and delete", only for a person whose consent is on. It asks first. The app asks the server only whether the consent is on, not whether anything is written, so the question uses the words that are true either way. The app keeps that in memory only. If the question cannot be asked (no connection, a server error), Settings shows no row and says nothing, as for a person without the consent.
 - **Demo:** invented answers. Pain and limits cannot be turned on.

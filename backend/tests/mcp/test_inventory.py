@@ -32,6 +32,7 @@ TOOLS = {
     "change_plan": EDIT,
     "swap_exercise": EDIT,
     "undo_plan_change": EDIT,
+    "follow_plan": EDIT,
     "create_exercise": EDIT,
     "update_about_you": EDIT,
     "log_workout": LOG,
@@ -59,6 +60,7 @@ ARGUMENTS: dict[str, dict[str, Any]] = {
     "change_plan": {**PLAN, "ops": [{"op": "delete", "id": "none"}]},
     "swap_exercise": {**PLAN, "item_id": "none", "new_slug": "plank"},
     "undo_plan_change": {**PLAN, "revision_id": "none"},
+    "follow_plan": {"plan_id": "none", "instead_of": "none"},
     "create_exercise": {
         "name": "Odd",
         "equipment": "other",

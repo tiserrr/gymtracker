@@ -23,7 +23,7 @@ class AuditAction(StrEnum):
     agent_connected = "agent_connected"
     agent_permissions_reduced = "agent_permissions_reduced"  # never which: only that it was done
     agent_revoked = "agent_revoked"
-    agent_plan_change = "agent_plan_change"  # which plan and revision, never what is in it
+    agent_plan_change = "agent_plan_change"  # which plan and revision, or that it is followed now
     agent_about_change = "agent_about_change"  # About you: never which answer, nor how many
     agent_token_reuse = "agent_token_reuse"  # a code or token used twice: probably copied
 

@@ -183,6 +183,15 @@ def _undo(theirs: Person, own: Person) -> list[Case]:
     ]
 
 
+def _follow(theirs: Person, own: Person) -> list[Case]:
+    return [
+        ({"plan_id": theirs.plan, "instead_of": own.plan}, "plan_not_found"),
+        ({"plan_id": theirs.draft, "instead_of": own.plan}, "plan_not_found"),
+        ({"plan_id": own.draft, "instead_of": theirs.plan}, "other_plan_followed"),
+        ({"plan_id": own.draft, "instead_of": own.plan}, None),
+    ]
+
+
 def _log(theirs: Person, own: Person) -> list[Case]:
     def told(slug: str = SQUAT, **more: Any) -> dict[str, Any]:
         items = [{"slug": slug, "sets": [{"kg": 60, "reps": 8}]}]
@@ -265,6 +274,7 @@ CASES: dict[str, Cases] = {
     "change_plan": _change,
     "swap_exercise": _swap,
     "undo_plan_change": _undo,
+    "follow_plan": _follow,
     "create_exercise": lambda theirs, own: [
         (
             {

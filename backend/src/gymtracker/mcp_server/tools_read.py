@@ -631,8 +631,8 @@ async def get_plan(
             raise tool_error(
                 "no_active_plan",
                 "The person follows no plan now. get_profile lists the plans they have: to read "
-                "one, call get_plan with its `plan_id`. They can start to follow one in the app, "
-                "under Plan.",
+                "one, call get_plan with its `plan_id`. If they want to follow one, call "
+                "follow_plan.",
             )
         revision = await plans.current_revision(call.db, plan)
         doc = plans.document_of(revision)

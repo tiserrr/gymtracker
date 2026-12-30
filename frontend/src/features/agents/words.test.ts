@@ -23,7 +23,7 @@ const tools = [...inventory.match(/^TOOLS = \{\n([\s\S]*?)^\}/m)![1]!.matchAll(/
 );
 
 describe("every tool has words", () => {
-  test("the server's list was read", () => expect(tools).toHaveLength(15));
+  test("the server's list was read", () => expect(tools).toHaveLength(16));
 
   test.each(tools)("%s, done and failed", (tool) => {
     const done = title(line({ tools: [tool], made_something: true }));
@@ -70,6 +70,13 @@ describe("About you and the coach", () => {
       "It did not work. 10:08",
     );
   });
+});
+
+test("says that an agent set the plan you follow", () => {
+  expect(title(line({ tools: ["follow_plan"] }))).toBe("Set which plan you follow");
+  const tried = line({ tools: ["follow_plan"], error_code: "other_plan_followed" });
+  expect(title(tried)).toBe("Tried to set which plan you follow");
+  expect(detail(tried)).toBe("It did not work, and nothing changed. 10:08");
 });
 
 describe("a change", () => {

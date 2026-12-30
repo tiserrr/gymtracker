@@ -317,6 +317,10 @@
         "tried": "tried to undo a change to your plan",
         "nothing_made": "asked how to undo a change to your plan"
       },
+      "follow_plan": {
+        "did": "set which plan you follow",
+        "tried": "tried to set which plan you follow"
+      },
       "create_exercise": {
         "did_one": "added an exercise",
         "did_other": "added {{count}} exercises",
