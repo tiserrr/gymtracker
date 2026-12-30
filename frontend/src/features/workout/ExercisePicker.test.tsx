@@ -141,7 +141,7 @@ test("typing searches every exercise, own ones too; choosing a muscle does as we
 
   await user.clear(search());
   await user.click(screen.getByRole("button", { name: /muscle/i }));
-  await user.click(screen.getByRole("menuitemradio", { name: "Quadriceps" }));
+  await user.click(await screen.findByRole("menuitemradio", { name: "Quadriceps" })); // comes with the list
   await waitFor(() => expect(listNamed("Exercises")).toEqual(["Squat"]));
   // Not done with the arms: its muscle says more.
   expect(screen.getByRole("button", { name: /^Squat.*Quadriceps/ })).toBeVisible();
@@ -304,6 +304,6 @@ test("last time's weight cleared comes back on leaving the field: it is what the
 test("the filter says which muscle is chosen", async () => {
   const { user } = await renderPicker();
   await user.click(screen.getByRole("button", { name: "Filter by muscle" }));
-  await user.click(screen.getByRole("menuitemradio", { name: "Quadriceps" }));
+  await user.click(await screen.findByRole("menuitemradio", { name: "Quadriceps" })); // comes with the list
   expect(screen.getByRole("button", { name: "Filter by muscle: Quadriceps" })).toBeVisible();
 });
