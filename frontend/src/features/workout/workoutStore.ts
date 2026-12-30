@@ -650,15 +650,22 @@ export async function loadWorkout(sessionId: string): Promise<WorkoutState> {
   const local = await onPhone(sessionId);
   if (local) return local;
   const since = clearings();
+  const { state, status } = await fromServer(id);
+  // The server has it as it is: nothing to send, and nothing to count again.
+  if (state.status === status) await saveFetched(since, state);
+  return state;
+}
+
+/** The workout as the server has it, with the sets that still wait on this phone. Not kept here. */
+export async function fromServer(
+  sessionId: string,
+): Promise<{ state: WorkoutState; status: string }> {
   const owner = await signedIn();
   const detail = await fetchSession(sessionId);
   const prepared = await preparedAgain(sessionId);
-  const sets = mergePending(detail, await setsAlone(id));
+  const sets = mergePending(detail, await setsAlone(sessionId));
   const list = await exercisesFor(detail.snapshot as unknown as Workout, prepared, sets);
-  const state = restoreSession(detail, prepared, owner, sets, list);
-  // The server has it as it is: nothing to send, and nothing to count again.
-  if (state.status === detail.status) await saveFetched(since, state);
-  return state;
+  return { state: restoreSession(detail, prepared, owner, sets, list), status: detail.status };
 }
 
 /** Which workout of the plan a session is: from this device's copy, else from the server. */

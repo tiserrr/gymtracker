@@ -128,6 +128,91 @@ describe("when Today may ask", () => {
   });
 });
 
+/** Begun here with one set, then gone on with on a tablet: `at` it logged set 2, maybe after a swap. */
+async function goneOnElsewhere(at: number, slug?: string) {
+  await begun(1);
+  await syncNow();
+  tabletLogs(at, slug);
+}
+
+function tabletLogs(at: number, slug?: string) {
+  const time = new Date(at).toISOString();
+  const session = structuredClone(server.sessions.get(S)!);
+  const set = { ...server.sets.get("set-1")!, id: "set-2", set_index: 1 };
+  if (slug) {
+    session.client_updated_at = time;
+    const snapshot = JSON.stringify(session.snapshot).replaceAll(set.exercise_slug, slug);
+    session.snapshot = JSON.parse(snapshot) as typeof session.snapshot;
+    set.exercise_slug = slug;
+  }
+  Object.assign(set, { started_at: time, completed_at: time, client_updated_at: time });
+  server.sync({ sessions: [session], sets: [set] });
+}
+
+describe("begun on this phone, gone on with on a tablet", () => {
+  const LATER = T0 + 2 * HOUR;
+
+  test("is not left open while the tablet goes on", async () => {
+    await goneOnElsewhere(T0 + 13 * HOUR);
+    expect(await leftOpen(S, T0 + 13 * HOUR + MIN)).toBeNull();
+  });
+
+  test("the question says what both have", async () => {
+    await goneOnElsewhere(LATER);
+    expect(await leftOpen(S, T0 + 13 * HOUR)).toBeNull();
+    const found = await leftOpen(S, T0 + 14 * HOUR);
+    expect(found).toMatchObject({ startedAt: T0, touchedAt: LATER, lastSetAt: LATER });
+  });
+
+  test("Finish it ends it at the tablet's last set, with its sets and its swap", async () => {
+    await goneOnElsewhere(LATER, "Dumbbell_Bench_Press");
+    const now = T0 + 20 * HOUR;
+    const done = await finishLeftOpen((await leftOpen(S, now))!);
+    expect(Object.keys(done.sets).sort()).toEqual(["set-1", "set-2"]);
+    await syncNow();
+    const stored = server.detail(S)!;
+    expect(stored).toMatchObject({ status: "finished", ended_at: new Date(LATER).toISOString() });
+    expect(stored.sets.map((set) => set.id).sort()).toEqual(["set-1", "set-2"]);
+    expect(JSON.stringify(stored.snapshot)).toContain("Dumbbell_Bench_Press");
+  });
+
+  test("Finish it keeps a set that only this phone has", async () => {
+    await goneOnElsewhere(LATER);
+    server.offline = true;
+    const state = (await loadSession(S))!;
+    await tap(state, T0 + HOUR, { type: "REST_SKIP" }, { type: "SET_DONE", setId: "set-3" });
+    server.offline = false;
+    const now = T0 + 20 * HOUR;
+    await finishLeftOpen((await leftOpen(S, now))!);
+    await syncNow();
+    const stored = server.detail(S)!;
+    expect(stored.sets.map((set) => set.id).sort()).toEqual(["set-1", "set-2", "set-3"]);
+    expect(stored).toMatchObject({ status: "finished", ended_at: new Date(LATER).toISOString() });
+  });
+
+  test.each([
+    ["Finish it", finishLeftOpen],
+    ["Discard", discardLeftOpen],
+  ])("%s does nothing if the tablet went on since the question", async (_, answer) => {
+    await begun(1);
+    await syncNow();
+    const now = T0 + 14 * HOUR;
+    const asked = (await leftOpen(S, now))!;
+    tabletLogs(now + MIN);
+    await expect(answer(asked)).rejects.toThrow(GoneOnWith);
+    expect(server.detail(S)).toMatchObject({ status: "active" });
+    expect(server.detail(S)!.sets).toHaveLength(2);
+  });
+
+  test("finished on the tablet: no question", async () => {
+    await goneOnElsewhere(LATER);
+    const session = server.sessions.get(S)!;
+    const ended_at = new Date(LATER).toISOString();
+    server.sync({ sessions: [{ ...session, status: "finished", ended_at }], sets: [] });
+    expect(await leftOpen(S, T0 + 20 * HOUR)).toBeNull();
+  });
+});
+
 describe("the answers", () => {
   const NOW = T0 + 14 * HOUR;
   const ask = async () => (await leftOpen(S, NOW))!;
@@ -139,7 +224,7 @@ describe("the answers", () => {
     await begun(2);
     await move();
     vi.setSystemTime(NOW);
-    const done = await finishLeftOpen(await ask(), NOW);
+    const done = await finishLeftOpen(await ask());
 
     expect(done).toMatchObject({ status: "finished", endedAt: T0 + 10 * MIN });
     await syncNow();
@@ -153,26 +238,31 @@ describe("the answers", () => {
     expect(stored.sets.find((set) => set.id === "set-2")!.rest_taken_s).toBeNull();
   });
 
-  test("Finish it without signal: sent later", async () => {
+  test.each([
+    ["Finish it", finishLeftOpen],
+    ["Discard", discardLeftOpen],
+  ])("%s without signal does nothing: another device may have gone on", async (_, answer) => {
     await begun(1);
+    await syncNow();
+    const asked = await ask();
     server.offline = true;
-    await finishLeftOpen(await ask(), NOW);
-    expect(await loadSession(S)).toMatchObject({ status: "finished", endedAt: T0 + 5 * MIN });
+    await expect(answer(asked)).rejects.toThrow("network");
+    expect((await loadSession(S))!.status).toBe("active");
     server.offline = false;
     await syncNow();
-    expect(server.detail(S)!.status).toBe("finished");
+    expect(server.detail(S)!.status).toBe("active");
   });
 
   test("Finish it is no answer for a workout without a set", async () => {
     await begun(0);
-    await expect(finishLeftOpen(await ask(), NOW)).rejects.toThrow("no set");
+    await expect(finishLeftOpen(await ask())).rejects.toThrow("no set");
     expect((await loadSession(S))!.status).toBe("active");
   });
 
   test("Discard deletes it here and on the server", async () => {
     await begun(2);
     await syncNow();
-    await discardLeftOpen(await ask(), NOW);
+    await discardLeftOpen(await ask());
     expect(await loadSession(S)).toBeNull();
     expect(server.detail(S)).toBeUndefined();
   });
@@ -185,7 +275,7 @@ describe("the answers", () => {
     const asked = await ask();
     await tap(state, NOW + MIN, { type: "REST_SKIP" }, SET(2)); // in another tab
 
-    await expect(answer(asked, NOW + 2 * MIN)).rejects.toThrow(GoneOnWith);
+    await expect(answer(asked)).rejects.toThrow(GoneOnWith);
     const kept = (await loadSession(S))!;
     expect(kept.status).toBe("active");
     expect(Object.keys(kept.sets)).toEqual(["set-1", "set-2"]);
