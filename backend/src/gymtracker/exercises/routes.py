@@ -19,6 +19,8 @@ from gymtracker.users.models import UserSettings
 
 router = APIRouter(tags=["exercises"])
 
+MAX_SLUGS = 100  # in one request, so that its address stays short; the app asks again for more
+
 
 class SubstitutionOut(BaseModel):
     slug: str
@@ -125,17 +127,21 @@ async def list_exercises(
     muscle: Annotated[list[str] | None, Query()] = None,
     equipment: Annotated[list[str] | None, Query()] = None,
     pattern: str | None = None,
+    slug: Annotated[list[str] | None, Query(max_length=MAX_SLUGS)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> Sequence[ExerciseSummary]:
+    """Search, or with `slug` (repeated) exactly these: a plan asks for its exercises at once. One
+    that is not there is left out, and `limit` does not count."""
     return await search_exercises(
         db,
         q=q,
         muscles=muscle or [],
         equipment=equipment or [],
         pattern=pattern,
+        slugs=slug,
         lang=await locale_of(db),
-        limit=limit,
+        limit=None if slug else limit,
         offset=offset,
     )
 

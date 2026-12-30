@@ -3,7 +3,7 @@
 // with the prepared workouts; until those are there, and without signal, the planned weight shows.
 import type { TFunction } from "i18next";
 
-import type { ExerciseDetail, PreparedWorkout } from "../../api/queries";
+import type { ExerciseDetail, ExerciseSummary, PreparedWorkout } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { weightGoal } from "../../lib/plates";
 import type { Units } from "../../lib/units";
@@ -121,7 +121,7 @@ export function substitutesOf(
   prepared: PreparedItem | undefined,
   slug: string,
   exercise: ExerciseDetail | undefined,
-  exerciseOf: (slug: string) => ExerciseDetail | undefined,
+  exerciseOf: (slug: string) => ExerciseSummary | undefined,
 ): Substitute[] {
   const lift = about(prepared, slug);
   if (lift) return lift.substitutes;

@@ -262,7 +262,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Exercises */
+        /**
+         * List Exercises
+         * @description Search, or with `slug` (repeated) exactly these: a plan asks for its exercises at once. One
+         *     that is not there is left out, and `limit` does not count.
+         */
         get: operations["list_exercises_api_v1_exercises_get"];
         put?: never;
         /** Create Exercise */
@@ -4084,6 +4088,7 @@ export interface operations {
                 muscle?: string[] | null;
                 equipment?: string[] | null;
                 pattern?: string | null;
+                slug?: string[] | null;
                 limit?: number;
                 offset?: number;
             };

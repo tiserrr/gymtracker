@@ -1,8 +1,10 @@
 // One exercise or superset of the week, to change it (spec §7): a sheet on the phone (picture
 // edit-exercise-phone), the right column on the desktop (week-desktop). Every change saves at once.
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { exerciseQuery } from "../../api/queries";
 import { Photo } from "../../components/Photo";
 import { photoSrc } from "../../components/photoCrops";
 import { Sheet } from "../../components/Sheet";
@@ -73,11 +75,17 @@ function Swap({
   const { item } = place;
   const holder =
     item.type === "exercise" ? item : item.members.find((member) => member.id === holderId);
+  // The library's substitutes, for as long as the next workout's are not known.
+  const library = useQuery({
+    ...exerciseQuery(holder?.exercise ?? ""),
+    enabled: holder !== undefined && figures.get(holderId)?.exercise?.slug !== holder.exercise,
+    retry: false,
+  });
   if (!holder) return null;
   const substitutes = substitutesOf(
     figures.get(holderId),
     holder.exercise,
-    exerciseOf(holder.exercise),
+    library.data,
     exerciseOf,
   );
   return (

@@ -4,7 +4,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
-import { type ExerciseDetail, exerciseQuery, meQuery, type PlanOut } from "../../api/queries";
+import { exerciseInListQuery, type ExerciseSummary, meQuery, type PlanOut } from "../../api/queries";
 import type { Units } from "../../lib/units";
 import type { Figures } from "./figures";
 import { type NameOf, slugWords } from "./format";
@@ -17,7 +17,7 @@ export interface PlanContextValue {
   change: (intent: PlanIntent) => Promise<PlanOut | null> | null;
   units: Units;
   nameOf: NameOf;
-  exerciseOf: (slug: string) => ExerciseDetail | undefined;
+  exerciseOf: (slug: string) => ExerciseSummary | undefined;
   /** What the next workouts suggest, by item or superset member; empty until it is known. */
   figures: Figures;
 }
@@ -67,8 +67,9 @@ function slugsIn(doc: PlanDocument): string[] {
 }
 
 /**
- * Library entries for every exercise in the plan, one cached request per exercise. `more`: others to
- * be named, such as those that are no longer in it.
+ * Library entries for every exercise in the plan, asked for in one request and cached one by one, so
+ * that adding one asks for that one only. `more`: others to be named, such as those that are no
+ * longer in it.
  */
 export function useExercises(doc: PlanDocument | undefined, more?: string[]) {
   const slugs = useMemo(
@@ -76,9 +77,9 @@ export function useExercises(doc: PlanDocument | undefined, more?: string[]) {
     [doc, more],
   );
   const results = useQueries({
-    queries: slugs.map((slug) => ({ ...exerciseQuery(slug), retry: false })),
+    queries: slugs.map((slug) => ({ ...exerciseInListQuery(slug), retry: false })),
   });
-  const bySlug = new Map<string, ExerciseDetail>();
+  const bySlug = new Map<string, ExerciseSummary>();
   results.forEach((r) => r.data && bySlug.set(r.data.slug, r.data));
   const nameOf: NameOf = (slug) => bySlug.get(slug)?.name ?? slugWords(slug);
   const exerciseOf = (slug: string) => bySlug.get(slug);
