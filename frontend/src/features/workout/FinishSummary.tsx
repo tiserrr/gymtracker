@@ -172,19 +172,20 @@ function changeText(
 function SaveChanges({ state }: { state: WorkoutState }) {
   const { t } = useTranslation();
   const { ops, changes } = planOps(state);
+  const revision = state.prepared.session_template.plan_revision_id;
   const save = useMutation({
     mutationFn: () =>
       api(`/api/v1/plans/${state.planId}`, {
         method: "PATCH",
         json: {
-          base_revision_id: state.prepared.session_template.plan_revision_id,
+          base_revision_id: revision,
           ops,
           reason: t("summary.reason"),
         },
       }),
   });
   const [dismissed, setDismissed] = useState(false);
-  if (!state.planId || ops.length === 0 || dismissed) return null;
+  if (!state.planId || !revision || ops.length === 0 || dismissed) return null;
 
   // Exactly the changes the ops express, once each.
   const lines = [...new Set(changes.map((c) => changeText(t, c, state)))];

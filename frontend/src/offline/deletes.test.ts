@@ -140,6 +140,7 @@ function fakeServer() {
       return new Response(null, { status: 204 });
     }
     if (path === "/api/v1/workouts/prepare") return json(prepare());
+    if (path.endsWith("/prepared")) return json(prepare());
     if (path === "/api/v1/today") return json(today());
     if (path === "/api/v1/progress/board") return json(board());
     if (path.startsWith("/api/v1/sessions/")) {

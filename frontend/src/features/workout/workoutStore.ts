@@ -4,12 +4,20 @@
 //    a reload, a closed tab or a day without signal resumes exactly where it was, with skips,
 //    moves, added sets and the rest timer. The queue also sends it to the server.
 // 2. Another device, or cleared storage: the session is read back from the server
-//    (GET /sessions/{id}), its workout prepared again, and the logged sets matched onto it.
+//    (GET /sessions/{id}), its workout prepared again from the plan it was started with
+//    (GET /sessions/{id}/prepared), and the logged sets matched onto it.
 import { api, ApiErrorClass, getQueryClient, isNoAnswer, ME_KEY, type Me } from "../../api/client";
 import { askedFor, exerciseListQuery, prepareQuery } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { ClearedMeanwhile, clearings } from "../../offline/clearings";
-import { cachedPrepared, cachePrepared, rememberedUser, type ServerCopy } from "../../offline/db";
+import {
+  cachedPrepared,
+  cachePrepared,
+  countIn,
+  rememberedUser,
+  type ServerCopy,
+} from "../../offline/db";
+import { ask } from "../../offline/asks";
 import { keptExerciseList } from "../../offline/exerciseList";
 import { beingDeleted, deletedHere, onServerAgain, WorkoutDeleted } from "../../offline/marks";
 import {
@@ -254,6 +262,17 @@ export async function preparedWorkout(
     if (kept) return kept;
     throw error;
   }
+}
+
+/**
+ * The workout of a session the server has, to go on with it here. From the plan as it was when the
+ * session was started, never the copy kept for the next workout: the plan may have changed since.
+ */
+async function preparedAgain(sessionId: string): Promise<PreparedWorkout> {
+  const then = await finishedWorkouts();
+  const asked = await ask();
+  const answer = await api<PreparedWorkout>(`/api/v1/sessions/${sessionId}/prepared`);
+  return inTurn(async () => countIn(answer, asked, then, await finishedWorkouts()));
 }
 
 /**
@@ -509,7 +528,7 @@ function asPerformed(
     const keys = new Set(plan?.sets.map((set) => set.key));
     const own = (set: PlannedSet) => set.prescriptionId ?? set.key;
     const added = !plan && done.sets[0] !== undefined && own(done.sets[0]) === addedSetKey(done.itemId, 0);
-    if (!plan && !added) return done; // since taken out of the plan
+    if (!plan && !added) return done; // of an older version, which sent the plan of another day
     const sets = done.sets.map((set) =>
       keys.has(set.key) ? set : { ...set, key: own(set), prescriptionId: null, added: true },
     );
@@ -633,8 +652,7 @@ export async function loadWorkout(sessionId: string): Promise<WorkoutState> {
   const since = clearings();
   const owner = await signedIn();
   const detail = await fetchSession(sessionId);
-  if (!detail.plan_id) throw new Error("session without a plan cannot be resumed");
-  const prepared = await preparedWorkout(detail.plan_id, detail.workout_id);
+  const prepared = await preparedAgain(sessionId);
   const sets = mergePending(detail, await setsAlone(id));
   const list = await exercisesFor(detail.snapshot as unknown as Workout, prepared, sets);
   const state = restoreSession(detail, prepared, owner, sets, list);

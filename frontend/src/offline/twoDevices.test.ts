@@ -14,11 +14,12 @@ import {
   type WorkoutEvent,
   type WorkoutState,
 } from "../features/workout/workoutMachine";
+import { planOps } from "../features/workout/planOps";
 import { findResumable, loadWorkout, preparedWorkout, saveChange } from "../features/workout/workoutStore";
 import { fakeMe, json } from "../test/render";
 import { syncRows } from "../test/syncServer";
 import { exerciseItem, prepared, preparedItem, repsSet, swapTo } from "../test/workoutFixtures";
-import { clearOfflineData, db, rememberUser } from "./db";
+import { cachedPrepared, clearOfflineData, db, rememberUser } from "./db";
 import { listWorkouts, loadSession } from "./queue";
 import { syncer, syncNow, type SyncIn } from "./sync";
 
@@ -36,6 +37,8 @@ function startServer() {
   const server = {
     ...syncRows(),
     offline: false,
+    /** What a new workout is prepared from: the plan as it is now. */
+    plan: answer,
     /** The server stores the next sync, but its answer is lost on the way back. */
     loseAnswer: false,
     /** The next syncs refuse every session with this code. */
@@ -87,7 +90,8 @@ function startServer() {
       await server.todayWaits;
       return json(found);
     }
-    if (path.endsWith("/prepare")) return json(answer);
+    if (path.endsWith("/prepare")) return json(server.plan);
+    if (path.endsWith("/prepared")) return json(answer); // the plan it was started with
     if (path.endsWith("/sync")) {
       const result = receive(JSON.parse(String(init!.body)) as SyncIn);
       const { meanwhile } = server;
@@ -259,6 +263,76 @@ test.each([
     expect(await today()).toEqual(DONE);
   },
 );
+
+describe("the plan was changed since the workout was started", () => {
+  /** The same workout and items, another exercise and another number of sets, a new revision. */
+  const changedPlan = () => {
+    const changed = prepared(
+      [
+        exerciseItem("i-rdl", "good_morning", [repsSet("p1", 90)]),
+        exerciseItem("i-new", "plank", [repsSet("n1", 60)]),
+      ],
+      [preparedItem("i-rdl", "good_morning", "Good morning"), preparedItem("i-new", "plank", "Plank")],
+    );
+    changed.session_template.plan_revision_id = "00000000-0000-4000-8000-0000000000bb";
+    return changed;
+  };
+
+  /** This is the tablet now: its own storage, where only the next workout of the plan is kept. */
+  async function onTheTablet() {
+    server.plan = changedPlan();
+    await clearOfflineData();
+    await rememberUser(fakeMe);
+    openApp();
+    await preparedWorkout(PLAN, "w-a"); // as Today does
+    return loadWorkout(S);
+  }
+
+  test("resumed on the tablet it is the workout it was started as, and stays so on the server", async () => {
+    const phone = await started();
+    const before = structuredClone(server.sessions.get(S)!);
+
+    const open = await onTheTablet();
+    expect(open.blocks).toEqual(phone.blocks);
+    expect(open.cursor).toEqual(phone.cursor);
+    expect(planOps(open).ops).toEqual([]); // nobody changed anything during it
+
+    await saveChange(null, open);
+    const done = await tap(open, 5, SET(), SKIP, SET());
+    expect(done.status).toBe("finished");
+    await syncNow();
+    const after = server.sessions.get(S)!;
+    expect(after.snapshot).toEqual(before.snapshot);
+    expect(after.plan_revision_id).toBe(before.plan_revision_id);
+    // The set of the phone and the two of the tablet: none lost, none twice.
+    expect(server.detail(S)!.sets.map((set) => set.set_index).sort()).toEqual([0, 1, 2]);
+  });
+
+  test("a set added during it on the phone is still the only change it offers", async () => {
+    await tap(await started(), 2, ADD());
+    await syncNow();
+    const open = await onTheTablet();
+    expect(planOps(open).changes).toEqual([{ type: "add_set", itemId: "i-rdl" }]);
+    expect(open.prepared.session_template.plan_revision_id).toBe(
+      answer.session_template.plan_revision_id,
+    );
+  });
+
+  test("the copy kept for the next workout is still the changed plan's", async () => {
+    await started();
+    await onTheTablet();
+    const kept = await cachedPrepared(PLAN, "w-a");
+    expect(kept!.session_template).toEqual(changedPlan().session_template);
+  });
+
+  test("a workout sent without its plan can be resumed too", async () => {
+    await started();
+    server.sessions.set(S, { ...server.sessions.get(S)!, plan_id: null });
+    const open = await onTheTablet();
+    expect(open).toMatchObject({ planId: null, status: "active" });
+    expect(Object.keys(open.sets)).toHaveLength(1);
+  });
+});
 
 test("W2, the first change after the update to this version: it stays finished", async () => {
   const state = await started();

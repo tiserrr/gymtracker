@@ -83,6 +83,7 @@ function serve() {
       return (server.onSync.shift() ?? ((answer) => answer()))(usual);
     }
     if (pathname === "/api/v1/workouts/prepare") return json(benchWorkout());
+    if (pathname.endsWith("/prepared")) return json(benchWorkout());
     if (pathname.endsWith("/summary")) {
       const there = server.sessions.has(pathname.split("/").at(-2)!);
       await server.slow;

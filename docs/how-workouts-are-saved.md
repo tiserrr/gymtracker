@@ -88,7 +88,10 @@ kept totals follow with the next answer. Then the DELETE is sent until the serve
   only lists the workouts to choose from, as "today" is then not known.
 - **Two devices.** Each keeps its own copy. The newest change to a set wins, and the server alone
   decides the status. Its answer to a sync says which status each workout has, so an open workout
-  that was finished elsewhere changes to Finish.
+  that was finished elsewhere changes to Finish. A workout opened on a second device is the one that
+  was started: its sets, swaps and added exercises come from its snapshot, and what it is compared
+  with from the plan as it was then, also if the plan has changed since. Only what was left out or
+  moved for that day is not known there.
 - **Two tabs.** They share the stores, but not memory, the order of saves or the syncer. So whatever
   matters for a workout is read again in the transaction that writes: who is signed in, whether it
   was deleted, and which version is there.

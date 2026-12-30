@@ -1,12 +1,16 @@
 """Preparing a workout: last time, suggestions, warm-ups, deload weeks and substitutes."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import uuid4
+
+import httpx2
 
 from conftest import SignedInClient
 from workouts_support import (
     MONDAY,
+    PLANS,
     PREPARE,
     ROW,
     SQUAT,
@@ -22,6 +26,7 @@ from workouts_support import (
 )
 
 TODAY = date(2026, 12, 10)  # the test clock's date (a Thursday)
+NOW = datetime(2026, 12, 10, 11, 30, tzinfo=UTC)  # half an hour before the test clock
 
 
 def item(prepared: dict[str, Any], item_id: str) -> dict[str, Any]:
@@ -479,3 +484,98 @@ async def test_prepare_query_count_does_not_grow_with_exercises(
         await prepare(http, plan["id"], "many")
 
     assert len(many) == len(one)
+
+
+# --- An open workout, prepared again for another device -------------------------------------
+
+
+async def again(http: httpx2.AsyncClient, session_id: str) -> dict[str, Any]:
+    response = await http.get(f"/api/v1/sessions/{session_id}/prepared")
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+async def change(http: httpx2.AsyncClient, plan: dict[str, Any], *ops: dict[str, Any]) -> None:
+    changed = await http.patch(
+        f"{PLANS}/{plan['id']}",
+        json={"base_revision_id": plan["revision_id"], "ops": list(ops), "reason": "Test"},
+    )
+    assert changed.status_code == 200, changed.text
+
+
+async def test_an_open_workout_is_prepared_from_the_plan_it_was_started_with(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    started = await prepare(http, plan["id"], "day-a")
+    await log_session(http, plan, MONDAY, [("60", 8), ("60", 8), ("60", 8)])
+    open_id = await log_session(http, plan, NOW, [("65", 6)], status="active")
+    await change(http, plan, {"op": "delete", "id": "a-row"})
+
+    prepared = await again(http, open_id)
+
+    assert prepared["session_template"] == started["session_template"]
+    assert [i["item_id"] for i in prepared["items"]] == ["a-squat", "a-row"]
+    # The figures are those of now: what was finished since the phone was last asked counts.
+    assert item(prepared, "a-squat")["last"]["date"] == "2026-12-07"
+    assert kgs(item(prepared, "a-squat")["suggestion"]["sets"]) == [Decimal(65)] * 3
+
+
+async def test_an_open_workout_stays_in_the_week_it_was_started_in(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    deload = {"every_weeks": 7, "set_factor": 0.5}
+    # Week 7, the lighter one, begins today; the workout was started the evening before.
+    plan = await create_plan(
+        http, plan_document(started_on=str(TODAY - timedelta(weeks=6)), deload=deload)
+    )
+    open_id = await log_session(http, plan, NOW - timedelta(days=1), [("60", 8)], status="active")
+
+    assert (await prepare(http, plan["id"], "day-a"))["deload_week"] is True
+    prepared = await again(http, open_id)
+    assert prepared["deload_week"] is False
+    main = prepared["session_template"]["workout"]["sections"][0]
+    assert len(main["items"][0]["sets"]) == 3
+
+
+async def test_an_open_workout_outlives_its_workout_and_its_plan(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    started = await prepare(http, plan["id"], "day-a")
+    open_id = await log_session(http, plan, NOW, [("60", 8)], status="active")
+
+    await change(http, plan, {"op": "delete", "id": "day-a"})
+    assert (await again(http, open_id))["session_template"] == started["session_template"]
+    assert (await http.delete(f"{PLANS}/{plan['id']}")).status_code == 204
+    assert (await again(http, open_id))["session_template"] == started["session_template"]
+
+
+async def test_an_open_workout_without_a_plan_is_prepared_from_its_snapshot(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    session = session_payload(plan, started_at=NOW, status="active")
+    await sync(http, [session | {"plan_id": None, "plan_revision_id": None}])
+
+    prepared = await again(http, session["id"])
+
+    template = prepared["session_template"]
+    assert template["plan_revision_id"] is None
+    started = await prepare(http, plan["id"], "day-a")
+    assert template["workout"] == started["session_template"]["workout"]
+    assert item(prepared, "a-squat")["exercise"]["slug"] == SQUAT
+
+
+async def test_only_a_workout_there_is_can_be_prepared_again(
+    signed_in_client: SignedInClient, seeded_library: None
+) -> None:
+    http = await signed_in_client("ada@example.org")
+    answer = await http.get(f"/api/v1/sessions/{uuid4()}/prepared")
+    assert answer.status_code == 404
+    assert answer.json()["error"]["code"] == "session_not_found"

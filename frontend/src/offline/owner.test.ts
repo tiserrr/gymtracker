@@ -78,6 +78,7 @@ function fakeServer() {
       return new Response(null, { status: 204 });
     }
     if (path === "/api/v1/workouts/prepare") return json(benchWorkout());
+    if (path.endsWith("/prepared")) return json(benchWorkout());
     if (path === "/api/v1/today") return json(todayOf(as));
     if (path === "/api/v1/progress/board") return json(noFigures);
     if (path === "/api/v1/me/settings") return json({ ...A.settings, units: "lb" });

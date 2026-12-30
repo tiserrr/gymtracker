@@ -23,7 +23,7 @@ from gymtracker.workouts import today as today_module
 from gymtracker.workouts.exercise_list import ExerciseList, exercise_list
 from gymtracker.workouts.finish import SessionSummary, summarize
 from gymtracker.workouts.models import PerformedSet, WorkoutSession
-from gymtracker.workouts.prepare import PreparedWorkout, PrepareIn, prepare_workout
+from gymtracker.workouts.prepare import PreparedWorkout, PrepareIn, prepare_session, prepare_workout
 from gymtracker.workouts.sync import MAX_SETS, SyncIn, SyncResult, sync
 
 router = APIRouter(tags=["workouts"])
@@ -176,6 +176,13 @@ async def _detail(
 async def get_session(session_id: UUID, db: DbDep) -> SessionDetail:
     """The session with its sets as done (deleted sets left out)."""
     return await _detail(db, await _session(db, session_id), with_deleted=False)
+
+
+@router.get("/sessions/{session_id}/prepared")
+async def prepare_again(session_id: UUID, db: DbDep) -> PreparedWorkout:
+    """What another device needs to go on with this workout: as `POST /workouts/prepare`, but
+    from the plan as it was when the workout was started."""
+    return await prepare_session(db, await _session(db, session_id))
 
 
 @router.get("/sessions/{session_id}/summary")
