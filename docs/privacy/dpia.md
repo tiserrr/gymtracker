@@ -318,7 +318,10 @@ read a person's history, including pain scores, or change their plan.
   (`test_the_log_knows_the_consent_and_no_more`). When an agent writes there, the security log and the
   person's list of what agents did say that it updated or sent answers for About you, never which answer. The list
   says "sent answers" also when nothing was saved, so that it does not hint at a health problem
-  (`test_logs_activity_and_audit_say_that_and_never_which`).
+  (`test_logs_activity_and_audit_say_that_and_never_which`,
+  `test_a_left_out_answer_leaves_the_same_activity_line`). The security log has a line only when something
+  was saved: somebody who can read the database, but neither the person in the app nor another user, could
+  see that a call saved nothing. That is accepted: such a call may also have sent a text that was there.
 - The audit log cannot be changed or deleted by the API's database role
   (`test_app_role_cannot_change_entries`, `backend/tests/test_audit.py`).
 

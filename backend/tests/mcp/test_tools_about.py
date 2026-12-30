@@ -347,6 +347,20 @@ async def test_limits_are_left_out_while_they_are_off(
     assert await texts(ada) == {"goal": "Get stronger."}
 
 
+async def test_a_left_out_answer_leaves_the_same_activity_line(
+    ada: httpx2.AsyncClient, connect: Connect
+) -> None:
+    """That nothing was saved would hint that somebody mentioned a health problem."""
+    agent = await connect(ada)
+    await save(agent, answer("goal", "Get stronger."))
+    await save(agent, answer("limits", "A sore wrist."))  # off, so nothing is saved
+
+    async with user_db(await user_id(ada)) as db:
+        rows = (await db.execute(text("SELECT to_jsonb(a) FROM agent_activity a"))).scalars().all()
+    saved, left_out = [{k: v for k, v in row.items() if k not in ("id", "at")} for row in rows]
+    assert saved == left_out
+
+
 async def test_limits_are_saved_while_they_are_on(
     ada: httpx2.AsyncClient, connect: Connect
 ) -> None:

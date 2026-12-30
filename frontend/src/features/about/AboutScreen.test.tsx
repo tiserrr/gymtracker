@@ -247,6 +247,29 @@ describe("Settings with agents switched off: withdrawing Pain and limits", () =>
     expect(screen.getByRole("button", { name: ROW })).toBeInTheDocument();
   });
 
+  test("a consent answered after another person signed in shows them no row", async () => {
+    const reply = onItsWay({ limits: true });
+    let asks = 0;
+    off(true, {
+      [`GET ${ABOUT}/consent`]: () => (asks++ ? json({ limits: false }) : reply.answer()),
+    });
+    await reply.asked;
+    act(() => showTo(other));
+    await waitFor(() => expect(asks).toBe(2));
+    await act(async () => {
+      reply.arrive();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole("button", { name: ROW })).toBeNull();
+  });
+
+  test("signing out leaves nothing of the consent in memory", async () => {
+    off(true, { "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }) });
+    await row();
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(getQueryClient().getQueryData(["limits-consent"])).toBeUndefined());
+  });
+
   test("a delete refused as somebody else's asks who is signed in", async () => {
     const { fetched } = off(true, { [`DELETE ${ABOUT}/consent`]: refused("csrf_failed", 403) });
     const question = await ask();
@@ -701,6 +724,20 @@ describe("what must not be lost or left behind", () => {
     expect(sent(fetched, "DELETE")).toEqual(
       [goal.version, current.version].map((version) => ({ topic: "goal", version })),
     );
+  });
+
+  test("Clear that comes too late after the field was emptied counts as nothing typed", async () => {
+    serve({
+      answers: [answer("goal", GOAL)],
+      server: { [`DELETE ${ABOUT}`]: refused("about_changed", 409, { current: fresh("goal", "Newer.") }) },
+    });
+    renderApp(PAGE);
+    const sheet = await open(/^Goal/);
+    await userEvent.clear(box(sheet));
+    await press(sheet, "Clear");
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent("Nothing was cleared.");
+    expect(box(sheet)).toHaveValue("Newer.");
+    expect(within(sheet).getByRole("button", { name: "Clear" })).toBeInTheDocument();
   });
 
   test("Clear that comes too late, with something typed, shows both texts", async () => {

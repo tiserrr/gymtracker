@@ -75,8 +75,10 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
         if (error instanceof ApiErrorClass && error.code === "limits_consent_required") void outdateAbout();
         return;
       }
-      // Nothing typed and "Put back" or "Clear" came too late: show how it reads now.
-      if (asked.kind !== "save" && text === (answer?.text ?? "")) {
+      // Nothing typed and "Put back" or "Clear" came too late: show how it reads now. Somebody
+      // about to clear has typed nothing if they only emptied the field.
+      const untouched = text === (answer?.text ?? "") || (asked.kind === "clear" && !HAS_WORDS.test(text));
+      if (asked.kind !== "save" && untouched) {
         setAnswer(found.current);
         setText(found.current?.text ?? "");
         setLate(lateWords(asked.kind, found.current));
