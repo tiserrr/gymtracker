@@ -180,6 +180,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/logout-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout Others
+         * @description Sign out everywhere else and stay signed in here. Connected agents stay connected.
+         */
+        post: operations["logout_others_api_v1_auth_logout_others_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/me": {
         parameters: {
             query?: never;
@@ -2237,6 +2257,11 @@ export interface components {
             /** Workout Id */
             workout_id: string;
         };
+        /** OthersSignedOut */
+        OthersSignedOut: {
+            /** Ended */
+            ended: number;
+        };
         /**
          * PaceOut
          * @description The user's own timings, for exercises the prediction does not have (a swap, an extra).
@@ -4016,6 +4041,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    logout_others_api_v1_auth_logout_others_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OthersSignedOut"];
+                };
             };
         };
     };

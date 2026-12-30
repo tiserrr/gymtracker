@@ -261,3 +261,17 @@ async def logout(request: Request, current: SessionUserDep) -> Response:
     response = Response(status_code=204)
     sessions.clear_session_cookie(response)
     return response
+
+
+class OthersSignedOut(BaseModel):
+    ended: int  # sign-ins on other devices and in other browsers
+
+
+@router.post("/logout-others")
+async def logout_others(request: Request, current: CurrentUserDep, at: NowDep) -> OthersSignedOut:
+    """Sign out everywhere else and stay signed in here. Connected agents stay connected."""
+    token = request.cookies[sessions.COOKIE_NAME]  # current_user already required it
+    async with system_db() as session:
+        return OthersSignedOut(
+            ended=await sessions.end_other_sessions(session, token, current.id, at)
+        )

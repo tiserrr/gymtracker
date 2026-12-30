@@ -156,6 +156,17 @@ async def end_session(db: AsyncSession, token: str, user_id: UUID) -> None:
     await record(db, AuditAction.sign_out, actor=user_id)
 
 
+async def end_other_sessions(db: AsyncSession, token: str, user_id: UUID, now: datetime) -> int:
+    """End every sign-in of this person but the one of this cookie value, and audit it. Returns
+    how many could still be used. Connected agents are no sign-ins: each has its own Disconnect."""
+    others = delete(AuthSession).where(
+        AuthSession.user_id == user_id, AuthSession.token_hash != hash_token(token)
+    )
+    ended = (await db.scalars(others.returning(AuthSession))).all()
+    await record(db, AuditAction.other_devices_signed_out, actor=user_id)
+    return sum(_ends_at(session) > now for session in ended)
+
+
 async def prune_expired(db: AsyncSession, now: datetime) -> None:
     """Delete sessions and emailed sign-in links that are past their expiry (they can never be
     used again, so keeping them only grows the tables)."""

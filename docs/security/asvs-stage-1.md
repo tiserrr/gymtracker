@@ -148,7 +148,7 @@ with an id each (F-…); the rows below name them.
 | 7.4.4 | Logout easy to reach | done | Settings → Sign out (`frontend/src/features/settings`) |
 | 7.4.5 | Administrators can end sessions | owner decision O7 | no admin interface; the owner can delete rows in `auth_sessions`. Revisit with stage 2 agent connections |
 | 7.5.1 | Re-authentication before changing auth attributes | N/A | no editable authentication attributes (email is the identity) |
-| 7.5.2 | Users can view and end their active sessions | owner decision O7 | not in stage 1 (followups); stage 2 adds a connections list for agents |
+| 7.5.2 | Users can view and end their active sessions | partly | the server ends all the other sign-ins of a person (`POST /auth/logout-others`, stage 2 Task 13); the button in Settings waits for its approved picture; there is no list. Agents have their own list and Disconnect |
 | 7.6.1 | RP/IdP session lifetimes behave as documented | done | see 7.1.3 |
 | 7.6.2 | New sessions need an explicit user action | done | opening the emailed link, pressing Google's consent, or "Try the demo"; sign-in posts from other sites are refused (`test_sign_in_posts_from_another_site_are_refused`) |
 

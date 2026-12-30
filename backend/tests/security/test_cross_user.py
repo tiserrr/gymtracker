@@ -66,6 +66,7 @@ LISTINGS = [route for route in AUTHENTICATED if route.method == "GET" and not ro
 # other user's id to try. Reviewed by hand; a new route must be added here deliberately.
 CALLER_SCOPED_WRITES = {
     ("POST", "/api/v1/auth/logout"),
+    ("POST", "/api/v1/auth/logout-others"),  # `test_nobody_signs_another_user_out`
     ("POST", "/api/v1/me/export"),  # `test_an_export_holds_only_the_callers_data`
     ("PUT", "/api/v1/me/settings"),
     ("POST", "/api/v1/me/terms"),
@@ -284,6 +285,15 @@ async def test_an_export_holds_only_the_callers_data(
     for marker in (owner.ids["plan_id"], owner.ids["session_id"], CUSTOM_NAME, OWNER_GOAL):
         assert marker in own.text
     assert [marker for marker in owner.markers() if marker in theirs.text] == []
+
+
+async def test_nobody_signs_another_user_out(owner: Owner, intruder: httpx2.AsyncClient) -> None:
+    before = await owner.snapshot()
+
+    answer = await intruder.post("/api/v1/auth/logout-others")
+
+    assert (answer.status_code, answer.json()) == (200, {"ended": 0})
+    assert await owner.snapshot() == before  # still signed in, and nothing is changed
 
 
 def test_every_authenticated_write_is_covered() -> None:

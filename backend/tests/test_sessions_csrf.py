@@ -6,7 +6,7 @@ import httpx2
 import pytest
 from sqlalchemy import func, select, update
 
-from conftest import FakeClock, SignIn
+from conftest import FakeClock, SignedInClient, SignIn
 from gymtracker.audit.models import AuditLog
 from gymtracker.auth.models import AuthSession
 from gymtracker.auth.sessions import prune_expired
@@ -14,6 +14,7 @@ from gymtracker.db.engine import system_db
 
 ME = "/api/v1/auth/me"
 LOGOUT = "/api/v1/auth/logout"
+LOGOUT_OTHERS = "/api/v1/auth/logout-others"
 
 
 async def stored_session() -> AuthSession:
@@ -275,3 +276,41 @@ async def test_sign_in_posts_from_the_app_are_allowed(
     )
 
     assert response.status_code == 202
+
+
+# --- Signing out everywhere else ------------------------------------------------------------
+
+
+async def test_signing_out_other_devices_keeps_this_one(
+    api: httpx2.AsyncClient, signed_in_client: SignedInClient
+) -> None:
+    phone, laptop, tablet = [await signed_in_client("ada@example.org") for _ in range(3)]
+
+    answer = await phone.post(LOGOUT_OTHERS)
+
+    assert (answer.status_code, answer.json()) == (200, {"ended": 2})
+    assert "set-cookie" not in answer.headers
+    assert (await phone.get(ME)).status_code == 200
+    assert [(await http.get(ME)).status_code for http in (laptop, tablet)] == [401, 401]
+    async with system_db() as db:
+        newest = (await db.scalars(select(AuditLog).order_by(AuditLog.at.desc()))).first()
+    assert newest is not None
+    assert (newest.action, newest.target, newest.meta) == ("other_devices_signed_out", None, None)
+
+    # Nobody else is left. The person can sign in there again.
+    assert (await phone.post(LOGOUT_OTHERS)).json() == {"ended": 0}
+    again = await signed_in_client("ada@example.org")
+    assert (await again.get(ME)).status_code == 200
+
+
+async def test_signing_out_other_devices_needs_the_csrf_token(
+    api: httpx2.AsyncClient, sign_in: SignIn, signed_in_client: SignedInClient
+) -> None:
+    laptop = await signed_in_client("ada@example.org")
+    await sign_in(api, "ada@example.org")
+
+    refused = await api.post(LOGOUT_OTHERS)
+
+    assert refused.status_code == 403
+    assert refused.json()["error"]["code"] == "csrf_failed"
+    assert (await laptop.get(ME)).status_code == 200
