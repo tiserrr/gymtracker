@@ -5,7 +5,7 @@ that installs as a PWA and keeps working offline. In production all of it runs i
 containers on the owner's VPS, behind a shared edge web server. Why this shape:
 [ADR 0001](adr/0001-python-backend-react-pwa.md).
 
-## Stage 1 in one picture
+## In one picture
 
 ```mermaid
 flowchart LR
@@ -21,13 +21,15 @@ flowchart LR
     edge["Edge Caddy<br/>/opt/edge: TLS, ports 80/443"]
     subgraph gt["compose project gymtracker"]
       web["web: Caddy<br/>built PWA, /media, security headers"]
-      api["api: FastAPI, one uvicorn worker<br/>auth, plans, training rules, sync, progress, demo"]
+      api["api: FastAPI, one uvicorn worker<br/>auth, plans, training rules, sync, progress, demo,<br/>agents: OAuth and MCP"]
       db[("postgres + pgvector<br/>row-level security")]
       media[("media volume<br/>exercise pictures")]
     end
     backup["nightly backup.sh<br/>pg_dump | age (public key)"]
   end
 
+  agent["The person's own AI agent<br/>a company's server, or a program<br/>on their computer"]
+  docs["The agent's website<br/>(its public document)"]
   google["Google sign-in<br/>(OpenID Connect)"]
   mail["Email provider<br/>(SMTP, sign-in links)"]
   mac["Owner's Mac<br/>pulls encrypted dumps,<br/>holds the private key"]
@@ -39,6 +41,8 @@ flowchart LR
   web -- "/api/*, /mcp" --> api
   web --- media
   api -- "as gymtracker_app (no BYPASSRLS)" --> db
+  agent -- "HTTPS /mcp, token the person approved<br/>(404 while agents are switched off)" --> edge
+  api -- "who is asking? HTTPS, public addresses only" --> docs
   api --> google
   api --> mail
   db --> backup --> mac
@@ -58,8 +62,8 @@ and publish no ports (spec §16). TLS ends at the edge Caddy. Details and comman
 | Module | What it owns |
 |---|---|
 | `auth/` | Emailed sign-in links, Google sign-in, sessions and their cookie, CSRF |
-| `oauth/` | How agents sign in: who an agent is, the person's answer (`consent.py`), codes and tokens (`grants.py`), on the handlers of the official `mcp` package ([ADR 0008](adr/0008-authorization-server-library.md)). Being built, and switched off (`GT_AGENTS_ENABLED`) |
-| `mcp_server/` | Where connected agents call tools (`/mcp`): checking the token, limits, the one way from a tool to the data (`calls.py`), and a line per call for the person (`activity.py`) ([ADR 0009](adr/0009-mcp-server.md)). The seven tools that read (`tools_read.py`) are thin adapters over the modules below, so an agent gets the figures of the screens, and can find and read every plan of the person. What the person wrote about themselves comes with the profile. The coach's two (`tools_about.py`) give the guide an agent works by (`coaching_guide.md`) and save answers to About you. The five that change something (`tools_plan.py`) make plans, change them and undo changes through the same operations as the editor, and add private exercises. The one that logs a workout the person told about (`tools_log.py`) sends it through the same `sync` as the phone. Switched off with `oauth/` |
+| `oauth/` | How agents sign in: who an agent is, the person's answer (`consent.py`), codes and tokens (`grants.py`), on the handlers of the official `mcp` package ([ADR 0008](adr/0008-authorization-server-library.md)). Built, and switched off until it goes live (`GT_AGENTS_ENABLED`, [checklist](going-live-stage-2.md)) |
+| `mcp_server/` | Where connected agents call tools (`/mcp`): checking the token, limits, the one way from a tool to the data (`calls.py`), and a line per call for the person (`activity.py`) ([ADR 0009](adr/0009-mcp-server.md)). The seven tools that read (`tools_read.py`) are thin adapters over the modules below, so an agent gets the figures of the screens, and can find and read every plan of the person. What the person wrote about themselves comes with the profile. The coach's two (`tools_about.py`) give the guide an agent works by (`coaching_guide.md`) and save answers to About you. The six that change something (`tools_plan.py`) make plans, change them, swap an exercise and undo changes through the same operations as the editor, choose which plan the person follows, and add private exercises. The one that logs a workout the person told about (`tools_log.py`) sends it through the same `sync` as the phone. Switched off with `oauth/` |
 | `agents/` | The Agents page: the person's connections, taking permissions away, disconnecting (through `oauth/grants.py`), and what the agents did, read from the lines `mcp_server/` leaves (`activity.py`). Switched off with `oauth/` |
 | `users/` | Settings, terms, health-data consent, export, account deletion |
 | `about/` | About you: what a person tells their coach, one short answer per topic, with the text an agent replaced, and the consent of its own for Pain and limits. Every change locks the person's row, so nothing newer is overwritten and nothing about limits slips in after a withdrawal. Agents reach it through `mcp_server/`. Its page is `frontend/src/features/about/`, which keeps nothing on the device. Reading and writing are switched off with `oauth/`; clearing, withdrawing and the export always work |
@@ -155,6 +159,7 @@ allowed to reach the API or the database.
 | `web` → `api` | HTTP on the app network | nothing (network only) | `/api/*`, `/mcp`, `/.well-known/oauth-*` |
 | `api` → `postgres` | PostgreSQL on the app network | role `gymtracker_app` and its password | Data; row-level security applies |
 | `api` → Google | HTTPS | OAuth client id and secret | "Continue with Google" only |
+| `api` → an agent's website | HTTPS, port 443, public addresses only, no redirects | nothing: a public document is read, at most 64 KiB in 5 seconds, and kept for a while | Knowing which agent is asking, for those that name themselves by an address ([ADR 0008](adr/0008-authorization-server-library.md)). Only with agents on |
 | `api` → email provider | SMTP with STARTTLS (port 587) | SMTP user and password | Sign-in links |
 | GitHub Actions → server | SSH as `deploy` | GymTracker's own deploy key, pinned host key | Deploys |
 | server → ghcr.io | HTTPS | the deploy job's short-lived GitHub token | Pulling images |
@@ -168,7 +173,7 @@ sign-in links or tokens (`.semgrep.yml` rule `gymtracker-no-secrets-or-health-in
 
 | Log | Where | What | Kept |
 |---|---|---|---|
-| Security log (`audit_log` table) | PostgreSQL, so also in the encrypted backups | sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; agent connected, given fewer permissions, disconnected, signed out, or a code or token of it used twice; plan made or changed by an agent, with the ids of the connection and the plan and the number of the revision: when, which account id, a target id | Kept; on account deletion the entries lose the link to the person. The API's role can add entries but never change or delete them |
+| Security log (`audit_log` table) | PostgreSQL, so also in the encrypted backups | sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; agent connected, given fewer permissions, disconnected, signed out, or a code or token of it used twice; plan made or changed by an agent, with the ids of the connection and the plan and the number of the revision; plan an agent made the followed one; About you updated by an agent, never which answer: when, which account id, a target id | Kept; on account deletion the entries lose the link to the person. The API's role can add entries but never change or delete them |
 | Agent activity (`agent_activity`) | PostgreSQL | each tool call of a connected agent: which connection, which tool, when, whether it worked, an error code, and the plan revision or workout it made. Never what was sent or answered | 90 days, at most the newest 20,000 for one person |
 | Plan history (`plan_revisions`) | PostgreSQL | every plan change: operations, snapshot, who and when | As long as the plan |
 | API process log | the `api` container's standard output, kept by Docker on the server | uvicorn's request lines (client IP, method, path without its query, status), startup, refused requests by code and unexpected errors by type, both with the route's pattern only | Until the container is recreated (every deploy); no size cap yet: follow-up F-P1 |

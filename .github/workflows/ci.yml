@@ -180,7 +180,12 @@ jobs:
           docker network create edge
           $COMPOSE up -d --no-build --wait
       - name: Smoke test with headers
-        run: bash deploy/smoke.sh --headers http://localhost:8080
+        run: bash deploy/smoke.sh --headers --agents off http://localhost:8080
+      # The same images with the switch on, so that it is known to work before the server's is set.
+      - name: Smoke test with agents switched on
+        run: |
+          GT_AGENTS_ENABLED=true $COMPOSE up -d --no-build --wait
+          bash deploy/smoke.sh --headers --agents on http://localhost:8080
       - name: Stack logs
         if: failure()
         run: $COMPOSE logs --no-color
