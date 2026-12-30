@@ -1,6 +1,6 @@
 // Lift (spec §4.1, pictures lift-*): one screen, one job. Always the leave button, the minutes
-// left, the exercise, the set, the plate, the figures with − and +, last time, All sets and
-// Set done; one line each only when it applies (side, warm-up, superset partner, why a weight was
+// left, the exercise, the set with − Set and + Set (not on a warm-up), the plate, the figures with
+// − and +, last time, All sets and Set done; one line each only when it applies (side, warm-up, superset partner, why a weight was
 // held, "Not synced yet", "This beats it"). On the desktop Enter is Set done, up and down change
 // the weight and Shift with them the reps. Styles in `styles/workout.css`.
 import { Link } from "@tanstack/react-router";
@@ -16,9 +16,16 @@ import { fromDisplay, stepFor, toDisplay, type Units } from "../../lib/units";
 import { useSyncStatus } from "../../offline/useSyncStatus";
 import { useOnline } from "../../offline/useOnline";
 import { useUnsaved } from "../../offline/useUnsaved";
-import { formatPlateWeight, lastFigures, liftLine } from "./format";
+import { formatPlateWeight, lastFigures, liftLines } from "./format";
 import { beatsLast, liftPlate, type PlateView } from "./rewards";
-import { type AdjustField, type StepView, timeLeftS, type WorkoutState } from "./workoutMachine";
+import {
+  type AdjustField,
+  canAddSet,
+  lastSetAction,
+  type StepView,
+  timeLeftS,
+  type WorkoutState,
+} from "./workoutMachine";
 
 /** The plate as drawn on a phone; CSS shrinks it to 170 on a small phone, then down to 140. */
 const PHONE_PLATE = 228;
@@ -36,6 +43,9 @@ interface LiftFieldProps {
   onAdjust: (field: AdjustField, value: string | number) => void;
   onSetDone: () => void;
   onAllSets: () => void;
+  /** One set more or fewer of this exercise; in a superset one round. */
+  onAddSet: () => void;
+  onRemoveSet: () => void;
 }
 
 /**
@@ -164,6 +174,8 @@ export function LiftField({
   onAdjust,
   onSetDone,
   onAllSets,
+  onAddSet,
+  onRemoveSet,
 }: LiftFieldProps) {
   const { t, i18n } = useTranslation();
   const headingId = useId();
@@ -175,8 +187,11 @@ export function LiftField({
   const block = state.blocks[step.cursor.itemIndex];
   const partners =
     block?.group && step.kind === "working"
-      ? block.members.filter((_, i) => i !== step.cursor.memberIndex).map((m) => m.name)
+      ? block.members
+          .filter((m, i) => i !== step.cursor.memberIndex && !m.skipped)
+          .map((m) => m.name)
       : [];
+  const lines = liftLines(t, step, partners);
   const held = heldReason(step, healthConsent);
 
   const setWeight = (value: number) =>
@@ -225,10 +240,38 @@ export function LiftField({
     <section className="lift" aria-labelledby={headingId}>
       <WorkoutTop state={state} />
 
-      <h1 id={headingId} className="lift__name">
+      <h1 id={headingId} tabIndex={-1} className="lift__name">
         {step.name}
       </h1>
-      <p className="lift__set">{liftLine(t, step, partners)}</p>
+      <div className="lift__line">
+        <div className="lift__lines">
+          {lines.side && <p className="lift__side">{lines.side}</p>}
+          <p className="lift__set">{lines.set}</p>
+          {lines.partner && <p className="lift__partner">{lines.partner}</p>}
+        </div>
+        {step.kind === "working" && (
+          <div className="lift__sets">
+            <Button
+              size="small"
+              aria-label={t("workout.fewer_sets")}
+              disabled={lastSetAction(state) === null}
+              onClick={onRemoveSet}
+            >
+              <Icon name="minus" />
+              {t("workout.set_button")}
+            </Button>
+            <Button
+              size="small"
+              aria-label={t("workout.more_sets")}
+              disabled={!canAddSet(state, step.blockId)}
+              onClick={onAddSet}
+            >
+              <Icon name="plus" />
+              {t("workout.set_button")}
+            </Button>
+          </div>
+        )}
+      </div>
 
       <div className="lift__plate">
         <LiftPlate view={liftPlate(state, step, units)} step={step} units={units} />

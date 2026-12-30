@@ -430,6 +430,8 @@ test.each(["kg", "lb"] as const)("Today and Lift say the same to go, in %s", asy
       onAdjust={() => {}}
       onSetDone={() => {}}
       onAllSets={() => {}}
+      onAddSet={() => {}}
+      onRemoveSet={() => {}}
     />,
   );
   const said = (await screen.findByRole("img", { name: /to go$/ })).getAttribute("aria-label");

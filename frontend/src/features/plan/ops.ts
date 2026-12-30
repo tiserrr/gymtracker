@@ -48,9 +48,16 @@ export const MAX_SECONDS_PER_REP = 60;
 export const DELOAD_WEEKS = { min: 2, max: 16 } as const;
 
 /** Defaults for what the editor adds (the mockup's library "Add": 3 × 8–12, 1:30 rest). */
-const NEW_SETS = 3;
-const NEW_TARGET: Target = { kind: "reps", min: 8, max: 12 };
-const NEW_REST_S = 90;
+export const NEW_SETS = 3;
+export const NEW_TARGET: Target = { kind: "reps", min: 8, max: 12 };
+export const NEW_REST_S = 90;
+/** The target a set gets when its kind changes. */
+export const TARGET_DEFAULTS: Record<Target["kind"], Target> = {
+  reps: NEW_TARGET,
+  time: { kind: "time", min_s: 30, max_s: 45 },
+  distance: { kind: "distance", meters: 250, estimated_s: null },
+  intervals: { kind: "intervals", rounds: 6, work_s: 20, easy_s: 40 },
+};
 /** Spec §9.4: the default warm-up, and the optional "heavier warm-up" step. */
 export const DEFAULT_WARMUP_STEP = { percent: 40, reps: 10 } as const;
 export const HEAVY_WARMUP_STEP = { percent: 80, reps: 6 } as const;

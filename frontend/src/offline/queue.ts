@@ -22,6 +22,7 @@ import type { Me } from "../api/client";
 import { ClearedMeanwhile, clearings, deviceCleared } from "./clearings";
 import {
   db,
+  EXERCISES,
   type OfflineDB,
   rememberedUser,
   type ServerCopy,
@@ -601,8 +602,8 @@ function withoutPain<T>(value: T): T {
 
 /**
  * Health consent withdrawn: no pain score stays on this device (spec §11), neither in logged
- * sets nor in last time's sets inside prepared workouts. Cached prepared workouts are dropped
- * (Today prepares them again); stored workouts keep theirs, with pain removed. The remembered user
+ * sets nor in last time's sets inside prepared workouts. Cached prepared workouts and the list of
+ * all exercises are dropped (Today asks for them again); stored workouts keep theirs, with pain removed. The remembered user
  * no longer consents, whether or not the server can be asked now.
  */
 export function dropAllHealthData(): Promise<void> {
@@ -625,6 +626,7 @@ async function dropStoredPain(): Promise<void> {
     await cursor.update(withoutPain(cursor.value));
   }
   await tx.objectStore("prepared").clear();
+  await tx.objectStore("meta").delete(EXERCISES); // last time's pain, and what is held for it
   await tx.done;
   changed();
   // On its own: with the storage full this fails, and must not undo the clearing.

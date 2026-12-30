@@ -20,6 +20,7 @@ from gymtracker.errors import ApiError, log_refusal
 from gymtracker.users.consent import on_health_consent_withdrawn
 from gymtracker.users.export import register_exporter
 from gymtracker.workouts import today as today_module
+from gymtracker.workouts.exercise_list import ExerciseList, exercise_list
 from gymtracker.workouts.finish import SessionSummary, summarize
 from gymtracker.workouts.models import PerformedSet, WorkoutSession
 from gymtracker.workouts.prepare import PreparedWorkout, PrepareIn, prepare_workout
@@ -82,6 +83,12 @@ class SessionDetail(SessionOut):
 @router.post("/workouts/prepare")
 async def prepare(body: PrepareIn, db: DbDep, at: NowDep) -> PreparedWorkout:
     return await prepare_workout(db, body.plan_id, body.workout_id, at)
+
+
+@router.get("/workouts/exercises")
+async def list_for_the_phone(db: DbDep, at: NowDep) -> ExerciseList:
+    """Every exercise in short form, with what the caller did of it, to swap without signal."""
+    return await exercise_list(db, at)
 
 
 @router.post("/sync")

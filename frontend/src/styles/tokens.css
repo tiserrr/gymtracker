@@ -25,7 +25,7 @@
   --plate-letters: #e9e9e4;
   --plate-cast: #66686c; /* lettering of a plate still far off */
   --plate-ring-work: #f4f5f6; /* the ring on the plate that counts the sets done, on either theme */
-  --disc-light: #eceef0; /* the metal disc that stands in for a photo */
+  --disc-light: #eceef0; /* the metal disc that stands in for a photo; dark iron on the dark */
   --disc: #a4a8ad;
   --disc-shade: #7b8086;
   --disc-ink: #1a1c1e;
@@ -80,6 +80,10 @@
   --brass: #e0be52;
   --brass-text: #e0be52;
   --danger: #ff8f85;
+  --disc-light: #5d5f63;
+  --disc: #494a4d;
+  --disc-shade: #34363a;
+  --disc-ink: #f4f5f6;
   --focus: #ffffff;
 }
 

@@ -8,6 +8,7 @@ import {
   preparedItem,
   repsSet,
   substitute,
+  swapTo,
 } from "../../test/workoutFixtures";
 import {
   createWorkout,
@@ -275,14 +276,14 @@ test("timed and distance sets carry their seconds and metres", () => {
 test("sets logged before a swap do not seed the substitute", () => {
   const workout = squatWorkout({ substitutes: [substitute("leg_press", "Leg press")] });
   let state = log(start(workout), { kg: "60.000", reps: 10 });
-  state = send(state, { type: "SWAP", itemId: "i-squat", slug: "leg_press" });
+  state = send(state, swapTo("i-squat", "leg_press", workout));
   expect(currentStep(state)?.values).toEqual(kgReps(null, 8));
 
   state = log(state, { kg: "120.000", reps: 12 });
   expect(currentStep(state)?.values).toEqual(kgReps("120.000", 12));
 
   // Back to squats: the squat set logged before the swaps is the one before set 3.
-  state = send(state, { type: "SWAP", itemId: "i-squat", slug: "squat" });
+  state = send(state, swapTo("i-squat", "squat", workout));
   expect(currentStep(state)?.values).toEqual(kgReps("60.000", 10));
 });
 

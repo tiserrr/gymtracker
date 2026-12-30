@@ -13,7 +13,13 @@ import { loadSession } from "../../offline/queue";
 import { rememberUser } from "../../offline/db";
 import { fakeMe, json, renderScreen, stubFetch } from "../../test/render";
 import { taken } from "../../test/syncServer";
-import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
+import {
+  exerciseItem,
+  prepared,
+  preparedItem,
+  repsSet,
+  supersetWorkout,
+} from "../../test/workoutFixtures";
 import type { UiEvent } from "./AllSets";
 import { FinishSummary, NothingLogged } from "./FinishSummary";
 import {
@@ -559,13 +565,25 @@ test("plan changes are asked only when there are some", async () => {
   expect(screen.getByText("Added a set to Romanian deadlift")).toBeVisible();
 });
 
+test("with only skips there is no question about the plan", async () => {
+  noSignal();
+  await renderFinish(
+    finished(dayB(), DAY_B.slice(3), {
+      change: (s, at) => reduce(s, { type: "SKIP_ITEM", itemId: "i-rdl" }, at),
+    }),
+  );
+  expect(screen.getByRole("heading", { level: 1, name: "Day B done" })).toBeVisible();
+  expect(screen.queryByText("Save these changes to your plan?")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Skipped/)).not.toBeInTheDocument();
+});
+
 test("Save to plan and Not now are both filled secondaries; a 409 shows the existing message", async () => {
   noSignal({
     "PATCH /api/v1/plans/plan-1": () =>
       json({ error: { code: "plan_changed", detail: null } }, 409),
   });
-  const state = finished(dayB(), DAY_B.slice(3), {
-    change: (s, at) => reduce(s, { type: "SKIP_ITEM", itemId: "i-rdl" }, at),
+  const state = finished(dayB(), [["80.000", 6], ...DAY_B], {
+    change: (s, at) => reduce(s, { type: "ADD_SET", setKey: "extra" }, at),
   });
   const { user } = await renderFinish(state);
 
@@ -684,6 +702,25 @@ test("nothing logged: the workout does not finish; Bring back an exercise", asyn
     }),
   );
   expect(screen.getByText("Lift marker")).toBeInTheDocument();
+});
+
+test("nothing logged: each half of a skipped superset comes back alone", async () => {
+  noSignal();
+  const now = Date.now();
+  const skips: WorkoutEvent[] = ["m-a", "m-b"].map((itemId) => ({ type: "SKIP_ITEM", itemId }));
+  const events: WorkoutEvent[] = [{ type: "START" }, ...skips];
+  const { user, events: sent } = await renderFinish(
+    events.reduce<WorkoutState>(
+      (state, event) => reduce(state, event, now),
+      createWorkout({ owner: fakeMe.id, sessionId: "s-9", planId: "plan-1", prepared: supersetWorkout() }),
+    ),
+  );
+
+  await user.click(screen.getByRole("button", { name: "Bring back an exercise" }));
+  const sheet = screen.getByRole("dialog", { name: "Bring back an exercise" });
+  expect(within(sheet).getByRole("button", { name: "Face pull" })).toBeVisible();
+  await user.click(within(sheet).getByRole("button", { name: "Lateral raise" }));
+  expect(sent).toContainEqual({ type: "UNSKIP_ITEM", itemId: "m-b" });
 });
 
 test("nothing logged and nothing skipped: Go on goes to the first exercise", async () => {

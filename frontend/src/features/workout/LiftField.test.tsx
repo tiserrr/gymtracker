@@ -12,6 +12,7 @@ import {
   prepared,
   preparedItem,
   repsSet,
+  supersetWorkout,
 } from "../../test/workoutFixtures";
 import { LiftField } from "./LiftField";
 import {
@@ -82,6 +83,8 @@ function renderLift(state: WorkoutState, options: Options = {}) {
   const onAdjust = vi.fn();
   const onSetDone = vi.fn();
   const onAllSets = vi.fn();
+  const onAddSet = vi.fn();
+  const onRemoveSet = vi.fn();
   const view = renderScreen(
     <LiftField
       state={state}
@@ -92,16 +95,18 @@ function renderLift(state: WorkoutState, options: Options = {}) {
       onAdjust={onAdjust}
       onSetDone={onSetDone}
       onAllSets={onAllSets}
+      onAddSet={onAddSet}
+      onRemoveSet={onRemoveSet}
     />,
   );
-  return { ...view, onAdjust, onSetDone, onAllSets };
+  return { ...view, onAdjust, onSetDone, onAllSets, onAddSet, onRemoveSet };
 }
 
 /** The lines that appear only when they apply (spec §4.1). */
 const ONLY_WHEN = [
   /side/,
   /Warm-up/,
-  /superset/i,
+  /^With /,
   "Same weight as last time: you noted pain then.",
   "Deload week: same weight, fewer sets.",
   "Not synced yet",
@@ -173,15 +178,70 @@ test("All sets and Set done call the screen", async () => {
   expect(onSetDone).toHaveBeenCalledTimes(1);
 });
 
-test("a one-sided set says which side", async () => {
+test("one side at a time says 'Right side' and 'Set 2 of 3, left is next'; the second side 'Left side' and 'Set 2 of 3'", async () => {
   const each = (id: string) => repsSet(id, 45, { side: "each" });
   const workout = prepared(
-    [exerciseItem("i-row", "one_arm_row", [each("p1"), each("p2")])],
+    [exerciseItem("i-row", "one_arm_row", [each("p1"), each("p2"), each("p3")])],
     [preparedItem("i-row", "one_arm_row", "One-arm row")],
   );
-  renderLift(begin(workout));
+  const log = (state: WorkoutState, setId: string, at: number) =>
+    reduce(reduce(state, { type: "SET_DONE", setId }, at), { type: "REST_SKIP" }, at + 1);
+  const second = log(log(begin(workout), "r1", T0 + 1_000), "l1", T0 + 2_000);
+  const { unmount } = renderLift(second);
+  expect(await screen.findByText("Right side")).toBeVisible();
+  expect(screen.getByText("Set 2 of 3, left is next")).toBeVisible();
+  unmount();
 
-  expect(await screen.findByText("Set 1 of 2, right side")).toBeVisible();
+  const left = log(second, "r2", T0 + 3_000);
+  const { unmount: gone } = renderLift(left);
+  expect(await screen.findByText("Left side")).toBeVisible();
+  expect(screen.getByText("Set 2 of 3")).toBeVisible();
+  gone();
+
+  // The right side taken out again after the left was done: nothing follows it.
+  const both = log(left, "l2", T0 + 4_000);
+  renderLift(reduce(both, { type: "SET_REMOVE", setId: "r2" }, T0 + 5_000));
+  expect(await screen.findByText("Right side")).toBeVisible();
+  expect(screen.getByText("Set 2 of 3")).toBeVisible();
+});
+
+const fewer = () => screen.queryByRole("button", { name: "One set fewer" });
+const more = () => screen.queryByRole("button", { name: "One set more" });
+
+test("− Set and + Set stand beside the set line, one tap each", async () => {
+  const user = userEvent.setup();
+  const { onAddSet, onRemoveSet } = renderLift(begin(rdl()));
+  await screen.findByText("Set 1 of 3");
+
+  await user.click(more()!);
+  await user.click(fewer()!);
+  expect(onAddSet).toHaveBeenCalledTimes(1);
+  expect(onRemoveSet).toHaveBeenCalledTimes(1);
+});
+
+test("they are not shown on a warm-up set", async () => {
+  renderLift(begin(rdl({ warmups: [{ kg: "40.000", reps: 8 }] })));
+  await screen.findByText("Warm-up 1 of 1");
+  expect(fewer()).not.toBeInTheDocument();
+  expect(more()).not.toBeInTheDocument();
+});
+
+test("− Set is off once the last round has a logged set; + Set is off at 20 rounds", async () => {
+  const started = begin(supersetWorkout(1));
+  const { unmount } = renderLift(started);
+  await screen.findByText("With Lateral raise");
+  expect(fewer()).toBeEnabled(); // it skips, with one round and nothing logged
+  unmount();
+
+  const { unmount: gone } = renderLift(reduce(started, { type: "SET_DONE", setId: "a1" }, T0 + 1_000));
+  await screen.findByText("With Face pull");
+  expect(fewer()).toBeDisabled();
+  expect(more()).toBeEnabled();
+  gone();
+
+  renderLift(begin(supersetWorkout(20)));
+  await screen.findByText("Set 1 of 20");
+  expect(more()).toBeDisabled();
 });
 
 test("a warm-up set says so and shows the sets done plate", async () => {
@@ -194,35 +254,17 @@ test("a warm-up set says so and shows the sets done plate", async () => {
   expect(lettering).toEqual(["SETS DONE", "0 / 3"]);
 });
 
-test("a superset names the partner", async () => {
-  const member = (id: string, exercise: string) => ({
-    id,
-    exercise,
-    cues: "",
-    side: null,
-    target: { kind: "reps" as const, min: 12, max: 15 },
-    weight_kg: "20.000",
-  });
-  const workout = prepared(
-    [
-      {
-        type: "group",
-        id: "g-1",
-        kind: "superset",
-        rounds: 3,
-        rest_after_round_s: 60,
-        members: [member("m-a", "face_pull"), member("m-b", "lateral_raise")],
-      },
-    ],
-    [
-      preparedItem("m-a", "face_pull", "Face pull", { group_id: "g-1" }),
-      preparedItem("m-b", "lateral_raise", "Lateral raise", { group_id: "g-1" }),
-    ],
-  );
-  renderLift(begin(workout));
+test("a superset names the partner, unless it is skipped", async () => {
+  const state = begin(supersetWorkout());
+  const { unmount } = renderLift(state);
+  // The picture's words (lift-sets-superset-phone), with the name as stored (ruling R9).
+  expect(await screen.findByText("Set 1 of 3")).toBeVisible();
+  expect(screen.getByText("With Lateral raise")).toBeVisible();
+  unmount();
 
-  // The picture's words (lift-superset-phone), with the name as stored (ruling R9).
-  expect(await screen.findByText("Set 1 of 3, superset with Lateral raise")).toBeVisible();
+  renderLift(reduce(state, { type: "SKIP_ITEM", itemId: "m-b" }, T0 + 1_000));
+  expect(await screen.findByText("Set 1 of 3")).toBeVisible();
+  expect(screen.queryByText(/^With /)).not.toBeInTheDocument();
 });
 
 test("a warm-up with no weight yet says it is the first time and asks for the weight", async () => {

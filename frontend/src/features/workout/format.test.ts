@@ -1,9 +1,9 @@
-// The lines on Lift and Rest that name an exercise: "superset with Lateral raise", "Then
+// The lines on Lift and Rest that name an exercise: "With Lateral raise", "Then
 // Shoulder press, 16 kg × 14". Names are shown exactly as stored, never with their case
 // changed (controller ruling R9): lowercasing would break "Romanian" or "EZ-bar".
 import i18n from "../../i18n";
 import { benchWorkout } from "../../test/workoutFixtures";
-import { liftLine, thenLine } from "./format";
+import { liftLines, thenLine } from "./format";
 import { createWorkout, currentStep, type StepView } from "./workoutMachine";
 
 describe("thenLine", () => {
@@ -36,15 +36,33 @@ describe("thenLine", () => {
   );
 });
 
-describe("liftLine", () => {
+describe("liftLines", () => {
   const t = i18n.t;
   const bench = (): StepView =>
     currentStep(createWorkout({ sessionId: "s-1", planId: "p-1", prepared: benchWorkout() }))!;
 
+  test("an ordinary set: only its number", () => {
+    expect(liftLines(t, bench(), [])).toEqual({ side: null, set: "Set 1 of 3", partner: null });
+  });
+
+  test("one side at a time: the side first, and the other one is next until it is done", () => {
+    const right = { ...bench(), side: "right" as const };
+    expect(liftLines(t, { ...right, nextSide: "left" }, [])).toMatchObject({
+      side: "Right side",
+      set: "Set 1 of 3, left is next",
+    });
+    expect(liftLines(t, right, [])).toMatchObject({ side: "Right side", set: "Set 1 of 3" });
+    const left = { ...bench(), side: "left" as const, nextSide: "right" as const };
+    expect(liftLines(t, left, [])).toMatchObject({
+      side: "Left side",
+      set: "Set 1 of 3, right is next",
+    });
+  });
+
   test.each(["Dumbbell Bench Press", "Romanian deadlift", "Жим лежачи"])(
     "a superset partner %j keeps its case",
     (name) => {
-      expect(liftLine(t, bench(), [name])).toMatch(new RegExp(`, superset with ${name}$`));
+      expect(liftLines(t, bench(), [name]).partner).toBe(`With ${name}`);
     },
   );
 });

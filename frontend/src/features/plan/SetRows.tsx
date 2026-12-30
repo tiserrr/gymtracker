@@ -13,18 +13,12 @@ import {
   removeEntity,
   type SetPrescription,
   type Target,
+  TARGET_DEFAULTS,
   type TargetEdit,
   updateSet,
 } from "./ops";
 import { NumberField } from "./fields";
 import { usePlan } from "./planContext";
-
-const TARGET_DEFAULTS: Record<Target["kind"], Target> = {
-  reps: { kind: "reps", min: 8, max: 12 },
-  time: { kind: "time", min_s: 30, max_s: 45 },
-  distance: { kind: "distance", meters: 250, estimated_s: null },
-  intervals: { kind: "intervals", rounds: 6, work_s: 20, easy_s: 40 },
-};
 
 /**
  * The fields of one target. `onChange` gets only what was edited (see editTarget), so the save

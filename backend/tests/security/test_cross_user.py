@@ -28,6 +28,7 @@ from gymtracker.mcp_server.activity import AgentActivity
 from oauth_support import registered_agent
 from workouts_support import (
     MONDAY,
+    SQUAT,
     create_plan,
     log_session,
     plan_document,
@@ -248,6 +249,7 @@ async def test_the_owner_sees_the_markers_in_their_own_listings(owner: Owner) ->
         ("/api/v1/sessions", owner.ids["session_id"]),
         ("/api/v1/today", owner.ids["session_id"]),
         ("/api/v1/progress/strength", owner.ids["slug"]),
+        ("/api/v1/workouts/exercises", owner.ids["slug"]),
         ("/api/v1/auth/me", "owner@example.org"),
         ("/api/v1/agents/connections", owner.ids["connection_id"]),
         ("/api/v1/agents/activity", owner.ids["connection_id"]),
@@ -424,3 +426,21 @@ async def test_prepare_and_summary_hold_nothing_of_the_owners(
     assert (await owner.http.get(f"/api/v1/sessions/{owner.ids['session_id']}/summary")).json()[
         "totals"
     ]["workouts"] == 2
+
+
+async def test_the_exercise_list_holds_nothing_of_the_owners(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    """The squat is in both lists: B's has B's own last time and bests, never A's."""
+    plan = await create_plan(intruder, plan_document(name="Intruder plan"))
+    await log_session(intruder, plan, MONDAY, [("40", 5)])
+
+    response = await intruder.get("/api/v1/workouts/exercises")
+
+    assert response.status_code == 200, response.text
+    assert [marker for marker in owner.markers() if marker in response.text] == []
+    done = {e["slug"]: e["done"] for e in response.json()["exercises"] if e["done"]}
+    assert list(done) == [SQUAT]
+    assert Decimal(done[SQUAT]["marks"]["start_kg"]) == 40
+    assert done[SQUAT]["marks"]["sessions"] == 1
+    assert [Decimal(s["kg"]) for s in done[SQUAT]["last"]["sets"]] == [Decimal(40)]

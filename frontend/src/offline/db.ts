@@ -8,7 +8,8 @@
 //   meta      key-value: the signed-in user (no tokens); renamed ids; why a workout left this
 //             device (`left:<id>`, offline/marks.ts; one being deleted is kept in there until the
 //             server confirms); the last answers of Today and its board, with the finished workouts
-//             they cannot count (offline/today.ts); and that older records were given their owner
+//             they cannot count (offline/today.ts), and that of the list of all exercises
+//             (offline/exerciseList.ts); and that older records were given their owner
 //             (`OWNERS_GIVEN`, offline/upgrade.ts)
 //
 // `synced` is 0 or 1 rather than a boolean because IndexedDB cannot index booleans. An item the
@@ -118,6 +119,9 @@ async function openUpgraded(): Promise<OfflineDB> {
   await giveOwners(database).catch(() => undefined);
   return database;
 }
+
+/** In `meta`: the list of all exercises (offline/exerciseList.ts). */
+export const EXERCISES = "exercises";
 
 export const preparedKey = (planId: string, workoutId: string) => `${planId}:${workoutId}`;
 

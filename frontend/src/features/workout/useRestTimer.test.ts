@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
+import { useEffect } from "react";
 
 import { forgetAudioForTests, unlock } from "../../lib/sound/player";
 import { defaultSounds, saveSounds } from "../../lib/sound/settings";
@@ -176,4 +177,19 @@ test("unmounting stops the timer", () => {
   runTo(20);
   expect(heard()).toEqual([]);
   expect(onElapsed).not.toHaveBeenCalled();
+});
+
+test("a rest that began a while ago shows its real time left from the first drawing", () => {
+  const drawn: number[] = [];
+  const { rerender } = renderHook(
+    ({ endsAt }) => {
+      const left = useRestTimer(endsAt, () => {});
+      useEffect(() => void drawn.push(left));
+    },
+    { initialProps: { endsAt: null as number | null } },
+  );
+  vi.setSystemTime(T0 + 40_000); // skipped 40 s after the set this rest is counted from
+  drawn.length = 0;
+  rerender({ endsAt: T0 + 60_000 });
+  expect(drawn[0]).toBe(20);
 });
