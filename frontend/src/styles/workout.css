@@ -1247,6 +1247,10 @@ button.allsets__row {
   min-width: 0;
 }
 
+.pick__find .menu {
+  flex: none;
+}
+
 .pick__find .menu__button .icon {
   width: 16px;
   height: 16px;

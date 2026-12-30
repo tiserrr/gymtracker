@@ -1,6 +1,7 @@
 // "Adjust" beside Start (pictures today-adjust-phone, adjust-today-desktop): opens the sheet that
 // leaves out, swaps and adds exercises, and starts the workout with that.
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
@@ -35,18 +36,21 @@ export function AdjustToday({ planId, workoutId, prepared, units, size }: Adjust
       >
         {t("adjust.open")}
       </Button>
-      {open && (
-        <AdjustSheet
-          state={open}
-          units={units}
-          busy={start.isPending}
-          failed={start.isError}
-          onDone={(adjustments) =>
-            start.mutate({ workoutId, adjusted: { prepared: open.prepared, adjustments } })
-          }
-          onCancel={() => setOpen(null)}
-        />
-      )}
+      {/* In the body: Start's dock, where the button is on the phone, lies under the tab bar. */}
+      {open &&
+        createPortal(
+          <AdjustSheet
+            state={open}
+            units={units}
+            busy={start.isPending}
+            failed={start.isError}
+            onDone={(adjustments) =>
+              start.mutate({ workoutId, adjusted: { prepared: open.prepared, adjustments } })
+            }
+            onCancel={() => setOpen(null)}
+          />,
+          document.body,
+        )}
     </>
   );
 }

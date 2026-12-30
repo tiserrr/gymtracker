@@ -142,13 +142,15 @@ Screens: `today-*`, `new-account-*`.
 
 **Other day** lists every workout of the plan with its state ("Today", "Friday", "Waiting", "Done on Monday. Do it again"). **A workout in progress:** the button says "Resume", and the title is that workout.
 
+Adjusting a workout for the day, before and during it: `2026-12-29-adjust-today-design.md` §4.
+
 **New account** (no plan and no finished workout): "Your first plate is waiting", with the sample plan as the main button. No plan but with history: the same layout, "Choose a plan to follow", with the next workouts plate.
 
 **Offline:** the last answer is kept. On a later day without signal, Today lists the plan's workouts kept on the phone so that one can start. A small line says "Offline, saved here".
 
 ## 4. The workout
 
-Screens: `lift-*`, `rest-*`, `allsets-*`, `swap-phone`, `finish-*`. It wins over every other idea: one screen, one job.
+Screens: `lift-*`, `rest-*`, `allsets-*`, `swap-phone`, `finish-*`. It wins over every other idea: one screen, one job. Sets on Lift, Skip, Swap, one side at a time and Rest's "One more set" are now as in `2026-12-29-adjust-today-design.md` §5 to §9, which wins where they differ.
 
 ### 4.1 Lift
 

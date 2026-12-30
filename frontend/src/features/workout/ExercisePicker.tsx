@@ -107,6 +107,7 @@ export function ExercisePicker(props: ExercisePickerProps) {
     <Sheet
       title={title}
       cancel={picked ? "back" : true}
+      full={!picked} // as high whatever the search finds
       onClose={picked ? () => setPicked(null) : onCancel}
     >
       <div ref={body} className="pick">
@@ -223,7 +224,7 @@ function Choose({
           label={t("plan.muscle_filter")}
           trigger={
             <>
-              {muscle === null ? t("workout.muscle") : muscleName(muscle)}
+              <span>{muscle === null ? t("workout.muscle") : muscleName(muscle)}</span>
               <Icon name="chevron-down" />
             </>
           }

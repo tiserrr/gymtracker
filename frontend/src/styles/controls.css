@@ -506,6 +506,7 @@ a.segments__item {
 
 /* The grabber: a 36 x 5 handle in a larger area that takes the drag. */
 .modal__grabber {
+  flex: none;
   display: grid;
   place-items: center;
   width: 96px;

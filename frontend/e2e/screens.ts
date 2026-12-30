@@ -306,7 +306,7 @@ export async function workToFinish(
       continue;
     }
     const name = (await liftHeading(page).textContent()) ?? "";
-    const line = (await page.locator(".lift__set").textContent()) ?? "";
+    const line = (await page.locator(".lift__lines p").allTextContents()).join(", ");
     await hooks.beforeSet?.(name, line);
     await setDone(page).click();
     if (hooks.afterSet && (await skipRest(page).isVisible({ timeout: 2_000 }).catch(() => false)))
