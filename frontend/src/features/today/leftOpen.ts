@@ -93,6 +93,7 @@ async function look(sessionId: string): Promise<Found | null> {
 /**
  * The open workout Today offers to resume, if it has been left open; looking changes nothing.
  * Null: it was touched in the last 12 hours, on any device, or is over.
+ * A set only taken away on another device is no touch: the server does not send what was removed.
  */
 export async function leftOpen(sessionId: string, now: number): Promise<LeftOpen | null> {
   const found = await look(sessionId);
@@ -109,7 +110,11 @@ async function stillLeftOpen(asked: LeftOpen) {
   return found;
 }
 
-/** "Finish it": with the sets that were logged, at the time of the last one, not now. */
+/**
+ * "Finish it": with the sets that were logged, at the time of the last one, not now. What is returned
+ * is right. This phone's stored copy may still have a set that another device took away, until it is
+ * tidied away: the screen shows what is returned.
+ */
 export async function finishLeftOpen(asked: LeftOpen): Promise<WorkoutState> {
   const { open: { sessionId, lastSetAt }, sets, here } = await stillLeftOpen(asked);
   if (lastSetAt === null) throw new Error("no set to finish it with");
