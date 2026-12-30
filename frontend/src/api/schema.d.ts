@@ -432,10 +432,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Export My Data */
-        get: operations["export_my_data_api_v1_me_export_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Export My Data */
+        post: operations["export_my_data_api_v1_me_export_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4534,7 +4534,7 @@ export interface operations {
             };
         };
     };
-    export_my_data_api_v1_me_export_get: {
+    export_my_data_api_v1_me_export_post: {
         parameters: {
             query?: never;
             header?: never;

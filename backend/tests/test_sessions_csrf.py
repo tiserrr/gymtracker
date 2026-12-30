@@ -152,7 +152,7 @@ async def test_csrf_exemption_covers_exactly_the_demo_route(
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        ("GET", "/api/v1/me/export"),  # answers with its own JSONResponse (a download)
+        ("POST", "/api/v1/me/export"),  # answers with its own JSONResponse (a download)
         ("POST", "/api/v1/me/terms"),  # answers with its own 204 Response
     ],
 )

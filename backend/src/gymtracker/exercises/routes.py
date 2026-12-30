@@ -193,7 +193,7 @@ async def list_equipment(db: DbDep) -> list[str]:
 
 
 async def _export_custom_exercises(db: AsyncSession) -> list[dict[str, Any]]:
-    """The user's own exercises for `GET /me/export` (row-level security shows only theirs)."""
+    """The user's own exercises for `POST /me/export` (row-level security shows only theirs)."""
     mine = (
         await db.scalars(
             select(Exercise).where(Exercise.user_id.is_not(None)).order_by(Exercise.slug)

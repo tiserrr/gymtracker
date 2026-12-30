@@ -66,6 +66,7 @@ LISTINGS = [route for route in AUTHENTICATED if route.method == "GET" and not ro
 # other user's id to try. Reviewed by hand; a new route must be added here deliberately.
 CALLER_SCOPED_WRITES = {
     ("POST", "/api/v1/auth/logout"),
+    ("POST", "/api/v1/me/export"),  # `test_an_export_holds_only_the_callers_data`
     ("PUT", "/api/v1/me/settings"),
     ("POST", "/api/v1/me/terms"),
     ("POST", "/api/v1/me/consent/health"),
@@ -271,6 +272,18 @@ async def test_the_owner_sees_the_markers_in_their_own_listings(owner: Owner) ->
         ("/api/v1/me/about", OWNER_GOAL),
     ]:
         assert marker in (await owner.http.get(path)).text, path
+
+
+async def test_an_export_holds_only_the_callers_data(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    """A `POST`, so the walk over the listings does not see it."""
+    own, theirs = [await http.post("/api/v1/me/export") for http in (owner.http, intruder)]
+
+    assert (own.status_code, theirs.status_code) == (200, 200)
+    for marker in (owner.ids["plan_id"], owner.ids["session_id"], CUSTOM_NAME, OWNER_GOAL):
+        assert marker in own.text
+    assert [marker for marker in owner.markers() if marker in theirs.text] == []
 
 
 def test_every_authenticated_write_is_covered() -> None:

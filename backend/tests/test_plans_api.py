@@ -573,7 +573,7 @@ async def test_export_includes_plans_with_revisions(signed_in_client: SignedInCl
     plan = await create(http)
     await patch(http, plan, [rest_update(MONDAY_SQUAT["sets"][0]["id"], 90)])
     await create(await signed_in_client("b@example.org"))  # someone else's plan stays out
-    exported = (await http.get("/api/v1/me/export")).json()["plans"]
+    exported = (await http.post("/api/v1/me/export")).json()["plans"]
     assert [p["id"] for p in exported] == [plan["id"]]
     assert [r["number"] for r in exported[0]["revisions"]] == [1, 2]
     assert exported[0]["revisions"][0]["snapshot"] == REFERENCE
@@ -595,7 +595,7 @@ async def test_account_deletion_removes_plans(
 
 
 async def followed_since(http: httpx2.AsyncClient, plan_id: str) -> datetime | None:
-    exported = (await http.get("/api/v1/me/export")).json()["plans"]
+    exported = (await http.post("/api/v1/me/export")).json()["plans"]
     stamp: str | None = next(p["followed_since"] for p in exported if p["id"] == plan_id)
     return None if stamp is None else datetime.fromisoformat(stamp)
 
@@ -631,7 +631,7 @@ async def test_coming_back_to_a_plan_starts_again(
 async def test_export_has_followed_since(signed_in_client: SignedInClient) -> None:
     http = await signed_in_client("a@example.org")
     plan = await create(http)
-    exported = (await http.get("/api/v1/me/export")).json()["plans"]
+    exported = (await http.post("/api/v1/me/export")).json()["plans"]
     assert exported[0]["id"] == plan["id"] and exported[0]["followed_since"] is None
 
 
@@ -646,7 +646,7 @@ async def test_the_sample_plan_is_marked_when_it_is_loaded(
     refused = await http.post(PLANS, json={"document": document, "sample": True})
     assert (imported.status_code, sample.status_code, refused.status_code) == (201, 201, 422)
 
-    exported = (await http.get("/api/v1/me/export")).json()["plans"]
+    exported = (await http.post("/api/v1/me/export")).json()["plans"]
 
     marks = {plan["id"]: plan["is_sample"] for plan in exported}
     assert marks == {own["id"]: False, imported.json()["id"]: False, sample.json()["id"]: True}

@@ -1,8 +1,10 @@
 // Sign in with an emailed link read from Mailpit, accept the terms, land on Today.
 // Every screen on the way must pass an axe scan with zero violations.
+import { readFile } from "node:fs/promises";
+
 import { expect, test } from "@playwright/test";
 
-import { expectNoAxeViolations, readSignInLink } from "./helpers";
+import { expectNoAxeViolations, readSignInLink, signUp } from "./helpers";
 
 test("sign in by email, accept the terms, reach Today", async ({ page }) => {
   // A fresh address every run: the dev database keeps users between runs.
@@ -51,4 +53,17 @@ test("the link cannot be used twice", async ({ page }) => {
   await page.context().clearCookies();
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "This link no longer works" })).toBeVisible();
+});
+
+test("Download my data saves one file with the person's own data", async ({ page }) => {
+  const email = await signUp(page, "e2e-export");
+  await page.goto("/settings");
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download my data" }).click(),
+  ]);
+
+  expect(file.suggestedFilename()).toBe("gymtracker-export.json");
+  const saved = JSON.parse(await readFile(await file.path(), "utf-8")) as { user: { email: string } };
+  expect(saved.user.email).toBe(email);
 });

@@ -204,7 +204,7 @@ async def test_export_contains_only_own_custom_exercises(signed_in_client: Signe
     b = await signed_in_client("b@example.org")
     await a.post("/api/v1/exercises", json=CUSTOM)
     await b.post("/api/v1/exercises", json={**CUSTOM, "name": "Prowler Push"})
-    exported = (await a.get("/api/v1/me/export")).json()
+    exported = (await a.post("/api/v1/me/export")).json()
     assert [row["name"] for row in exported["custom_exercises"]] == ["Sled Drag"]
 
 

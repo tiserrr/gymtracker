@@ -26,6 +26,7 @@ import { outdateProgress, PROGRESS_KEY } from "./progress";
 import { cameFromPhone, noteSource } from "./savedHere";
 import {
   api,
+  apiFile,
   ApiErrorClass,
   fetchMe,
   getQueryClient,
@@ -616,8 +617,10 @@ export async function deleteSession(sessionId: string): Promise<void> {
 
 // ---- Settings
 
-/** "Download my data": a plain link, so the browser saves the file the server names. */
-export const EXPORT_URL = "/api/v1/me/export";
+/** "Download my data": all of it, as the server wrote it. */
+export function exportMyData(): Promise<Blob> {
+  return apiFile("/api/v1/me/export", { method: "POST" });
+}
 
 /**
  * Save the settings and put them in the cached `Me`. Everything computed from them on the

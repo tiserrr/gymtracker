@@ -370,6 +370,7 @@
     "consent_demo": "The demo keeps its invented pain scores, so this cannot be changed here.",
     "export_heading": "Your data",
     "export_button": "Download my data",
+    "export_failed": "Could not download your data. Check your connection and try again.",
     "export_demo": "The demo has nothing of yours to download.",
     "delete_heading": "Delete my account",
     "delete_body": "Deletes your account and everything in it: plans, workouts, sets and pain scores, on the server and on this device. This cannot be undone.",

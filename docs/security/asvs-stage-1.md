@@ -38,7 +38,7 @@ with an id each (F-…); the rows below name them.
 | F-P2 | low | Rate-limit keys (IP and email addresses) stay in the API's memory until a later check of the same key, a sweep above 10,000 keys, or a restart, rather than for one window (privacy). Closed in stage 2, Task 1 |
 | F-S1 | low | An unhandled exception answers Starlette's plain-text 500 without `Cache-Control: no-store` or the error envelope (16.5.1, 14.2.2); the body holds no data. Closed in stage 2, Task 1 |
 | F-S2 | low | `BodySizeLimit` runs innermost, after the CSRF check's database lookup (2.4.1). Closed in stage 2, Task 1 |
-| F-S3 | low | `GET /me/export` writes an audit entry, so a cross-site link can trigger an export download in the person's own browser (3.5.3); no data reaches the other site |
+| F-S3 | low | `GET /me/export` writes an audit entry, so a cross-site link can trigger an export download in the person's own browser (3.5.3); no data reaches the other site. Closed in stage 2, Task 13 |
 | F-S4 | low | Google sign-in asks for the `profile` scope, which is not used (10.2.3 in spirit: least scope). Closed in stage 2, Task 13 |
 | F-S5 | low | The Google `state` cookie is signed by Starlette's `SessionMiddleware` (itsdangerous, HMAC-SHA1) (11.4.1); still unforgeable, but not the preferred hash. Closed in stage 2, Task 13 |
 | F-S6 | low | Mailpit and pgvector are not pinned by digest in CI, dev and `restore-check.sh` (15.2) |
@@ -82,7 +82,7 @@ with an id each (F-…); the rows below name them.
 | 3.4.6 | CSP `frame-ancestors` | done | `frame-ancestors 'none'` (`test_expected_caddy_headers_are_the_agreed_set`) |
 | 3.5.1 | Cross-origin requests to sensitive functions are refused without relying on preflight | done | CSRF token on every signed-in write (`test_post_without_csrf_rejected`); sign-in posts refused from other sites (`test_sign_in_posts_from_another_site_are_refused`) |
 | 3.5.2 | No preflight bypass for sensitive functions | done | the CSRF checks above do not depend on preflight |
-| 3.5.3 | Sensitive functions use POST/PUT/PATCH/DELETE | done, with F-S3 | route inventory: every change to user data is a non-GET route (`test_route_inventory.py`). Exception: `GET /me/export` only reads data but also writes an audit entry, and a cross-site link can start the download in the person's own browser (F-S3) |
+| 3.5.3 | Sensitive functions use POST/PUT/PATCH/DELETE | done | route inventory: every change to user data is a non-GET route (`test_route_inventory.py`). The export, which writes an audit entry, is a `POST` with the CSRF token since stage 2 (F-S3, `test_another_site_cannot_start_an_export`) |
 | 3.5.4 | Separate applications on separate hostnames | done | GymTracker has its own hostname on the shared server (spec §16); `same-site` posts are refused (`test_sign_in_posts_from_another_site_are_refused[same-site-…]`) |
 | 3.5.5 | postMessage origins checked | N/A | no postMessage |
 | 3.7.1 | Only supported client technologies | done | React PWA, no plugins; dependencies scanned (`pnpm audit` in CI) |
