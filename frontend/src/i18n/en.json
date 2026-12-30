@@ -763,6 +763,7 @@
     "library": "Exercise library",
     "search": "Search exercises",
     "muscle_filter": "Filter by muscle",
+    "muscle_filter_on": "Filter by muscle: {{muscle}}",
     "all_muscles": "All",
     "results": "Exercises",
     "no_match": "No exercise matches. Try a shorter word.",

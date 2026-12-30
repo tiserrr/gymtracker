@@ -209,6 +209,37 @@ describe("Adjust", () => {
     full.mockRestore();
   });
 
+  test("a tablet turned while the sheet is open: it stays, with its switches", async () => {
+    let wide = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: wide && query.includes("900px"),
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    }));
+    const user = userEvent.setup();
+    renderToday(offered);
+    await user.click(await screen.findByRole("button", { name: "Adjust" }));
+    await user.click(screen.getByRole("switch", { name: "Bench press" }));
+    act(() => {
+      wide = true;
+      listeners.forEach((changed) => changed());
+    });
+    const sheet = screen.getByRole("dialog", { name: "Adjust today" });
+    expect(within(sheet).getByRole("switch", { name: "Bench press" })).not.toBeChecked();
+    vi.unstubAllGlobals();
+  });
+
+  test("a second tap on Start in the sheet starts one workout", async () => {
+    const user = userEvent.setup();
+    const { router } = renderToday(offered);
+    await user.click(await screen.findByRole("button", { name: "Adjust" }));
+    const sheet = screen.getByRole("dialog", { name: "Adjust today" });
+    await user.dblClick(within(sheet).getByRole("button", { name: "Start workout" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
+    expect(await listWorkouts()).toHaveLength(1);
+  });
+
   test("is beside Start it now", async () => {
     renderToday(answer({ week: [dayA("done", "2026-12-14"), dayC], next: toFriday }));
     expect(await screen.findByRole("button", { name: "Adjust" })).toBeVisible();

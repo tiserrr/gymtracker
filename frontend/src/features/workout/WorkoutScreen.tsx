@@ -36,9 +36,9 @@ import {
   currentStep,
   endedElsewhere,
   lastSetAction,
-  openSets,
   preparedItemOf,
   reduce,
+  setsAfterSwap,
   startSideOf,
   stepKey,
   type StepView,
@@ -249,13 +249,19 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
     focusTitle(); // of what comes next: the button that was tapped may be gone
   };
 
+  /** Swap or Adjust today. An Undo still showing would change, under the sheet, what it is about. */
+  const openSheet = (sheet: "swap" | "adjust") => {
+    dismissUndo();
+    setCover(sheet);
+  };
+
   const allSets = (
     <AllSets
       state={state}
       units={units}
       onEvent={onEvent}
-      onSwap={() => setCover("swap")}
-      onAdjust={() => setCover("adjust")}
+      onSwap={() => openSheet("swap")}
+      onAdjust={() => openSheet("adjust")}
       onSkip={() => step && skip(step)}
     />
   );
@@ -299,7 +305,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           mode={{
             kind: "swap",
             insteadOf: member,
-            sets: openSets(state, member),
+            setsWith: (to) => setsAfterSwap(state, step.itemId, to),
             startSide: startSideOf(state, step.itemId),
           }}
           suggested={preparedItemOf(state, member)?.substitutes ?? []}
@@ -322,10 +328,7 @@ function WorkoutRunner({ initial }: { initial: WorkoutState }) {
           state={state}
           units={units}
           onDone={(adjustments) => {
-            const before = latest.current;
             onEvent({ type: "ADJUST_TODAY", adjustments });
-            // An Undo still showing is about the workout as it was before.
-            if (latest.current !== before) dismissUndo();
             setCover(null);
             focusTitle(); // of what comes next
           }}

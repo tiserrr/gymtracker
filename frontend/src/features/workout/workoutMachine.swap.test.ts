@@ -9,6 +9,7 @@ import {
   supersetWorkout,
 } from "../../test/workoutFixtures";
 import type { ListedExercise } from "./exerciseList";
+import { planOps } from "./planOps";
 import {
   createWorkout,
   currentStep,
@@ -436,4 +437,36 @@ test("a set taken away while swapped leaves no gap in the numbers after going ba
     raise,
   );
   expect(setsOf(state).map((set) => set.index)).toEqual([0, 1, 2, 3, 4, 5]);
+});
+
+test("an uneven plan swapped twice: the last set keeps both sides when it is taken out again", () => {
+  const twice = send(
+    start(uneven()),
+    swap(PRESS, false, undefined, "i-raise"),
+    swap(ROW, true, "20.000", "i-raise"),
+  );
+  const last = setsOf(twice).at(-1)!;
+  expect(last.sides).toHaveLength(2);
+  const all = log(twice, 7); // to the first side of the last set
+  const both = send(all, { type: "SET_DONE", setId: "last" });
+  const out = send(both, { type: "SET_REMOVE", setId: idOf(all, 6) }, { type: "SET_REMOVE", setId: "last" });
+  expect(setsOf(out).at(-1)!.sides).toHaveLength(2);
+});
+
+test("Adjust today leaves an exercise not reached before Finish as it was: its swap is offered", () => {
+  const workout = prepared(
+    ["a", "b", "c"].map((id) => exerciseItem(id, id, [repsSet(`${id}1`, 60)])),
+    ["a", "b", "c"].map((id) => preparedItem(id, id, id)),
+  );
+  // One done, one swapped but not reached; a set added on Finish goes on with the workout.
+  const over = send(log(start(workout)), swap(PRESS, false, undefined, "b"), { type: "FINISH" });
+  const offered = planOps(over).ops;
+  expect(offered).not.toEqual([]);
+  const on = send(over, { type: "ADD_SET", setKey: "more" });
+  const adjusted = send(on, {
+    type: "ADJUST_TODAY",
+    adjustments: { off: ["b"], swaps: {}, added: [] }, // c is on again
+  });
+  expect(adjusted.blocks.map((b) => b.members[0]!.skipped)).toEqual([null, "unlogged", null]);
+  expect(planOps(adjusted).ops).toEqual(expect.arrayContaining(offered));
 });

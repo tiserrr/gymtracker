@@ -15,6 +15,7 @@ import { fakeMe, json, stubFetch } from "../../test/render";
 import {
   benchWorkout,
   exerciseItem,
+  prepared,
   preparedItem,
   repsSet,
   substitute,
@@ -163,6 +164,22 @@ describe("finished on another device while it is open here", () => {
     await user.click(screen.getByRole("button", { name: "Fix a set" }));
     await user.click(await screen.findByRole("button", { name: "Add a set" }));
     expect(await screen.findByRole("button", { name: "Set done" })).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("with Adjust today open: Finish shows, and the sheet is gone", async () => {
+    const user = userEvent.setup();
+    await openWorkout();
+    await user.click(screen.getByRole("button", { name: "Set done" }));
+    await user.click(await screen.findByRole("button", { name: "Skip rest" }));
+    await act(() => syncer.syncNow());
+    finishedThere();
+    await user.click(screen.getByRole("button", { name: "One set more" }));
+    await user.click(screen.getByRole("button", { name: "All sets" }));
+    await user.click(screen.getByRole("button", { name: "Adjust today" }));
+    await act(() => syncer.syncNow());
+
+    await screen.findByRole("heading", { level: 1, name: "Day A done" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -689,6 +706,32 @@ test("Cancel in Swap goes back to the workout, not to All sets", async () => {
   expect(screen.getByRole("heading", { level: 1, name: "Bench press" })).toBeVisible();
 });
 
+test("an Undo from before is gone once Swap opens: the swap is of the exercise it names", async () => {
+  const user = userEvent.setup();
+  await openWorkout(benchThenCurl());
+  await skipOnScreen(user); // Undo would go back to the bench press, under the open sheet
+  expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "All sets" }));
+  await user.click(screen.getByRole("button", { name: "Swap exercise" }));
+  expect(screen.getByRole("heading", { name: "Instead of Curl" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+});
+
+test("with only the other side of the last set to do, there is no set to swap", async () => {
+  const workout = prepared(
+    [exerciseItem("i-a", "curl", [repsSet("c1", 60, { side: "each" })])],
+    [preparedItem("i-a", "curl", "Curl")],
+  );
+  const user = userEvent.setup();
+  await openWorkout(workout, "Curl");
+  await user.click(screen.getByRole("button", { name: "All sets" }));
+  expect(screen.getByRole("button", { name: "Swap exercise" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  await user.click(screen.getByRole("button", { name: "Set done" }));
+  await user.click(await screen.findByRole("button", { name: "All sets" }));
+  expect(screen.getByRole("button", { name: "Swap exercise" })).toBeDisabled();
+});
+
 test("after a swap Lift shows the new exercise and its first side", async () => {
   const workout = benchWorkout();
   workout.items[0]!.substitutes = [
@@ -733,13 +776,12 @@ describe("Adjust today during the workout", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  test("an Undo from before does not outlive the change", async () => {
+  test("an Undo from before is gone once the sheet opens: it would change what the sheet shows", async () => {
     const user = userEvent.setup();
     await openWorkout(benchThenCurl());
     await skipOnScreen(user);
-    const sheet = await openAdjust(user);
-    await user.click(within(sheet).getByRole("switch", { name: "Bench press" }));
-    await user.click(within(sheet).getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+    await openAdjust(user);
     expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
   });
 

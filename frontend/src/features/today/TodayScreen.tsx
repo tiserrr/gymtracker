@@ -49,7 +49,7 @@ import { NearlyYours } from "./NearlyYours";
 import { offlineToday } from "./offlineToday";
 import { OtherDaySheet, WorkoutChoices } from "./OtherDaySheet";
 import { PlatesWon } from "./PlatesWon";
-import { AdjustToday } from "./AdjustToday";
+import { useAdjustToday } from "./useAdjustToday";
 import { StartFailed, type StartWorkout, useLocalWorkout, useStartWorkout } from "./startWorkout";
 import { useUnits } from "../../lib/useUnits";
 import { useUserDate } from "./useUserDate";
@@ -237,6 +237,7 @@ function PlannedToday({
   const large = useMediaQuery(COLUMNS);
   const units = useUnits();
   const start = useStartWorkout(planId);
+  const adjusting = useAdjustToday(planId, units);
   const session = useSessionWorkout(active);
   const offered = today.workouts[0];
   const next = offered ? undefined : nextWorkout(today);
@@ -314,15 +315,15 @@ function PlannedToday({
     );
   }
 
-  const adjust = !active && !empty && list.data && listId && (
-    <AdjustToday
-      key={listId}
-      planId={planId}
-      workoutId={listId}
-      prepared={list.data}
-      units={units}
+  const adjustable = !active && !empty && listId ? list.data : undefined;
+  const adjust = adjustable && (
+    <Button
       size={size}
-    />
+      aria-haspopup="dialog"
+      onClick={() => adjusting.open(listId!, adjustable)}
+    >
+      {t("adjust.open")}
+    </Button>
   );
 
   const exercises = (
@@ -380,6 +381,7 @@ function PlannedToday({
           ? [exercises, plate, month, weeks, nearly, won]
           : [plate, dock, exercises, month, nearly, weeks, won]}
       </div>
+      {!active && adjusting.sheet}
       {agents.sheet}
     </Page>
   );

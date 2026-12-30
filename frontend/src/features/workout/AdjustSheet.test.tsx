@@ -209,3 +209,58 @@ test("a start that failed is said, and the sheet stays as it is", async () => {
   expect(screen.getByRole("alert")).toBeVisible();
   expect(screen.getByRole("button", { name: "Start workout" })).toBeEnabled();
 });
+
+test("back from the list the focus is where it was: at that exercise's Swap, or at Add", async () => {
+  const { user } = await renderSheet();
+  await user.click(screen.getByRole("button", { name: "Swap Side plank" }));
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Swap Side plank" })).toHaveFocus());
+
+  await user.click(screen.getByRole("button", { name: "Swap Side plank" }));
+  await user.type(await screen.findByRole("searchbox"), "curl");
+  await user.click(await screen.findByRole("button", { name: /^Biceps curl/ }));
+  await user.click(screen.getByRole("button", { name: "Swap" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Swap Biceps curl" })).toHaveFocus());
+
+  await user.click(screen.getByRole("button", { name: "Add an exercise" }));
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Add an exercise" })).toHaveFocus());
+});
+
+test("with everything off no time is said, never 0 minutes", async () => {
+  const { user } = await renderSheet(created(day({ warmup: false })));
+  for (const name of ["Legs", "Shoulders", "Core"]) await user.click(part(name));
+  expect(time()?.trim()).toBe("Your plan stays the same.");
+});
+
+test("no Swap when only the other side of the last set is left", async () => {
+  const curl = prepared(
+    [exerciseItem("i-a", "curl", [repsSet("c1", 60, { side: "each" })])],
+    [preparedItem("i-a", "curl", "Curl")],
+  );
+  let state = reduce(created(curl), { type: "START" }, T0);
+  state = reduce(state, { type: "SET_DONE", setId: "a" }, T0 + 60_000);
+  await renderSheet(state, { during: true });
+  expect(toggle("Curl")).toBeChecked();
+  expect(screen.queryByRole("button", { name: "Swap Curl" })).toBeNull();
+});
+
+test("the check says the sets the workout then has, also after another swap here", async () => {
+  // Right x4, left x3: without sides, then with them again, from the plan's own.
+  const sets = [
+    ...[1, 2, 3, 4].map((i) => repsSet(`r${i}`, 60, { side: "right" })),
+    ...[1, 2, 3].map((i) => repsSet(`l${i}`, 60, { side: "left" })),
+  ];
+  const raise = prepared([exerciseItem("i-a", "raise", sets)], [preparedItem("i-a", "raise", "Raise")]);
+  const { user } = await renderSheet(created(raise));
+  const pick = async (from: string) => {
+    await user.click(screen.getByRole("button", { name: `Swap ${from}` }));
+    await user.type(await screen.findByRole("searchbox"), "curl");
+    await user.click(await screen.findByRole("button", { name: /^Biceps curl/ }));
+  };
+  await pick("Raise");
+  expect(screen.getByRole("switch")).toHaveAccessibleDescription("4 sets of 8–10");
+  await user.click(screen.getByRole("switch"));
+  const said = "4 on the right, 3 on the left";
+  expect(screen.getByRole("switch")).toHaveAccessibleDescription(said);
+});

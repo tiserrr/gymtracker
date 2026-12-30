@@ -1,7 +1,7 @@
 // Adjust today (pictures adjust-today-phone, adjust-today-desktop, adjust-during-phone): leave out
 // a body part or single exercises, swap one, add one, before Start or during the workout. The
 // changes are held here until Start or Done; Cancel drops them. A 480 px dialog on the desktop.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../../components/Button";
@@ -15,6 +15,7 @@ import type { Units } from "../../lib/units";
 import { newId } from "../plan/ops";
 import { StartFailed } from "../today/startWorkout";
 import { type AdjustRow, adjustRows, allOff, bodyParts, setsDone, togglePart } from "./adjustToday";
+import type { SwapChoice } from "./exerciseSwap";
 import { ExercisePicker } from "./ExercisePicker";
 import { formatTarget } from "./format";
 import {
@@ -63,6 +64,19 @@ export function AdjustSheet({
   /** The exercise being swapped, or "add": the list of exercises shows instead of the sheet. */
   const [picking, setPicking] = useState<Member | "add" | null>(null);
 
+  /** Where the list was opened from: the focus goes back there, and the sheet scrolls with it. */
+  const opened = useRef<string | null>(null);
+  const rows = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (picking) return;
+    const from = [...(rows.current?.querySelectorAll<HTMLElement>("[data-opens]") ?? [])];
+    from.find((control) => control.dataset.opens === opened.current)?.focus();
+  }, [picking]);
+  const pickFor = (what: Member | "add") => {
+    opened.current = what === "add" ? what : what.itemId;
+    setPicking(what);
+  };
+
   const { off } = adjustments;
   // Every exercise, also those off: what is off is a matter of the switches here.
   const shown = useMemo(
@@ -75,6 +89,14 @@ export function AdjustSheet({
 
   if (picking) {
     const adding = picking === "add";
+    const swap = (now: Adjustments, itemId: string, choice: SwapChoice): Adjustments => {
+      // One added here has nothing to be swapped back to: it is the new one from the start.
+      if (now.added.some((a) => a.itemId === itemId)) {
+        const added = now.added.map((a) => (a.itemId === itemId ? { ...a, choice } : a));
+        return { ...now, added };
+      }
+      return { ...now, swaps: { ...now.swaps, [itemId]: choice } };
+    };
     return (
       <ExercisePicker
         mode={
@@ -83,7 +105,16 @@ export function AdjustSheet({
             : {
                 kind: "swap",
                 insteadOf: picking,
-                sets: openSets(shown, picking),
+                setsWith: (choice) => {
+                  const after = withAdjustments(state, {
+                    ...swap(adjustments, picking.itemId, choice),
+                    off: [],
+                  });
+                  const member = after.blocks
+                    .flatMap((b) => b.members)
+                    .find((m) => m.itemId === picking.itemId);
+                  return member ? openSets(after, member) : [];
+                },
                 startSide: startSideOf(shown, picking.itemId),
               }
         }
@@ -93,16 +124,11 @@ export function AdjustSheet({
         exclude={members.map((m) => m.slug)}
         units={units}
         onPick={(choice, sets) => {
-          setAdjustments((now) => {
-            if (adding) return { ...now, added: [...now.added, { itemId: newId(), choice, sets }] };
-            const { itemId } = picking;
-            // One added here has nothing to be swapped back to: it is the new one from the start.
-            if (now.added.some((a) => a.itemId === itemId)) {
-              const added = now.added.map((a) => (a.itemId === itemId ? { ...a, choice } : a));
-              return { ...now, added };
-            }
-            return { ...now, swaps: { ...now.swaps, [itemId]: choice } };
-          });
+          setAdjustments((now) =>
+            adding
+              ? { ...now, added: [...now.added, { itemId: newId(), choice, sets }] }
+              : swap(now, picking.itemId, choice),
+          );
           setPicking(null);
         }}
         onCancel={() => setPicking(null)}
@@ -123,14 +149,19 @@ export function AdjustSheet({
     <Sheet title={t("adjust.title")} cancel full onClose={onCancel}>
       <div className="adjust">
         <Parts parts={bodyParts(shown)} off={off} onOff={setOff} />
-        <ul className="adjust__list">
+        <ul ref={rows} className="adjust__list">
           {adjustRows(shown).map((row) => (
             <li key={row.key}>
-              <ExerciseRow state={shown} row={row} off={off} onOff={setOff} onSwap={setPicking} />
+              <ExerciseRow state={shown} row={row} off={off} onOff={setOff} onSwap={pickFor} />
             </li>
           ))}
           <li>
-            <button type="button" className="adjust__row adjust__add" onClick={() => setPicking("add")}>
+            <button
+              type="button"
+              className="adjust__row adjust__add"
+              data-opens="add"
+              onClick={() => pickFor("add")}
+            >
               <span className="adjust__plus">
                 <Icon name="plus" />
               </span>
@@ -141,7 +172,9 @@ export function AdjustSheet({
         <div className="adjust__foot">
           {failed && <StartFailed />}
           <p className="adjust__time" role="status">
-            {now === was ? about : changed} {stays}
+            {/* Never "0 min" (spec §1): with nothing left to do no time is said. */}
+            {now > 0 && `${now === was ? about : changed} `}
+            {stays}
           </p>
           <Button
             variant="primary"
@@ -216,7 +249,9 @@ function ExerciseRow({
   const over = row.kind === "warmup" ? row.over : setsDone(state, row.member).over;
   const out = !over && allOff(off, ids);
   const name = row.kind === "warmup" ? row.name : row.member.name;
-  const swappable = row.kind === "exercise" && !over && !out;
+  // Not when only the other side of the last set is left: there is no set to take.
+  const swappable =
+    row.kind === "exercise" && !over && !out && openSets(state, row.member).length > 0;
   return (
     <div className={out ? "adjust__row adjust__row--out" : "adjust__row"}>
       <Photo
@@ -235,6 +270,7 @@ function ExerciseRow({
         <button
           type="button"
           className="adjust__swap"
+          data-opens={row.member.itemId}
           aria-label={t("plan.swap_named", { name })}
           onClick={() => onSwap(row.member)}
         >

@@ -1,7 +1,7 @@
 // Swapping for any exercise and adding one (pictures swap-search-phone, swap-search-results-phone,
 // swap-check-phone): what is listed before and after typing, the check, and what is handed on.
 // Invented data.
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { ListedExercise } from "./exerciseList";
@@ -18,7 +18,8 @@ import {
   substitute,
 } from "../../test/workoutFixtures";
 import { ExercisePicker, type PickFor } from "./ExercisePicker";
-import { createWorkout } from "./workoutMachine";
+import type { SwapChoice } from "./exerciseSwap";
+import { createWorkout, type PlannedSet, setsAfterSwap, type WorkoutState } from "./workoutMachine";
 
 const LIST = "GET /api/v1/workouts/exercises";
 const PLAN = "plan-1";
@@ -68,10 +69,15 @@ const LISTED: ListedExercise[] = [
   listedExercise("plank", "Plank", { primary_muscles: ["abdominals"], measure: "time" }),
 ];
 
+/** What the workout's own rules make of a swap. */
+const setsWith = (state: WorkoutState = created()) =>
+  (choice: SwapChoice): PlannedSet[] => setsAfterSwap(state, "i-raise", choice);
+const created = () => createWorkout({ sessionId: "s", planId: PLAN, prepared: workout });
+
 const swapping = (extra: Partial<Extract<PickFor, { kind: "swap" }>> = {}): PickFor => ({
   kind: "swap",
   insteadOf: { slug: "lateral_raise", name: "Lateral raise", plannedSlug: "lateral_raise" },
-  sets: createWorkout({ sessionId: "s", planId: PLAN, prepared: workout }).blocks[0]!.members[0]!.sets,
+  setsWith: setsWith(),
   startSide: "right",
   ...extra,
 });
@@ -201,8 +207,8 @@ test("Each side says '3 sets of 12 right, then 12 left'; off, '3 sets of 12'", a
 });
 
 test("Each side starts with the plan's side, and one set is one set", async () => {
-  const mode = swapping({ startSide: "left" });
-  const { user } = await renderPicker(mode.kind === "swap" ? { ...mode, sets: mode.sets.slice(0, 1) } : mode);
+  const one = (choice: SwapChoice) => setsWith()(choice).slice(0, 1);
+  const { user } = await renderPicker(swapping({ startSide: "left", setsWith: one }));
   await user.click(screen.getByRole("button", { name: /^One-arm machine/ }));
   expect(screen.getByRole("switch")).toHaveAccessibleDescription("1 set of 12 left, then 12 right");
 });
@@ -273,4 +279,31 @@ test("two taps on Swap swap once", async () => {
   await user.click(screen.getByRole("button", { name: /^Cable lateral raise/ }));
   await user.dblClick(screen.getByRole("button", { name: "Swap" }));
   expect(onPick).toHaveBeenCalledTimes(1);
+});
+
+test("Back finds the row again on a phone that gives a tapped button no focus", async () => {
+  const { user } = await renderPicker();
+  await user.click(search());
+  fireEvent.click(screen.getByRole("button", { name: /^One-arm machine/ })); // as Safari taps
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^One-arm machine/ })).toHaveFocus());
+});
+
+test("last time's weight cleared comes back on leaving the field: it is what the set starts with", async () => {
+  const { user, onPick } = await renderPicker();
+  await user.type(search(), "cable row");
+  await user.click(await screen.findByRole("button", { name: /^Cable row/ }));
+  const weight = screen.getByRole("textbox", { name: /Weight/ });
+  await user.clear(weight);
+  await user.tab();
+  expect(weight).toHaveValue("40");
+  await user.click(screen.getByRole("button", { name: "Swap" }));
+  expect(onPick.mock.calls[0]![0].kg).toBeUndefined();
+});
+
+test("the filter says which muscle is chosen", async () => {
+  const { user } = await renderPicker();
+  await user.click(screen.getByRole("button", { name: "Filter by muscle" }));
+  await user.click(screen.getByRole("menuitemradio", { name: "Quadriceps" }));
+  expect(screen.getByRole("button", { name: "Filter by muscle: Quadriceps" })).toBeVisible();
 });

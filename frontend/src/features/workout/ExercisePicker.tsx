@@ -23,7 +23,7 @@ import { keptExerciseList } from "../../offline/exerciseList";
 import { muscleName } from "../plan/format";
 import { NEW_SETS, NEW_TARGET } from "../plan/ops";
 import { fromPrepared, type ListedExercise, searchExercises } from "./exerciseList";
-import { convertSides, firstEachSide, firstValues, type SwapChoice, targetFor } from "./exerciseSwap";
+import { firstEachSide, firstValues, type SwapChoice, targetFor } from "./exerciseSwap";
 import { formatTarget } from "./format";
 import type { PlannedSet, PreparedItem, PreparedWorkout, Side } from "./workoutMachine";
 
@@ -40,8 +40,8 @@ export type PickFor =
   | {
       kind: "swap";
       insteadOf: { slug: string; name: string; plannedSlug: string };
-      /** The working sets it would take: those not started. */
-      sets: PlannedSet[];
+      /** The working sets the exercise chosen would have: those not started. */
+      setsWith: (choice: SwapChoice) => PlannedSet[];
       /** The side a set on both sides starts with. */
       startSide: Side;
     }
@@ -82,7 +82,7 @@ export function ExercisePicker(props: ExercisePickerProps) {
   const [picked, setPicked] = useState<ListedExercise | null>(null);
   const body = useRef<HTMLDivElement>(null);
   /** The row the check was opened from: Back returns there. */
-  const row = useRef(-1);
+  const row = useRef<{ list: string; slug: string } | null>(null);
 
   const kept = useKept(planId).data;
   const answer = useQuery(exerciseListQuery);
@@ -91,15 +91,20 @@ export function ExercisePicker(props: ExercisePickerProps) {
   const here = fromPrepared([...(kept?.prepared ?? []), prepared]);
   const known = new Map([...here, ...(all ?? [])].map((e) => [e.slug, e]));
 
-  const rows = () => [...(body.current?.querySelectorAll<HTMLElement>(".pick__list .row") ?? [])];
   useEffect(() => {
     if (picked) body.current?.querySelector<HTMLElement>(".pick__title")?.focus();
-    else if (row.current >= 0) rows()[row.current]?.focus();
+    else if (row.current) {
+      const { list, slug } = row.current;
+      const rows = [...(body.current?.querySelectorAll<HTMLElement>("[data-slug]") ?? [])];
+      const from = rows.find((r) => r.dataset.slug === slug && r.dataset.list === list);
+      from?.querySelector("button")?.focus();
+    }
   }, [picked]);
 
   const title = t(mode.kind === "swap" ? "workout.swap_title" : "workout.add_title");
-  const pick = (exercise: ListedExercise) => {
-    row.current = rows().indexOf(document.activeElement as HTMLElement);
+  // Not read from the focus: Safari gives a tapped button none.
+  const pick = (exercise: ListedExercise, list: string) => {
+    row.current = { list, slug: exercise.slug };
     setPicked(exercise);
   };
 
@@ -142,7 +147,7 @@ interface ChooseProps extends ExercisePickerProps {
   onQuery: (query: string) => void;
   muscle: string | null;
   onMuscle: (muscle: string | null) => void;
-  onChoose: (exercise: ListedExercise) => void;
+  onChoose: (exercise: ListedExercise, list: string) => void;
 }
 
 function Choose({
@@ -176,20 +181,21 @@ function Choose({
         {heading && <h4 className="pick__heading">{label}</h4>}
         <div className="pick__list">
           {found.map(({ exercise, detail }) => (
-            <Row
-              key={exercise.slug}
-              leading={
-                <Photo
-                  slug={exercise.slug}
-                  name={exercise.name}
-                  src={photoSrc(exercise.slug, exercise.images)}
-                  size={LIST_PHOTO}
-                />
-              }
-              title={exercise.name}
-              detail={detail ?? undefined}
-              onClick={() => onChoose(exercise)}
-            />
+            <div key={exercise.slug} className="pick__item" data-list={label} data-slug={exercise.slug}>
+              <Row
+                leading={
+                  <Photo
+                    slug={exercise.slug}
+                    name={exercise.name}
+                    src={photoSrc(exercise.slug, exercise.images)}
+                    size={LIST_PHOTO}
+                  />
+                }
+                title={exercise.name}
+                detail={detail ?? undefined}
+                onClick={() => onChoose(exercise, label)}
+              />
+            </div>
           ))}
         </div>
       </section>
@@ -221,7 +227,11 @@ function Choose({
           />
         </div>
         <Menu
-          label={t("plan.muscle_filter")}
+          label={
+            muscle === null
+              ? t("plan.muscle_filter")
+              : t("plan.muscle_filter_on", { muscle: muscleName(muscle) })
+          }
           trigger={
             <>
               <span>{muscle === null ? t("workout.muscle") : muscleName(muscle)}</span>
@@ -379,6 +389,8 @@ function Check({
                   onChange={(event) => {
                     if (WEIGHT.test(event.target.value)) setWeight(event.target.value);
                   }}
+                  // Cleared, the set would still start with last time's: so it says so.
+                  onBlur={() => weight === "" && setWeight(offered)}
                 />
                 {weight !== "" && <span>{units}</span>}
               </span>
@@ -404,19 +416,14 @@ function useSetsLine(
     const line = eachSide ? "workout.sets_each_right" : "workout.sets_of";
     return t(line, { count: added, target });
   }
-  const sets = convertSides(
-    mode.sets,
-    (set) => set.planSide,
-    (set, planSide) => ({ ...set, planSide }),
-    eachSide,
-  );
+  const sets = mode.setsWith({ exercise, eachSide });
   const [first] = sets;
   if (!first) return undefined;
   const has = (side: Side) => sets.filter((s) => s.planSide === side || s.planSide === "each").length;
   if (sets.some((s) => s.planSide === "right" || s.planSide === "left")) {
     return t("workout.sets_by_side", { right: has("right"), left: has("left") });
   }
-  const target = formatTarget(t, targetFor(exercise.measure, first.target));
+  const target = formatTarget(t, first.target);
   const each = mode.startSide === "right" ? "workout.sets_each_right" : "workout.sets_each_left";
   return t(eachSide ? each : "workout.sets_of", { count: sets.length, target });
 }

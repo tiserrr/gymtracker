@@ -1126,6 +1126,13 @@ function swapped(state: WorkoutState, itemId: string, to: SwapChoice): WorkoutSt
   };
 }
 
+/** The sets this swap would give the new exercise: what its check says. */
+export function setsAfterSwap(state: WorkoutState, itemId: string, to: SwapChoice): PlannedSet[] {
+  const after = swapped(state, itemId, to);
+  const member = memberOf(after, itemId);
+  return member ? openSets(after, member) : [];
+}
+
 /** An exercise at the end of the workout, with what the plan editor gives a new one. */
 function withExercise(
   state: WorkoutState,
@@ -1206,7 +1213,7 @@ export function withAdjustments(
   }
   const blocks = next.blocks.map((block) => ({
     ...block,
-    members: block.members.map((m) => ({ ...m, skipped: leaves(m) ? ("user" as const) : null })),
+    members: block.members.map((m) => ({ ...m, skipped: leaves(m) ? (m.skipped ?? ("user" as const)) : null })),
   }));
   return { ...next, blocks };
 }
@@ -1324,9 +1331,12 @@ function asNow(state: WorkoutState, m: Member, set: PlannedSet, other: boolean):
   const own = plan.find((s) => s.key === set.key);
   let fit: PlannedSet;
   if (isBrought(m)) {
-    // A swap of an older version (null) kept the sides.
+    // A swap of an older version (null) kept the sides. Its own set with both keeps both: after
+    // two swaps it may have them where the plan has one.
+    const both = !other && set.planSide === "each";
+    const oneSided = both ? "each" : (own?.planSide ?? "each");
     const planSide: PlanSide =
-      m.eachSide === null ? set.planSide : m.eachSide ? (own?.planSide ?? "each") : null;
+      m.eachSide === null ? set.planSide : m.eachSide ? oneSided : null;
     fit = {
       ...set,
       planSide,

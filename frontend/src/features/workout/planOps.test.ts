@@ -406,3 +406,15 @@ test("performedSnapshot: added in the last section, left-out ones stay, sides as
   });
   expect(added).toMatchObject({ exercise: "dumbbell_row", sets: [{ id: "new:0", side: "each" }, {}, {}] });
 });
+
+test("what Adjust today swapped and added is offered as if done in the workout", () => {
+  const choice = { exercise: listedExercise("dip", "Dip"), eachSide: false };
+  const by = (events: WorkoutEvent[]) => planOps(workoutAfter(events)).ops;
+  const one = by([
+    { type: "SWAP", itemId: "i-raise", to: choice },
+  ]);
+  expect(one).not.toEqual([]);
+  expect(
+    by([{ type: "ADJUST_TODAY", adjustments: { off: [], swaps: { "i-raise": choice }, added: [] } }]),
+  ).toEqual(one);
+});

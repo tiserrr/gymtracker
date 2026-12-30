@@ -33,6 +33,7 @@ import {
   liveSets,
   type LoggedSet,
   factsOf,
+  openSets,
   reduce,
   stepKey,
   type WorkoutEvent,
@@ -394,7 +395,11 @@ function Changes({
         </h3>
         <div className="allsets__actions">
           {!finished && [
-            action(t("workout.swap"), once("swap", onSwap)),
+            action(
+              t("workout.swap"),
+              once("swap", onSwap),
+              openSets(state, exercise).length === 0, // only the other side of a set is left
+            ),
             action(t("workout.skip_exercise"), once("skip", onSkip)),
             action(
               t("workout.do_later"),

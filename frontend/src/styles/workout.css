@@ -1269,8 +1269,14 @@ button.allsets__row {
 }
 
 /* The hairlines start after the photo, as in Swap. */
-.pick__list .row + .row::before {
+.pick__item + .pick__item .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
   left: 58px;
+  height: 0.5px;
+  background: var(--separator);
 }
 
 .pick__note {
@@ -1475,6 +1481,12 @@ button.allsets__row {
   height: 44px;
   border-radius: 8px;
   background: var(--fill);
+}
+
+/* Scrolled to with the focus, they stand clear of the time and the button. */
+.adjust__swap,
+.adjust__add {
+  scroll-margin-bottom: 180px;
 }
 
 /* The time and the button stay in sight over a long list. */
