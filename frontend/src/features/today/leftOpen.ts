@@ -8,14 +8,15 @@
 // an answer from it everything here rejects: Today then offers Resume, as always.
 import { ApiErrorClass } from "../../api/client";
 import { deleteSession } from "../../api/queries";
-import { setsAlone } from "../../offline/queue";
+import { sessionSent, setsAlone } from "../../offline/queue";
+import { countUnsaved } from "../../offline/unsaved";
 import { liveSets, type LoggedSet, reduce, type WorkoutState } from "../workout/workoutMachine";
 import {
   fetchSession,
   fromServer,
-  loadWorkout,
   mergePending,
   onPhone,
+  onSteps,
   saveChange,
 } from "../workout/workoutStore";
 
@@ -35,20 +36,13 @@ export interface LeftOpen {
 type Detail = Awaited<ReturnType<typeof fetchSession>>;
 
 const ms = (time: string) => new Date(time).getTime();
-const lastOf = (sets: Record<string, LoggedSet>) => liveSets({ sets }).at(-1)?.completedAt ?? null;
+const byId = (sets: LoggedSet[]) => Object.fromEntries(sets.map((set) => [set.id, set]));
+const lastOf = (sets: LoggedSet[]) => liveSets({ sets: byId(sets) }).at(-1)?.completedAt ?? null;
 
-/** The last thing done in this phone's copy; a set taken away counts too. */
-function touchedHere(state: WorkoutState): number {
-  const changes = Object.values(state.sets).map((set) => set.updatedAt);
-  return Math.max(state.startedAt ?? 0, state.sessionUpdatedAt, ...changes);
-}
+/** The last change to the workout itself (its swaps and added sets), not to a set logged in it. */
+const changedHere = (state: WorkoutState) => Math.max(state.startedAt ?? 0, state.sessionUpdatedAt);
 
-function touchedThere(detail: Detail): number {
-  const changes = detail.sets.map((set) => ms(set.client_updated_at));
-  return Math.max(ms(detail.started_at), ms(detail.client_updated_at), ...changes);
-}
-
-/** The server's copy; null: it has none, so no other device has one either. */
+/** The server's copy; null: it has none. */
 async function there(sessionId: string): Promise<Detail | null> {
   try {
     return await fetchSession(sessionId);
@@ -58,38 +52,42 @@ async function there(sessionId: string): Promise<Detail | null> {
   }
 }
 
-/** What both copies say together. `behind`: another device did the last thing. Null: it is over. */
-async function look(sessionId: string): Promise<{ open: LeftOpen; behind: boolean } | null> {
+interface Found {
+  open: LeftOpen;
+  /** Its sets: the server's, with those that wait on this phone. */
+  sets: LoggedSet[];
+  /** This phone's copy, unless the server's has newer swaps or added sets. */
+  here: WorkoutState | null;
+}
+
+/** What this phone and the server have of a workout, together. Null: it is over. */
+async function look(sessionId: string): Promise<Found | null> {
+  // The newest is then only in this tab. It is tried again every few seconds.
+  if (countUnsaved() > 0) throw new Error("not stored on this phone yet");
   const here = await onPhone(sessionId);
   if (here && here.status !== "active") return null;
   const id = here?.sessionId ?? sessionId;
   const detail = await there(id);
+  if (detail && detail.status !== "active") return null;
+  const waiting = await setsAlone(id);
   if (!detail) {
-    if (!here) return null;
-    const open = {
-      sessionId: id,
-      name: here.prepared.session_template.workout.name,
-      startedAt: here.startedAt ?? here.sessionUpdatedAt,
-      touchedAt: touchedHere(here),
-      lastSetAt: lastOf(here.sets),
-    };
-    return { open, behind: false };
+    // Never sent, or deleted on another device: then something of it had been sent.
+    const all = Object.keys(here?.sets ?? {}).length;
+    if (!here || waiting.length < all || (await sessionSent(id))) return null;
   }
-  if (detail.status !== "active") return null;
-  const hereAt = here ? touchedHere(here) : 0;
-  const thereAt = touchedThere(detail);
-  const behind = thereAt > hereAt;
-  // Behind, a set the server has not got may be one taken away there: only those still to send count.
-  const own = here && !behind ? Object.values(here.sets) : await setsAlone(id);
-  const sets = Object.fromEntries(mergePending(detail, own).map((set) => [set.id, set]));
+  // A set that neither waits here nor is on the server was taken away on another device.
+  const sets = detail ? mergePending(detail, waiting) : waiting;
+  const theirs = detail ? ms(detail.client_updated_at) : 0;
+  const ours = here ? changedHere(here) : 0;
+  const touched = [...sets, ...Object.values(here?.sets ?? {})].map((set) => set.updatedAt);
   const open = {
     sessionId: id,
-    name: detail.workout_name,
-    startedAt: ms(detail.started_at),
-    touchedAt: Math.max(hereAt, thereAt),
+    name: detail?.workout_name ?? here!.prepared.session_template.workout.name,
+    startedAt: detail ? ms(detail.started_at) : here!.startedAt!,
+    touchedAt: Math.max(ours, theirs, ...touched),
     lastSetAt: lastOf(sets),
   };
-  return { open, behind };
+  return { open, sets, here: theirs > ours ? null : here };
 }
 
 /**
@@ -113,10 +111,11 @@ async function stillLeftOpen(asked: LeftOpen) {
 
 /** "Finish it": with the sets that were logged, at the time of the last one, not now. */
 export async function finishLeftOpen(asked: LeftOpen): Promise<WorkoutState> {
-  const { open: { sessionId, lastSetAt }, behind } = await stillLeftOpen(asked);
+  const { open: { sessionId, lastSetAt }, sets, here } = await stillLeftOpen(asked);
   if (lastSetAt === null) throw new Error("no set to finish it with");
-  // Behind another device, this phone's copy would undo its swaps and lack its sets.
-  const open = behind ? (await fromServer(sessionId)).state : await loadWorkout(sessionId);
+  const open = here
+    ? { ...here, sets: byId(onSteps(here, sets)) }
+    : (await fromServer(sessionId)).state;
   await saveChange(null, open); // as the workout screen does when it opens
   if (open.status === "finished") return open; // every set was logged: opening it finishes it
   // The rest after the last set never ended: nobody knows how long it was.

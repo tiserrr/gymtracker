@@ -204,6 +204,68 @@ describe("begun on this phone, gone on with on a tablet", () => {
     expect(server.detail(S)!.sets).toHaveLength(2);
   });
 
+  test("a swap made on the tablet stays, also when this phone logged the last set", async () => {
+    await goneOnElsewhere(LATER, "Dumbbell_Bench_Press");
+    const state = (await loadSession(S))!;
+    await tap(state, T0 + 3 * HOUR, { type: "REST_SKIP" }, { type: "SET_DONE", setId: "set-3" });
+    const now = T0 + 20 * HOUR;
+    const done = await finishLeftOpen((await leftOpen(S, now))!);
+    expect(Object.keys(done.sets).sort()).toEqual(["set-1", "set-2", "set-3"]);
+    await syncNow();
+    const stored = server.detail(S)!;
+    expect(JSON.stringify(stored.snapshot)).toContain("Dumbbell_Bench_Press");
+    expect(stored).toMatchObject({
+      status: "finished",
+      ended_at: new Date(T0 + 3 * HOUR).toISOString(),
+    });
+    expect(stored.sets).toHaveLength(3);
+  });
+
+  test("a set added on this phone stays, also when the tablet logged the last one", async () => {
+    await begun(1);
+    await syncNow();
+    server.offline = true;
+    const before = (await loadSession(S))!;
+    const setKey = before.blocks[0]!.members[0]!.sets.at(-1)!.key;
+    await tap(before, T0 + HOUR, { type: "ADD_SET", setKey });
+    server.offline = false;
+    tabletLogs(LATER);
+    const now = T0 + 20 * HOUR;
+    const done = await finishLeftOpen((await leftOpen(S, now))!);
+    const planned = before.blocks[0]!.members[0]!.sets.length;
+    expect(done.blocks[0]!.members[0]!.sets).toHaveLength(planned + 1);
+    expect(Object.keys(done.sets).sort()).toEqual(["set-1", "set-2"]);
+    expect(done.endedAt).toBe(LATER);
+  });
+
+  test("a set taken away on the tablet does not count", async () => {
+    await begun(2);
+    await syncNow();
+    const row = server.sets.get("set-2")!;
+    const client_updated_at = new Date(T0 + HOUR).toISOString();
+    server.sync({ sessions: [], sets: [{ ...row, deleted: true, client_updated_at }] });
+    const found = (await leftOpen(S, T0 + 20 * HOUR))!;
+    expect(found.lastSetAt).toBe(T0 + 5 * MIN);
+    const done = await finishLeftOpen(found);
+    expect(Object.keys(done.sets)).toEqual(["set-1"]);
+    expect(done.endedAt).toBe(T0 + 5 * MIN);
+  });
+
+  test.each([
+    ["Finish it", finishLeftOpen],
+    ["Discard", discardLeftOpen],
+  ])("%s does not bring back one that was deleted on the tablet", async (_, answer) => {
+    await begun(2);
+    await syncNow();
+    const now = T0 + 20 * HOUR;
+    const asked = (await leftOpen(S, now))!;
+    server.remove(S);
+    await expect(answer(asked)).rejects.toThrow(GoneOnWith);
+    await syncNow();
+    expect(server.detail(S)).toBeUndefined();
+    expect(await leftOpen(S, now)).toBeNull();
+  });
+
   test("finished on the tablet: no question", async () => {
     await goneOnElsewhere(LATER);
     const session = server.sessions.get(S)!;
