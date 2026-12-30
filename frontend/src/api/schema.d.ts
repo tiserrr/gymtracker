@@ -344,7 +344,10 @@ export interface paths {
          */
         put: operations["write_answer_api_v1_me_about_put"];
         post?: never;
-        /** Clear Answer */
+        /**
+         * Clear Answer
+         * @description 409 `about_changed`, with the answer there is now, if it is not the version on the screen.
+         */
         delete: operations["clear_answer_api_v1_me_about_delete"];
         options?: never;
         head?: never;
@@ -358,7 +361,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Read Limits Consent */
+        get: operations["read_limits_consent_api_v1_me_about_consent_get"];
         put?: never;
         /** Give Limits Consent */
         post: operations["give_limits_consent_api_v1_me_about_consent_post"];
@@ -1359,6 +1363,11 @@ export interface components {
         /** ClearIn */
         ClearIn: {
             topic: components["schemas"]["Topic"];
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
         };
         /** ComparedToLast */
         ComparedToLast: {
@@ -2009,6 +2018,11 @@ export interface components {
             results: ("first" | "better" | "same" | "less")[];
             /** Slug */
             slug: string;
+        };
+        /** LimitsConsent */
+        LimitsConsent: {
+            /** Limits */
+            limits: boolean;
         };
         /** LoggedWorkout */
         LoggedWorkout: {
@@ -4284,6 +4298,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_limits_consent_api_v1_me_about_consent_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LimitsConsent"];
                 };
             };
         };

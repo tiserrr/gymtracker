@@ -9,12 +9,22 @@ import type { components } from "./schema";
 export type About = components["schemas"]["About"];
 export type Answer = components["schemas"]["Answer"];
 export type Topic = components["schemas"]["Topic"];
+type LimitsConsent = components["schemas"]["LimitsConsent"];
 
 const ABOUT_PATH = "/api/v1/me/about";
 
 export const aboutQuery = queryOptions({
   queryKey: ["about"],
   queryFn: () => api<About>(ABOUT_PATH),
+});
+
+/**
+ * Whether Pain and limits is on, and nothing else. For Settings with agents switched off, where
+ * there is no page to turn it off on. Not a field of `Me`: that is kept on the device.
+ */
+export const limitsConsentQuery = queryOptions({
+  queryKey: ["limits-consent"],
+  queryFn: () => api<LimitsConsent>(`${ABOUT_PATH}/consent`),
 });
 
 /** Who is signed in. Noted before a change is sent: the answer may come when somebody else is. */
@@ -58,9 +68,10 @@ export async function putBack(topic: Topic, version: string): Promise<void> {
   put(asker, await api<Answer>(`${ABOUT_PATH}/put-back`, { method: "POST", json: { topic, version } }));
 }
 
-export async function clearAnswer(topic: Topic): Promise<void> {
+/** `version`: of the answer on the screen. 409 `about_changed` if there is another one by now. */
+export async function clearAnswer(topic: Topic, version: string): Promise<void> {
   const asker = signedIn();
-  await api<void>(ABOUT_PATH, { method: "DELETE", json: { topic } });
+  await api<void>(ABOUT_PATH, { method: "DELETE", json: { topic, version } });
   changed(asker, (about) => ({ ...about, answers: without(about, topic) }));
 }
 
@@ -91,5 +102,9 @@ export async function giveLimitsConsent(): Promise<void> {
 export async function withdrawLimitsConsent(): Promise<void> {
   const asker = signedIn();
   await api<void>(`${ABOUT_PATH}/consent`, { method: "DELETE" });
+  if (signedIn() !== asker) return;
+  const client = getQueryClient();
+  client.setQueryData(limitsConsentQuery.queryKey, { limits: false });
+  void client.invalidateQueries(limitsConsentQuery);
   changed(asker, (about) => ({ answers: without(about, "limits"), limits_consent: false }));
 }

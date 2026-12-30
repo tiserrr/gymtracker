@@ -368,12 +368,23 @@ async def test_another_users_answers_cannot_be_named(
         assert response.json()["error"] == {"code": "about_changed", "detail": {"current": None}}
     # These answer 204 whatever is there, so they tell B nothing either.
     seen = await intruder.post(f"{about}/seen", json={"versions": [version]})
-    cleared = await intruder.request("DELETE", about, json={"topic": "goal"})
+    cleared = await intruder.request("DELETE", about, json={"topic": "goal", "version": version})
     withdrawn = await intruder.delete("/api/v1/me/about/consent")
 
     assert [r.status_code for r in (seen, cleared, withdrawn)] == [204, 204, 204]
     assert await owner.snapshot() == before
     assert (await intruder.get(about)).json()["answers"] == []
+
+
+async def test_nobody_learns_another_users_consent(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    """The listing walk compares text, and the answer here is only yes or no."""
+    consent = "/api/v1/me/about/consent"
+    assert (await owner.http.post(consent)).status_code == 204
+
+    assert (await owner.http.get(consent)).json() == {"limits": True}
+    assert (await intruder.get(consent)).json() == {"limits": False}
 
 
 async def test_wall_with_another_users_exercise_is_not_found(

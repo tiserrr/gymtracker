@@ -50,8 +50,19 @@ async def write(
 
 
 async def clear(http: httpx2.AsyncClient, topic: str) -> None:
-    response = await http.request("DELETE", ABOUT, json={"topic": topic})
+    """What the page does: clear the answer it shows, or, with none there, one it showed before."""
+    found = await answer(http, topic)
+    version = found["version"] if found else str(uuid4())
+    response = await http.request("DELETE", ABOUT, json={"topic": topic, "version": version})
     assert response.status_code == 204, response.text
+
+
+async def consent_is_on(http: httpx2.AsyncClient) -> bool:
+    response = await http.get(CONSENT)
+    assert response.status_code == 200, response.text
+    assert list(response.json()) == ["limits"]  # and nothing about an answer
+    on: bool = response.json()["limits"]
+    return on
 
 
 async def user_id(http: httpx2.AsyncClient) -> UUID:
@@ -287,6 +298,34 @@ async def test_the_persons_own_words_settle_it(
     assert (settled["written_by"], settled["agent"], settled["before"]) == ("you", None, None)
 
 
+async def test_clear_leaves_an_answer_newer_than_the_one_on_the_screen(
+    signed_in_client: SignedInClient, clock: FakeClock
+) -> None:
+    ada = await signed_in_client("ada@example.org")
+    shown = await write(ada, "goal", "Get stronger.")
+    await agent_writes(ada, clock, "goal", "Ten pull-ups.", shown["version"])
+    newer = await answer(ada, "goal")
+
+    response = await ada.request(
+        "DELETE", ABOUT, json={"topic": "goal", "version": shown["version"]}
+    )
+
+    assert code(response) == (409, "about_changed")
+    assert response.json()["error"]["detail"] == {"current": newer}
+    assert await answer(ada, "goal") == newer
+
+
+async def test_clear_must_name_the_version(signed_in_client: SignedInClient) -> None:
+    ada = await signed_in_client("ada@example.org")
+    mine = await write(ada, "goal", "Get stronger.")
+
+    for body in ({"topic": "goal"}, {"topic": "goal", "version": None}):
+        response = await ada.request("DELETE", ABOUT, json=body)
+        assert response.status_code == 422, body
+
+    assert await answer(ada, "goal") == mine
+
+
 async def test_clear_deletes_the_answer_and_the_one_before(
     signed_in_client: SignedInClient, clock: FakeClock, owner_engine: AsyncEngine
 ) -> None:
@@ -304,6 +343,16 @@ async def test_clear_deletes_the_answer_and_the_one_before(
 
 
 # --- Pain and limits ------------------------------------------------------------------------
+
+
+async def test_the_consent_can_be_asked_alone(signed_in_client: SignedInClient) -> None:
+    ada = await signed_in_client("ada@example.org")
+    await ada.post("/api/v1/me/consent/health")  # the consent for pain scores is another one
+
+    assert not await consent_is_on(ada)
+    await ada.post(CONSENT)
+
+    assert await consent_is_on(ada)
 
 
 async def test_limits_need_their_own_consent(signed_in_client: SignedInClient) -> None:
@@ -430,8 +479,11 @@ async def test_with_agents_off_only_taking_away_and_the_export_work(
 
         export = (await http.get("/api/v1/me/export")).json()
         assert [a["topic"] for a in export["about_you"]] == ["goal", "limits"]
+        assert await consent_is_on(http)  # for the row in Settings that turns it off
         assert (await http.delete(CONSENT)).status_code == 204
-        await clear(http, "goal")
+        assert not await consent_is_on(http)
+        cleared = await http.request("DELETE", ABOUT, json={"topic": "goal", "version": version})
+        assert cleared.status_code == 204
 
     assert await about(ada) == {"answers": [], "limits_consent": False}
 

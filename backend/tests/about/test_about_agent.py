@@ -280,13 +280,33 @@ async def test_an_answer_cleared_at_the_same_moment_stays_cleared(
     version = await own(person, clock, sent("goal", "Get stronger."))
 
     async with user_db(person) as db:
-        await clear(db, person, Topic.goal)
+        await clear(db, person, Topic.goal, version)
         task = asyncio.ensure_future(agent(person, clock, sent("goal", "Run.", version)))
         await waits(owner_engine)
     [result] = await asyncio.gather(task, return_exceptions=True)
 
     assert isinstance(result, AboutChanged)
     assert await kept(person) == {}
+
+
+async def test_clear_waits_for_an_agent_that_is_writing(
+    person: UUID, clock: FakeClock, owner_engine: AsyncEngine
+) -> None:
+    """Without the lock it would read the old version and delete what the agent is writing."""
+    shown = await own(person, clock, sent("goal", "Get stronger."))
+
+    async def clears() -> None:
+        async with user_db(person) as db:
+            await clear(db, person, Topic.goal, shown)
+
+    async with user_db(person) as db:
+        await save_from_agent(db, person, "Claude", [sent("goal", "Run.", shown)], clock())
+        task = asyncio.ensure_future(clears())
+        await waits(owner_engine)
+    [result] = await asyncio.gather(task, return_exceptions=True)
+
+    assert isinstance(result, AboutChanged)
+    assert await kept(person) == {"goal": ("Run.", "Get stronger.")}
 
 
 async def test_looking_waits_for_an_agent_that_is_writing(

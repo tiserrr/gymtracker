@@ -148,7 +148,7 @@ SC.sbM=()=>sbM('');SC.sbD=()=>sbD('');SC.sbuM=()=>sbM(UP);SC.sbuD=()=>sbD(UP);
 const know=(up='')=>sec('About you',`<div style="display:flex;align-items:center;justify-content:space-between"><a class="d m lk" style="min-height:44px">See what they know${ic('right',14)}</a><p class="d i2">${up}</p></div>`,'Your goal, your days and what you like. Agents read it so you never have to say it twice.');
 SC.abaD=()=>SC.agD().replace(more,know()+more);SC.abaM=()=>SC.agM().replace(more,know()+more);
 // Claude has just saved answers: the section says so, and the activity never says which answer.
-const told=f=>{log[0].unshift(['Updated About you','','14:12']);const h=f();log[0].shift();return h.replace('Last used today, 14:10','Last used today, 14:12').replace(more,know(UP)+more)};
+const told=f=>{log[0].unshift(['Sent answers for About you','','14:12']);const h=f();log[0].shift();return h.replace('Last used today, 14:10','Last used today, 14:12').replace(more,know(UP)+more)};
 SC.abuM=()=>told(SC.agM);SC.abuD=()=>told(SC.agD);
 // The first thing to say is what a new person wants: a program.
 const make=m=>`<div class="row" style="gap:${m?16:28}px;padding:${m?14:20}px 0"><div style="width:${m?92:146}px;flex:none;display:flex;gap:${m?4:7}px">${['Barbell_Squat','Romanian_Deadlift','Wide-Grip_Lat_Pulldown'].map(p=>pic(p,m?28:44)).join('')}</div><div class="g"><p class="b m" style="line-height:23px">${quote('Create a program for me.')}</p><p class="d i2" style="margin-top:4px">It asks about your goal, your days and what you like. Then it makes a plan with you.</p></div></div>`;

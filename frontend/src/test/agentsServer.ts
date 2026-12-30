@@ -117,6 +117,7 @@ export function agentsServer(given: AgentsServer = {}) {
     "GET /api/v1/agents/connections": () => json({ address: ADDRESS, connections }),
     "GET /api/v1/agents/activity": () => json({ lines, more }),
     "GET /api/v1/me/about": () => json({ answers: [], limits_consent: false }),
+    "GET /api/v1/me/about/consent": () => json({ limits: false }),
     ...answers,
   });
 }

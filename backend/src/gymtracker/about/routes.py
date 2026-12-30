@@ -1,7 +1,8 @@
 """The page About you: `/api/v1/me/about`, and the consent for Pain and limits.
 
 With agents switched off the page is not there: reading and writing answer 404. Taking away always
-works: clearing an answer, withdrawing the consent, and the export.
+works: clearing an answer, withdrawing the consent, and the export. So does asking whether the
+consent is on, which Settings needs to offer the withdrawal then.
 
 Which answer a request is about is in its body, never in the address: the web server logs the path
 and status of every request, and that there is an answer about pain is health data. So the consent's
@@ -38,11 +39,16 @@ class _In(BaseModel):
 
 class ClearIn(_In):
     topic: Topic
+    version: UUID  # of the answer on the screen
 
 
 class PutBackIn(_In):
     topic: Topic
     version: UUID  # of the answer on the screen
+
+
+class LimitsConsent(BaseModel):
+    limits: bool  # nothing about whether anything is written there
 
 
 class AnswersSeenIn(_In):
@@ -62,7 +68,8 @@ async def write_answer(body: AnswerIn, current: CurrentUserDep, db: DbDep, at: N
 
 @router.delete("/about", status_code=204, response_class=Response)
 async def clear_answer(body: ClearIn, current: CurrentUserDep, db: DbDep) -> None:
-    await service.clear(db, current.id, body.topic)
+    """409 `about_changed`, with the answer there is now, if it is not the version on the screen."""
+    await service.clear(db, current.id, body.topic, body.version)
 
 
 @router.post("/about/put-back", dependencies=[ONLY_WITH_AGENTS])
@@ -75,6 +82,11 @@ async def put_back(body: PutBackIn, current: CurrentUserDep, db: DbDep, at: NowD
 )
 async def mark_seen(body: AnswersSeenIn, current: CurrentUserDep, db: DbDep, at: NowDep) -> None:
     await service.mark_seen(db, current.id, body.versions, at)
+
+
+@router.get("/about/consent")
+async def read_limits_consent(current: CurrentUserDep, db: DbDep) -> LimitsConsent:
+    return LimitsConsent(limits=await service.limits_consent_is_on(db, current.id))
 
 
 # A demo account is open to anyone who looks, so nothing about anybody's health goes in.

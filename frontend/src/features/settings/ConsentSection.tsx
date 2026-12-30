@@ -1,7 +1,7 @@
 // Consent to pain scores (health data, spec §11): given here or at setup, withdrawn here.
 // Withdrawing deletes every pain score, so it asks first and says so; "Keep" is the default.
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Me } from "../../api/client";
@@ -12,7 +12,8 @@ import { Row } from "../../components/Row";
 import { Switch } from "../../components/Switch";
 import { SettingsGroup } from "./SettingsGroup";
 
-export function ConsentSection({ me }: { me: Me }) {
+/** `children`: more rows of the group, under pain scores. */
+export function ConsentSection({ me, children }: { me: Me; children?: ReactNode }) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
   const give = useMutation({ mutationFn: giveHealthConsent });
@@ -45,6 +46,7 @@ export function ConsentSection({ me }: { me: Me }) {
           {t("settings.consent_failed")}
         </p>
       )}
+      {children}
       {asking && (
         <Dialog
           role="alertdialog"

@@ -54,11 +54,13 @@ describe("reading", () => {
 });
 
 describe("About you and the coach", () => {
-  test("says that About you was updated, never which answer", () => {
+  test("says that answers were sent for About you, never which, nor whether one was saved", () => {
     const update = line({ tools: ["update_about_you"] });
-    expect(title(update)).toBe("Updated About you");
+    expect(title(update)).toBe("Sent answers for About you");
     expect(detail(update)).toBe("10:08");
-    expect(activityWords(update, reader, "Claude").title).toBe("Claude updated About you");
+    expect(activityWords(update, reader, "Claude").title).toBe("Claude sent answers for About you");
+    const tried = line({ tools: ["update_about_you"], error_code: "about_changed" });
+    expect(title(tried)).toBe("Tried to send answers for About you");
   });
 
   test("names the guide on its own, and leaves it out beside what says more", () => {

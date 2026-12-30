@@ -109,6 +109,8 @@ export function byDay(lines: ActivityLine[], zone: string): Day[] {
 
 // ---- What
 
+// `update_about_you` says "sent answers" also when nothing was saved, and never which: a
+// difference would hint that somebody mentioned a health problem.
 type Tool = keyof typeof en.agents.tools;
 const TOOLS: Record<Tool, object> = en.agents.tools;
 const isTool = (name: string): name is Tool => Object.hasOwn(TOOLS, name);

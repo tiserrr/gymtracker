@@ -111,7 +111,149 @@ describe("with agents switched off", () => {
     await screen.findByRole("heading", { level: 1, name: "Settings" });
     await waitFor(() => expect(fetched.mock.calls.some(([url]) => String(url).includes("/providers"))).toBe(true));
     expect(screen.queryByText("About you")).toBeNull();
-    expect(fetched.mock.calls.filter(([url]) => String(url).includes(ABOUT))).toEqual([]);
+    // Only whether the consent is on, for the row that turns it off: never an answer.
+    expect(
+      fetched.mock.calls.map(([url]) => String(url)).filter((url) => url.includes(ABOUT)),
+    ).toEqual([`${ABOUT}/consent`]);
+  });
+});
+
+describe("Settings with agents switched off: withdrawing Pain and limits", () => {
+  const ROW = /^Pain and limits ?Turn off and delete$/;
+  const other = { ...fakeMe, id: "00000000-0000-4000-8000-000000000002" } as never;
+
+  /** `consent.on` is what the server holds. */
+  function off(on: boolean, server: Answers = {}, agents = false) {
+    const consent = { on };
+    const fetched = agentsServer({
+      agents,
+      answers: {
+        [`GET ${ABOUT}/consent`]: () => json({ limits: consent.on }),
+        [`DELETE ${ABOUT}/consent`]: () => {
+          consent.on = false;
+          return new Response(null, { status: 204 });
+        },
+        ...server,
+      },
+    });
+    const router = renderApp("/settings");
+    return { fetched, consent, router };
+  }
+
+  const asked = (fetched: Fetched, path: string) =>
+    fetched.mock.calls.filter(([url]) => String(url).endsWith(path)).length;
+  const row = () => screen.findByRole("button", { name: ROW });
+  const ask = async () => {
+    await userEvent.click(await row());
+    return screen.findByRole("alertdialog", { name: "Turn off pain and limits?" });
+  };
+  const settled = async (fetched: Fetched) => {
+    await screen.findByRole("heading", { level: 1, name: "Settings" });
+    await waitFor(() => expect(asked(fetched, "/providers")).toBeGreaterThan(0));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  };
+
+  test.each([
+    ["on the phone", () => {}],
+    ["on a computer", wide],
+  ])("%s it asks first, deletes, and the row goes", async (_name, screenSize) => {
+    screenSize();
+    const { fetched } = off(true);
+    const health = await screen.findByRole("region", { name: "Health data" });
+    expect(await within(health).findByRole("button", { name: ROW })).toBeInTheDocument();
+
+    // The words are true whether or not something is written there.
+    let question = await ask();
+    expect(question).toHaveTextContent(
+      "Anything written there is deleted, and your agents can no longer read it. This cannot be undone.",
+    );
+    await press(question, "Cancel");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(sent(fetched, "DELETE", "/consent")).toEqual([]);
+
+    question = await ask();
+    await press(question, "Turn off");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: ROW })).toBeNull());
+    expect(sent(fetched, "DELETE", "/consent")).toHaveLength(1);
+    expect(await keptOnTheDevice()).not.toContain("limits");
+  });
+
+  test("without the consent there is no row", async () => {
+    const { fetched } = off(false);
+    await settled(fetched);
+    expect(asked(fetched, "/consent")).toBe(1);
+    expect(screen.queryByText("Pain and limits")).toBeNull();
+  });
+
+  test("with agents on there is no row, and nothing is asked", async () => {
+    const { fetched } = off(true, {}, true);
+    await settled(fetched);
+    expect(asked(fetched, "/consent")).toBe(0);
+    expect(screen.queryByText("Pain and limits")).toBeNull();
+  });
+
+  test("if the question cannot be asked, the rest of Settings is there without the row", async () => {
+    const { fetched } = off(true, { [`GET ${ABOUT}/consent`]: offline });
+    await settled(fetched);
+    expect(screen.getByRole("switch", { name: "Pain scores" })).toBeInTheDocument();
+    expect(screen.queryByText("Pain and limits")).toBeNull();
+  });
+
+  test.each([
+    ["without a connection", offline],
+    ["at the server", refused("internal_error", 500)],
+  ])("a delete that fails %s says so and keeps the row", async (_name, reply) => {
+    off(true, { [`DELETE ${ABOUT}/consent`]: reply });
+    const question = await ask();
+    await press(question, "Turn off");
+    expect(await within(question).findByRole("alert")).toHaveTextContent(
+      "That did not work. Check your connection and try again.",
+    );
+    await press(question, "Cancel");
+    expect(await row()).toBeInTheDocument();
+  });
+
+  test("another person signing in takes the open question with them", async () => {
+    const { consent } = off(true);
+    await ask();
+    consent.on = false;
+    act(() => showTo(other));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: ROW })).toBeNull());
+  });
+
+  test("a delete answered after another person signed in leaves their row", async () => {
+    const reply = onItsWay(null);
+    let cut = false;
+    off(true, {
+      [`DELETE ${ABOUT}/consent`]: async () => {
+        await reply.answer();
+        return new Response(null, { status: 204 });
+      },
+      [`GET ${ABOUT}/consent`]: () => (cut ? offline() : json({ limits: true })),
+    });
+    await press(await ask(), "Turn off");
+    await reply.asked;
+    act(() => showTo(other));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await row();
+    // Nothing comes to put it right afterwards.
+    cut = true;
+    await act(async () => {
+      reply.arrive();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.getByRole("button", { name: ROW })).toBeInTheDocument();
+  });
+
+  test("a delete refused as somebody else's asks who is signed in", async () => {
+    const { fetched } = off(true, { [`DELETE ${ABOUT}/consent`]: refused("csrf_failed", 403) });
+    const question = await ask();
+    const before = asked(fetched, "/auth/me");
+    await press(question, "Turn off");
+    await within(question).findByRole("alert");
+    await waitFor(() => expect(asked(fetched, "/auth/me")).toBeGreaterThan(before));
   });
 });
 
@@ -209,9 +351,10 @@ describe("writing", () => {
     await waitFor(() => expect(sent(fetched, "PUT")).toEqual([{ topic: "goal", text: "Mine.", version: goal.version }]));
   });
 
-  test("Clear deletes the answer", async () => {
+  test("Clear deletes the answer it shows", async () => {
+    const goal = answer("goal", GOAL);
     const { fetched, about } = serve({
-      answers: [answer("goal", GOAL)],
+      answers: [goal],
       server: { [`DELETE ${ABOUT}`]: () => new Response(null, { status: 204 }) },
     });
     renderApp(PAGE);
@@ -219,7 +362,7 @@ describe("writing", () => {
     about.answers = [];
     await press(sheet, "Clear");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(sent(fetched, "DELETE")).toEqual([{ topic: "goal" }]);
+    expect(sent(fetched, "DELETE")).toEqual([{ topic: "goal", version: goal.version }]);
     expect(screen.getByRole("button", { name: /^Goal/ })).toHaveTextContent("What do you want from training?");
   });
 
@@ -534,6 +677,44 @@ describe("what must not be lost or left behind", () => {
     expect(box(sheet)).toHaveValue(current?.text ?? "");
     // The button that was pressed is gone.
     expect(box(sheet)).toHaveFocus();
+  });
+
+  test.each([
+    ["written again by an agent", fresh("goal", "Newer."), "Claude changed this meanwhile. Nothing was cleared. This is how it reads now."],
+    ["written elsewhere", answer("goal", "Newer."), "This was changed meanwhile. Nothing was cleared. This is how it reads now."],
+  ])("Clear that comes too late, %s, shows it, and can be pressed again", async (_name, current, said) => {
+    const goal = answer("goal", GOAL);
+    const replies = [refused("about_changed", 409, { current }), () => new Response(null, { status: 204 })];
+    const { fetched, about } = serve({
+      answers: [goal],
+      server: { [`DELETE ${ABOUT}`]: () => replies.shift()!() },
+    });
+    renderApp(PAGE);
+    const sheet = await open(/^Goal/);
+    about.answers = [current];
+    await press(sheet, "Clear");
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent(said);
+    expect(box(sheet)).toHaveValue("Newer.");
+    expect(box(sheet)).toHaveFocus();
+    await press(sheet, "Clear");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent(fetched, "DELETE")).toEqual(
+      [goal.version, current.version].map((version) => ({ topic: "goal", version })),
+    );
+  });
+
+  test("Clear that comes too late, with something typed, shows both texts", async () => {
+    serve({
+      answers: [answer("goal", GOAL)],
+      server: { [`DELETE ${ABOUT}`]: refused("about_changed", 409, { current: fresh("goal", "Newer.") }) },
+    });
+    renderApp(PAGE);
+    const sheet = await open(/^Goal/);
+    await type(sheet, "Mine.");
+    await press(sheet, "Clear");
+    expect(await within(sheet).findByRole("button", { name: "Save mine" })).toBeInTheDocument();
+    expect(within(sheet).getByText("Newer.")).toBeInTheDocument();
+    expect(box(sheet)).toHaveValue("Mine.");
   });
 
   const other = { ...fakeMe, id: "00000000-0000-4000-8000-000000000002" } as never;

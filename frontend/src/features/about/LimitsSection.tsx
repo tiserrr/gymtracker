@@ -6,12 +6,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { type Answer, giveLimitsConsent, withdrawLimitsConsent } from "../../api/about";
-import { Button } from "../../components/Button";
 import { Icon } from "../../components/Icon";
 import { Row } from "../../components/Row";
-import { Sheet } from "../../components/Sheet";
 import { Switch } from "../../components/Switch";
 import { AnswerText } from "./AnswerText";
+import { LimitsOffQuestion } from "./LimitsOffQuestion";
 
 interface LimitsSectionProps {
   consent: boolean;
@@ -27,11 +26,6 @@ export function LimitsSection({ consent, demo, answer, fresh, onWrite }: LimitsS
   const give = useMutation({ mutationFn: giveLimitsConsent });
   const withdraw = useMutation({ mutationFn: withdrawLimitsConsent, onSuccess: () => setAsking(false) });
   const busy = give.isPending || withdraw.isPending;
-  const failed = (
-    <p className="about__failed" role="alert">
-      {t("settings.consent_failed")}
-    </p>
-  );
 
   const turn = (on: boolean) => {
     if (busy) return;
@@ -40,10 +34,6 @@ export function LimitsSection({ consent, demo, answer, fresh, onWrite }: LimitsS
     if (on) give.mutate();
     else setAsking(true);
   };
-  const keep = () => {
-    if (!withdraw.isPending) setAsking(false);
-  };
-  const words = answer ? "about.off_delete" : "about.off_empty";
 
   return (
     <section className="about__limits">
@@ -68,15 +58,19 @@ export function LimitsSection({ consent, demo, answer, fresh, onWrite }: LimitsS
           </button>
         )}
       </div>
-      {give.isError && failed}
+      {give.isError && (
+        <p className="about__failed" role="alert">
+          {t("settings.consent_failed")}
+        </p>
+      )}
       {asking && (
-        <Sheet title={t(`${words}.title`)} role="alertdialog" cancel largeTitle onClose={keep}>
-          <p className="confirm__body about__question">{t(`${words}.body`)}</p>
-          {withdraw.isError && failed}
-          <Button variant="danger" block busy={withdraw.isPending} onClick={() => withdraw.mutate()}>
-            {t(`${words}.confirm`)}
-          </Button>
-        </Sheet>
+        <LimitsOffQuestion
+          words={answer ? "off_delete" : "off_empty"}
+          busy={withdraw.isPending}
+          failed={withdraw.isError}
+          onConfirm={() => withdraw.mutate()}
+          onClose={() => setAsking(false)}
+        />
       )}
     </section>
   );

@@ -87,7 +87,7 @@ server → kept 14 days → pulled to the owner's Mac daily, kept 30 days. Diagr
 | Account, plans, workouts, settings | Contract: the service the person signed up for (Art. 6(1)(b)) |
 | Pain scores | Explicit consent (Art. 9(2)(a)), separate from the terms, withdrawable at any time in Settings; withdrawing deletes them |
 | About you, without Pain and limits | Contract (Art. 6(1)(b)): the person writes it, or agrees to what their agent writes, so that their plans fit |
-| Pain and limits in About you | Explicit consent (Art. 9(2)(a)) of its own, off at first. Only the person can give it, on the page, never an agent. It says that agents they connect can read it, so the company behind them receives it. Withdrawable at any time, also with agents switched off; withdrawing deletes the answer and the one before it |
+| Pain and limits in About you | Explicit consent (Art. 9(2)(a)) of its own, off at first. Only the person can give it, on the page, never an agent. It says that agents they connect can read it, so the company behind them receives it. Withdrawable at any time: on the page, or in Settings while agents are switched off; withdrawing deletes the answer and the one before it |
 | Security log, rate limits, request logs | Legitimate interests (Art. 6(1)(f)): keeping accounts and the service safe. The log holds no health data and no email addresses |
 | Backups | Same basis as the data they copy; used only to recover the service |
 | Demo accounts | No personal data beyond the IP address used for rate limits; the demo's content is invented |
@@ -269,8 +269,11 @@ read a person's history, including pain scores, or change their plan.
   (`test_what_was_written_and_odd_names_arrive_marked`). The page (`frontend/src/features/about/`) holds
   the answers in memory only, never in the browser's storage, and nothing about them is in an address
   (`AboutScreen.test.tsx`, `about.spec.ts`). It says at the switch who receives Pain and limits, asks before
-  turning it off, and offers no switch in the demo. The privacy page names the page, this consent, and that
-  the company behind an agent receives what the agent reads.
+  turning it off, and offers no switch in the demo. With agents switched off the page is not there, and Settings
+  offers the withdrawal to a person whose consent is on (`AboutScreen.test.tsx`). For that it asks only whether
+  the consent is on, never anything about an answer, and holds that in memory only
+  (`test_the_consent_can_be_asked_alone`, `test_nobody_learns_another_users_consent`). The privacy page names
+  the page, this consent, and that the company behind an agent receives what the agent reads.
 - Stage 2 must update this section with its tests before agents go live. The privacy page must
   then name the agent rows of section 1 too.
 
@@ -313,7 +316,8 @@ read a person's history, including pain scores, or change their plan.
   log does show, beside the IP address (R6), that the consent of About you was turned on or off. The
   security log holds only that the consent was given or withdrawn
   (`test_the_log_knows_the_consent_and_no_more`). When an agent writes there, the security log and the
-  person's list of what agents did say that it updated About you, never which answer
+  person's list of what agents did say that it updated or sent answers for About you, never which answer. The list
+  says "sent answers" also when nothing was saved, so that it does not hint at a health problem
   (`test_logs_activity_and_audit_say_that_and_never_which`).
 - The audit log cannot be changed or deleted by the API's database role
   (`test_app_role_cannot_change_entries`, `backend/tests/test_audit.py`).

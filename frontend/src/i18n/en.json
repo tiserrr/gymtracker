@@ -295,8 +295,8 @@
         "tried": "tried to read the coaching guide"
       },
       "update_about_you": {
-        "did": "updated About you",
-        "tried": "tried to update About you"
+        "did": "sent answers for About you",
+        "tried": "tried to send answers for About you"
       },
       "get_profile": { "reads": "About you answers", "tried": "tried to read your About you answers" },
       "search_exercises": { "reads": "exercises", "tried": "tried to look up exercises" },
@@ -473,11 +473,15 @@
       "by_agent": "{{who}} changed this again. This is how it reads now.",
       "by_you": "This was changed meanwhile. This is how it reads now.",
       "cleared": "This was cleared meanwhile. Nothing was put back."
+    },
+    "late_clear": {
+      "by_agent": "{{who}} changed this meanwhile. Nothing was cleared. This is how it reads now.",
+      "by_you": "This was changed meanwhile. Nothing was cleared. This is how it reads now."
     }
   },
   "privacy": {
     "about_heading": "About you and AI agents",
-    "about": "If you connect an AI agent, what it may read is sent to the company behind it, which handles it under that company's own terms. About you holds short answers about your goal, experience, days, place and likes, written by you or by an agent, with who wrote each and when, and the text an agent replaced. You can change or clear them. Pain and limits is health data. It is kept only with your explicit consent (GDPR Article 9(2)(a)), which only you can give, on the About you page. Agents you connect can then read it, so the company behind them receives it. Turning it off deletes it here, not what they already received, and not words about it that you or an agent wrote elsewhere, such as in another answer or a plan.",
+    "about": "If you connect an AI agent, what it may read is sent to the company behind it, which handles it under that company's own terms. About you holds short answers about your goal, experience, days, place and likes, written by you or by an agent, with who wrote each and when, and the text an agent replaced. You can change or clear them. Pain and limits is health data. It is kept only with your explicit consent (GDPR Article 9(2)(a)), which only you can give, on the About you page. Agents you connect can then read it, so the company behind them receives it. You can turn it off on that page or, while agents are switched off, in Settings. Turning it off deletes it here, not what they already received, and not words about it that you or an agent wrote elsewhere, such as in another answer or a plan.",
     "heading": "Privacy",
     "intro": "GymTracker is a training log. This page says what it keeps about you, why, and how to take it with you or delete it.",
     "stored_heading": "What is stored",
@@ -485,7 +489,7 @@
     "why_heading": "Why",
     "why": "To show your training back to you, suggest the next weights and predict how long a workout takes. Nothing is sold, and nothing is shared unless you connect an AI agent (below). There are no ads or trackers.",
     "basis_heading": "Lawful basis",
-    "basis": "Your account, training log and About you are kept to provide the service you signed up for (a contract, GDPR Article 6(1)(b)). Pain scores, and Pain and limits on About you, are health data and are kept only with your explicit consent (Article 9(2)(a)). You can withdraw it at any time, for pain scores in Settings and for Pain and limits on the About you page; withdrawing deletes them.",
+    "basis": "Your account, training log and About you are kept to provide the service you signed up for (a contract, GDPR Article 6(1)(b)). Pain scores, and Pain and limits on About you, are health data and are kept only with your explicit consent (Article 9(2)(a)). You can withdraw it at any time, for pain scores in Settings and for Pain and limits on the About you page or, while agents are switched off, in Settings; withdrawing deletes them.",
     "retention_heading": "How long it is kept",
     "retention": "Your data is kept while you have an account. Deleting your account deletes it from the app straight away. Every night an encrypted copy of the database is made for recovery: the encrypted copies are kept on the server for 14 days and on the owner's computer for 30 days. The hosting provider also backs up the whole server, on its own schedule. A deleted account stays in these backups until they are replaced; they are used only to recover the service after a failure. Sign-in links expire after 15 minutes, and a sign-in lasts 30 days from the last time you used it. Demo accounts and everything in them are deleted after 24 hours.",
     "audit_heading": "Security log",
@@ -493,7 +497,7 @@
     "hosting_heading": "Where it is hosted",
     "hosting": "On a server in Frankfurt, in the EU. The nightly database copies are encrypted on the server before they are stored, and only the owner holds the key to read them. The hosting provider's backups of the whole server are not encrypted by GymTracker; the provider protects them.",
     "rights_heading": "Export or delete",
-    "rights": "In Settings you can download all your data as one file, withdraw consent to pain scores (which deletes them), and delete your account and everything in it. Consent to Pain and limits is withdrawn on the About you page, which deletes what is written there.",
+    "rights": "In Settings you can download all your data as one file, withdraw consent to pain scores (which deletes them), and delete your account and everything in it. Consent to Pain and limits is withdrawn on the About you page or, while agents are switched off, in Settings. That deletes what is written there.",
     "back": "Back"
   },
   "stepper": {

@@ -36,6 +36,7 @@ If they came for something else, such as logging a workout, that comes first. Th
 - Each answer says who wrote it and when. The person can change or clear any of them, or write them without an agent.
 - When an agent replaces an answer, the one before is kept, and "Put back" returns it. One step, not a history. The person's own words are never pushed out by an agent writing twice.
 - "Clear" deletes the answer and the one before it. An agent cannot clear.
+- "Clear" deletes only what is on the screen. If the answer has changed meanwhile, nothing is deleted. With nothing typed, the newer text appears with one line, such as "Claude changed this meanwhile. Nothing was cleared. This is how it reads now.", and "Clear" can be pressed again. With something typed, it is a clash like any other.
 - What an agent wrote is marked "New" on the page until the person has opened it, and the rows in Settings and Agents say "Updated by Claude".
 - It needs a connection. Nothing of it is kept on the device, and what was typed stays in the field when saving fails.
 - A clash shows "Saved now" and "Yours, not saved", with "Keep saved text" and "Save mine", and no other way out: one of the two texts goes. What it says at the top depends on what happened:
@@ -75,7 +76,7 @@ Memory: the plan's notes were the other choice. They belong to one plan, so a ne
 >
 > If they are in a hurry, ask only for 4, 5 and 6, and say what you assumed for the rest.
 >
-> **If they already train here** (they have finished workouts, and answers in `about_you` are missing)
+> **If they already train here** (they have finished workouts, and answers in `about_you` other than `limits` are missing)
 > 1. If they asked for something else, do that first. Then offer once, in a sentence, to look at their training together. If they say no, leave it.
 > 2. Read before you ask: the plan they follow, their last workouts, the progress of their main exercises, and the latest changes to the plan. At least the last 10 workouts, and at most five main exercises.
 > 3. Say what you see in a few sentences, with their own numbers: what goes up, what is stuck, what they skip. Judge missed days only since they began this plan, and only if it has fixed weekdays. Ask, do not accuse. If there is too little to judge, say so.
@@ -105,8 +106,8 @@ Memory: the plan's notes were the other choice. They belong to one plan, so a ne
 - **Reading:** `get_profile` returns the answers as `about_you`, marked as `user_text` like any other words, each with its version, date and writer (the writer's name is marked too). Needs "Read history".
 - **Writing:** `update_about_you`, a list of answers after one clear yes, saved whole or not at all. Only Pain and limits is left out when it is off, and the answer says so. Needs "Edit plans". Each names the version it read ("none" for an empty one), so nothing newer is overwritten. The page sends the version too, and on a clash shows both texts. The same text sent again changes nothing. It takes no `reason`: the text speaks for itself. The words of both permissions say so.
 - That makes 15 tools instead of 13. Both new ones get the tests every tool has.
-- **Logs, activity and audit** say that About you was updated, never which answer: that there is one about pain is health data too. The activity list says "Updated About you".
-- **With agents off** (as in production now) the page and its ways in are not there and nothing can be written. Export, clearing and withdrawing the consent always work.
+- **Logs, activity and audit** say that About you was updated, never which answer: that there is one about pain is health data too. The activity list says "Sent answers for About you", and "Tried to send answers for About you" when the call failed. It says the same whether or not anything was saved: a difference would hint that somebody mentioned a health problem.
+- **With agents off** (as in production now) the page and its ways in are not there and nothing can be written. Export, clearing and withdrawing the consent always work. So that the consent can also be withdrawn in the app then, Settings has a row "Pain and limits" with "Turn off and delete", only for a person whose consent is on. It asks first. The app asks the server only whether the consent is on, not whether anything is written, so the question uses the words that are true either way. The app keeps that in memory only.
 - **Demo:** invented answers. Pain and limits cannot be turned on.
 
 ### Pain and limits
@@ -116,7 +117,7 @@ This is health data, and the consent to pain scores does not cover it. So it has
 - The switch says: "Health data, such as an injury. Agents you connect can read it, so the company behind them receives it. Turning this off deletes it here, not what they already received."
 - Only the person can turn it on, on the page. An agent cannot.
 - While it is off, nothing can be stored there. The agent may use what it is told in the conversation, says that it is not saved, and says where to turn it on.
-- Turning it off deletes the answer and the one before it, after a question.
+- Turning it off deletes the answer and the one before it, after a question: on the page, or in Settings while agents are off.
 - Agents are told never to put pain, injuries or illness in another answer, or in a plan. Turning it off deletes this answer, not words elsewhere, and the privacy page says so. We cannot check that by machine, so the person sees every answer and can clear it.
 - In the same pull request, the privacy page and the assessment name the page, this consent, and that the person's AI provider also receives what is read.
 

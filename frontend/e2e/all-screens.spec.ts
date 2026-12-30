@@ -1329,7 +1329,7 @@ const aboutYou: Group = {
       route.fulfill({ json: { lines: updated, more: "older" } }),
     );
     await pair("agents-about-updated", () =>
-      at(picturedAbout({ fresh: true }), "/agents", "Claude updated About you"),
+      at(picturedAbout({ fresh: true }), "/agents", "Claude sent answers for About you"),
     );
     await picturedAgents(page, [], []);
     await pair("agents-empty-coach", async () => {

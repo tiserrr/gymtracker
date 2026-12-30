@@ -24,6 +24,7 @@ import { readSounds } from "../../lib/sound/settings";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import type { Units } from "../../lib/units";
 import { Page } from "../placeholders/Page";
+import { LimitsOffRow } from "../about/LimitsOffRow";
 import { useUpdatedBy } from "../about/useUpdatedBy";
 import { ConsentSection } from "./ConsentSection";
 import { DeleteAccount } from "./DeleteAccount";
@@ -103,7 +104,10 @@ export function SettingsScreen() {
           <TrainingSettings me={me} />
         </div>
         <div className="settings__column">
-          <ConsentSection me={me} />
+          <ConsentSection me={me}>
+            {/* Somebody else signing in starts it afresh: an open question is the last person's. */}
+            <LimitsOffRow key={me.id} />
+          </ConsentSection>
           <ExportSection isDemo={me.is_demo} />
           <SettingsGroup heading={t("settings.account_heading")}>
             <Row

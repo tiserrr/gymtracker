@@ -162,9 +162,14 @@ async def read_answers(db: AsyncSession) -> list[Answer]:
     return _in_order(await _rows(db))
 
 
-async def read_about(db: AsyncSession, user_id: UUID) -> About:
+async def limits_consent_is_on(db: AsyncSession, user_id: UUID) -> bool:
     given_at = await db.scalar(select(User.limits_consent_at).where(User.id == user_id))
-    return About(answers=await read_answers(db), limits_consent=given_at is not None)
+    return given_at is not None
+
+
+async def read_about(db: AsyncSession, user_id: UUID) -> About:
+    consent = await limits_consent_is_on(db, user_id)
+    return About(answers=await read_answers(db), limits_consent=consent)
 
 
 def _version(row: AboutAnswer | None) -> UUID | None:
@@ -200,10 +205,20 @@ async def save_own(db: AsyncSession, user_id: UUID, sent: AnswerIn, at: datetime
     return Answer.of(row)
 
 
-async def clear(db: AsyncSession, user_id: UUID, topic: Topic) -> None:
-    """Delete the answer and the one before it, whatever they are by now."""
+async def clear(db: AsyncSession, user_id: UUID, topic: Topic, version: UUID) -> None:
+    """Delete the answer and the one before it, if it is still the one with this version.
+
+    Nothing newer than what the person had on the screen is deleted: that raises `AboutChanged`.
+    With no answer there, there is nothing to do.
+    """
     await _lock(db, user_id)
-    await db.execute(delete(AboutAnswer).where(AboutAnswer.topic == topic.value))
+    row = (await _rows(db)).get(topic)
+    if row is None:
+        return
+    if row.version != version:
+        raise _clash(topic, row)
+    await db.delete(row)
+    await db.flush()
 
 
 async def put_back(

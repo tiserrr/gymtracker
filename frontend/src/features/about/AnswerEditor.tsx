@@ -21,7 +21,7 @@ const HAS_WORDS = /[\p{L}\p{N}_]/u;
 
 type Change =
   | { kind: "save"; version: string | null }
-  | { kind: "clear" }
+  | { kind: "clear"; version: string }
   | { kind: "put_back"; version: string };
 
 /** A 409 `about_changed` says how the answer is now: null if it was cleared. */
@@ -47,10 +47,10 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
   const [answer, setAnswer] = useState(opened);
   const [text, setText] = useState(opened?.text ?? "");
   const [clash, setClash] = useState<{ current: Answer | null } | null>(null);
-  // "Put back" came too late: why the field reads differently now.
+  // "Put back" or "Clear" came too late: why the field reads differently now.
   const [late, setLate] = useState<string | null>(null);
   // The clash draws the field anew, and a late "Put back" takes its button away: either way the
-  // field takes the focus.
+  // field takes the focus, and after a late "Clear" too, to show what it says now.
   useEffect(() => {
     if (clash || late) box.current?.focus();
   }, [clash, late]);
@@ -59,7 +59,7 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
     // It holds what was typed, so it goes when the answer is closed.
     gcTime: 0,
     mutationFn: (asked: Change) => {
-      if (asked.kind === "clear") return clearAnswer(topic);
+      if (asked.kind === "clear") return clearAnswer(topic, asked.version);
       if (asked.kind === "put_back") return putBack(topic, asked.version);
       return writeAnswer(topic, text, asked.version);
     },
@@ -75,11 +75,11 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
         if (error instanceof ApiErrorClass && error.code === "limits_consent_required") void outdateAbout();
         return;
       }
-      // Nothing typed and "Put back" came too late: show how it reads now.
-      if (asked.kind === "put_back" && text === (answer?.text ?? "")) {
+      // Nothing typed and "Put back" or "Clear" came too late: show how it reads now.
+      if (asked.kind !== "save" && text === (answer?.text ?? "")) {
         setAnswer(found.current);
         setText(found.current?.text ?? "");
-        setLate(lateWords(found.current));
+        setLate(lateWords(asked.kind, found.current));
         void outdateAbout();
         return;
       }
@@ -87,10 +87,12 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
     },
   });
 
-  const lateWords = (current: Answer | null) => {
+  const lateWords = (kind: "clear" | "put_back", current: Answer | null) => {
+    // Only "Put back" hears of this: to "Clear", a cleared answer is done.
     if (!current) return t("about.late.cleared");
-    if (current.written_by === "you") return t("about.late.by_you");
-    return t("about.late.by_agent", { who: current.agent ?? t("about.agent") });
+    const words = kind === "clear" ? "about.late_clear" : "about.late";
+    if (current.written_by === "you") return t(`${words}.by_you`);
+    return t(`${words}.by_agent`, { who: current.agent ?? t("about.agent") });
   };
 
   const close = () => {
@@ -203,7 +205,7 @@ export function AnswerEditor({ topic, answer: opened, onClose }: AnswerEditorPro
         <div className="about__actions">
           {wide && <Button onClick={close}>{t("controls.cancel")}</Button>}
           {answer && (
-            <Button busy={change.isPending && change.variables.kind === "clear"} onClick={() => ask({ kind: "clear" })}>
+            <Button busy={change.isPending && change.variables.kind === "clear"} onClick={() => ask({ kind: "clear", version: answer.version })}>
               {t("about.clear")}
             </Button>
           )}
