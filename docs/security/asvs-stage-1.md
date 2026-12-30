@@ -40,7 +40,7 @@ with an id each (F-…); the rows below name them.
 | F-S2 | low | `BodySizeLimit` runs innermost, after the CSRF check's database lookup (2.4.1). Closed in stage 2, Task 1 |
 | F-S3 | low | `GET /me/export` writes an audit entry, so a cross-site link can trigger an export download in the person's own browser (3.5.3); no data reaches the other site |
 | F-S4 | low | Google sign-in asks for the `profile` scope, which is not used (10.2.3 in spirit: least scope). Closed in stage 2, Task 13 |
-| F-S5 | low | The Google `state` cookie is signed by Starlette's `SessionMiddleware` (itsdangerous, HMAC-SHA1) (11.4.1); still unforgeable, but not the preferred hash |
+| F-S5 | low | The Google `state` cookie is signed by Starlette's `SessionMiddleware` (itsdangerous, HMAC-SHA1) (11.4.1); still unforgeable, but not the preferred hash. Closed in stage 2, Task 13 |
 | F-S6 | low | Mailpit and pgvector are not pinned by digest in CI, dev and `restore-check.sh` (15.2) |
 | F-S7 | low | The backup timer has no failure alert on the server; the Mac's 2-day staleness check is the only alarm |
 | F-S8 | low | After a failed `up --wait` the unhealthy new containers keep running until a re-run or rollback |
@@ -240,7 +240,7 @@ The chapters not tabled above, walked for stage 1:
 | V5 File handling | N/A | no uploads; exercise pictures come from the pinned dataset through the seed and are served read-only without listings (13.4.3) |
 | V9 Self-contained tokens | N/A | our tokens are opaque and looked up by hash; Google's ID token is validated by Authlib (6.8.2) |
 | V10 OAuth and OIDC | applies (client only) | Google sign-in as a confidential client: `state` and `nonce` checked (`test_google_callback_without_start_rejected`, `test_google_wrong_nonce_rejected`), identity keyed by `sub` (6.8.1), issuer and audience checked (6.8.2); least scope: only `openid email` (F-S4, closed). The authorization server arrives in stage 2 (spec §9.8) and is reviewed then |
-| V11 Cryptography | applies | `secrets` for every token, SHA-256 for stored token hashes, TLS at the edge, `age` (X25519, ChaCha20-Poly1305) for backups; F-S5 for the state cookie's HMAC |
+| V11 Cryptography | applies | `secrets` for every token, SHA-256 for stored token hashes, TLS at the edge, `age` (X25519, ChaCha20-Poly1305) for backups; the state cookie is signed with HMAC-SHA-256 (`test_google_state_cookie_is_signed_with_sha_256`) |
 | V15 Secure coding and architecture | applies | dependencies pinned (`uv.lock`, `pnpm-lock.yaml`, image digests) and audited on every change and weekly (pip-audit, pnpm audit, Trivy); request models forbid unknown fields (mass assignment, 8.1.2); licences reviewed (`docs/licences.md`); F-S6, F-S9 |
 | V17 WebRTC | N/A | none |
 

@@ -7,12 +7,11 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from httpx2 import AsyncBaseTransport
-from starlette.middleware.sessions import SessionMiddleware
 
 from gymtracker.about import routes as about_routes
 from gymtracker.agents import routes as agent_routes
 from gymtracker.auth.csrf import install_csrf
-from gymtracker.auth.google import STATE_COOKIE, STATE_MAX_AGE_S, build_oauth
+from gymtracker.auth.google import GoogleStateCookie, build_oauth
 from gymtracker.auth.routes import router as auth_router
 from gymtracker.auth.sessions import install_cookie_renewal
 from gymtracker.body_limit import BodySizeLimit
@@ -105,16 +104,10 @@ def create_app(
     install_csrf(app)
     app.add_middleware(BodySizeLimit)
     _install_no_store(app)
-    # Only Google sign-in uses a session, for its `state` and `nonce`: a signed cookie that
-    # lives 10 minutes and is sent to the Google routes only.
     app.add_middleware(
-        SessionMiddleware,
+        GoogleStateCookie,
         secret_key=settings.secret_key.get_secret_value(),
-        session_cookie=STATE_COOKIE,
-        max_age=STATE_MAX_AGE_S,
         path=f"{API_PREFIX}/auth/google",
-        same_site="lax",
-        https_only=True,
     )
     app.add_middleware(UnexpectedErrors)  # last, so nothing can fail outside it
 

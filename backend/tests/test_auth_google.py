@@ -1,5 +1,6 @@
 """Google sign-in, against a fake Google (see `FakeGoogle`)."""
 
+import hashlib
 import logging
 import time
 from datetime import UTC, datetime
@@ -9,6 +10,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx2
 import pytest
 from fastapi import FastAPI
+from itsdangerous import TimestampSigner
 from joserfc import jwt
 from joserfc.jwk import KeySet, RSAKey
 from pydantic import SecretStr
@@ -279,6 +281,22 @@ async def test_google_state_cookie_is_signed_short_lived_and_scoped(
         "httponly",
         "samesite=lax",
     } <= parts
+
+
+async def test_google_state_cookie_is_signed_with_sha_256(
+    api: httpx2.AsyncClient, google: FakeGoogle, settings: Settings
+) -> None:
+    flow = await begin(api)
+    key = settings.secret_key.get_secret_value()
+    signed = api.cookies["gt_oauth"]
+
+    content = TimestampSigner(key, digest_method=hashlib.sha256).unsign(signed)
+
+    # The same content signed the old way, with SHA-1, is a cookie we did not sign.
+    api.cookies.clear()
+    api.cookies.set("gt_oauth", TimestampSigner(key).sign(content).decode(), domain="testserver")
+    done = await finish(api, google, flow)
+    assert done.headers["location"] == "/sign-in?error=sign_in_failed"
 
 
 async def test_google_disabled_without_client_id(settings: Settings) -> None:
