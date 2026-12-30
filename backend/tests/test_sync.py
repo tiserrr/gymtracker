@@ -75,6 +75,51 @@ async def test_sets_can_arrive_before_their_session_in_the_body(
     assert len(result["accepted_ids"]) == 2
 
 
+async def test_added_one_sided_exercise_is_accepted_and_both_sides_are_one_set(
+    signed_in_client: SignedInClient,
+) -> None:
+    """One added during the workout: at the end of the snapshot, its sets numbered after it."""
+    http = await signed_in_client("ada@example.org")
+    plan = await create_plan(http, plan_document())
+    session = session_payload(plan, started_at=MONDAY, status="finished")
+    item_id = str(uuid4())
+    session["snapshot"]["sections"][-1]["items"].append(
+        {
+            "type": "exercise",
+            "id": item_id,
+            "exercise": "dumbbell_row",
+            "sets": [
+                {
+                    "id": f"{item_id}:{index}",
+                    "target": {"kind": "reps", "min": 8, "max": 12},
+                    "rest_s": 90,
+                    "side": "each",
+                    "weight_kg": None,
+                }
+                for index in range(3)
+            ],
+        }
+    )
+    sides = [
+        set_payload(
+            session["id"],
+            started_at=MONDAY,
+            item_id=item_id,
+            slug="dumbbell_row",
+            side=side,
+        )
+        for side in ("right", "left")
+    ]
+
+    result = await sync(http, [session], sides)
+
+    assert result["rejected"] == []
+    detail = (await http.get(f"/api/v1/sessions/{session['id']}")).json()
+    assert detail["snapshot"]["sections"][-1]["items"][-1]["id"] == item_id
+    summary = (await http.get(f"/api/v1/sessions/{session['id']}/summary")).json()
+    assert summary["sets"] == 1
+
+
 async def test_older_edit_does_not_overwrite_newer(
     signed_in_client: SignedInClient, owner_engine: AsyncEngine
 ) -> None:

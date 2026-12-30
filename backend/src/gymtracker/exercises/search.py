@@ -58,7 +58,7 @@ _SEARCH_SQL = text(
     -- tier 3 rows are kept only when the spelling is close; tiers 0 to 2 always match
     WHERE CAST(:q AS text) IS NULL OR tier < 3 OR similarity(name, :q) >= :min_similarity
     ORDER BY tier, score DESC, name
-    LIMIT :limit OFFSET :offset
+    LIMIT CAST(:limit AS bigint) OFFSET :offset
     """
 )
 
@@ -108,10 +108,12 @@ async def search_exercises(
     equipment: list[str],
     pattern: str | None,
     lang: str,
-    limit: int = 50,
+    limit: int | None = 50,
     offset: int = 0,
 ) -> list[ExerciseHit]:
     """Shared exercises plus the caller's own, named in `lang` or else in English.
+
+    `limit` None: all of them.
 
     Row-level security hides everyone else's custom exercises.
     """

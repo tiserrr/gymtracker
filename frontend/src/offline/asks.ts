@@ -10,8 +10,9 @@
 //             withdrawn): the answer may carry pain, and is dropped.
 //   user      who was signed in: the answer is kept only while they are (owner.ts), whichever
 //             tab changed that.
-import { foldedIds, getMeta, rememberedUser } from "./db";
+import { EXERCISES, foldedIds, getMeta, rememberedUser } from "./db";
 import { clearings } from "./clearings";
+import type { KeptExercises } from "./exerciseList";
 import { beingDeleted, deletedHere } from "./marks";
 import { listWorkouts } from "./queue";
 import type { KeptBoard, KeptToday } from "./today";
@@ -40,9 +41,10 @@ export async function ask(): Promise<Ask> {
   const user = (await rememberedUser())?.id;
   // The kept answers first: a workout sent and let go of between the two reads is then still
   // known here, never the other way round.
-  const [today, board, inPrepared, deleted] = await Promise.all([
+  const [today, board, exercises, inPrepared, deleted] = await Promise.all([
     getMeta<Partial<KeptToday>>("today"),
     getMeta<KeptBoard>("board"),
+    getMeta<KeptExercises>(EXERCISES),
     foldedIds(),
     deletedHere(),
   ]);
@@ -53,6 +55,7 @@ export async function ask(): Promise<Ask> {
   const counted = [
     ...Object.keys(today?.finished ?? {}),
     ...Object.keys(board?.folds ?? {}),
+    ...Object.keys(exercises?.folds ?? {}),
     ...inPrepared,
   ].filter((id) => !leaving.has(id));
   const ids = new Set(here.map(({ state }) => state.sessionId));

@@ -47,7 +47,10 @@ test("a new account picks another day and starts it", async ({ page }) => {
   // On the phone and the small phone, without scrolling.
   for (const viewport of [{ width: 390, height: 844 }, { width: 375, height: 667 }]) {
     await page.setViewportSize(viewport);
-    await expect(page.locator(".today__dock").getByRole("button")).toBeInViewport({ ratio: 1 });
+    const dock = page.locator(".today__dock");
+    for (const name of ["Adjust", "Start workout"]) {
+      await expect(dock.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+    }
   }
   await expect(page.getByRole("list", { name: "In this workout" })).toBeVisible();
   await expectNoAxeViolations(page);

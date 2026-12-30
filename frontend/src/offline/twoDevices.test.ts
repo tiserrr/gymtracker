@@ -17,7 +17,7 @@ import {
 import { findResumable, loadWorkout, preparedWorkout, saveChange } from "../features/workout/workoutStore";
 import { fakeMe, json } from "../test/render";
 import { syncRows } from "../test/syncServer";
-import { exerciseItem, prepared, preparedItem, repsSet } from "../test/workoutFixtures";
+import { exerciseItem, prepared, preparedItem, repsSet, swapTo } from "../test/workoutFixtures";
 import { clearOfflineData, db, rememberUser } from "./db";
 import { listWorkouts, loadSession } from "./queue";
 import { syncer, syncNow, type SyncIn } from "./sync";
@@ -242,7 +242,7 @@ test.each([
 test.each([
   ["a set added", ADD()],
   ["a set removed", { type: "REMOVE_SET" }],
-  ["a swap", { type: "SWAP", itemId: "i-rdl", slug: "good_morning" }],
+  ["a swap", swapTo("i-rdl", "good_morning")],
 ] as [string, WorkoutEvent][])(
   "W2 the other way round: resumed from the server here, then %s: it stays finished",
   async (_, event) => {

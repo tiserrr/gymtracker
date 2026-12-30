@@ -7,6 +7,7 @@ import {
   prepared,
   preparedItem,
   repsSet,
+  supersetWorkout,
 } from "../../test/workoutFixtures";
 import {
   createWorkout,
@@ -124,6 +125,18 @@ test("skipping the last open exercise finishes the workout", () => {
   expect(state.cursor).toBeNull();
 });
 
+test("skipping the last thing to do finishes, and bringing it back reopens", () => {
+  let state = setDone(start(benchAndCurl()), "a", T0 + MIN);
+  state = skipRest(state, T0 + 2 * MIN);
+  const finished = act(state, { type: "SKIP_ITEM", itemId: "i-curl" }, T0 + 3 * MIN);
+  expect(finished.status).toBe("finished");
+
+  const back = act(finished, { type: "UNSKIP_ITEM", itemId: "i-curl" }, T0 + 4 * MIN);
+  expect(back).toMatchObject({ status: "active", phase: "lift", endedAt: null });
+  expect(currentStep(back)).toEqual(currentStep(state));
+  expect(Object.keys(back.sets)).toEqual(["a"]);
+});
+
 test("removing the last open (unlogged) set finishes the workout", () => {
   let state = twoLoggedResting();
   state = skipRest(state, T0 + 4 * MIN);
@@ -145,9 +158,9 @@ test("skipping everything with nothing logged gives empty, and bringing one back
   const back = act(state, { type: "UNSKIP_ITEM", itemId: "i-curl" }, T0 + 4 * MIN);
   expect(back).toMatchObject({ status: "active", phase: "lift", liftStartedAt: T0 + 4 * MIN });
   expect(currentStep(back)?.slug).toBe("curl");
-  expect(back.blocks.map((b) => b.skipped)).toEqual(["user", null]);
-  // Bringing it back takes back the wish to drop it from the plan.
-  expect(back.plannedChanges).toEqual([{ type: "skip", itemId: "i-bench" }]);
+  expect(back.blocks.map((b) => b.members[0]!.skipped)).toEqual(["user", null]);
+  // Neither skipping nor bringing back is a change to the plan.
+  expect(back.plannedChanges).toEqual([]);
 });
 
 test("finishing early marks what is left unlogged", () => {
@@ -155,14 +168,19 @@ test("finishing early marks what is left unlogged", () => {
   state = act(state, { type: "FINISH" }, T0 + 2 * MIN);
 
   expect(state).toMatchObject({ status: "finished", phase: "done", endedAt: T0 + 2 * MIN });
-  expect(state.blocks.map((b) => b.skipped)).toEqual([null, "unlogged"]);
+  expect(state.blocks.map((b) => b.members[0]!.skipped)).toEqual([null, "unlogged"]);
+});
+
+test("finishing early marks only the members without a set as unlogged", () => {
+  const state = act(setDone(start(supersetWorkout(2)), "a1", T0 + MIN), { type: "FINISH" }, T0 + 2 * MIN);
+  expect(state.blocks[0]!.members.map((m) => m.skipped)).toEqual([null, "unlogged"]);
 });
 
 test("Finish with nothing logged gives empty, marks nothing unlogged, and Go on goes back", () => {
   const state = act(start(benchAndCurl()), { type: "FINISH" }, T0 + MIN);
 
   expect(state).toMatchObject({ status: "active", phase: "empty", endedAt: null });
-  expect(state.blocks.map((b) => b.skipped)).toEqual([null, null]);
+  expect(state.blocks.map((b) => b.members[0]!.skipped)).toEqual([null, null]);
   expect(act(state, { type: "SET_DONE", setId: "a" }, T0 + 2 * MIN)).toBe(state);
 
   const resumed = act(state, { type: "RESUME_EMPTY" }, T0 + 2 * MIN);

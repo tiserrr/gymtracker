@@ -9,7 +9,7 @@ import { weightGoal } from "../../lib/plates";
 import type { Units } from "../../lib/units";
 import { type Increments, incrementFor } from "../../lib/warmup";
 import { formatPlateWeight, formatTarget, formatWeight } from "../workout/format";
-import { HELD } from "../workout/rewards";
+import { HELD } from "../workout/workoutMachine";
 import type { ExerciseItem, GroupItem, GroupMember } from "./ops";
 
 export type PreparedItem = PreparedWorkout["items"][number];

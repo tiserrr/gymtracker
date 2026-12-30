@@ -4,7 +4,7 @@
 // must say. Invented figures and ids.
 import cases from "../../../../fixtures/held-cases.json";
 import type { Marks } from "../../lib/bests";
-import { exerciseItem, prepared, preparedItem, repsSet, substitute } from "../../test/workoutFixtures";
+import { exerciseItem, prepared, preparedItem, repsSet, substitute, swapTo } from "../../test/workoutFixtures";
 import { liftPlate, sinceLastRest } from "../workout/rewards";
 import {
   createWorkout,
@@ -138,7 +138,7 @@ test.each(cases.cases)("Lift and Rest after a swap: $name", (c) => {
   for (const workout of preparedOf(c)) {
     workout.items.forEach((item, at) => {
       for (const { slug } of item.substitutes) {
-        const swap = { type: "SWAP", itemId: item.item_id, slug } as const;
+        const swap = swapTo(item.item_id, slug, workout);
         const swapped = reduce(startedWith(workout, at), swap, 0);
         expect(shown(swapped)).toEqual(wanted(slug, held[slug]!));
         swaps++;

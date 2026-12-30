@@ -1,6 +1,6 @@
 // The Rest screen (spec §4.2, pictures rest-*): what is always there, the reward that plays once
 // per rest, pain only with consent, Edit, and the sound switch. Invented lifts and figures.
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
@@ -10,7 +10,13 @@ import { clearNotices } from "../../lib/notices";
 import { play } from "../../lib/sound/player";
 import { readSounds } from "../../lib/sound/settings";
 import { renderScreen } from "../../test/render";
-import { exerciseItem, prepared, preparedItem, repsSet } from "../../test/workoutFixtures";
+import {
+  exerciseItem,
+  prepared,
+  preparedItem,
+  repsSet,
+  supersetWorkout,
+} from "../../test/workoutFixtures";
 import { RestField } from "./RestField";
 import type { UiEvent } from "./AllSets";
 import {
@@ -97,7 +103,8 @@ function Harness(props: {
       remainingS={props.remainingS}
       onEvent={(event) => {
         props.events.push(event);
-        setState((now) => reduce(now, event as WorkoutEvent, T0 + 30 * MIN));
+        const sent = event.type === "ADD_SET" ? { ...event, setKey: "extra" } : event;
+        setState((now) => reduce(now, sent as WorkoutEvent, T0 + 30 * MIN));
       }}
     />
     <Notices />
@@ -318,4 +325,65 @@ test("opened after its rest has ended (a reload when waking late), the reward st
   expect(play).not.toHaveBeenCalled();
   expect(shown(events)).toEqual([]);
   expect(container.querySelector(".plate__ring--landing")).not.toBeInTheDocument();
+});
+
+// ---- One more set after the last (picture rest-one-more-phone)
+
+/** The rest after the last of `count` logged sets of this workout. */
+function restingIn(workout: PreparedWorkout, count: number): WorkoutState {
+  let state = reduce(
+    createWorkout({ sessionId: "s-1", planId: "plan-1", prepared: workout }),
+    { type: "START" },
+    T0,
+  );
+  for (let i = 1; i <= count; i++) {
+    state = reduce(state, { type: "REST_SKIP" }, T0 + i * MIN - 1);
+    state = reduce(state, { type: "SET_DONE", setId: `set-${i}` }, T0 + i * MIN);
+  }
+  return state;
+}
+
+const curl = exerciseItem("i-curl", "curl", [repsSet("c1", 60)]);
+
+test("after an exercise's last set: One more set, for the exercise just done; gone once tapped", async () => {
+  const user = userEvent.setup();
+  const bench = exerciseItem("i-bench", "bench_press", [repsSet("p1", 90)]);
+  const workout = prepared(
+    [bench, curl],
+    [preparedItem("i-bench", "bench_press", "Bench press"), preparedItem("i-curl", "curl", "Curl")],
+  );
+  const { events } = await renderRest(restingIn(workout, 1));
+  expect(screen.getByText(/^Then Curl/)).toBeVisible();
+
+  const row = screen.getByText("Last set done").closest<HTMLElement>(".rest__row")!;
+  expect(within(row).getByText("Bench press")).toBeVisible();
+  const button = within(row).getByRole("button", { name: "One more set" });
+  act(() => {
+    button.click();
+    button.click();
+  });
+
+  // One tap, one set; the rest goes on, the set comes next, and the focus has a place.
+  expect(events.filter((e) => e.type === "ADD_SET")).toEqual([
+    { type: "ADD_SET", blockId: "i-bench" },
+  ]);
+  expect(screen.queryByText("Last set done")).not.toBeInTheDocument();
+  expect(screen.getByText("Then 50 kg × 8")).toBeVisible();
+  expect(screen.getByText("1:12")).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1, name: "Rest" })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Skip rest" }));
+});
+
+test("after a superset's last round: One more round, with the names of those that did it", async () => {
+  const { unmount } = await renderRest(restingIn(supersetWorkout(1, { after: [curl] }), 2));
+  expect(screen.getByRole("button", { name: "One more round" })).toBeVisible();
+  expect(screen.getByText("Last set done")).toBeVisible();
+  expect(screen.getByText("Face pull + Lateral raise")).toBeVisible();
+  unmount();
+});
+
+test("while sets of the exercise are left there is no One more set", async () => {
+  await renderRest(resting());
+  expect(screen.queryByText("Last set done")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /One more/ })).not.toBeInTheDocument();
 });

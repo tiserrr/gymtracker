@@ -51,7 +51,7 @@ type Suggested = PreparedWorkout["items"];
  * A plan has no kind of section, so a warm-up is known by its name. One that has a weight to
  * lift, planned or suggested, is work and is listed exercise by exercise.
  */
-function isWarmup(section: Section, suggestions: Suggested = []): boolean {
+export function isWarmup(section: Section, suggestions: Suggested = []): boolean {
   if (!/warm[\s-]?up/i.test(section.name ?? "")) return false;
   const planned = (section.items ?? []).flatMap(
     (item): { weight_kg?: string | null }[] =>
