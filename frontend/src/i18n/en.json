@@ -80,7 +80,7 @@
     },
     "edit": {
       "label": "Edit plans",
-      "hint": "Change your plans, add exercises and update About you. You can undo plan changes."
+      "hint": "Change your plans and which one you follow, add exercises and update About you. You can undo plan changes."
     },
     "log": {
       "label": "Log workouts",
@@ -318,8 +318,8 @@
         "nothing_made": "asked how to undo a change to your plan"
       },
       "follow_plan": {
-        "did": "set which plan you follow",
-        "tried": "tried to set which plan you follow"
+        "did": "chose the plan you follow",
+        "tried": "tried to choose the plan you follow"
       },
       "create_exercise": {
         "did_one": "added an exercise",

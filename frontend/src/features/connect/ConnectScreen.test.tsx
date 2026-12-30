@@ -111,7 +111,7 @@ test("reads as its picture: who asks, the account, the permissions, the limits, 
     "See your plans, workouts, progress, pain scores and About you, with Pain and limits when that is on.",
   );
   expect(permission("Edit plans")).toHaveAccessibleDescription(
-    "Change your plans, add exercises and update About you. You can undo plan changes.",
+    "Change your plans and which one you follow, add exercises and update About you. You can undo plan changes.",
   );
   expect(permission("Log workouts")).toHaveAccessibleDescription("Save a workout you tell it about.");
   expect(allow()).toHaveClass("button--primary");

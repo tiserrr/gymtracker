@@ -73,9 +73,9 @@ describe("About you and the coach", () => {
 });
 
 test("says that an agent set the plan you follow", () => {
-  expect(title(line({ tools: ["follow_plan"] }))).toBe("Set which plan you follow");
+  expect(title(line({ tools: ["follow_plan"] }))).toBe("Chose the plan you follow");
   const tried = line({ tools: ["follow_plan"], error_code: "other_plan_followed" });
-  expect(title(tried)).toBe("Tried to set which plan you follow");
+  expect(title(tried)).toBe("Tried to choose the plan you follow");
   expect(detail(tried)).toBe("It did not work, and nothing changed. 10:08");
 });
 

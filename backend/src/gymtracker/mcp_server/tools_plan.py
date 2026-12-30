@@ -814,7 +814,7 @@ async def follow_plan(
     ],
 ) -> PlanFollowed:
     """Make a plan the person has already the one they follow: the plan they train by, which Today
-    shows. Get their yes first.
+    shows. Get their yes first. A clear request that names the plan is one.
 
     It replaces the plan they follow now, which is kept: they can go back to it. No plan is
     changed. For a plan you are about to make, use `make_active` of create_plan.

@@ -144,7 +144,9 @@ def _to_save(sent: list[AnswerToSave]) -> list[AnswerIn]:
 
 async def update_about_you(answers: Answers) -> AboutSaved:
     """Save what the person told you about themselves to their About you page, so that nobody has to
-    ask again. First say back what you understood, and get a clear yes to saving it.
+    ask again. First say back what you understood, and get a clear yes to saving it. For `limits`,
+    show the exact words, also when they asked you to save it: "please save it" is no yes to words
+    they have not seen.
 
     They see on the page what you wrote. They can change it, clear it, or put back what was there
     before. You cannot clear an answer. Write only what they said, and nothing about anybody else.

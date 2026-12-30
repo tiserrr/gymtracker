@@ -262,7 +262,7 @@ describe("one agent", () => {
     const may = (await heading("What it may do", 2)).closest("section")!;
     expect(within(may).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "Read historySee your plans, workouts, progress and About you, with Pain and limits when that is on.",
-      "Edit plansChange your plans, add exercises and update About you. You can undo plan changes.",
+      "Edit plansChange your plans and which one you follow, add exercises and update About you. You can undo plan changes.",
       "Log workoutsSave a workout you tell it about.",
     ]);
     expect(await screen.findByRole("link", { name: /^Changed Friday/ })).toBeInTheDocument();

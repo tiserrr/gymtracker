@@ -32,7 +32,7 @@ invented data instead.
 | **Pain and limits (health data)**: a sixth answer there, such as an injury, with the same details (stage 2, as above) | An agent can plan around it | `about_answers`, only with an explicit consent of its own (`users.limits_consent_at`), off at first |
 | Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
-| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected, given fewer permissions, disconnected or signed out, one of its codes or tokens used twice, a plan made or changed by it, as ids and a revision number only, or that it updated About you, never which answer), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
+| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected, given fewer permissions, disconnected or signed out, one of its codes or tokens used twice, a plan made, changed or made the followed one by it, as ids and a revision number only, or that it updated About you, never which answer), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
 | IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten at the latest 15 minutes after its window (15 minutes, or an hour for demos) has passed: housekeeping sweeps every limit, about every 10 minutes (`test_maintenance_sweeps_every_limiter`). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
 | Account id with the times of the last minute's requests | A limit of 600 requests a minute per signed-in user | The API's memory only, swept as the row above |
 | Refusal lines: that a sign-in failed, a request lacked its CSRF token, a limit was reached, or something was asked for that is not the caller's | Noticing abuse | Container logs on the server. A code and the route's pattern only, never an address, id or token (`test_nothing_about_the_caller_is_logged`). The request line beside it in the same log does hold the IP address (risk R6) |
@@ -218,7 +218,13 @@ read a person's history, including pain scores, or change their plan.
   (`test_a_failure_while_answering_keeps_nothing`), only to the version the agent has read
   (`test_a_stale_base_says_what_to_read`), and only to the person's own plans
   (`test_a_plan_that_is_not_there_or_not_theirs`). The plan the person follows is replaced only when
-  the agent asks for exactly that (`test_a_new_plan_leaves_the_followed_one_alone`). How much agents can
+  the agent asks for exactly that (`test_a_new_plan_leaves_the_followed_one_alone`). One tool does only
+  that, for a plan that is there already. It changes no plan, so it needs no reason and leaves no
+  revision, but a line in the activity and in the security log. It works only for the person's own plans
+  (`test_only_a_plan_of_their_own_can_be_followed`), not when they have chosen another meanwhile
+  (`test_the_choice_of_the_person_meanwhile_stays`), and a limited number of times a day
+  (`test_how_often_agents_can_choose_the_plan`). The plan before is kept, and the person can go back to it.
+  Today does not announce it. How much agents can
   make is limited (`test_how_much_agents_can_make`). The reason is free text an agent writes, so it can
   repeat a health detail the person told it. It is kept with the plan and never logged
   (`test_nothing_that_was_sent_is_logged`).

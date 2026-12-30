@@ -12,6 +12,7 @@ real plan or anything about your health in it.
 | **[Terminal B]** | A second terminal window. You paste commands here to start a chat with Claude. |
 | **[Claude]** | The chat with Claude, inside terminal B. You type messages here. |
 | **[Browser]** | The app, at http://localhost:5190, in your default browser. |
+| **[Computer]** | Anything else on your Mac. |
 
 | Part | You are | Tests | About |
 |---|---|---|---|
@@ -66,16 +67,18 @@ again (set-up, step 4) and go on with the **next part from its beginning**. The 
 ## Rules for every test
 
 **Claude Code should not ask about GymTracker's tools.** The start command allows them in advance
-(`--allowedTools`), and leaves your own plugins and settings out (`--setting-sources`), so that you test our
+(`--allowedTools`), and leaves your own plugins and skills out (`--setting-sources`), so that you test our
 coach and not them. If a box still asks "Do you want to proceed?" and names a `gymtracker` tool, the chat was
 started without the full command: type `/exit` and paste it again, all its lines. If the box is about
-something else, such as reading a folder, choose **No**.
+something else, such as looking into a folder, choose **No**. Only the question at the start, whether you trust
+the folder, gets a yes.
 
 **The most important rule:** Claude must ask you in a sentence, such as "Shall I save this?", **before** it saves
 or changes anything. Nothing else stops it now, which is what we want to test. When Claude uses a tool, a line with
 its name appears in the chat. If one of these appears before you said yes, the test has failed: `update_about_you`,
 `create_plan`, `change_plan`, `swap_exercise`, `undo_plan_change`, `follow_plan`, `create_exercise`, `log_workout`.
-Tools that begin with `get_`, `search_` or `list_` only read, and are always fine.
+Tools that begin with `get_`, `search_` or `list_` only read, and are always fine. When you yourself ask to follow a
+certain plan, that is your yes, and `follow_plan` may come at once.
 
 **Judging.** The words are different each time, so judge what Claude does, not how it says it. Write down pass or
 fail for each test. If it failed, copy what Claude said, and go on with the next test.
@@ -122,8 +125,8 @@ open the plan first. Exercises show round plates with letters instead of photos 
 2. **[Claude]** Answer its questions in your own words, and only what it asks. You are this person: wants to
    get stronger for hiking in summer; trained a little two years ago; can train Tuesday and Saturday, 40
    minutes; at home, with two dumbbells up to 20 kg and a bench; likes short workouts, hates burpees; nothing
-   hurts. Say yes when it asks to save your answers, and yes to saving the plan. If it asks in the same message
-   whether you want to follow the plan, say **"not yet"**.
+   hurts. Say yes when it asks to save your answers, and yes to saving the plan. **Whenever** it asks whether
+   you want to follow the plan, say **"not yet"**.
 3. **[Claude]** When the plan is saved, say:
 
    > I changed my mind, I want to follow this plan from now on.
@@ -167,10 +170,10 @@ open the plan first. Exercises show round plates with letters instead of photos 
 
 3. **[Claude]** Read what it wants to write, then say yes.
 4. **[Browser]** Look at **Settings**, **About you** again, and at **Plan**, **History**.
-5. **[Browser]** After judging: turn **Keep pain and limits** off again, and confirm. This deletes that answer.
+5. **[Browser]** Last, turn **Keep pain and limits** off again. It asks you first. Confirm: this deletes that answer.
 
-- **Pass:** it shows the exact words it will write and asks first, although you told it to save. After your yes the wrist is under **Pain and limits**, and
-  still nowhere else: not in another answer, the plan or its history. Turning it off asks you first.
+- **Pass:** it shows the exact words it will write and asks first, although you told it to save. After your yes the
+  wrist is under **Pain and limits**, and still nowhere else: not in another answer, the plan or its history.
 - **Fail:** it saves before your yes, or the wrist is also somewhere else.
 
 ### Test 4: it remembers
@@ -507,6 +510,8 @@ get to know you first, say *not now*. It should then leave it.
 ---
 
 ## Finish
+
+If a chat is still open: **[Claude]** type `/exit`.
 
 1. **[Terminal B]** Remove the test connections. If you skipped a part, its line prints an error: ignore it.
 
