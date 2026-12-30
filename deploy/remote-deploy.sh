@@ -9,7 +9,9 @@
 #
 # /opt/gymtracker/image.env names the last release that started healthy. A new release runs from
 # image.env.new and replaces image.env only once `up --wait` succeeded, so a failed deploy leaves
-# the last good release recorded (for `up -d`, backups and the image cleanup).
+# the last good release recorded (for `up -d`, backups and the image cleanup). That release is
+# then started again, from its own images and docker-compose.good.yml, the stack file it ran with.
+# The deploy has failed all the same: this script ends with an error.
 #
 # Tests (deploy/tests/test_remote_deploy.sh) source it with REMOTE_DEPLOY_SOURCE_ONLY=1, which
 # defines the functions and returns before doing anything.
@@ -101,6 +103,31 @@ cleanup_old_images() {
   done < <(list_images)
 }
 
+# --- The last good release -----------------------------------------------------------------
+
+# The API's own start, but without `alembic upgrade head`. The failed release may have migrated the
+# database, and an older release stops at a migration it does not know. Nothing is ever migrated
+# backwards: the older release runs on the newer schema (deploy/README.md, Migrations).
+start_without_migrating='alembic() { :; }; . /usr/local/bin/api-entrypoint'
+
+restore_good_stack_file() {
+  # Missing only until the first release that this version of the script deployed.
+  [ ! -f docker-compose.good.yml ] || cp docker-compose.good.yml docker-compose.yml
+}
+
+# Starts the release that image.env names again. Returns non-zero if it is not healthy either.
+bring_back_good_release() {
+  # Its containers go now, and their logs with them. Only for the server's own users: the output of
+  # this script is public (GitHub Actions).
+  (umask 077 && rm -f failed-release.log && docker compose --env-file .env --env-file image.env.new \
+    --env-file edge.env -f docker-compose.yml logs --no-color --tail 200 api >failed-release.log 2>&1) || true
+  restore_good_stack_file
+  printf 'services:\n  api:\n    entrypoint: ["sh", "-c", "%s"]\n' "$start_without_migrating" \
+    >docker-compose.back.yml
+  docker compose --env-file .env --env-file image.env --env-file edge.env \
+    -f docker-compose.yml -f docker-compose.back.yml up -d --no-build --remove-orphans --wait
+}
+
 # --- Deploy --------------------------------------------------------------------------------
 
 main() {
@@ -122,11 +149,27 @@ main() {
 
   local compose=(docker compose --env-file .env --env-file image.env.new --env-file edge.env
     -f docker-compose.yml)
-  if ! "${compose[@]}" pull --quiet || ! "${compose[@]}" up -d --no-build --remove-orphans --wait; then
+  if ! "${compose[@]}" pull --quiet; then
     rm -f image.env.new
-    die "release $sha did not start healthy; image.env still names ${previous_sha:-no release}"
+    restore_good_stack_file
+    die "release $sha could not be pulled; ${previous_sha:-no release} is left as it was"
+  fi
+  if ! "${compose[@]}" up -d --no-build --remove-orphans --wait; then
+    if [ -z "$previous_sha" ]; then
+      rm -f image.env.new
+      die "release $sha did not start healthy, and there is no earlier release to bring back"
+    fi
+    echo "release $sha did not start healthy; bringing $previous_sha back" >&2
+    local back=0
+    bring_back_good_release || back=1
+    rm -f image.env.new
+    [ "$back" = 0 ] ||
+      die "THE APP IS DOWN: $previous_sha did not start healthy either (deploy/README.md, Rollback)"
+    die "release $sha failed; $previous_sha is running again (why: $app_dir/failed-release.log)"
   fi
   mv image.env.new image.env
+  cp docker-compose.yml docker-compose.good.yml
+  rm -f docker-compose.back.yml failed-release.log
 
   update_edge_site
 

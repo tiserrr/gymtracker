@@ -203,9 +203,28 @@ job (environment `production`, one at a time):
 3. runs `smoke.sh --headers https://<domain>` for up to 2 minutes;
 4. tags the deployed images `latest-deployed` (the weekly security scan checks those).
 
-Migrations run when the API container starts, as the owner role. A failing migration keeps the API
-unhealthy, `up --wait` fails and the deploy stops before the edge is touched. Migrations are frozen
-from the first deploy on: change the schema only with new migrations.
+### When a deploy fails
+
+If the new release is not healthy, the script starts the last good one again: its images (still on
+the server) with the stack file it ran with (`docker-compose.good.yml`, kept by each good deploy).
+The deploy job still fails, and its last line says which release is running, or that the app is down.
+If only the pull failed, the running containers are not touched. Why the release failed is in
+`/opt/gymtracker/failed-release.log` (the API's last 200 lines, for `deploy` only, gone with the
+next good deploy). A first release has nothing to go back to.
+
+This does not cover a release that starts healthy and then fails the smoke test: see Rollback.
+
+### Migrations
+
+Migrations run when the API container starts, as the owner role, all in one transaction: one that
+fails changes nothing. They are frozen from the first deploy on: change the schema only with new
+migrations.
+
+**No migration is ever run backwards by a deploy**: that could throw away what people logged. So a
+release brought back may run on a newer schema. It is therefore started without its own
+`alembic upgrade head`, which stops at a migration it does not know (`docker-compose.back.yml`,
+written by the script). And every migration must leave the release before it working: add first, and
+remove or rename only in a later release, once nothing uses the old form.
 
 If the edge Caddy is restarted and gets a new address, our Caddy stops believing its forwarded
 addresses until the next deploy: every visitor then shares the edge's address for rate limits
@@ -216,7 +235,8 @@ addresses until the next deploy: every visitor then shares the edge's address fo
 Rollback never touches the edge's own files or other apps.
 
 - Easiest: in the Actions tab, re-run the `deploy` job of an earlier successful run on `main`. Its
-  images are still in ghcr.io, and it ships that commit's compose file and site file.
+  images are still in ghcr.io, and it ships that commit's compose file and site file. Only if no
+  migration came since: otherwise it does not start, and the script goes back to what ran before.
 - By hand (when GitHub is unavailable), with the full 40-character SHA and a personal token with
   `read:packages` typed at the prompt:
   ```
@@ -228,8 +248,17 @@ Rollback never touches the edge's own files or other apps.
   sudo -u deploy docker logout ghcr.io
   ```
 
+  If a migration came since that release, first write the file that starts it without migrating, and
+  add `-f docker-compose.yml -f docker-compose.back.yml` after `docker compose` in `dc`:
+  ```
+  echo 'services: {api: {entrypoint: ["sh", "-c", "alembic() { :; }; . /usr/local/bin/api-entrypoint"]}}' | sudo -u deploy tee /opt/gymtracker/docker-compose.back.yml
+  ```
+
 Database migrations are not reverted: roll back only to a version that works with the current
 schema, or restore a backup.
+
+While `/opt/gymtracker/docker-compose.back.yml` exists, an older release is running: every
+`docker compose ... up` by hand needs those two `-f` too, until the next good deploy removes the file.
 
 ## Backups and restore drill
 
@@ -272,7 +301,8 @@ schema, or restore a backup.
 
 Every value is described in `.env.example`. After a change, apply it with
 `sudo -u deploy sh -c 'cd /opt/gymtracker && docker compose --env-file .env --env-file image.env --env-file edge.env up -d --no-build'`
-(only `deploy` can enter the directory, so every compose command here runs its `cd` as `deploy` too).
+(only `deploy` can enter the directory, so every compose command here runs its `cd` as `deploy` too;
+after a failed deploy it needs two more files, see the end of Rollback).
 
 - **You: Google sign-in.** In Google Cloud Console create an OAuth client (type "Web application")
   with the authorised redirect URI `https://<domain>/api/v1/auth/google/callback`. Put its ID and

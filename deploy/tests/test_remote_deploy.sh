@@ -25,13 +25,15 @@ exit_status() {
 
 # A fake server: /opt/gymtracker and /opt/edge under the test's temporary directory, and a
 # `docker` that logs every call to $calls. EDGE_IP is what `docker inspect` reports for the
-# edge Caddy; VALIDATE_FAIL=1 makes `caddy validate` fail.
+# edge Caddy; VALIDATE_FAIL=1 makes `caddy validate` fail, PULL_FAIL=1 the pull, UP_FAIL=1 the
+# start of the new release and BACK_FAIL=1 the start of the one that is brought back.
 setup_fake_server() {
   tmp="$(mktemp -d)"
   calls="$tmp/docker-calls.log"
   : >"$calls"
   mkdir -p "$tmp/opt/gymtracker" "$tmp/opt/edge/sites"
   printf 'GT_SECRET_KEY=x\n' >"$tmp/opt/gymtracker/.env"
+  printf 'new stack\n' >"$tmp/opt/gymtracker/docker-compose.yml" # the deploy job copied it
   printf 'old gymtracker site\n' >"$tmp/opt/edge/sites/gymtracker.caddy"
   printf 'new gymtracker site\n' >"$tmp/opt/edge/sites/gymtracker.caddy.new"
   printf 'other app site\n' >"$tmp/opt/edge/sites/otherapp.caddy"
@@ -48,7 +50,9 @@ remove_fake_server() {
 # Defaults for the stub; a test changes them before calling setup_fake_server.
 EDGE_IP=172.18.0.2
 VALIDATE_FAIL=0
+PULL_FAIL=0
 UP_FAIL=0
+BACK_FAIL=0
 IMAGES=""
 
 load_script() {
@@ -69,8 +73,14 @@ load_script() {
       *" up "*)
         # What the stack sees when it starts: the edge address must already be written.
         echo "up saw edge.env: $(cat "$app_dir/edge.env" 2>/dev/null || echo missing)" >>"$calls"
-        [ "$UP_FAIL" = 0 ]
+        echo "up saw stack: $(cat "$app_dir/docker-compose.yml")" >>"$calls"
+        case "$*" in
+          *"--env-file image.env.new "*) [ "$UP_FAIL" = 0 ] ;;
+          *) [ "$BACK_FAIL" = 0 ] ;;
+        esac
         ;;
+      *" pull "*) [ "$PULL_FAIL" = 0 ] ;;
+      *" logs "*) echo "why it did not start" ;;
     esac
   }
 }
@@ -163,20 +173,99 @@ test_writes_edge_proxy_ip_before_up() {
   [ "$(cat "$app_dir/image.env")" = "IMAGE_TAG=$sha" ] || fail "image.env not written"
 }
 
-test_failed_up_keeps_the_previous_release() {
+previous="$(printf 'c%.0s' {1..40})"
+newer="$(printf 'd%.0s' {1..40})"
+
+# A server on which release $previous started healthy.
+with_a_good_release() {
+  setup_fake_server
+  load_script
+  printf 'IMAGE_TAG=%s\n' "$previous" >"$app_dir/image.env"
+  printf 'old stack\n' >"$app_dir/docker-compose.good.yml"
+}
+
+# The `up` calls, in order: which image.env each was started from.
+ups() { grep ' up -d' "$calls" | grep -o 'image\.env[.new]*' | tr '\n' ' '; }
+
+test_failed_up_brings_the_last_good_release_back() {
+  UP_FAIL=1
+  with_a_good_release
+
+  [ "$(exit_status main "$newer" <<<"token")" != 0 ] || fail "main succeeded although up failed"
+
+  [ "$(ups)" = "image.env.new image.env " ] || fail "started: $(ups)"
+  [ "$(cat "$app_dir/image.env")" = "IMAGE_TAG=$previous" ] || fail "image.env: $(cat "$app_dir/image.env")"
+  [ ! -e "$app_dir/image.env.new" ] || fail "image.env.new left behind"
+  # With the stack file it ran with, and without migrating.
+  [ "$(grep '^up saw stack' "$calls" | tail -1)" = "up saw stack: old stack" ] || fail "$(cat "$calls")"
+  [ "$(cat "$app_dir/docker-compose.yml")" = "old stack" ] || fail "the failed release's stack file was kept"
+  grep ' up -d' "$calls" | tail -1 | grep -q -- "-f docker-compose.back.yml" || fail "it would migrate again"
+  # Why the new one failed can still be read, on the server only.
+  [ "$(cat "$app_dir/failed-release.log")" = "why it did not start" ] || fail "no log kept"
+  [ "$(find "$app_dir/failed-release.log" -perm 600)" ] || fail "the log can be read by others"
+  ! grep -q "image rm\|image prune\|caddy reload\|downgrade\| down" "$calls" || fail "$(cat "$calls")"
+}
+
+test_says_when_the_last_good_release_does_not_start_either() {
+  UP_FAIL=1
+  BACK_FAIL=1
+  with_a_good_release
+
+  out="$( (set -e; main "$newer" <<<"token") 2>&1)" && fail "main succeeded"
+
+  grep -q "$previous did not start healthy either" <<<"$out" || fail "said: $out"
+  [ "$(cat "$app_dir/image.env")" = "IMAGE_TAG=$previous" ] || fail "image.env changed"
+}
+
+test_failed_pull_leaves_the_running_release_alone() {
+  PULL_FAIL=1
+  with_a_good_release
+
+  [ "$(exit_status main "$newer" <<<"token")" != 0 ] || fail "main succeeded although the pull failed"
+
+  [ -z "$(ups)" ] || fail "containers were touched: $(ups)"
+  [ "$(cat "$app_dir/docker-compose.yml")" = "old stack" ] || fail "the new stack file was kept"
+  [ ! -e "$app_dir/image.env.new" ] || fail "image.env.new left behind"
+}
+
+test_first_release_that_fails_has_nothing_to_go_back_to() {
   UP_FAIL=1
   setup_fake_server
   load_script
-  previous="$(printf 'c%.0s' {1..40})"
-  printf 'IMAGE_TAG=%s\n' "$previous" >"$app_dir/image.env"
-  sha="$(printf 'd%.0s' {1..40})"
 
-  [ "$(exit_status main "$sha" <<<"token")" != 0 ] || fail "main succeeded although up failed"
+  out="$( (set -e; main "$newer" <<<"token") 2>&1)" && fail "main succeeded"
 
-  [ "$(cat "$app_dir/image.env")" = "IMAGE_TAG=$previous" ] || fail "image.env: $(cat "$app_dir/image.env")"
-  [ ! -e "$app_dir/image.env.new" ] || fail "image.env.new left behind"
-  grep -q -- "--env-file image.env.new" "$calls" || fail "the new release was not started from image.env.new"
-  ! grep -q "image rm\|image prune\|caddy reload" "$calls" || fail "cleanup or edge reload after a failed up"
+  [ "$(ups)" = "image.env.new " ] || fail "started: $(ups)"
+  grep -q "no earlier release" <<<"$out" || fail "said: $out"
+}
+
+test_a_good_release_is_remembered_with_its_stack_file() {
+  with_a_good_release
+  touch "$app_dir/docker-compose.back.yml" "$app_dir/failed-release.log" # from a failed one
+
+  [ "$(exit_status main "$newer" <<<"token")" = 0 ] || fail "main failed: $(cat "$calls")"
+
+  [ "$(cat "$app_dir/image.env")" = "IMAGE_TAG=$newer" ] || fail "image.env: $(cat "$app_dir/image.env")"
+  [ "$(cat "$app_dir/docker-compose.good.yml")" = "new stack" ] || fail "its stack file was not kept"
+  [ ! -e "$app_dir/docker-compose.back.yml" ] || fail "docker-compose.back.yml left behind"
+  [ ! -e "$app_dir/failed-release.log" ] || fail "failed-release.log left behind"
+}
+
+# The real entrypoint, as the release that is brought back runs it: the database may be at a
+# migration this release does not know, where `alembic upgrade head` fails.
+test_a_release_brought_back_starts_without_migrating() {
+  setup_fake_server
+  load_script
+  mkdir "$tmp/bin"
+  printf '#!/bin/sh\necho migrated; exit 1\n' >"$tmp/bin/alembic"
+  # shellcheck disable=SC2016 # `$1` is for the stub
+  printf '#!/bin/sh\necho "serving $1"\n' >"$tmp/bin/uvicorn"
+  chmod +x "$tmp/bin/alembic" "$tmp/bin/uvicorn"
+  command="${start_without_migrating/\/usr\/local\/bin\/api-entrypoint/$here/../api-entrypoint.sh}"
+
+  out="$(PATH="$tmp/bin:$PATH" GT_TRUSTED_PROXY_CIDR=x sh -c "$command" 2>&1)" || fail "did not start: $out"
+
+  [ "$out" = "serving gymtracker.main:create_app" ] || fail "ran: $out"
 }
 
 test_prunes_only_our_dangling_images() {
