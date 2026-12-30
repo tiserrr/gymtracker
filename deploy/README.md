@@ -236,7 +236,9 @@ Rollback never touches the edge's own files or other apps.
 
 - Easiest: in the Actions tab, re-run the `deploy` job of an earlier successful run on `main`. Its
   images are still in ghcr.io, and it ships that commit's compose file and site file. Only if no
-  migration came since: otherwise it does not start, and the script goes back to what ran before.
+  migration came since, because the older release then does not start. The job also ships that
+  commit's own `remote-deploy.sh`. One from before this script brought releases back (30 December
+  2026) then leaves the app down: go back to such a release by hand, as below.
 - By hand (when GitHub is unavailable), with the full 40-character SHA and a personal token with
   `read:packages` typed at the prompt:
   ```

@@ -115,6 +115,14 @@ restore_good_stack_file() {
   [ ! -f docker-compose.good.yml ] || cp docker-compose.good.yml docker-compose.yml
 }
 
+# However the script ends: the stack file on the server is that of the release that runs, so that a
+# later `up -d` by hand starts the two together. After a good deploy that is the new one.
+leave_tidy() {
+  rm -f image.env.new
+  restore_good_stack_file
+  docker logout ghcr.io >/dev/null 2>&1 || true
+}
+
 # Starts the release that image.env names again. Returns non-zero if it is not healthy either.
 bring_back_good_release() {
   # Its containers go now, and their logs with them. Only for the server's own users: the output of
@@ -134,13 +142,12 @@ main() {
   local sha="${1:-}" previous_sha=""
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "refusing: not a full commit SHA: '$sha'"
   [ -f "$app_dir/.env" ] || die "missing $app_dir/.env (see deploy/README.md, first setup)"
+  cd "$app_dir"
+  trap leave_tidy EXIT
   [ -n "$(edge_container)" ] || die "the edge Caddy is not running in $edge_dir"
   [ -f "$edge_dir/sites/$site.new" ] || die "missing $edge_dir/sites/$site.new"
 
   docker login ghcr.io -u github --password-stdin >/dev/null
-  trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
-
-  cd "$app_dir"
   if [ -f image.env ]; then
     previous_sha="$(sed -n 's/^IMAGE_TAG=//p' image.env | head -n1)"
   fi
@@ -149,20 +156,14 @@ main() {
 
   local compose=(docker compose --env-file .env --env-file image.env.new --env-file edge.env
     -f docker-compose.yml)
-  if ! "${compose[@]}" pull --quiet; then
-    rm -f image.env.new
-    restore_good_stack_file
+  "${compose[@]}" pull --quiet ||
     die "release $sha could not be pulled; ${previous_sha:-no release} is left as it was"
-  fi
   if ! "${compose[@]}" up -d --no-build --remove-orphans --wait; then
-    if [ -z "$previous_sha" ]; then
-      rm -f image.env.new
+    [ -n "$previous_sha" ] ||
       die "release $sha did not start healthy, and there is no earlier release to bring back"
-    fi
     echo "release $sha did not start healthy; bringing $previous_sha back" >&2
     local back=0
     bring_back_good_release || back=1
-    rm -f image.env.new
     [ "$back" = 0 ] ||
       die "THE APP IS DOWN: $previous_sha did not start healthy either (deploy/README.md, Rollback)"
     die "release $sha failed; $previous_sha is running again (why: $app_dir/failed-release.log)"

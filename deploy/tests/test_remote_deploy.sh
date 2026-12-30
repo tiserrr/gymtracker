@@ -49,6 +49,8 @@ remove_fake_server() {
 
 # Defaults for the stub; a test changes them before calling setup_fake_server.
 EDGE_IP=172.18.0.2
+EDGE_ID=edge-container-id
+LOGIN_FAIL=0
 VALIDATE_FAIL=0
 PULL_FAIL=0
 UP_FAIL=0
@@ -65,10 +67,10 @@ load_script() {
   docker() {
     echo "docker $*" >>"$calls"
     case "$*" in
-      *" ps -q caddy") echo "edge-container-id" ;;
+      *" ps -q caddy") echo "$EDGE_ID" ;;
       "inspect "*) echo "$EDGE_IP" ;;
       *"caddy validate"*) [ "$VALIDATE_FAIL" = 0 ] ;;
-      "login "*) cat >/dev/null ;;
+      "login "*) cat >/dev/null; [ "$LOGIN_FAIL" = 0 ] ;;
       "image ls "*) printf '%s\n' "$IMAGES" ;;
       *" up "*)
         # What the stack sees when it starts: the edge address must already be written.
@@ -226,6 +228,24 @@ test_failed_pull_leaves_the_running_release_alone() {
   [ -z "$(ups)" ] || fail "containers were touched: $(ups)"
   [ "$(cat "$app_dir/docker-compose.yml")" = "old stack" ] || fail "the new stack file was kept"
   [ ! -e "$app_dir/image.env.new" ] || fail "image.env.new left behind"
+}
+
+# Each stop before the pull: the new stack file must not stay beside the release that runs.
+stops_early_and_tidy() {
+  [ "$(exit_status main "$newer" <<<"token")" != 0 ] || fail "main succeeded: $1"
+  [ -z "$(ups)" ] || fail "$1: containers were touched: $(ups)"
+  [ "$(cat "$app_dir/docker-compose.yml")" = "old stack" ] || fail "$1: the new stack file was kept"
+  [ ! -e "$app_dir/image.env.new" ] || fail "$1: image.env.new left behind"
+  printf 'new stack\n' >"$app_dir/docker-compose.yml" # for the next one
+}
+
+test_every_early_stop_puts_the_stack_file_back() {
+  with_a_good_release
+  EDGE_ID="" stops_early_and_tidy "the edge is not running"
+  LOGIN_FAIL=1 stops_early_and_tidy "the login failed"
+  EDGE_IP="" stops_early_and_tidy "no edge address"
+  rm "$edge_dir/sites/gymtracker.caddy.new"
+  stops_early_and_tidy "no site file"
 }
 
 test_first_release_that_fails_has_nothing_to_go_back_to() {
