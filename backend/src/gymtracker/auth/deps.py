@@ -67,7 +67,7 @@ async def session_user(request: Request, at: NowDep) -> CurrentUser:
             raise ApiError("not_signed_in", 401)
         session, user = found
         if slide(session, at):
-            mark_for_renewal(request, token)
+            mark_for_renewal(request, token, session.expires_at - at)
         return CurrentUser(
             id=user.id, email=user.email, is_demo=user.is_demo, csrf_token=session.csrf_token
         )

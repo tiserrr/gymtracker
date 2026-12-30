@@ -4,11 +4,12 @@ from datetime import timedelta
 
 import httpx2
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from conftest import FakeClock, SignIn
 from gymtracker.audit.models import AuditLog
 from gymtracker.auth.models import AuthSession
+from gymtracker.auth.sessions import prune_expired
 from gymtracker.db.engine import system_db
 
 ME = "/api/v1/auth/me"
@@ -120,6 +121,49 @@ async def test_sliding_session_outlives_30_days_of_regular_use(
     for _ in range(4):
         clock.advance(days=10)
         assert (await api.get(ME)).status_code == 200
+
+
+async def test_a_sign_in_ends_after_90_days_however_often_it_is_used(
+    api: httpx2.AsyncClient, sign_in: SignIn, clock: FakeClock
+) -> None:
+    await sign_in(api, "ada@example.org")
+    for _ in range(8):
+        clock.advance(days=10)
+        assert (await api.get(ME)).status_code == 200
+
+    # Ten days are left: that is what the browser and the database are told, not 30.
+    clock.advance(hours=2)
+    renewed = (await api.get(ME)).headers["set-cookie"].lower()
+    left = timedelta(days=10) - timedelta(hours=2)
+    assert f"max-age={int(left.total_seconds())}" in renewed
+    assert (await stored_session()).expires_at == clock() + left
+
+    clock.advance(days=9, hours=21)
+    assert (await api.get(ME)).status_code == 200
+    clock.advance(hours=1)
+    assert (await api.get(ME)).status_code == 401
+    # Signing in again starts another 90 days.
+    await sign_in(api, "ada@example.org")
+    assert (await api.get(ME)).status_code == 200
+
+
+async def test_a_sign_in_from_before_the_limit_ends_after_90_days_too(
+    api: httpx2.AsyncClient, sign_in: SignIn, clock: FakeClock
+) -> None:
+    """Its row says 30 days after the last use, as an older version wrote it."""
+    await sign_in(api, "ada@example.org")
+    async with system_db() as db:
+        await db.execute(update(AuthSession).values(expires_at=clock() + timedelta(days=110)))
+
+    clock.advance(days=89)
+    assert (await api.get(ME)).status_code == 200
+    async with system_db() as db:
+        await db.execute(update(AuthSession).values(expires_at=clock() + timedelta(days=30)))
+    clock.advance(days=1)
+    assert (await api.get(ME)).status_code == 401
+    async with system_db() as db:
+        await prune_expired(db, clock())
+        assert await db.scalar(select(func.count()).select_from(AuthSession)) == 0
 
 
 async def test_expired_session_is_401(

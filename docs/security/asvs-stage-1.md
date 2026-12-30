@@ -133,7 +133,7 @@ with an id each (F-…); the rows below name them.
 
 | # | Requirement (short) | Status | Evidence |
 |---|---|---|---|
-| 7.1.1 | Inactivity and absolute lifetimes documented | done | 30-day sliding expiry (spec §11 global constraints; `auth/sessions.py`) |
+| 7.1.1 | Inactivity and absolute lifetimes documented | done | 30 days after the last use, 90 days after the sign-in (spec §11 global constraints; `auth/sessions.py`) |
 | 7.1.2 | Concurrent session policy documented | done | unlimited sessions per account (one per device); a new sign-in in the same browser ends that browser's previous session (`test_signing_in_again_ends_the_previous_session`) |
 | 7.1.3 | Federated session behaviour documented | done | Google is used only to sign in; its session does not keep ours alive (spec §5) |
 | 7.2.1 | Tokens verified by a trusted backend | done | `auth/deps.current_user` looks up the hashed token in the database |
@@ -141,7 +141,7 @@ with an id each (F-…); the rows below name them.
 | 7.2.3 | Reference tokens unique and from a CSPRNG (128+ bits) | done | 256-bit `secrets.token_bytes` |
 | 7.2.4 | New token on (re)authentication; current one terminated | done | `test_signing_in_twice_reuses_the_user` (new CSRF and cookie), `test_signing_in_again_ends_the_previous_session` |
 | 7.3.1 | Inactivity timeout | done | a session unused for 30 days expires (`test_expired_session_is_401`) |
-| 7.3.2 | Absolute maximum session lifetime | owner decision O2 | sliding expiry has no absolute cap: a session used at least monthly lives on. Owner decision (e.g. 90 days) at the stage 1 review |
+| 7.3.2 | Absolute maximum session lifetime | done | 90 days after the sign-in (`test_a_sign_in_ends_after_90_days_however_often_it_is_used`), owner decision O2, stage 2 Task 13 |
 | 7.4.1 | Terminated sessions cannot be used | done | `test_old_cookie_is_dead_after_logout`, `test_expired_session_is_401` |
 | 7.4.2 | All sessions end when the account is deleted | done | `test_delete_account_removes_everything` (sessions cascade); `test_deleted_account_cannot_sign_in` |
 | 7.4.3 | Option to end other sessions after an auth factor change | N/A | factors (mailbox, Google account) are managed outside the app |

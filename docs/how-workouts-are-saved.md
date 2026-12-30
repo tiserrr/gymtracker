@@ -35,7 +35,7 @@ Outside IndexedDB there are these, none of them a workout:
 |---|---|---|
 | `localStorage`, `gt.month-seen` | The last month whose card on Today was opened or closed, with the id of the person who did | The person's: at sign-out, and when someone else signs in (`features/progress/monthSeen.ts`) |
 | `localStorage`, `gt.sounds` | The sound choices (`gt.rest-sound-off` in older versions, read once) | The device's, on purpose: it stays (`lib/sound/settings.ts`) |
-| Cookies, `gt_session` and, while signing in with Google, `gt_oauth` | The sign-in, which scripts cannot read | The person's: `gt_session` goes at sign-out, or 30 days after the last use; `gt_oauth` after 10 minutes |
+| Cookies, `gt_session` and, while signing in with Google, `gt_oauth` | The sign-in, which scripts cannot read | The person's: `gt_session` goes at sign-out, or 30 days after the last use and at the latest 90 days after signing in; `gt_oauth` after 10 minutes |
 | The service worker's cache | A copy of the app itself (code, styles, pictures), so that it opens without signal. No answer of the API | Nobody's: it stays, and a new version replaces it |
 | `sessionStorage`, `tsr-scroll-restoration-v1_3` | How far each page was scrolled, kept by the router | The tab's: it goes when the tab is closed |
 
