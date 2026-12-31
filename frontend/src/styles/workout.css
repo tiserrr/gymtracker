@@ -22,13 +22,14 @@ body:has(.workout) {
    screen: when even a 140 plate leaves too little room (large text), the rest scrolls under it. */
 
 .lift {
+  --below: max(20px, calc(env(safe-area-inset-bottom) + 16px));
+
   display: flex;
   flex-direction: column;
   height: 100dvh;
   max-width: 600px;
   margin-inline: auto;
-  padding: var(--top-gap) 20px
-    max(20px, calc(env(safe-area-inset-bottom) + 16px));
+  padding: var(--top-gap) 20px var(--below);
   overflow-y: auto;
 }
 
@@ -183,11 +184,12 @@ body:has(.workout) {
 /* At the foot; with no room left it sticks to the bottom of the screen. */
 .lift__actions {
   position: sticky;
-  bottom: 0;
+  bottom: calc(-1 * var(--below)); /* as .adjust__foot: down to the edge, so nothing shows under it */
   display: flex;
   gap: 10px;
   margin-top: auto;
-  padding-top: var(--space-6);
+  margin-bottom: calc(-1 * var(--below));
+  padding: var(--space-6) 0 var(--below);
   background: var(--bg);
 }
 
@@ -277,8 +279,8 @@ body:has(.workout) {
     grid-area: actions;
     position: static;
     gap: 12px;
-    margin-top: 30px;
-    padding-top: 0;
+    margin: 30px 0 0;
+    padding: 0;
   }
 
   .lift__all {
@@ -301,13 +303,14 @@ body:has(.workout) {
    the buttons stay on screen. */
 
 .rest {
+  --below: max(20px, calc(env(safe-area-inset-bottom) + 16px));
+
   display: flex;
   flex-direction: column;
   height: 100dvh;
   max-width: 600px;
   margin-inline: auto;
-  padding: var(--top-gap) 24px
-    max(20px, calc(env(safe-area-inset-bottom) + 16px));
+  padding: var(--top-gap) 24px var(--below);
   overflow-y: auto;
 }
 
@@ -516,11 +519,11 @@ body:has(.workout) {
 /* At the foot (source `.foot`); with no room left it sticks to the bottom of the screen. */
 .rest__actions {
   position: sticky;
-  bottom: 0;
+  bottom: calc(-1 * var(--below)); /* as .lift__actions */
   display: flex;
   gap: 10px;
-  margin: auto -8px 0;
-  padding-top: var(--space-6);
+  margin: auto -8px calc(-1 * var(--below));
+  padding: var(--space-6) 0 var(--below);
   background: var(--bg);
 }
 
@@ -623,7 +626,7 @@ body:has(.workout) {
     position: static;
     gap: 12px;
     margin: 0 0 30px;
-    padding-top: 0;
+    padding: 0;
   }
 
   .rest__more {
