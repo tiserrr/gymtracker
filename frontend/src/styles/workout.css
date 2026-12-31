@@ -1494,7 +1494,7 @@ button.allsets__row {
   --below: calc(var(--space-7) + env(safe-area-inset-bottom));
 
   position: sticky;
-  bottom: 0;
+  bottom: calc(-1 * var(--below)); /* a sticky place is counted inside the sheet's padding */
   margin-top: auto;
   margin-bottom: calc(-1 * var(--below));
   padding: var(--space-3) 0 var(--below);

@@ -206,8 +206,9 @@ test("failed network keeps items pending and backs off", async () => {
   // Back online: the waiting timer sends everything, and the back-off starts from 2 s again.
   server.offline = false;
   timers.fire();
-  await vi.waitFor(async () => expect((await counts()).pending).toBe(0));
-  expect(syncer.status()).toMatchObject({ pending: 0, stalled: false });
+  // The status follows the store by a moment, so it is the one to wait for.
+  await vi.waitFor(() => expect(syncer.status()).toMatchObject({ pending: 0, stalled: false }));
+  expect((await counts()).pending).toBe(0);
   expect(timers.waiting()).toBeUndefined();
 });
 
