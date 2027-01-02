@@ -397,8 +397,8 @@ person typed. Docker's default log driver keeps them without a limit.
   (`test_our_web_server_cuts_the_query_from_its_own_warnings`), and the shared one may not, because
   its log settings are for all its sites and are not in this repository. Such a line can hold the IP
   address too, and our size limit does not cover it. These lines are rare, as they need an answer that
-  breaks off. Whether that server limits its own log is looked up before agents are switched on
-  (`docs/going-live-stage-2.md`, step 6).
+  breaks off. That server's own log has no size limit (looked up on 2027-01-02), so they stay until its
+  container is recreated. The owner accepts this by signing section 6; a limit there is follow-up S2-8.
 - The database does not log the values of a row it refuses. PostgreSQL itself leaves them out for the
   API's role in tables with row-level security, where all health data is. Since 2027-01-02
   `log_error_verbosity=terse` leaves them out of its log everywhere, so also an email address in the

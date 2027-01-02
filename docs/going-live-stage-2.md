@@ -32,8 +32,7 @@ and nothing for agents is reachable. Only `GT_AGENTS_ENABLED=true` opens the doo
 
 6. [ ] **Claude, with the owner's yes:** look that last night's backup is there, because these
    merges change the database (runbook, "Backups and restore
-   drill"). Look too whether the shared web server's log has a size limit, reading only: its rare error lines can
-   hold IP addresses (`privacy/dpia.md`, R6). If it has none, the owner accepts that or has it limited there.
+   drill").
 7. [ ] **Owner:** merge the open pull requests of stage 2, one after the other. Each merge deploys. Wait until
    one is green before the next.
 8. [ ] **Claude:** watch each deploy. Its smoke test says "agents are switched off" and "nothing for agents is
