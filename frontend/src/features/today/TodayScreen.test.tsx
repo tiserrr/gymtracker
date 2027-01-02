@@ -183,16 +183,19 @@ describe("Adjust", () => {
     const { router, fetchMock } = renderToday(offered);
     await user.click(await screen.findByRole("button", { name: "Adjust" }));
     const sheet = screen.getByRole("dialog", { name: "Adjust today" });
-    const asked = fetchMock.mock.calls.filter(([url]) => String(url).includes("prepare")).length;
     await user.click(within(sheet).getByRole("switch", { name: "Bench press" }));
     expect(within(sheet).getByRole("button", { name: "Start workout" })).toBeDisabled();
     await user.click(within(sheet).getByRole("switch", { name: "Bench press" }));
     await user.click(within(sheet).getByRole("button", { name: "Start workout" }));
 
     await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/workout\//));
-    // It starts from the copy that was adjusted, not from another answer.
-    const after = fetchMock.mock.calls.filter(([url]) => String(url).includes("prepare")).length;
-    expect(after).toBe(asked);
+    // It starts from the copy that was adjusted, not from another answer. Only this workout counts:
+    // the others of the plan are prepared in the background, at any moment.
+    const asked = fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        String(url).includes("prepare") && String(init?.body).includes('"workout_id":"w-a"'),
+    );
+    expect(asked).toHaveLength(1);
   });
 
   test("a start that fails is said in the sheet, which stays open", async () => {
