@@ -1039,6 +1039,53 @@ async def test_the_same_plan_is_not_made_twice(ada: httpx2.AsyncClient, connect:
     assert again["plan_id"] == first["plan_id"] != other["plan_id"]
 
 
+async def test_a_workout_as_the_guide_describes_it_is_saved_whole(
+    ada: httpx2.AsyncClient, connect: Connect
+) -> None:
+    """A warm-up section with exercises the person keeps, lighter sets before the first heavy lift,
+    and supersets: sent without ids, it is stored whole and given back to the app. Lighter sets in
+    a superset are refused, as the guide says."""
+    reps = {"kind": "reps", "min": 12, "max": 12}
+    warm_up: dict[str, Any] = {
+        "type": "group",
+        "kind": "superset",
+        "rounds": 2,
+        "rest_after_round_s": 30,
+        "members": [
+            {"exercise": "cat-cow", "target": reps},
+            {"exercise": "bird-dog", "target": reps, "side": "each"},
+        ],
+    }
+    lighter = {"enabled": True, "sets": [{"percent": 50, "reps": 8}]}
+    sections = [
+        {"name": "Warm-up", "items": [warm_up]},
+        {"name": "Main", "items": [exercise(SQUAT, warmup=lighter)]},
+    ]
+    document = {
+        "name": "With a warm-up",
+        "schedule": "rotation",
+        "workouts": [{"name": "Day", "sections": sections}],
+    }
+
+    agent = await connect(ada)
+
+    warm_up["members"][0]["warmup"] = lighter
+    assert "invalid_plan: " in await refused(agent, "create_plan", document=document, reason=WHY)
+    del warm_up["members"][0]["warmup"]
+    made = await read(agent, "create_plan", document=document, reason=WHY)
+
+    [workout] = (await in_app(ada, made["plan_id"]))["document"]["workouts"]
+    first, main = workout["sections"]
+    [group], [squat] = first["items"], main["items"]
+    assert first["name"] == "Warm-up"
+    assert (group["kind"], group["rounds"], group["rest_after_round_s"]) == ("superset", 2, 30)
+    assert [(m["exercise"], m["side"]) for m in group["members"]] == [
+        ("cat-cow", None),
+        ("bird-dog", "each"),
+    ]
+    assert squat["warmup"] == lighter
+
+
 async def test_a_late_repeat_does_not_take_the_person_back(
     ada: httpx2.AsyncClient, connect: Connect
 ) -> None:

@@ -119,6 +119,7 @@ async def test_health_is_kept_out_of_reasons(ada: httpx2.AsyncClient, connect: C
     assert (len(reasons), len(parts)) == (6, 2)
     for described in [*reasons, *parts, INSTRUCTIONS]:
         assert "changed to suit you" in described
+        assert "came from a physiotherapist" in described
     for described in [*parts, INSTRUCTIONS]:
         assert "`protects`" in described
     # The note of a set is no part of a plan, but it has no consent for health data either.
