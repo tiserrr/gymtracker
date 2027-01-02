@@ -374,7 +374,7 @@ Before: likely × high. **After: possible × medium → medium**, limited by per
 
 **After: low.**
 
-### R6. IP addresses in the request logs
+### R6. IP addresses and refused rows in the server's logs
 
 uvicorn writes one line per request (client IP, method, path, status) to the container's standard
 output, which Docker keeps on the server. Paths contain ids, never health data, tokens or anything a
@@ -399,6 +399,11 @@ person typed. Docker's default log driver keeps them without a limit.
   address too, and our size limit does not cover it. These lines are rare, as they need an answer that
   breaks off. Whether that server limits its own log is looked up before agents are switched on
   (`docs/going-live-stage-2.md`, step 6).
+- The database does not log the values of a row it refuses. PostgreSQL itself leaves them out for the
+  API's role in tables with row-level security, where all health data is. Since 2027-01-02
+  `log_error_verbosity=terse` leaves them out of its log everywhere, so also an email address in the
+  sign-in tables (`test_the_database_does_not_log_the_row_it_refuses`). A migration that fails on
+  existing rows could still print one to the API's log; migrations are tried on invented data first.
 
 **After: low.**
 

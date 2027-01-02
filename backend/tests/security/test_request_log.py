@@ -72,6 +72,14 @@ def test_every_container_log_has_a_size_limit() -> None:
         }, name
 
 
+def test_the_database_does_not_log_the_row_it_refuses() -> None:
+    """By default PostgreSQL logs the values of a refused row, except for a role that row-level
+    security applies to. Sign-in tables have none and hold email addresses. `terse` covers all."""
+    services = yaml.safe_load((DEPLOY / "docker-compose.yml").read_text("utf-8"))["services"]
+
+    assert services["postgres"]["command"] == ["postgres", "-c", "log_error_verbosity=terse"]
+
+
 @pytest.mark.parametrize("file", ["Caddyfile", "edge-site/gymtracker.caddy"])
 def test_the_web_servers_log_no_addresses(file: str) -> None:
     """Caddy keeps no request log unless told to with `log`. It does log an error of its own, such
