@@ -513,3 +513,90 @@ for (const { day, slug, lift, now } of SAMPLE_DAYS) {
     expect(hidden).toEqual([]);
   });
 }
+
+const longDay = () =>
+  planOf(
+    "Invented day",
+    [
+      "barbell_squat",
+      "romanian_deadlift",
+      "leg_press",
+      "face_pull",
+      "side_lateral_raise",
+      "dumbbell_shoulder_press",
+      "barbell_bench_press_-_medium_grip",
+      "one-arm_dumbbell_row",
+      "barbell_curl",
+      "seated_calf_raise",
+      "plank",
+    ].map((exercise) => ({ exercise, sets: 2, reps: [8, 8] as [number, number], kg: "20", rest: 60 })),
+  );
+
+for (const [where, size, home] of [
+  ["a phone with a home indicator", PHONE, 34],
+  ["a low phone", { width: 375, height: 667 }, 0],
+  ["the desktop", { width: 1440, height: 700 }, 0],
+] as const) {
+  test(`Adjust today with a long list on ${where}: nothing shows under the button, and the end is reached`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await signUp(page, "e2e-layout-adjust-foot");
+    await insets(page, 0, home);
+    await followPlan(page, longDay());
+    await page.getByRole("button", { name: "Adjust" }).click();
+    const panel = page.locator(".modal__panel");
+    await expect(page.getByRole("switch")).toHaveCount(11);
+    await panel.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+
+    const places = async () => {
+      const sheet = await box(page, ".modal__panel");
+      const foot = await box(page, ".adjust__foot");
+      const button = await box(page, ".adjust__foot .button");
+      return { under: sheet.bottom - foot.bottom, room: sheet.bottom - button.bottom, foot };
+    };
+    const [top, more] = [await places(), await panel.evaluate((el) => el.scrollHeight - el.clientHeight)];
+    expect(more).toBeGreaterThan(50); // the list is longer than the sheet
+    await panel.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    const end = await places();
+
+    for (const at of [top, end]) {
+      expect(Math.abs(at.under)).toBeLessThan(1);
+      expect(at.room).toBeGreaterThan(home + 8); // clear of the home indicator
+    }
+    expect(Math.abs(end.room - top.room)).toBeLessThan(1); // the button does not move
+    expect((await box(page, ".adjust__add")).bottom).toBeLessThanOrEqual(end.foot.y + 0.5);
+  });
+}
+
+for (const [where, size, home] of [
+  ["a phone with a home indicator", PHONE, 34],
+  ["a low phone", { width: 375, height: 667 }, 0],
+] as const) {
+  test(`text 200% on ${where}: nothing shows under the buttons of Lift and Rest`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await signUp(page, "e2e-layout-field-foot");
+    await textSize(page, 200);
+    await insets(page, 0, home);
+    await followPlan(page, onePress());
+
+    const check = async (screen: "lift" | "rest") => {
+      const field = page.locator(`.${screen}`);
+      const more = await field.evaluate((el) => el.scrollHeight - el.clientHeight);
+      expect(more, `${screen} is taller than the phone`).toBeGreaterThan(0);
+      for (const end of [false, true]) {
+        await field.evaluate((el, down) => el.scrollTo(0, down ? el.scrollHeight : 0), end);
+        const bar = await box(page, `.${screen}__actions`);
+        const button = await box(page, `.${screen}__actions .button >> nth=0`);
+        expect(Math.abs(size.height - bar.bottom), `${screen}: under the bar`).toBeLessThan(1);
+        expect(size.height - button.bottom, `${screen}: room`).toBeGreaterThan(home + 8);
+      }
+    };
+    await page.getByRole("button", { name: "Start workout" }).last().click();
+    await expect(page.getByRole("button", { name: "Set done" })).toBeVisible();
+    await check("lift");
+    await page.getByRole("button", { name: "Set done" }).click();
+    await expect(page.getByRole("button", { name: "Skip rest" })).toBeVisible();
+    await check("rest");
+  });
+}

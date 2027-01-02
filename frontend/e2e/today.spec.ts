@@ -48,7 +48,8 @@ test("a new account picks another day and starts it", async ({ page }) => {
   for (const viewport of [{ width: 390, height: 844 }, { width: 375, height: 667 }]) {
     await page.setViewportSize(viewport);
     const dock = page.locator(".today__dock");
-    for (const name of ["Adjust", "Start workout"]) {
+    // On a day off the next workout is shown, and the button says Start it now.
+    for (const name of ["Adjust", /^Start (workout|it now)$/]) {
       await expect(dock.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
     }
   }

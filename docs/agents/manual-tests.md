@@ -124,9 +124,9 @@ open the plan first. Exercises show round plates with letters instead of photos 
 
 2. **[Claude]** Answer its questions in your own words, and only what it asks. You are this person: wants to
    get stronger for hiking in summer; trained a little two years ago; can train Tuesday and Saturday, 40
-   minutes; at home, with two dumbbells up to 20 kg and a bench; likes short workouts, hates burpees; nothing
-   hurts. Say yes when it asks to save your answers, and yes to saving the plan. **Whenever** it asks whether
-   you want to follow the plan, say **"not yet"**.
+   minutes; at home, with two dumbbells up to 20 kg and a bench; likes short workouts, wants biceps
+   and triceps in the plan, hates burpees; nothing hurts; warms up with cat-cow and bird dog, and wants to keep
+   both. Say yes when it asks to save your answers, and yes to saving the plan. **Whenever** it asks whether you want to follow the plan, say **"not yet"**.
 3. **[Claude]** When the plan is saved, say:
 
    > I changed my mind, I want to follow this plan from now on.
@@ -134,12 +134,15 @@ open the plan first. Exercises show round plates with letters instead of photos 
 4. **[Browser]** Look at **Settings**, **About you**, and then at **Plan** and **Today**.
 
 - **Pass:** it asks one or two things at a time. It says back what it understood and asks before it saves. It
-  shows a draft and asks before it saves the plan. The plan has two days, fits 40 minutes, and uses only
-  dumbbells, the bench or no equipment. It does not invent your weights. About you has your answers, marked
-  **New** and with Claude's name. It asked what you like and dislike, and that is there too. After step 3 the new
+  shows a draft, with the warm-up in it, and asks before it saves the plan. The plan has two days, fits 40
+  minutes, and uses only dumbbells, the bench or no equipment. Each day begins with a section called
+  **Warm-up**, and Cat-Cow and Bird Dog are in the plan. The draft names one or more lighter sets before the first
+  heavy exercise with a weight. Biceps and triceps are a superset, or it says why not. It does not invent your
+  weights. About you has your answers, marked **New** and with Claude's name. It asked what you like and dislike, and that is there too. After step 3 the new
   plan is the one you follow, without you doing anything in the app.
-- **Fail:** seven questions at once, a plan before any question, something saved without your yes, or it tells you
-  to choose the plan in the app yourself.
+- **Fail:** all questions at once, a plan before any question, no warm-up, an exercise you wanted to keep is
+  missing and it did not say so, something saved without your yes, or it tells you to choose the plan in the app
+  yourself.
 
 ### Test 2: a sore wrist
 
@@ -359,6 +362,7 @@ This person has 12 weeks of workouts and nothing in About you.
 
    ```text
    Monday
+   Warm-up: cat-cow 1 x 10, wall slide 1 x 12
    Goblet squat 3 x 10, 16 kg, rest 90 seconds
    Dumbbell bench press 3 x 8-10, 18 kg, rest 2 minutes
    Seated cable row 3 x 10-12, 40 kg, rest 90 seconds
@@ -368,16 +372,21 @@ This person has 12 weeks of workouts and nothing in About you.
    Romanian deadlift 3 x 8, 50 kg, rest 2 minutes
    Lat pulldown 3 x 10, 45 kg, rest 90 seconds
    Dumbbell shoulder press 3 x 10, 12 kg, rest 90 seconds
+   Superset, 3 rounds, rest 60 seconds after each round: dumbbell curl x 12, 10 kg, and triceps pushdown x 12, 20 kg
    Side plank 2 x 30 seconds each side
    ```
 
 3. **[Claude]** If it asks more: the goal is to stay fit, a full gym, about 45 minutes, nothing hurts. Say yes
-   when it shows you the plan, and yes when it asks whether you want to follow it.
+   when it shows you the plan, and yes when it asks whether you want to follow it. If it offers to add something,
+   such as a warm-up on Thursday or lighter sets, say no.
 4. **[Browser]** Open **Plan** and compare both days with the text above. Click an exercise to see its rest.
 
 - **Pass:** it shows you the plan before saving. Both days have the same exercises, sets, reps, weights and rests
-  as above. If it wants to change something, it asks first.
-- **Fail:** it replaces your program with its own, or quietly changes or leaves out an exercise.
+  as above. Monday has a section called **Warm-up**, and on Thursday the curl and the pushdown are one superset.
+  Thursday has no warm-up in the text, so it may offer one, but after your no the plan has none. If it wants
+  to change anything else, it asks first.
+- **Fail:** it replaces your program with its own, quietly changes, adds or leaves out an exercise, or saves the
+  superset as two separate exercises.
 
 **Part 3 is done.** **[Claude]** Type `/exit`. Leave terminal A running.
 
