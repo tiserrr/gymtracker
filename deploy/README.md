@@ -241,8 +241,8 @@ dc() { sudo -u deploy sh -c 'cd /opt/gymtracker || exit 1; if [ -f docker-compos
 `docker-compose.back.yml` is there while an older release runs on a newer database: after a failed deploy, or
 after going back by hand over a migration. It starts that release without migrating. `dc` sees it by itself;
 without it the older release would stop and the app would be down. The next good deploy removes the file. Delete it
-yourself (`sudo -u deploy rm -f /opt/gymtracker/docker-compose.back.yml`) before you start a newer release by hand
-or restore a backup, because those need their migrations.
+yourself (`sudo -u deploy rm -f /opt/gymtracker/docker-compose.back.yml`) before you start a newer release by hand,
+because that one needs its migrations. For a backup it depends on the day it was made ("Restore into production").
 
 ## Rollback
 
@@ -252,6 +252,8 @@ Rollback never touches the edge's own files or other apps.
 newer migration, stops with "Can't locate revision", and the app is down. Compare the last file in
 `backend/migrations/versions` of both versions:
 
+- **`docker-compose.back.yml` is there:** the database is newer than the version now running, whatever the
+  files say. Go back only by hand, and keep that file.
 - **The same:** go back in either way below.
 - **A migration came since:** only by hand, with the file that starts the older version without migrating, and
   only if that version works with the newer schema. Every new migration must leave the version before it
@@ -312,12 +314,15 @@ The ways:
   ```
   It decrypts with `~/.config/gymtracker/backup.key`, restores into a throwaway
   `pgvector/pgvector:pg17` container, prints the row count of every table and removes the container.
-- **Restore into production** (data loss). Decrypt on the Mac and copy the dump over:
+- **Restore into production** (data loss). If `docker-compose.back.yml` is there ("Compose by hand"), a backup made
+  after it holds the newer schema, so the file must stay; for an older backup it must go. Decrypt on the Mac and
+  copy the dump over:
   ```
   age -d -i ~/.config/gymtracker/backup.key ~/GymTrackerBackups/gymtracker-<UTC>.dump.age \
     | ssh ubuntu@<server> 'umask 077; cat > /tmp/restore.dump'
   ssh -t ubuntu@<server>
   # paste dc() here ("Compose by hand")
+  # only if docker-compose.back.yml is there and the backup is older than that file (ls -l):
   sudo -u deploy rm -f /opt/gymtracker/docker-compose.back.yml
   dc stop web api
   dc exec -T postgres psql -U postgres -c 'DROP DATABASE gymtracker' -c 'CREATE DATABASE gymtracker OWNER gymtracker'
