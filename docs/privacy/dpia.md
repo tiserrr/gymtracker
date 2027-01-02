@@ -466,4 +466,6 @@ supervisory authority is needed (GDPR Art. 36).
 Review this assessment when a stage adds new data (stage 3 rehab answers, stage 4 heart rate and measurements), when a processor changes, and at every stage's security
 review.
 
-Owner review: _pending (owner reads and signs off before agents are switched on, and before public launch)_.
+Owner sign-off: on 2027-01-02, before agents were switched on, the owner accepted the remaining risks: the
+provider's unencrypted server backups (R2), agent misuse (R3) and the shared web server's log without a size
+limit (R6). To be looked at again before public launch.
