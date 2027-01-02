@@ -230,6 +230,20 @@ If the edge Caddy is restarted and gets a new address, our Caddy stops believing
 addresses until the next deploy: every visitor then shares the edge's address for rate limits
 (nothing can be spoofed). Re-run the last deploy job to fix it.
 
+## Compose by hand
+
+Only `deploy` can enter `/opt/gymtracker`. Every command below that says `dc` needs this line first, in the same
+terminal on the server:
+```
+dc() { sudo -u deploy sh -c 'cd /opt/gymtracker || exit 1; if [ -f docker-compose.back.yml ]; then set -- -f docker-compose.back.yml "$@"; fi; exec docker compose --env-file .env --env-file image.env --env-file edge.env -f docker-compose.yml "$@"' dc "$@"; }
+```
+
+`docker-compose.back.yml` is there while an older release runs on a newer database: after a failed deploy, or
+after going back by hand over a migration. It starts that release without migrating. `dc` sees it by itself;
+without it the older release would stop and the app would be down. The next good deploy removes the file. Delete it
+yourself (`sudo -u deploy rm -f /opt/gymtracker/docker-compose.back.yml`) before you start a newer release by hand
+or restore a backup, because those need their migrations.
+
 ## Rollback
 
 Rollback never touches the edge's own files or other apps.
@@ -255,29 +269,24 @@ The ways:
   commit's own `remote-deploy.sh`. One from before this script brought releases back then leaves the app
   down if it does not start: go back to such a release by hand, as below.
 - By hand (when GitHub is unavailable), with the full 40-character SHA and a personal token with
-  `read:packages` typed at the prompt:
+  `read:packages` typed at the prompt. **If a migration came since that release,** do the step marked so. If
+  none came, leave it out:
   ```
   ssh -t ubuntu@<server>
   echo IMAGE_TAG=<good-sha> | sudo -u deploy tee /opt/gymtracker/image.env
   sudo -u deploy docker login ghcr.io -u <github-user>
-  dc() { sudo -u deploy sh -c 'cd /opt/gymtracker && exec docker compose --env-file .env --env-file image.env --env-file edge.env "$@"' dc "$@"; }
+  # paste dc() here ("Compose by hand")
+  # only if a migration came since that release:
+  echo 'services: {api: {entrypoint: ["sh", "-c", "alembic() { :; }; . /usr/local/bin/api-entrypoint"]}}' | sudo -u deploy tee /opt/gymtracker/docker-compose.back.yml
   dc pull && dc up -d --no-build --remove-orphans --wait
   sudo -u deploy docker logout ghcr.io
-  ```
-
-  If a migration came since that release, first write the file that starts it without migrating, and
-  add `-f docker-compose.yml -f docker-compose.back.yml` after `docker compose` in `dc`:
-  ```
-  echo 'services: {api: {entrypoint: ["sh", "-c", "alembic() { :; }; . /usr/local/bin/api-entrypoint"]}}' | sudo -u deploy tee /opt/gymtracker/docker-compose.back.yml
   ```
 
 - Do not cancel a deploy that is running: it could stop between the release that failed and the one
   brought back. Let it end, then run it again.
 - After going back by hand or with such an older job, tell the script what runs now. In
-  `/opt/gymtracker`, as `deploy`: `cp docker-compose.yml docker-compose.good.yml`.
-
-While `/opt/gymtracker/docker-compose.back.yml` exists, an older release is running: every
-`docker compose ... up` by hand needs those two `-f` too, until the next good deploy removes the file.
+  `/opt/gymtracker`, as `deploy`: `cp docker-compose.yml docker-compose.good.yml`. After such an older job
+  also `rm -f docker-compose.back.yml`: it does not remove the file itself.
 
 ## Backups and restore drill
 
@@ -308,7 +317,8 @@ While `/opt/gymtracker/docker-compose.back.yml` exists, an older release is runn
   age -d -i ~/.config/gymtracker/backup.key ~/GymTrackerBackups/gymtracker-<UTC>.dump.age \
     | ssh ubuntu@<server> 'umask 077; cat > /tmp/restore.dump'
   ssh -t ubuntu@<server>
-  dc() { sudo -u deploy sh -c 'cd /opt/gymtracker && exec docker compose --env-file .env --env-file image.env --env-file edge.env "$@"' dc "$@"; }
+  # paste dc() here ("Compose by hand")
+  sudo -u deploy rm -f /opt/gymtracker/docker-compose.back.yml
   dc stop web api
   dc exec -T postgres psql -U postgres -c 'DROP DATABASE gymtracker' -c 'CREATE DATABASE gymtracker OWNER gymtracker'
   dc exec -T postgres pg_restore -U postgres -d gymtracker --exit-on-error < /tmp/restore.dump
@@ -319,9 +329,7 @@ While `/opt/gymtracker/docker-compose.back.yml` exists, an older release is runn
 ## Settings in `/opt/gymtracker/.env`
 
 Every value is described in `.env.example`. After a change, apply it with
-`sudo -u deploy sh -c 'cd /opt/gymtracker && docker compose --env-file .env --env-file image.env --env-file edge.env up -d --no-build'`
-(only `deploy` can enter the directory, so every compose command here runs its `cd` as `deploy` too;
-after a failed deploy it needs two more files, see the end of Rollback).
+`dc up -d --no-build --wait` ("Compose by hand").
 
 - **You: Google sign-in.** In Google Cloud Console create an OAuth client (type "Web application")
   with the authorised redirect URI `https://<domain>/api/v1/auth/google/callback`. Put its ID and
@@ -337,7 +345,7 @@ after a failed deploy it needs two more files, see the end of Rollback).
   created only. To change `GT_DB_APP_PASSWORD` later, edit `.env`, then recreate Postgres so it sees
   the new value, set it on the role (the password never appears on a command line) and restart:
   ```
-  dc() { sudo -u deploy sh -c 'cd /opt/gymtracker && exec docker compose --env-file .env --env-file image.env --env-file edge.env "$@"' dc "$@"; }
+  # paste dc() here ("Compose by hand")
   dc up -d --no-build --wait postgres
   dc exec -T postgres bash -c 'echo "ALTER ROLE gymtracker_app PASSWORD :'\''pw'\'';" | psql -U postgres -d gymtracker -v pw="$GT_DB_APP_PASSWORD"'
   dc up -d --no-build --wait

@@ -80,16 +80,15 @@ and nothing for agents is reachable. Only `GT_AGENTS_ENABLED=true` opens the doo
 `bash deploy/smoke.sh --headers --agents off https://<domain>`.
 
 - **If the last deploy failed, look first which version runs.** The version before it was started again without
-  migrating. As long as `/opt/gymtracker/docker-compose.back.yml` exists, step 11 needs
-  `-f docker-compose.yml -f docker-compose.back.yml` after `docker compose`: without them that version may not
-  start on the database any more. Is an agent doing harm right now? Then end all connections as below: that needs
+  migrating. Use `dc` from the runbook ("Compose by hand") and nothing else: it starts that version so that it
+  works on the newer database. Is an agent doing harm right now? Then end all connections as below: that needs
   no restart.
 - No agent can read or change anything from the moment it is applied. The rest of the app goes on.
 - What agents changed stays, and people can still look at it and undo it. A plan an agent made stays too.
 - Pain and limits can still be withdrawn, in Settings.
 - **Connections are only asleep.** If agents are switched on again within 30 days, they work again without a new
   question. If they must not, end them all first. **Claude, with the owner's yes** (`dc` as in the runbook,
-  "Rollback"):
+  "Compose by hand"):
 
   ```
   dc exec -T postgres psql -U postgres -d gymtracker -c "UPDATE agent_connections SET revoked_at = now() WHERE revoked_at IS NULL"

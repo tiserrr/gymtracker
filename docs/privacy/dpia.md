@@ -385,7 +385,7 @@ person typed. Docker's default log driver keeps them without a limit.
   logs of the API and our web server also start empty with every new version. This is a limit in size,
   not in days: how far back the log goes depends on how busy the app is. The provider's backups of the
   whole server (R2) can hold older lines until they are replaced. When a new version does not start, the
-  last 200 lines of its API's log are kept in one file that only the server's own users can read
+  last 200 lines of its API's log are kept in one file that only the deploy account and the administrator can read
   (`failed-release.log`), until the next good deploy removes it (`deploy/remote-deploy.sh`).
 - The part of an address after the `?` is never written (owner's decision, 2026-12-24). It can hold the
   words searched for in the exercise library, the exercise or workout looked at in Progress, the
