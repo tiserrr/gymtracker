@@ -141,7 +141,7 @@ const detail = {
 test("a workout read from the server is kept as sent: nothing goes back", async () => {
   stubFetch({
     [`GET /api/v1/sessions/${SESSION}`]: () => json(detail),
-    "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+    [`GET /api/v1/sessions/${SESSION}/prepared`]: () => json(benchWorkout()),
   });
   const state = await loadWorkout(SESSION);
   await saveChange(null, state); // as the screen does when it opens
@@ -155,7 +155,7 @@ test("a swapped workout opened here asks for the list of exercises; without sign
   if (item.type === "exercise") item.exercise = "sled_row";
   const answers = {
     [`GET /api/v1/sessions/${SESSION}`]: () => json({ ...detail, snapshot, status: "active", ended_at: null }),
-    "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+    [`GET /api/v1/sessions/${SESSION}/prepared`]: () => json(benchWorkout()),
   };
   const list = "GET /api/v1/workouts/exercises";
   const open = async () => (await loadWorkout(SESSION)).blocks[0]!.members[0]!.name;
@@ -175,7 +175,7 @@ test("a workout on its way when the device is cleared is not kept", async () => 
   const late = onItsWay(detail);
   stubFetch({
     [`GET /api/v1/sessions/${SESSION}`]: late.answer,
-    "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+    [`GET /api/v1/sessions/${SESSION}/prepared`]: () => json(benchWorkout()),
   });
   const loading = loadWorkout(SESSION).catch(() => undefined);
   await late.asked;
@@ -209,7 +209,7 @@ test("a workout on its way when health consent is withdrawn is not kept with its
   const late = onItsWay({ ...detail, sets: [set] });
   stubFetch({
     [`GET /api/v1/sessions/${SESSION}`]: late.answer,
-    "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+    [`GET /api/v1/sessions/${SESSION}/prepared`]: () => json(benchWorkout()),
   });
   const loading = loadWorkout(SESSION).catch(() => undefined);
   await late.asked;
@@ -223,7 +223,7 @@ test("a workout on its way when another tab signs someone else in is not kept fo
   const late = onItsWay(detail);
   stubFetch({
     [`GET /api/v1/sessions/${SESSION}`]: late.answer,
-    "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+    [`GET /api/v1/sessions/${SESSION}/prepared`]: () => json(benchWorkout()),
   });
   const loading = loadWorkout(SESSION);
   await late.asked;
@@ -524,7 +524,7 @@ describe("a workout deleted here that another device created again", () => {
     await userDeleted(SESSION);
     stubFetch({
       [`GET /api/v1/sessions/${SESSION}`]: () => json(onServer(state, 1)),
-      "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+      [`GET /api/v1/sessions/${SESSION}/prepared`]: () => json(benchWorkout()),
     });
 
     const opened = await loadWorkout(SESSION);
@@ -541,7 +541,7 @@ describe("a workout deleted here that another device created again", () => {
     await saveChange(state, second(state)).catch(() => undefined); // refused: it was deleted
     stubFetch({
       [`GET /api/v1/sessions/${SESSION}`]: () => json(onServer(state, 3)), // every set of the plan
-      "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+      [`GET /api/v1/sessions/${SESSION}/prepared`]: () => json(benchWorkout()),
     });
 
     const opened = await loadWorkout(SESSION);
@@ -559,7 +559,7 @@ describe("a workout deleted here that another device created again", () => {
     const late = onItsWay(onServer(state, 1));
     stubFetch({
       [`GET /api/v1/sessions/${SESSION}`]: late.answer,
-      "POST /api/v1/workouts/prepare": () => json(benchWorkout()),
+      [`GET /api/v1/sessions/${SESSION}/prepared`]: () => json(benchWorkout()),
     });
     const loading = loadWorkout(SESSION).catch(() => null);
     await late.asked;

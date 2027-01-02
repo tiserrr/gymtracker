@@ -13,6 +13,7 @@ from gymtracker.audit.models import AuditLog
 class AuditAction(StrEnum):
     sign_in = "sign_in"
     sign_out = "sign_out"
+    other_devices_signed_out = "other_devices_signed_out"
     account_deleted = "account_deleted"
     data_exported = "data_exported"
     consent_given = "consent_given"

@@ -58,7 +58,7 @@ test("reads as its picture: the six groups in order, Delete my account last", as
     screen.getByLabelText("Seconds per rep"),
     screen.getByLabelText("Setup per exercise"),
     screen.getByRole("switch", { name: "Pain scores" }),
-    screen.getByRole("link", { name: "Download my data" }),
+    screen.getByRole("button", { name: "Download my data" }),
     screen.getByRole("link", { name: "How your data is handled" }),
     screen.getByText("Signed in as"),
     screen.getByRole("button", { name: "Sign out" }),

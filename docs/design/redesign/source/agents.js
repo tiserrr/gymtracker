@@ -154,4 +154,5 @@ SC.abuM=()=>told(SC.agM);SC.abuD=()=>told(SC.agD);
 const make=m=>`<div class="row" style="gap:${m?16:28}px;padding:${m?14:20}px 0"><div style="width:${m?92:146}px;flex:none;display:flex;gap:${m?4:7}px">${['Barbell_Squat','Romanian_Deadlift','Wide-Grip_Lat_Pulldown'].map(p=>pic(p,m?28:44)).join('')}</div><div class="g"><p class="b m" style="line-height:23px">${quote('Create a program for me.')}</p><p class="d i2" style="margin-top:4px">It asks about your goal, your days and what you like. Then it makes a plan with you.</p></div></div>`;
 SC.aecM=()=>SC.aeM().replace(says(1),make(1)+says(1));
 SC.aecD=()=>SC.aeD().replace(says(0),make(0)+says(0));
+Object.assign(window,{withAgents,sheetA,dialogA}); // for open.js
 }

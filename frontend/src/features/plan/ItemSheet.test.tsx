@@ -50,6 +50,12 @@ test("the lift, where it is, and a stepper for each figure", async () => {
   expect(within(sheet).queryByRole("button", { name: /^Move / })).not.toBeInTheDocument();
 });
 
+test("Swap has the library's substitutes while the next workout is not known", async () => {
+  const { sheet, user } = await open(/Romanian deadlift/); // no figures: preparing fails
+  await user.click(within(sheet).getByRole("button", { name: /^Swap/ }));
+  expect(await screen.findByText("Kinder")).toBeVisible();
+});
+
 test("a held lift has no plate line", async () => {
   const { sheet } = await open(/Romanian deadlift/, {
     figures: rdl({ suggestion: { reason: "hold_pain", sets: [{ kg: "70.000", reps: 8 }] } }),

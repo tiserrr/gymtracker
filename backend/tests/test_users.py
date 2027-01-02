@@ -207,7 +207,7 @@ async def test_export_contains_only_own_data(signed_in_client: SignedInClient) -
     await ada.put(SETTINGS, json={**DEFAULT_SETTINGS, "units": "lb"})
     ada_id = (await ada.get("/api/v1/auth/me")).json()["id"]
 
-    response = await ada.get("/api/v1/me/export")
+    response = await ada.post("/api/v1/me/export")
 
     assert response.status_code == 200
     assert (
@@ -230,11 +230,25 @@ async def test_export_contains_only_own_data(signed_in_client: SignedInClient) -
     assert body["custom_exercises"] == body["sessions"] == []
     assert "ben@example.org" not in response.text
     assert "data_exported" in await _audit_actions()
-    assert (await ben.get("/api/v1/me/export")).json()["user"]["email"] == "ben@example.org"
+    assert (await ben.post("/api/v1/me/export")).json()["user"]["email"] == "ben@example.org"
+
+
+async def test_another_site_cannot_start_an_export(signed_in_client: SignedInClient) -> None:
+    """The browser sends the cookie along, but only our own page has the CSRF token."""
+    ada = await signed_in_client("ada@example.org")
+    del ada.headers["X-CSRF-Token"]
+
+    link = await ada.get("/api/v1/me/export")
+    form = await ada.post("/api/v1/me/export")
+
+    assert link.status_code == 405
+    assert form.status_code == 403
+    assert form.json()["error"]["code"] == "csrf_failed"
+    assert "data_exported" not in await _audit_actions()
 
 
 async def test_export_needs_sign_in(api: httpx2.AsyncClient) -> None:
-    assert (await api.get("/api/v1/me/export")).status_code == 401
+    assert (await api.post("/api/v1/me/export")).status_code == 401
 
 
 # --- account deletion -------------------------------------------------------------------------

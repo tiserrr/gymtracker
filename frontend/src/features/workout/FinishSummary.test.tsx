@@ -602,6 +602,18 @@ test("Save to plan and Not now are both filled secondaries; a 409 shows the exis
   ).toBeVisible();
 });
 
+test("a workout sent without its plan's revision offers no change to the plan", async () => {
+  noSignal();
+  const prepared = dayB();
+  prepared.session_template.plan_revision_id = null; // the server would refuse the change
+  await renderFinish(
+    finished(prepared, [["80.000", 6], ...DAY_B], {
+      change: (s, at) => reduce(s, { type: "ADD_SET", setKey: "extra" }, at),
+    }),
+  );
+  expect(screen.queryByText("Save these changes to your plan?")).not.toBeInTheDocument();
+});
+
 test("Done goes to Today", async () => {
   noSignal();
   const { user, router } = await renderFinish(finished(dayB(), DAY_B));

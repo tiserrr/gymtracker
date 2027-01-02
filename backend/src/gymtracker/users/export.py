@@ -1,4 +1,7 @@
-"""`GET /api/v1/me/export`: everything the app holds about the caller, as one JSON download.
+"""`POST /api/v1/me/export`: everything the app holds about the caller, as one JSON download.
+
+A `POST`, although it changes no data of theirs: it writes to the security log, and so another
+site's link cannot start it (`auth/csrf.py`).
 
 Modules that own user data (plans, sessions, custom exercises) register an exporter, so this
 file does not need to know their tables.
@@ -40,7 +43,7 @@ def register_exporter(name: str, exporter: Exporter) -> None:
     _exporters[name] = exporter
 
 
-@router.get("/export", dependencies=[Depends(forbid_demo)])
+@router.post("/export", dependencies=[Depends(forbid_demo)])
 async def export_my_data(current: CurrentUserDep, at: NowDep) -> Response:
     async with user_db(current.id) as session:
         user = await session.get_one(User, current.id)

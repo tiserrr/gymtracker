@@ -12,6 +12,7 @@ import { cachedPrepared, cachePrepared, db, type PreparedRecord } from "../../of
 import keptPrepared from "../../offline/kept/prepared.json";
 import { saveSession } from "../../offline/queue";
 import { finishedWorkouts } from "../../offline/today";
+import { toSessionUpsert } from "../../offline/sync";
 import { readPrepared } from "../../offline/upgrade";
 import { fakeMe, json, onItsWay, stubFetch } from "../../test/render";
 import { serverHas } from "../../test/syncServer";
@@ -48,7 +49,7 @@ import {
   type StepView,
   type WorkoutState,
 } from "./workoutMachine";
-import { foldSaved, preparedWorkout, saveChange } from "./workoutStore";
+import { foldSaved, loadWorkout, preparedWorkout, saveChange } from "./workoutStore";
 
 type PreparedItem = components["schemas"]["PreparedItem"];
 type Stack = components["schemas"]["Stack"];
@@ -856,6 +857,20 @@ describe("kept prepared workouts", () => {
     freshClient();
     stubFetch({ "POST /api/v1/workouts/prepare": () => json(counted) });
     expect(await preparedWorkout(PLAN, "w-a")).toEqual(counted);
+  });
+
+  test("a workout begun on another device counts what was finished here and not sent yet", async () => {
+    await keepAnswer();
+    await workOut("s-1", ["80.000", "80.000", "80.000"], T0);
+    const begun = begin(answer, "s-2", T0 + DAY);
+    const row = toSessionUpsert(begun);
+    stubFetch({
+      "GET /api/v1/sessions/s-2": () => json({ ...row, sets: [] }),
+      "GET /api/v1/sessions/s-2/prepared": () => json(answer),
+    });
+    const { prepared } = await loadWorkout("s-2");
+    expect(prepared.items[0]!.marks!.left_kg).toBe("80.000");
+    expect(prepared.totals!.workouts).toBe(41);
   });
 
   test("an answer asked before the sync but received after it still gets the workout", async () => {

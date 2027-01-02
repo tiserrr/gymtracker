@@ -344,7 +344,7 @@ async def test_the_download_has_only_the_persons_own_lines(
     ben = await signed_in_client("ben@example.org")
     await (await connect(ada)).call("probe_write", fail="tool")
 
-    export = (await ada.get("/api/v1/me/export")).json()
+    export = (await ada.post("/api/v1/me/export")).json()
 
     assert export["agent_activity"] == [
         {
@@ -357,7 +357,7 @@ async def test_the_download_has_only_the_persons_own_lines(
             "session_id": None,
         }
     ]
-    assert (await ben.get("/api/v1/me/export")).json()["agent_activity"] == []
+    assert (await ben.post("/api/v1/me/export")).json()["agent_activity"] == []
 
 
 async def test_the_lines_go_with_the_account(

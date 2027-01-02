@@ -180,7 +180,7 @@ export function staying<T>(folds: Record<string, T>, leaving: ReadonlySet<string
 export const stacksWithout = (stacks: Stack[], leaving: ReadonlySet<string>): Stack[] =>
   stacks.filter((stack) => !leaving.has(stack.session_id));
 
-function folded(record: PreparedRecord, leaving: ReadonlySet<string>): PreparedWorkout {
+function folded(record: Pick<PreparedRecord, "prepared" | "folds">, leaving: ReadonlySet<string>): PreparedWorkout {
   const prepared = readPrepared(record.prepared);
   const stacks = stacksWithout(prepared.stacks, leaving);
   return withFolds({ ...prepared, stacks }, staying(record.folds ?? {}, leaving));
@@ -221,6 +221,29 @@ export async function cachePrepared(
   await tx.objectStore("prepared").put(record);
   await tx.done;
   return folded(record, await deletedByUser());
+}
+
+/**
+ * A prepared workout to go on with one begun on another device, with the finished workouts it does
+ * not count folded in, like `cachePrepared`. It is not kept: the copies kept are of the plan as it
+ * is now. `then` were finished on this phone when it was asked for, `now` when the answer came.
+ */
+export async function countIn(
+  prepared: PreparedWorkout,
+  asked: Ask,
+  then: FinishedWorkout[],
+  now: FinishedWorkout[],
+): Promise<PreparedWorkout> {
+  if (asked.clearing !== clearings()) throw new ClearedMeanwhile();
+  const { stacks } = readPrepared(prepared);
+  const byId = (workouts: FinishedWorkout[]) =>
+    Object.fromEntries(workouts.map(({ fold }) => [fold.sessionId, fold]));
+  const folds = carried(
+    byId(then),
+    byId(now),
+    (id, fold) => asked.sent.has(id) || listed(stacks, fold),
+  );
+  return folded({ prepared, folds }, await deletedByUser());
 }
 
 /** The workouts folded into any kept prepared workout, by session id. */

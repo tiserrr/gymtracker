@@ -108,6 +108,29 @@ async def test_search_filters_by_muscle_and_equipment(signed_in_client: SignedIn
     assert "Plank" in await names(http, pattern="static")
 
 
+async def test_a_plans_exercises_come_by_slug_in_one_request(
+    signed_in_client: SignedInClient,
+) -> None:
+    """Also with more of them than a search shows, and without the ones that are not there."""
+    ada = await signed_in_client("a@example.org")
+    ben = await signed_in_client("b@example.org")
+    own = (await ada.post("/api/v1/exercises", json=CUSTOM)).json()["slug"]
+    everything = (await ada.get("/api/v1/exercises", params={"limit": 200})).json()
+    many = [row["slug"] for row in everything][:60]
+    assert len(many) == 60
+
+    async def found(http: httpx2.AsyncClient, slugs: list[str]) -> set[str]:
+        response = await http.get("/api/v1/exercises", params={"slug": slugs})
+        assert response.status_code == 200, response.text
+        return {row["slug"] for row in response.json()}
+
+    assert await found(ada, many) == set(many)
+    assert await found(ada, [own, "barbell_squat", "no-such-move"]) == {own, "barbell_squat"}
+    assert await found(ben, [own, "barbell_squat"]) == {"barbell_squat"}  # Ada's stays hers
+    too_many = await ada.get("/api/v1/exercises", params={"slug": ["barbell_squat"] * 101})
+    assert too_many.status_code == 422
+
+
 async def test_the_list_leaves_out_what_only_agents_get(signed_in_client: SignedInClient) -> None:
     http = await signed_in_client("a@example.org")
     [found] = (await http.get("/api/v1/exercises", params={"q": "db rdl"})).json()
@@ -204,7 +227,7 @@ async def test_export_contains_only_own_custom_exercises(signed_in_client: Signe
     b = await signed_in_client("b@example.org")
     await a.post("/api/v1/exercises", json=CUSTOM)
     await b.post("/api/v1/exercises", json={**CUSTOM, "name": "Prowler Push"})
-    exported = (await a.get("/api/v1/me/export")).json()
+    exported = (await a.post("/api/v1/me/export")).json()
     assert [row["name"] for row in exported["custom_exercises"]] == ["Sled Drag"]
 
 

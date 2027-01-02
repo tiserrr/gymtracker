@@ -180,6 +180,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/logout-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout Others
+         * @description Sign out everywhere else and stay signed in here. Connected agents stay connected.
+         */
+        post: operations["logout_others_api_v1_auth_logout_others_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/me": {
         parameters: {
             query?: never;
@@ -262,7 +282,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Exercises */
+        /**
+         * List Exercises
+         * @description Search, or with `slug` (repeated) exactly these: a plan asks for its exercises at once. One
+         *     that is not there is left out, and `limit` does not count.
+         */
         get: operations["list_exercises_api_v1_exercises_get"];
         put?: never;
         /** Create Exercise */
@@ -432,10 +456,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Export My Data */
-        get: operations["export_my_data_api_v1_me_export_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Export My Data */
+        post: operations["export_my_data_api_v1_me_export_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1036,6 +1060,27 @@ export interface paths {
          * @description Delete a session and its sets for good.
          */
         delete: operations["delete_session_api_v1_sessions__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/prepared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Prepare Again
+         * @description What another device needs to go on with this workout: as `POST /workouts/prepare`, but
+         *     from the plan as it was when the workout was started.
+         */
+        get: operations["prepare_again_api_v1_sessions__session_id__prepared_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2212,6 +2257,11 @@ export interface components {
             /** Workout Id */
             workout_id: string;
         };
+        /** OthersSignedOut */
+        OthersSignedOut: {
+            /** Ended */
+            ended: number;
+        };
         /**
          * PaceOut
          * @description The user's own timings, for exercises the prediction does not have (a swap, an extra).
@@ -2883,11 +2933,8 @@ export interface components {
          * @description What the phone stores as the new session's snapshot and plan revision.
          */
         SessionTemplate: {
-            /**
-             * Plan Revision Id
-             * Format: uuid
-             */
-            plan_revision_id: string;
+            /** Plan Revision Id */
+            plan_revision_id: string | null;
             workout: components["schemas"]["Workout-Output"];
         };
         /** SessionUpsert */
@@ -3997,6 +4044,26 @@ export interface operations {
             };
         };
     };
+    logout_others_api_v1_auth_logout_others_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OthersSignedOut"];
+                };
+            };
+        };
+    };
     me_api_v1_auth_me_get: {
         parameters: {
             query?: never;
@@ -4084,6 +4151,7 @@ export interface operations {
                 muscle?: string[] | null;
                 equipment?: string[] | null;
                 pattern?: string | null;
+                slug?: string[] | null;
                 limit?: number;
                 offset?: number;
             };
@@ -4534,7 +4602,7 @@ export interface operations {
             };
         };
     };
-    export_my_data_api_v1_me_export_get: {
+    export_my_data_api_v1_me_export_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -5515,6 +5583,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prepare_again_api_v1_sessions__session_id__prepared_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparedWorkout"];
+                };
             };
             /** @description Validation Error */
             422: {

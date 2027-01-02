@@ -477,7 +477,7 @@ async def test_with_agents_off_only_taking_away_and_the_export_work(
             response = await http.request(method, path, json=body)
             assert code(response) == (404, "not_found"), (method, path)
 
-        export = (await http.get("/api/v1/me/export")).json()
+        export = (await http.post("/api/v1/me/export")).json()
         assert [a["topic"] for a in export["about_you"]] == ["goal", "limits"]
         assert await consent_is_on(http)  # for the row in Settings that turns it off
         assert (await http.delete(CONSENT)).status_code == 204
@@ -501,7 +501,7 @@ async def test_the_export_has_the_answers_and_the_consent(
     mine = await write(ada, "goal", "Get stronger.")
     await agent_writes(ada, clock, "goal", "Ten pull-ups.", mine["version"])
 
-    export = (await ada.get("/api/v1/me/export")).json()
+    export = (await ada.post("/api/v1/me/export")).json()
 
     on_the_page = (await about(ada))["answers"]
     assert [Answer(**a) for a in export["about_you"]] == [Answer(**a) for a in on_the_page]

@@ -85,8 +85,10 @@ export function threeDays(): PlanDocument {
   };
 }
 
+const summary = (slug: string) =>
+  exerciseSummary(slug, NAMES[slug] ?? slug, slug === "side_plank" ? "time" : "weight_reps");
 const exercise = (slug: string): ExerciseDetail => ({
-  ...exerciseSummary(slug, NAMES[slug] ?? slug, slug === "side_plank" ? "time" : "weight_reps"),
+  ...summary(slug),
   aliases: [],
   cues: [],
   instructions: [],
@@ -156,7 +158,8 @@ export async function showWeek({
       ),
     },
   });
-  const answer = async (method: string, path: string, body: string): Promise<Response> => {
+  const answer = async (method: string, { pathname: path, searchParams }: URL, body: string): Promise<Response> => {
+    const slugs = searchParams.getAll("slug");
     const replaced = Object.entries(answers).find(([key]) => `${method} ${path}`.endsWith(key));
     if (replaced) return replaced[1]();
     if (path === "/api/v1/auth/me") return json(fakeMe);
@@ -182,6 +185,7 @@ export async function showWeek({
     }
     if (path.endsWith("/revisions")) return json(server.made.map((id) => ({ id })));
     if (path.startsWith("/api/v1/exercises/")) return json(exercise(path.split("/").at(-1)!));
+    if (path === "/api/v1/exercises" && slugs.length > 0) return json(slugs.map(summary));
     if (path === "/api/v1/exercises")
       return json(["bench_press", "leg_press"].map((slug) => exerciseSummary(slug, NAMES[slug]!)));
     if (path === "/api/v1/muscles") return json(["back", "chest"]);
@@ -196,7 +200,7 @@ export async function showWeek({
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
     answer(
       init?.method ?? "GET",
-      new URL(String(input), "http://localhost").pathname,
+      new URL(String(input), "http://localhost"),
       String(init?.body ?? ""),
     ),
   );

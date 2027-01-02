@@ -38,12 +38,12 @@ with an id each (F-…); the rows below name them.
 | F-P2 | low | Rate-limit keys (IP and email addresses) stay in the API's memory until a later check of the same key, a sweep above 10,000 keys, or a restart, rather than for one window (privacy). Closed in stage 2, Task 1 |
 | F-S1 | low | An unhandled exception answers Starlette's plain-text 500 without `Cache-Control: no-store` or the error envelope (16.5.1, 14.2.2); the body holds no data. Closed in stage 2, Task 1 |
 | F-S2 | low | `BodySizeLimit` runs innermost, after the CSRF check's database lookup (2.4.1). Closed in stage 2, Task 1 |
-| F-S3 | low | `GET /me/export` writes an audit entry, so a cross-site link can trigger an export download in the person's own browser (3.5.3); no data reaches the other site |
-| F-S4 | low | Google sign-in asks for the `profile` scope, which is not used (10.2.3 in spirit: least scope) |
-| F-S5 | low | The Google `state` cookie is signed by Starlette's `SessionMiddleware` (itsdangerous, HMAC-SHA1) (11.4.1); still unforgeable, but not the preferred hash |
+| F-S3 | low | `GET /me/export` writes an audit entry, so a cross-site link can trigger an export download in the person's own browser (3.5.3); no data reaches the other site. Closed in stage 2, Task 13 |
+| F-S4 | low | Google sign-in asks for the `profile` scope, which is not used (10.2.3 in spirit: least scope). Closed in stage 2, Task 13 |
+| F-S5 | low | The Google `state` cookie is signed by Starlette's `SessionMiddleware` (itsdangerous, HMAC-SHA1) (11.4.1); still unforgeable, but not the preferred hash. Closed in stage 2, Task 13 |
 | F-S6 | low | Mailpit and pgvector are not pinned by digest in CI, dev and `restore-check.sh` (15.2) |
 | F-S7 | low | The backup timer has no failure alert on the server; the Mac's 2-day staleness check is the only alarm |
-| F-S8 | low | After a failed `up --wait` the unhealthy new containers keep running until a re-run or rollback |
+| F-S8 | low | After a failed `up --wait` the unhealthy new containers keep running until a re-run or rollback. Closed in stage 2, Task 13 |
 | F-S9 | low | Trivy and gitleaks run by `docker run`, so Dependabot does not bump them; the web image builds its own patched Caddy (`deploy/caddy`) until an official release has the fixes |
 | F-S10 | low | The cross-user suite checks the 404 status but not the error code |
 | F-S11 | low | Two bare `# nosemgrep` comments do not name the rule they silence |
@@ -82,7 +82,7 @@ with an id each (F-…); the rows below name them.
 | 3.4.6 | CSP `frame-ancestors` | done | `frame-ancestors 'none'` (`test_expected_caddy_headers_are_the_agreed_set`) |
 | 3.5.1 | Cross-origin requests to sensitive functions are refused without relying on preflight | done | CSRF token on every signed-in write (`test_post_without_csrf_rejected`); sign-in posts refused from other sites (`test_sign_in_posts_from_another_site_are_refused`) |
 | 3.5.2 | No preflight bypass for sensitive functions | done | the CSRF checks above do not depend on preflight |
-| 3.5.3 | Sensitive functions use POST/PUT/PATCH/DELETE | done, with F-S3 | route inventory: every change to user data is a non-GET route (`test_route_inventory.py`). Exception: `GET /me/export` only reads data but also writes an audit entry, and a cross-site link can start the download in the person's own browser (F-S3) |
+| 3.5.3 | Sensitive functions use POST/PUT/PATCH/DELETE | done | route inventory: every change to user data is a non-GET route (`test_route_inventory.py`). The export, which writes an audit entry, is a `POST` with the CSRF token since stage 2 (F-S3, `test_another_site_cannot_start_an_export`) |
 | 3.5.4 | Separate applications on separate hostnames | done | GymTracker has its own hostname on the shared server (spec §16); `same-site` posts are refused (`test_sign_in_posts_from_another_site_are_refused[same-site-…]`) |
 | 3.5.5 | postMessage origins checked | N/A | no postMessage |
 | 3.7.1 | Only supported client technologies | done | React PWA, no plugins; dependencies scanned (`pnpm audit` in CI) |
@@ -133,7 +133,7 @@ with an id each (F-…); the rows below name them.
 
 | # | Requirement (short) | Status | Evidence |
 |---|---|---|---|
-| 7.1.1 | Inactivity and absolute lifetimes documented | done | 30-day sliding expiry (spec §11 global constraints; `auth/sessions.py`) |
+| 7.1.1 | Inactivity and absolute lifetimes documented | done | 30 days after the last use, 90 days after the sign-in (spec §11 global constraints; `auth/sessions.py`) |
 | 7.1.2 | Concurrent session policy documented | done | unlimited sessions per account (one per device); a new sign-in in the same browser ends that browser's previous session (`test_signing_in_again_ends_the_previous_session`) |
 | 7.1.3 | Federated session behaviour documented | done | Google is used only to sign in; its session does not keep ours alive (spec §5) |
 | 7.2.1 | Tokens verified by a trusted backend | done | `auth/deps.current_user` looks up the hashed token in the database |
@@ -141,14 +141,14 @@ with an id each (F-…); the rows below name them.
 | 7.2.3 | Reference tokens unique and from a CSPRNG (128+ bits) | done | 256-bit `secrets.token_bytes` |
 | 7.2.4 | New token on (re)authentication; current one terminated | done | `test_signing_in_twice_reuses_the_user` (new CSRF and cookie), `test_signing_in_again_ends_the_previous_session` |
 | 7.3.1 | Inactivity timeout | done | a session unused for 30 days expires (`test_expired_session_is_401`) |
-| 7.3.2 | Absolute maximum session lifetime | owner decision O2 | sliding expiry has no absolute cap: a session used at least monthly lives on. Owner decision (e.g. 90 days) at the stage 1 review |
+| 7.3.2 | Absolute maximum session lifetime | done | 90 days after the sign-in (`test_a_sign_in_ends_after_90_days_however_often_it_is_used`), owner decision O2, stage 2 Task 13 |
 | 7.4.1 | Terminated sessions cannot be used | done | `test_old_cookie_is_dead_after_logout`, `test_expired_session_is_401` |
 | 7.4.2 | All sessions end when the account is deleted | done | `test_delete_account_removes_everything` (sessions cascade); `test_deleted_account_cannot_sign_in` |
 | 7.4.3 | Option to end other sessions after an auth factor change | N/A | factors (mailbox, Google account) are managed outside the app |
 | 7.4.4 | Logout easy to reach | done | Settings → Sign out (`frontend/src/features/settings`) |
 | 7.4.5 | Administrators can end sessions | owner decision O7 | no admin interface; the owner can delete rows in `auth_sessions`. Revisit with stage 2 agent connections |
 | 7.5.1 | Re-authentication before changing auth attributes | N/A | no editable authentication attributes (email is the identity) |
-| 7.5.2 | Users can view and end their active sessions | owner decision O7 | not in stage 1 (followups); stage 2 adds a connections list for agents |
+| 7.5.2 | Users can view and end their active sessions | partly | the server ends all the other sign-ins of a person (`POST /auth/logout-others`, stage 2 Task 13); the button in Settings waits for its approved picture; there is no list. Agents have their own list and Disconnect |
 | 7.6.1 | RP/IdP session lifetimes behave as documented | done | see 7.1.3 |
 | 7.6.2 | New sessions need an explicit user action | done | opening the emailed link, pressing Google's consent, or "Try the demo"; sign-in posts from other sites are refused (`test_sign_in_posts_from_another_site_are_refused`) |
 
@@ -239,8 +239,8 @@ The chapters not tabled above, walked for stage 1:
 | V1 Encoding and sanitization | applies | SQL only through SQLAlchemy parameters (semgrep `gymtracker-no-formatted-sql`); React escapes output and `markdown.tsx` emits no HTML (3.2.2); the sign-in email escapes the link (`email/templates.py`); no shell, LDAP, XPath or template injection points |
 | V5 File handling | N/A | no uploads; exercise pictures come from the pinned dataset through the seed and are served read-only without listings (13.4.3) |
 | V9 Self-contained tokens | N/A | our tokens are opaque and looked up by hash; Google's ID token is validated by Authlib (6.8.2) |
-| V10 OAuth and OIDC | applies (client only) | Google sign-in as a confidential client: `state` and `nonce` checked (`test_google_callback_without_start_rejected`, `test_google_wrong_nonce_rejected`), identity keyed by `sub` (6.8.1), issuer and audience checked (6.8.2); least scope F-S4. The authorization server arrives in stage 2 (spec §9.8) and is reviewed then |
-| V11 Cryptography | applies | `secrets` for every token, SHA-256 for stored token hashes, TLS at the edge, `age` (X25519, ChaCha20-Poly1305) for backups; F-S5 for the state cookie's HMAC |
+| V10 OAuth and OIDC | applies (client only) | Google sign-in as a confidential client: `state` and `nonce` checked (`test_google_callback_without_start_rejected`, `test_google_wrong_nonce_rejected`), identity keyed by `sub` (6.8.1), issuer and audience checked (6.8.2); least scope: only `openid email` (F-S4, closed). The authorization server arrives in stage 2 (spec §9.8) and is reviewed then |
+| V11 Cryptography | applies | `secrets` for every token, SHA-256 for stored token hashes, TLS at the edge, `age` (X25519, ChaCha20-Poly1305) for backups; the state cookie is signed with HMAC-SHA-256 (`test_google_state_cookie_is_signed_with_sha_256`) |
 | V15 Secure coding and architecture | applies | dependencies pinned (`uv.lock`, `pnpm-lock.yaml`, image digests) and audited on every change and weekly (pip-audit, pnpm audit, Trivy); request models forbid unknown fields (mass assignment, 8.1.2); licences reviewed (`docs/licences.md`); F-S6, F-S9 |
 | V17 WebRTC | N/A | none |
 

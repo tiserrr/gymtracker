@@ -203,38 +203,92 @@ job (environment `production`, one at a time):
 3. runs `smoke.sh --headers https://<domain>` for up to 2 minutes;
 4. tags the deployed images `latest-deployed` (the weekly security scan checks those).
 
-Migrations run when the API container starts, as the owner role. A failing migration keeps the API
-unhealthy, `up --wait` fails and the deploy stops before the edge is touched. Migrations are frozen
-from the first deploy on: change the schema only with new migrations.
+### When a deploy fails
+
+If the new release is not healthy, the script starts the last good one again: its images (still on
+the server) with the stack file it ran with (`docker-compose.good.yml`, kept by each good deploy).
+The deploy job still fails, and its last line says which release is running, or that the app is down.
+If only the pull failed, the running containers are not touched. Why the release failed is in
+`/opt/gymtracker/failed-release.log` (the API's last 200 lines, for `deploy` only, gone with the
+next good deploy). A first release has nothing to go back to.
+
+This does not cover a release that starts healthy and then fails the smoke test: see Rollback.
+
+### Migrations
+
+Migrations run when the API container starts, as the owner role, all in one transaction: one that
+fails changes nothing. They are frozen from the first deploy on: change the schema only with new
+migrations.
+
+**No migration is ever run backwards by a deploy**: that could throw away what people logged. So a
+release brought back may run on a newer schema. It is therefore started without its own
+`alembic upgrade head`, which stops at a migration it does not know (`docker-compose.back.yml`,
+written by the script). And every migration must leave the release before it working: add first, and
+remove or rename only in a later release, once nothing uses the old form.
 
 If the edge Caddy is restarted and gets a new address, our Caddy stops believing its forwarded
 addresses until the next deploy: every visitor then shares the edge's address for rate limits
 (nothing can be spoofed). Re-run the last deploy job to fix it.
 
+## Compose by hand
+
+Only `deploy` can enter `/opt/gymtracker`. Every command below that says `dc` needs this line first, in the same
+terminal on the server:
+```
+dc() { sudo -u deploy sh -c 'cd /opt/gymtracker || exit 1; if [ -f docker-compose.back.yml ]; then set -- -f docker-compose.back.yml "$@"; fi; exec docker compose --env-file .env --env-file image.env --env-file edge.env -f docker-compose.yml "$@"' dc "$@"; }
+```
+
+`docker-compose.back.yml` is there while an older release runs on a newer database: after a failed deploy, or
+after going back by hand over a migration. It starts that release without migrating. `dc` sees it by itself;
+without it the older release would stop and the app would be down. The next good deploy removes the file. Delete it
+yourself (`sudo -u deploy rm -f /opt/gymtracker/docker-compose.back.yml`) before you start a newer release by hand,
+because that one needs its migrations. For a backup it depends on the day it was made ("Restore into production").
+
 ## Rollback
 
 Rollback never touches the edge's own files or other apps.
 
-**Look first at the migrations.** Every start runs `alembic upgrade head`. An older version does not know a
-newer migration, stops with "Can't locate revision", and the app is down. So go back only to a version whose
-last file in `backend/migrations/versions` is the same as that of the version now running. Otherwise mend it with
-a new version. Migrations are not reverted. The last way out is a backup from before the migration, and it loses
-everything since: set `IMAGE_TAG` in `image.env` to the older version and run `dc pull` first, then restore. With
-the newer version still named there, the restored data would be brought forward again.
+**Look first at the migrations.** Every normal start runs `alembic upgrade head`. An older version does not know a
+newer migration, stops with "Can't locate revision", and the app is down. Compare the last file in
+`backend/migrations/versions` of both versions:
+
+- **`docker-compose.back.yml` is there:** the database is newer than the version now running, whatever the
+  files say. Go back only by hand, and keep that file.
+- **The same:** go back in either way below.
+- **A migration came since:** only by hand, with the file that starts the older version without migrating, and
+  only if that version works with the newer schema. Every new migration must leave the version before it
+  working ("Migrations" above), but only that one: for an older version, look at what the migrations changed.
+- **It does not work with the newer schema:** mend it with a new version. Migrations are never reverted. The last way
+  out is a backup from before the migration, and it loses everything since: set `IMAGE_TAG` in `image.env` to
+  the older version and run `dc pull` first, then restore. With the newer version still named there, the
+  restored data would be brought forward again.
+
+The ways:
 
 - Easiest: in the Actions tab, re-run the `deploy` job of an earlier successful run on `main`. Its
   images are still in ghcr.io, and it ships that commit's compose file and site file. A compose file from
-  before 2027-01-02 has no limit for the containers' logs, which hold IP addresses.
+  before 2027-01-02 has no limit for the containers' logs, which hold IP addresses. The job also ships that
+  commit's own `remote-deploy.sh`. One from before this script brought releases back then leaves the app
+  down if it does not start: go back to such a release by hand, as below.
 - By hand (when GitHub is unavailable), with the full 40-character SHA and a personal token with
-  `read:packages` typed at the prompt:
+  `read:packages` typed at the prompt. **If a migration came since that release,** do the step marked so. If
+  none came, leave it out:
   ```
   ssh -t ubuntu@<server>
   echo IMAGE_TAG=<good-sha> | sudo -u deploy tee /opt/gymtracker/image.env
   sudo -u deploy docker login ghcr.io -u <github-user>
-  dc() { sudo -u deploy sh -c 'cd /opt/gymtracker && exec docker compose --env-file .env --env-file image.env --env-file edge.env "$@"' dc "$@"; }
+  # paste dc() here ("Compose by hand")
+  # only if a migration came since that release:
+  echo 'services: {api: {entrypoint: ["sh", "-c", "alembic() { :; }; . /usr/local/bin/api-entrypoint"]}}' | sudo -u deploy tee /opt/gymtracker/docker-compose.back.yml
   dc pull && dc up -d --no-build --remove-orphans --wait
   sudo -u deploy docker logout ghcr.io
   ```
+
+- Do not cancel a deploy that is running: it could stop between the release that failed and the one
+  brought back. Let it end, then run it again.
+- After going back by hand or with such an older job, tell the script what runs now. In
+  `/opt/gymtracker`, as `deploy`: `cp docker-compose.yml docker-compose.good.yml`. After such an older job
+  also `rm -f docker-compose.back.yml`: it does not remove the file itself.
 
 ## Backups and restore drill
 
@@ -260,12 +314,16 @@ the newer version still named there, the restored data would be brought forward 
   ```
   It decrypts with `~/.config/gymtracker/backup.key`, restores into a throwaway
   `pgvector/pgvector:pg17` container, prints the row count of every table and removes the container.
-- **Restore into production** (data loss). Decrypt on the Mac and copy the dump over:
+- **Restore into production** (data loss). If `docker-compose.back.yml` is there ("Compose by hand"), a backup made
+  after it holds the newer schema, so the file must stay; for an older backup it must go. Decrypt on the Mac and
+  copy the dump over:
   ```
   age -d -i ~/.config/gymtracker/backup.key ~/GymTrackerBackups/gymtracker-<UTC>.dump.age \
     | ssh ubuntu@<server> 'umask 077; cat > /tmp/restore.dump'
   ssh -t ubuntu@<server>
-  dc() { sudo -u deploy sh -c 'cd /opt/gymtracker && exec docker compose --env-file .env --env-file image.env --env-file edge.env "$@"' dc "$@"; }
+  # paste dc() here ("Compose by hand")
+  # only if docker-compose.back.yml is there and the backup is older than that file (ls -l):
+  sudo -u deploy rm -f /opt/gymtracker/docker-compose.back.yml
   dc stop web api
   dc exec -T postgres psql -U postgres -c 'DROP DATABASE gymtracker' -c 'CREATE DATABASE gymtracker OWNER gymtracker'
   dc exec -T postgres pg_restore -U postgres -d gymtracker --exit-on-error < /tmp/restore.dump
@@ -276,8 +334,7 @@ the newer version still named there, the restored data would be brought forward 
 ## Settings in `/opt/gymtracker/.env`
 
 Every value is described in `.env.example`. After a change, apply it with
-`sudo -u deploy sh -c 'cd /opt/gymtracker && docker compose --env-file .env --env-file image.env --env-file edge.env up -d --no-build'`
-(only `deploy` can enter the directory, so every compose command here runs its `cd` as `deploy` too).
+`dc up -d --no-build --wait` ("Compose by hand").
 
 - **You: Google sign-in.** In Google Cloud Console create an OAuth client (type "Web application")
   with the authorised redirect URI `https://<domain>/api/v1/auth/google/callback`. Put its ID and
@@ -293,7 +350,7 @@ Every value is described in `.env.example`. After a change, apply it with
   created only. To change `GT_DB_APP_PASSWORD` later, edit `.env`, then recreate Postgres so it sees
   the new value, set it on the role (the password never appears on a command line) and restart:
   ```
-  dc() { sudo -u deploy sh -c 'cd /opt/gymtracker && exec docker compose --env-file .env --env-file image.env --env-file edge.env "$@"' dc "$@"; }
+  # paste dc() here ("Compose by hand")
   dc up -d --no-build --wait postgres
   dc exec -T postgres bash -c 'echo "ALTER ROLE gymtracker_app PASSWORD :'\''pw'\'';" | psql -U postgres -d gymtracker -v pw="$GT_DB_APP_PASSWORD"'
   dc up -d --no-build --wait

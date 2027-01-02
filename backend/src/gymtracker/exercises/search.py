@@ -53,6 +53,7 @@ _SEARCH_SQL = text(
                OR (e.primary_muscles || e.secondary_muscles) && CAST(:muscles AS text[]))
           AND (CAST(:equipment AS text[]) = '{}' OR e.equipment = ANY(CAST(:equipment AS text[])))
           AND (CAST(:pattern AS text) IS NULL OR e.pattern = :pattern)
+          AND (CAST(:slugs AS text[]) IS NULL OR e.slug = ANY(CAST(:slugs AS text[])))
     )
     SELECT * FROM ranked
     -- tier 3 rows are kept only when the spelling is close; tiers 0 to 2 always match
@@ -108,12 +109,13 @@ async def search_exercises(
     equipment: list[str],
     pattern: str | None,
     lang: str,
+    slugs: list[str] | None = None,
     limit: int | None = 50,
     offset: int = 0,
 ) -> list[ExerciseHit]:
     """Shared exercises plus the caller's own, named in `lang` or else in English.
 
-    `limit` None: all of them.
+    `slugs`: only these. `limit` None: all of them.
 
     Row-level security hides everyone else's custom exercises.
     """
@@ -130,6 +132,7 @@ async def search_exercises(
             "muscles": muscles,
             "equipment": equipment,
             "pattern": pattern,
+            "slugs": slugs,
             "lang": lang,
             "min_similarity": MIN_SIMILARITY,
             "limit": limit,

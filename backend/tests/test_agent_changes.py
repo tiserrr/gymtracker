@@ -216,7 +216,7 @@ async def test_exactly_the_named_ones_are_seen_and_the_first_time_counts(
     at = clock()
     clock.advance(minutes=5)
     assert (await seen(ada, plan, first, second)).status_code == 204  # again: nothing changes
-    [exported] = (await ada.get("/api/v1/me/export")).json()["plans"]
+    [exported] = (await ada.post("/api/v1/me/export")).json()["plans"]
     times = [revision["seen_at"] for revision in exported["revisions"]]
     assert times[0] is None and times[3] is None
     assert [datetime.fromisoformat(t) for t in times[1:3]] == [at, at]

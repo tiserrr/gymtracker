@@ -23,9 +23,11 @@ import {
 import { forgetPlanQueues } from "./planQueues";
 import { outdateAgents } from "./agents";
 import { outdateProgress, PROGRESS_KEY } from "./progress";
+import { exerciseTogether } from "./exercisesTogether";
 import { cameFromPhone, noteSource } from "./savedHere";
 import {
   api,
+  apiFile,
   ApiErrorClass,
   fetchMe,
   getQueryClient,
@@ -452,6 +454,17 @@ export const exerciseQuery = (slug: string) =>
     staleTime: Infinity,
   });
 
+/**
+ * An exercise as a list shows it (name, photo, equipment), null if it is not there. A plan asks for
+ * all of its exercises with these, in one request.
+ */
+export const exerciseInListQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["exercise-in-list", slug],
+    queryFn: () => exerciseTogether(slug),
+    staleTime: Infinity,
+  });
+
 export const exerciseSearchQuery = (q: string, muscle: string | null) =>
   queryOptions({
     queryKey: ["exercises", q, muscle],
@@ -576,6 +589,7 @@ export const equipmentQuery = queryOptions({
 export async function createExercise(body: ExerciseIn): Promise<ExerciseDetail> {
   const exercise = await api<ExerciseDetail>("/api/v1/exercises", { method: "POST", json: body });
   getQueryClient().setQueryData(exerciseQuery(exercise.slug).queryKey, exercise);
+  getQueryClient().setQueryData(exerciseInListQuery(exercise.slug).queryKey, exercise);
   await getQueryClient().invalidateQueries({ queryKey: ["exercises"] });
   await outdateExerciseList();
   return exercise;
@@ -616,8 +630,10 @@ export async function deleteSession(sessionId: string): Promise<void> {
 
 // ---- Settings
 
-/** "Download my data": a plain link, so the browser saves the file the server names. */
-export const EXPORT_URL = "/api/v1/me/export";
+/** "Download my data": all of it, as the server wrote it. */
+export function exportMyData(): Promise<Blob> {
+  return apiFile("/api/v1/me/export", { method: "POST" });
+}
 
 /**
  * Save the settings and put them in the cached `Me`. Everything computed from them on the

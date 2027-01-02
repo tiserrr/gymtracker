@@ -371,7 +371,7 @@ async def test_export_includes_sessions_with_sets(signed_in_client: SignedInClie
     one_set = set_payload(session["id"], started_at=MONDAY)
     await sync(http, [session], [one_set])
 
-    exported = (await http.get("/api/v1/me/export")).json()["sessions"]
+    exported = (await http.post("/api/v1/me/export")).json()["sessions"]
 
     assert [s["id"] for s in exported] == [session["id"]]
     assert [s["id"] for s in exported[0]["sets"]] == [one_set["id"]]

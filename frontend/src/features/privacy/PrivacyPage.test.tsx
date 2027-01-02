@@ -25,6 +25,7 @@ test("says the server's request log holds IP addresses, and when its lines go", 
   expect(retention).toMatch(/request log .* IP address/);
   expect(retention).toMatch(/fixed size: when it is full, the oldest lines are deleted/);
   expect(retention).toMatch(/provider's backups can hold older lines/);
+  expect(retention).toMatch(/sign-in lasts 30 days from the last time you used it, 90 days at most/);
   const basis = screen.getByRole("heading", { name: "Lawful basis" }).nextElementSibling?.textContent;
   expect(basis).toMatch(/request log, which holds IP addresses, .* legitimate interest/);
 });

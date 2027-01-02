@@ -203,7 +203,7 @@ async def test_demo_cannot_export_or_withdraw_consent(app: FastAPI) -> None:
     async with new_client(app) as http:
         me = await start_demo(http)
 
-        export = await http.get("/api/v1/me/export")
+        export = await http.post("/api/v1/me/export")
         withdraw = await http.delete("/api/v1/me/consent/health")
         deleted = await http.request("DELETE", "/api/v1/me", json={"confirm_email": me["email"]})
 

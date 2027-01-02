@@ -474,3 +474,17 @@ async def test_with_agents_off_the_addresses_are_not_there(
     async with httpx2.AsyncClient(transport=transport, base_url="https://testserver") as http:
         for path in (CONNECTIONS, ACTIVITY):
             assert (await http.get(path)).status_code == 404
+
+
+async def test_signing_out_other_devices_leaves_agents_connected(
+    api: httpx2.AsyncClient, ada: httpx2.AsyncClient, signed_in_client: SignedInClient
+) -> None:
+    laptop = await signed_in_client("ada@example.org")
+    agent = await registered_agent(api)
+    tokens = await agent.connect(laptop)  # let in from the browser that is signed out now
+
+    assert (await ada.post("/api/v1/auth/logout-others")).json() == {"ended": 1}
+
+    assert (await laptop.get(CONNECTIONS)).status_code == 401
+    assert len(await listed(ada)) == 1
+    assert (await agent.refresh(tokens["refresh_token"])).status_code == 200

@@ -35,6 +35,7 @@ from gymtracker.plans.document import (
     PlanDocument,
     Workout,
 )
+from gymtracker.plans.models import PlanRevision
 from gymtracker.progress.bests import LoggedFact, marks
 from gymtracker.progress.facts import (
     LastSetOut,
@@ -65,6 +66,7 @@ from gymtracker.training.warmup import WarmupSet, compute_warmups
 from gymtracker.users.models import UserSettings
 from gymtracker.users.settings_routes import Increments
 from gymtracker.workouts.finish import load_corrections, prediction_settings
+from gymtracker.workouts.models import WorkoutSession
 from gymtracker.workouts.planned import is_deload_week, planned_items
 
 FALLBACK_LANG = "en"
@@ -87,7 +89,7 @@ class SessionTemplate(BaseModel):
     """What the phone stores as the new session's snapshot and plan revision."""
 
     workout: Workout
-    plan_revision_id: UUID
+    plan_revision_id: UUID | None  # None: an open workout sent without one
 
 
 class SubstituteOut(ExerciseSummary):
@@ -290,12 +292,52 @@ async def prepare_workout(
     if workout is None:
         raise ApiError("workout_not_found", 404)
 
-    settings = await db.scalar(select(UserSettings))
+    settings = await _settings(db)
+    today = local_today(now, settings.timezone)
+    return await _prepared(db, doc, workout, revision.id, settings, today, facts)
+
+
+async def prepare_session(db: AsyncSession, session: WorkoutSession) -> PreparedWorkout:
+    """Prepare a workout already begun, to go on with it on another device.
+
+    Its plan may have changed since. The workout is the one it was started with: from its own
+    plan revision, in the week it was started in. The figures (last time, marks, suggestions)
+    are those of now.
+    """
+    settings = await _settings(db)
+    day = local_today(session.started_at, settings.timezone)
+    if session.plan_revision_id is not None:
+        revision = await db.get_one(PlanRevision, session.plan_revision_id)
+        doc = plans.document_of(revision)
+        workout = next((w for w in doc.workouts if w.id == session.workout_id), None)
+        if workout is not None:
+            return await _prepared(db, doc, workout, revision.id, settings, day, None)
+    # Sent without its plan: the workout as it was last sent, which already has the sets of a
+    # lighter week, stands for a plan with nothing else in it.
+    workout = Workout.model_validate(session.snapshot)
+    doc = PlanDocument(name=workout.name, schedule="rotation", workouts=[workout])
+    return await _prepared(db, doc, workout, None, settings, day, None)
+
+
+async def _settings(db: AsyncSession) -> UserSettings:
+    settings: UserSettings | None = await db.scalar(select(UserSettings))
     if settings is None:
         raise RuntimeError("user has no settings row")  # create_user always inserts one
+    return settings
+
+
+async def _prepared(
+    db: AsyncSession,
+    doc: PlanDocument,
+    workout: Workout,
+    revision_id: UUID | None,
+    settings: UserSettings,
+    today: date,
+    facts: list[LoggedFact] | None,
+) -> PreparedWorkout:
+    """One workout of `doc`, as it is done on `today`."""
     increments = Increments.model_validate(settings.increments)
     units: Units = "lb" if settings.units == "lb" else "kg"
-    today = local_today(now, settings.timezone)
     deload_week = is_deload_week(doc, today)
     set_factor = doc.deload.set_factor if doc.deload else DEFAULT_SET_FACTOR
 
@@ -374,7 +416,7 @@ async def prepare_workout(
         corrections=await load_corrections(db),
     )
     return PreparedWorkout(
-        session_template=SessionTemplate(workout=today_workout, plan_revision_id=revision.id),
+        session_template=SessionTemplate(workout=today_workout, plan_revision_id=revision_id),
         items=items,
         prediction=prediction,
         deload_week=deload_week,

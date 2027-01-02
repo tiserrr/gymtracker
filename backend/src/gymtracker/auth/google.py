@@ -6,6 +6,7 @@ own rules: the email must be verified, and what we keep is only Google's stable 
 (`sub`) and the email address.
 """
 
+import hashlib
 import logging
 from dataclasses import dataclass
 
@@ -13,7 +14,10 @@ from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client import OAuth, StarletteOAuth2App
 from fastapi import Request, Response
 from httpx2 import AsyncBaseTransport, HTTPError
+from itsdangerous import TimestampSigner
 from joserfc.errors import JoseError
+from starlette.middleware.sessions import SessionMiddleware
+from starlette.types import ASGIApp
 
 from gymtracker.config import Settings
 
@@ -25,6 +29,24 @@ CALLBACK_PATH = "/api/v1/auth/google/callback"
 # The signed cookie that carries `state` and `nonce` between start and callback.
 STATE_COOKIE = "gt_oauth"
 STATE_MAX_AGE_S = 600
+
+
+class GoogleStateCookie(SessionMiddleware):
+    """Starlette's signed cookie, for Google's `state` and `nonce` only: it lives 10 minutes and is
+    sent to the Google routes only. Signed with SHA-256, where Starlette has SHA-1 and no setting
+    for it."""
+
+    def __init__(self, app: ASGIApp, *, secret_key: str, path: str) -> None:
+        super().__init__(
+            app,
+            secret_key=secret_key,
+            session_cookie=STATE_COOKIE,
+            max_age=STATE_MAX_AGE_S,
+            path=path,
+            same_site="lax",
+            https_only=True,
+        )
+        self.signer = TimestampSigner(secret_key, digest_method=hashlib.sha256)
 
 
 class GoogleSignInError(Exception):
@@ -59,7 +81,7 @@ def build_oauth(settings: Settings, transport: AsyncBaseTransport | None = None)
             client_id=settings.google_client_id.get_secret_value(),
             client_secret=settings.google_client_secret.get_secret_value(),
             server_metadata_url=DISCOVERY_URL,
-            client_kwargs={"scope": "openid email profile", "transport": transport},
+            client_kwargs={"scope": "openid email", "transport": transport},
         )
     return oauth
 

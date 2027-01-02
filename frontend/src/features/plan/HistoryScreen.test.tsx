@@ -49,8 +49,7 @@ function open(revisions: RevisionSummary[], more: Record<string, () => Response>
   stubFetch({
     "GET /api/v1/plans/plan-1": () => json(plan),
     "GET /api/v1/plans/plan-1/revisions": () => json(revisions),
-    "GET /api/v1/exercises/barbell_squat": () =>
-      json({ ...exerciseSummary("barbell_squat", "Barbell Squat"), instructions: [], cues: [] }),
+    "GET /api/v1/exercises": () => json([exerciseSummary("barbell_squat", "Barbell Squat")]),
     ...more,
   });
   const rendered = renderScreen(<HistoryScreen />, "/plan/$planId/history", "/plan/plan-1/history");
@@ -147,8 +146,8 @@ describe("what is different", () => {
     values: { from: 120, to: 90 },
   });
   const names = {
-    "GET /api/v1/exercises/leg_press": () =>
-      json({ ...exerciseSummary("leg_press", "Leg Press"), instructions: [], cues: [] }),
+    "GET /api/v1/exercises": () =>
+      json([exerciseSummary("barbell_squat", "Barbell Squat"), exerciseSummary("leg_press", "Leg Press")]),
   };
 
   test("an agent's change by its workout, one's own by the exercise", async () => {

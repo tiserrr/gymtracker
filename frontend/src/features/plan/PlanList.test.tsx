@@ -48,18 +48,13 @@ const other = () =>
     ],
   });
 
-const exercises = Object.fromEntries(
-  Object.entries(NAMES).map(([slug, name]) => [
-    `GET /api/v1/exercises/${slug}`,
-    () => json({ ...exerciseSummary(slug, name), instructions: [], cues: [] }),
-  ]),
-);
+const exercises = () => json(Object.entries(NAMES).map(([slug, name]) => exerciseSummary(slug, name)));
 
 function show(plans: () => unknown[], more: Record<string, () => Response | Promise<Response>> = {}) {
   const fetchMock = stubFetch({
     "GET /api/v1/plans": () => json(plans()),
     "GET /api/v1/me": () => json(fakeMe),
-    ...exercises,
+    "GET /api/v1/exercises": exercises,
     ...more,
   });
   return { ...renderScreen(<PlanList />, "/plans"), fetchMock };
@@ -108,6 +103,15 @@ test("a day without notes is named by its first three exercises", async () => {
   );
 });
 
+test("the exercises of all plans are asked for in one request", async () => {
+  wide();
+  const { fetchMock } = show(() => [followed(), other()]);
+  await waitFor(() => expect(screen.getAllByText("Bench press").length).toBeGreaterThan(0));
+
+  const asked = fetchMock.mock.calls.map(([input]) => String(input)).filter((url) => url.includes("/exercises"));
+  expect(asked).toHaveLength(1);
+});
+
 test("a rotation has no weekday, only the line", async () => {
   show(() => [followed({}, { schedule: "rotation", workouts: [workout("wa", "Day A", null, ["barbell_squat"], "legs first")] })]);
   expect(await screen.findByText("Legs first")).toBeVisible();
@@ -116,9 +120,7 @@ test("a rotation has no weekday, only the line", async () => {
 
 test("on a computer the days list their exercises; a deleted one keeps a readable name", async () => {
   wide();
-  show(() => [followed({}, { workouts: [workout("wa", "Day A", 0, ["barbell_squat", "old_move"])] })], {
-    "GET /api/v1/exercises/old_move": () => json({ error: { code: "exercise_not_found" } }, 404),
-  });
+  show(() => [followed({}, { workouts: [workout("wa", "Day A", 0, ["barbell_squat", "old_move"])] })]);
 
   const list = await screen.findByRole("list", { name: "Day A" });
   await waitFor(() => expect(within(list).getByText("Barbell squat")).toBeVisible());

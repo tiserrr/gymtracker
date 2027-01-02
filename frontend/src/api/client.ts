@@ -172,6 +172,24 @@ async function csrfToken(signal?: AbortSignal): Promise<string | null> {
 }
 
 export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
+  const response = await request(path, init);
+  if (response.status === 204 || response.status === 202) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
+}
+
+/** `api` for an answer that is not read here, but saved as it came: a download. */
+export async function apiFile(path: string, init: ApiInit = {}): Promise<Blob> {
+  const response = await request(path, init);
+  try {
+    return await response.blob();
+  } catch {
+    throw new ApiErrorClass(NETWORK_ERROR, 0); // the connection was lost halfway
+  }
+}
+
+async function request(path: string, init: ApiInit): Promise<Response> {
   const { json, allowUnauthenticated = false, headers: extraHeaders, ...rest } = init;
   const method = (rest.method ?? "GET").toUpperCase();
   const headers = new Headers(extraHeaders);
@@ -206,8 +224,5 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     }
     throw error;
   }
-  if (response.status === 204 || response.status === 202) {
-    return undefined as T;
-  }
-  return (await response.json()) as T;
+  return response;
 }

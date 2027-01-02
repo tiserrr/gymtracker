@@ -25,7 +25,7 @@ invented data instead.
 |---|---|---|
 | Email address | Sign-in (emailed link, or the address Google confirms) | `users`, `auth_identities`; while a link is pending also `login_tokens` (pruned once expired). That row also says yes or no: was the person connecting an agent when they asked for the link (stage 2)? Not which agent, and not which request |
 | Google account id (`sub`) | Sign-in with Google | `auth_identities` |
-| Session records: hashed token, CSRF token, created and last-used times, browser user agent | Keeping a person signed in; seeing which device a session belongs to | `auth_sessions`; deleted when they expire or on sign-out |
+| Session records: hashed token, CSRF token, created and last-used times, browser user agent | Keeping a person signed in; seeing which device a session belongs to | `auth_sessions`; deleted when they expire, on sign-out, or when ended from another device |
 | Settings: units, time zone, language, weight increments, time defaults | Showing the app the way the person asked | `user_settings` |
 | When the terms, the consent to pain scores and the consent to Pain and limits were accepted | Proof of consent (GDPR Art. 7(1)) | `users` |
 | Plans, whether one was loaded as our sample plan, their full change history (who and when; for a change by an agent also the reason it gave and when the person looked at it; what each change did, in short lines), custom exercises | The service itself | `plans`, `plan_revisions`, `exercises` |
@@ -34,7 +34,7 @@ invented data instead.
 | **Pain and limits (health data)**: a sixth answer there, such as an injury, with the same details (stage 2) | An agent can plan around it | `about_answers`, only with an explicit consent of its own (`users.limits_consent_at`), off at first |
 | Learned pace per exercise (how much longer or shorter than predicted) | Better time predictions (spec §9.6) | `time_corrections` |
 | **Pain score 0–10 per set (health data)** | Holding back a weight increase after pain (spec §9.5), and later rehab guidance | `performed_sets.pain`, only with explicit consent |
-| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored; from stage 2, an agent connected, given fewer permissions, disconnected or signed out, one of its codes or tokens used twice, a plan made, changed or made the followed one by it, as ids and a revision number only, or that it updated About you, never which answer), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
+| Security log: what happened (sign-in, sign-out, consent given or withdrawn, export, account deleted, demo created, plan change undone or restored, other devices signed out; from stage 2, an agent connected, given fewer permissions, disconnected or signed out, one of its codes or tokens used twice, a plan made, changed or made the followed one by it, as ids and a revision number only, or that it updated About you, never which answer), when, by which account id | Security and accountability | `audit_log`; never health details, tokens or email addresses |
 | IP address | Rate limits on sign-in and demo creation; web server request logs | Rate limits: the API's memory only, never written to disk. An address is forgotten at the latest 15 minutes after its window (15 minutes, or an hour for demos) has passed: housekeeping sweeps every limit, about every 10 minutes (`test_maintenance_sweeps_every_limiter`). The per-address limit on sign-in emails keeps the email address the same way. Request logs: container logs on the server (see risk R6) |
 | Account id with the times of the last minute's requests | A limit of 600 requests a minute per signed-in user | The API's memory only, swept as the row above |
 | Refusal lines: that a sign-in failed, a request lacked its CSRF token, a limit was reached, or something was asked for that is not the caller's | Noticing abuse | Container logs on the server. A code and the route's pattern only, never an address, id or token (`test_nothing_about_the_caller_is_logged`). The request line beside it in the same log does hold the IP address (risk R6) |
@@ -384,7 +384,9 @@ person typed. Docker's default log driver keeps them without a limit.
   deleted first (`deploy/docker-compose.yml`, `test_every_container_log_has_a_size_limit`). The
   logs of the API and our web server also start empty with every new version. This is a limit in size,
   not in days: how far back the log goes depends on how busy the app is. The provider's backups of the
-  whole server (R2) can hold older lines until they are replaced.
+  whole server (R2) can hold older lines until they are replaced. When a new version does not start, the
+  last 200 lines of its API's log are kept in one file that only the deploy account and the administrator can read
+  (`failed-release.log`), until the next good deploy removes it (`deploy/remote-deploy.sh`).
 - The part of an address after the `?` is never written (owner's decision, 2026-12-24). It can hold the
   words searched for in the exercise library, the exercise or workout looked at in Progress, the
   one-time code of a Google sign-in, or which agent someone is connecting
@@ -442,7 +444,7 @@ lift is held because of pain.
 | Pain and limits in About you | As above, and at the latest when its consent is withdrawn |
 | Pending sign-in links | 15 minutes, then pruned |
 | IP and email addresses, and account ids, in rate limits | API memory only; at most 15 minutes longer than the limit's window (1 minute to 1 hour) |
-| Sessions | 30 days after last use, or until sign-out |
+| Sessions | 30 days after last use, 90 days after signing in at the latest, or until sign-out, also from another device |
 | Agent programs nobody connected | 24 hours after they registered, or after their document ran out (at most 24 hours after it was last fetched) |
 | Agent connections | While the account exists |
 | What agents did (`agent_activity`) | 90 days, at most the newest 20,000 lines for one person; then deleted within about 15 minutes |

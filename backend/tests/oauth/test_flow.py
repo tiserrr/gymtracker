@@ -529,7 +529,7 @@ async def test_the_export_names_the_connections(
     tokens = await agent.connect(ada, ["history:read"])
     ben = await signed_in_client("ben@example.org")
 
-    export = await ada.get("/api/v1/me/export")
+    export = await ada.post("/api/v1/me/export")
 
     connections = export.json()["agent_connections"]
     async with system_db() as db:
@@ -547,7 +547,7 @@ async def test_the_export_names_the_connections(
     ]
     assert tokens["access_token"] not in export.text
     assert tokens["refresh_token"] not in export.text
-    assert (await ben.get("/api/v1/me/export")).json()["agent_connections"] == []
+    assert (await ben.post("/api/v1/me/export")).json()["agent_connections"] == []
 
 
 async def test_nothing_secret_is_logged(

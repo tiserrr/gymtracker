@@ -68,7 +68,7 @@ async def test_who_logged_it_is_in_the_answers_and_the_download(ada: httpx2.Asyn
     assert await marks_of(ada, in_app) == (None, True)
     listed = (await ada.get("/api/v1/sessions")).json()
     assert [(s["logged_by"], s["times_known"]) for s in listed] == [(AGENT, False), (None, True)]
-    exported = (await ada.get("/api/v1/me/export")).json()["sessions"]
+    exported = (await ada.post("/api/v1/me/export")).json()["sessions"]
     assert [(s["logged_by"], s["times_known"]) for s in exported] == [(None, True), (AGENT, False)]
 
 
