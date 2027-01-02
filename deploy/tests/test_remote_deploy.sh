@@ -17,7 +17,8 @@ fail() {
 }
 
 # The exit status of "$@" run with errexit on, as on the server. Bash ignores errexit inside
-# `if`, `&&` and `||`, so a test cannot simply write `main ... || fail`.
+# `if`, `&&` and `||`, so a test cannot simply write `main ... || fail`. Newer versions of bash
+# ignore it in a `$(...)` there too: take the status on a line of its own, then compare it.
 exit_status() {
   (set -e; "$@") >/dev/null 2>&1
   echo $?
@@ -107,7 +108,8 @@ test_restores_previous_site_file_when_validate_fails() {
   setup_fake_server
   load_script
 
-  [ "$(exit_status update_edge_site)" != 0 ] || fail "update_edge_site succeeded although validate failed"
+  status="$(exit_status update_edge_site)"
+  [ "$status" != 0 ] || fail "update_edge_site succeeded although validate failed"
 
   [ "$(cat "$edge_dir/sites/gymtracker.caddy")" = "old gymtracker site" ] || fail "site file not restored"
   [ ! -e "$edge_dir/sites/gymtracker.caddy.bak" ] || fail "backup file left behind"
@@ -121,7 +123,8 @@ test_removes_new_site_file_when_validate_fails_on_first_deploy() {
   rm "$tmp/opt/edge/sites/gymtracker.caddy"
   load_script
 
-  [ "$(exit_status update_edge_site)" != 0 ] || fail "update_edge_site succeeded although validate failed"
+  status="$(exit_status update_edge_site)"
+  [ "$status" != 0 ] || fail "update_edge_site succeeded although validate failed"
 
   [ ! -e "$edge_dir/sites/gymtracker.caddy" ] || fail "a site file that never validated was kept"
 }
@@ -130,7 +133,8 @@ test_keeps_new_site_file_when_validate_passes() {
   setup_fake_server
   load_script
 
-  [ "$(exit_status update_edge_site)" = 0 ] || fail "update_edge_site failed"
+  status="$(exit_status update_edge_site)"
+  [ "$status" = 0 ] || fail "update_edge_site failed"
 
   [ "$(cat "$edge_dir/sites/gymtracker.caddy")" = "new gymtracker site" ] || fail "new site file not in place"
   [ ! -e "$edge_dir/sites/gymtracker.caddy.bak" ] || fail "backup file left behind"
@@ -167,7 +171,8 @@ test_writes_edge_proxy_ip_before_up() {
   load_script
   sha="$(printf 'a%.0s' {1..40})"
 
-  [ "$(exit_status main "$sha" <<<"token")" = 0 ] || fail "main failed: $(cat "$calls")"
+  status="$(exit_status main "$sha" <<<"token")"
+  [ "$status" = 0 ] || fail "main failed: $(cat "$calls")"
 
   [ "$(cat "$app_dir/edge.env")" = "EDGE_PROXY_IP=172.18.0.7" ] || fail "edge.env: $(cat "$app_dir/edge.env")"
   grep -q "^up saw edge.env: EDGE_PROXY_IP=172.18.0.7$" "$calls" || fail "up ran before edge.env was written"
@@ -193,7 +198,8 @@ test_failed_up_brings_the_last_good_release_back() {
   UP_FAIL=1
   with_a_good_release
 
-  [ "$(exit_status main "$newer" <<<"token")" != 0 ] || fail "main succeeded although up failed"
+  status="$(exit_status main "$newer" <<<"token")"
+  [ "$status" != 0 ] || fail "main succeeded although up failed"
 
   [ "$(ups)" = "image.env.new image.env " ] || fail "started: $(ups)"
   [ "$(cat "$app_dir/image.env")" = "IMAGE_TAG=$previous" ] || fail "image.env: $(cat "$app_dir/image.env")"
@@ -223,7 +229,8 @@ test_failed_pull_leaves_the_running_release_alone() {
   PULL_FAIL=1
   with_a_good_release
 
-  [ "$(exit_status main "$newer" <<<"token")" != 0 ] || fail "main succeeded although the pull failed"
+  status="$(exit_status main "$newer" <<<"token")"
+  [ "$status" != 0 ] || fail "main succeeded although the pull failed"
 
   [ -z "$(ups)" ] || fail "containers were touched: $(ups)"
   [ "$(cat "$app_dir/docker-compose.yml")" = "old stack" ] || fail "the new stack file was kept"
@@ -232,7 +239,8 @@ test_failed_pull_leaves_the_running_release_alone() {
 
 # Each stop before the pull: the new stack file must not stay beside the release that runs.
 stops_early_and_tidy() {
-  [ "$(exit_status main "$newer" <<<"token")" != 0 ] || fail "main succeeded: $1"
+  status="$(exit_status main "$newer" <<<"token")"
+  [ "$status" != 0 ] || fail "main succeeded: $1"
   [ -z "$(ups)" ] || fail "$1: containers were touched: $(ups)"
   [ "$(cat "$app_dir/docker-compose.yml")" = "old stack" ] || fail "$1: the new stack file was kept"
   [ ! -e "$app_dir/image.env.new" ] || fail "$1: image.env.new left behind"
@@ -263,7 +271,8 @@ test_a_good_release_is_remembered_with_its_stack_file() {
   with_a_good_release
   touch "$app_dir/docker-compose.back.yml" "$app_dir/failed-release.log" # from a failed one
 
-  [ "$(exit_status main "$newer" <<<"token")" = 0 ] || fail "main failed: $(cat "$calls")"
+  status="$(exit_status main "$newer" <<<"token")"
+  [ "$status" = 0 ] || fail "main failed: $(cat "$calls")"
 
   [ "$(cat "$app_dir/image.env")" = "IMAGE_TAG=$newer" ] || fail "image.env: $(cat "$app_dir/image.env")"
   [ "$(cat "$app_dir/docker-compose.good.yml")" = "new stack" ] || fail "its stack file was not kept"
@@ -293,7 +302,8 @@ test_prunes_only_our_dangling_images() {
   load_script
   sha="$(printf 'e%.0s' {1..40})"
 
-  [ "$(exit_status main "$sha" <<<"token")" = 0 ] || fail "main failed: $(cat "$calls")"
+  status="$(exit_status main "$sha" <<<"token")"
+  [ "$status" = 0 ] || fail "main failed: $(cat "$calls")"
 
   prune="$(grep "image prune" "$calls")"
   [ "$prune" = "docker image prune -f --filter label=org.opencontainers.image.source=https://github.com/tiserrr/gymtracker" ] ||
@@ -306,7 +316,8 @@ test_refuses_to_deploy_when_edge_address_is_not_an_ip() {
   load_script
   sha="$(printf 'b%.0s' {1..40})"
 
-  [ "$(exit_status main "$sha" <<<"token")" != 0 ] || fail "main succeeded without an edge address"
+  status="$(exit_status main "$sha" <<<"token")"
+  [ "$status" != 0 ] || fail "main succeeded without an edge address"
 
   ! grep -q " up " "$calls" || fail "the stack was started without an edge address"
 }
