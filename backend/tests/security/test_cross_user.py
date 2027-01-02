@@ -22,6 +22,7 @@ import pytest
 from test_route_inventory import AUTHENTICATED, ApiRoute
 
 from conftest import SignedInClient, refusals
+from gymtracker.about.service import AnswerIn, Topic, save_from_agent, save_own
 from gymtracker.config import Settings
 from gymtracker.db.engine import user_db
 from gymtracker.mcp_server.activity import AgentActivity
@@ -49,6 +50,7 @@ def settings(settings: Settings) -> Settings:
 PAST = MONDAY - timedelta(days=28)  # in November; the clock says 10 December
 
 CUSTOM_NAME = "Owner Only Sled Pull"
+OWNER_GOAL = "Owner only: ten pull-ups by summer."
 CUSTOM_EXERCISE: dict[str, Any] = {
     "name": CUSTOM_NAME,
     "equipment": "other",
@@ -68,6 +70,9 @@ CALLER_SCOPED_WRITES = {
     ("POST", "/api/v1/me/terms"),
     ("POST", "/api/v1/me/consent/health"),
     ("DELETE", "/api/v1/me/consent/health"),
+    ("POST", "/api/v1/me/about/consent"),
+    ("DELETE", "/api/v1/me/about/consent"),
+    ("DELETE", "/api/v1/me/about"),
     ("DELETE", "/api/v1/me"),
     ("POST", "/api/v1/plans"),
     ("POST", "/api/v1/plans/import"),
@@ -77,6 +82,9 @@ CALLER_SCOPED_WRITES = {
 WRITES_WITH_IDS_IN_BODY = {
     ("POST", "/api/v1/workouts/prepare"),
     ("POST", "/api/v1/sync"),
+    ("PUT", "/api/v1/me/about"),
+    ("POST", "/api/v1/me/about/put-back"),
+    ("POST", "/api/v1/me/about/seen"),
 }
 
 
@@ -104,6 +112,7 @@ class Owner:
             f"/api/v1/oauth/requests/{ids['request_id']}",
             "/api/v1/agents/connections",
             f"/api/v1/agents/activity?connection_id={ids['connection_id']}",
+            "/api/v1/me/about",
         ]
         answers = []
         for path in paths:
@@ -115,7 +124,7 @@ class Owner:
     def markers(self) -> list[str]:
         """Strings that only A's data contains. The month is not one: B has dates of its own."""
         ids = [value for name, value in self.ids.items() if name != "month"]
-        return [*ids, CUSTOM_NAME, "owner@example.org"]
+        return [*ids, CUSTOM_NAME, OWNER_GOAL, "owner@example.org"]
 
 
 @pytest.fixture
@@ -160,6 +169,12 @@ async def owner(signed_in_client: SignedInClient, api: httpx2.AsyncClient) -> Ow
     # Another asks to be let in. The request is A's once A has opened it.
     request_id = await (await registered_agent(api)).ask()
     assert (await http.get(f"/api/v1/oauth/requests/{request_id}")).status_code == 200
+    # An answer of A's own that an agent has replaced: new to A, and with one to put back.
+    own = AnswerIn(topic=Topic.goal, text="Owner only: get stronger.", version=None)
+    async with user_db(user_id) as db:
+        version = (await save_own(db, user_id, own, MONDAY)).version
+        newer = AnswerIn(topic=Topic.goal, text=OWNER_GOAL, version=version)
+        await save_from_agent(db, user_id, "Claude", [newer], MONDAY)
     ids = {
         "plan_id": plan["id"],
         "revision_id": plan["revision_id"],
@@ -253,6 +268,7 @@ async def test_the_owner_sees_the_markers_in_their_own_listings(owner: Owner) ->
         ("/api/v1/auth/me", "owner@example.org"),
         ("/api/v1/agents/connections", owner.ids["connection_id"]),
         ("/api/v1/agents/activity", owner.ids["connection_id"]),
+        ("/api/v1/me/about", OWNER_GOAL),
     ]:
         assert marker in (await owner.http.get(path)).text, path
 
@@ -334,6 +350,43 @@ async def test_activity_of_another_users_agent_is_not_found(
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "connection_not_found"
+
+
+async def test_another_users_answers_cannot_be_named(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    """The version of A's answer is in the body. For B it is one that never was."""
+    before = await owner.snapshot()
+    [theirs] = (await owner.http.get("/api/v1/me/about")).json()["answers"]
+    version = theirs["version"]
+    about = "/api/v1/me/about"
+
+    for method, path, body in [
+        ("PUT", about, {"topic": "goal", "text": "Taken over", "version": version}),
+        ("POST", f"{about}/put-back", {"topic": "goal", "version": version}),
+    ]:
+        response = await intruder.request(method, path, json=body)
+        assert response.status_code == 409
+        assert response.json()["error"] == {"code": "about_changed", "detail": {"current": None}}
+    # These answer 204 whatever is there, so they tell B nothing either.
+    seen = await intruder.post(f"{about}/seen", json={"versions": [version]})
+    cleared = await intruder.request("DELETE", about, json={"topic": "goal", "version": version})
+    withdrawn = await intruder.delete("/api/v1/me/about/consent")
+
+    assert [r.status_code for r in (seen, cleared, withdrawn)] == [204, 204, 204]
+    assert await owner.snapshot() == before
+    assert (await intruder.get(about)).json()["answers"] == []
+
+
+async def test_nobody_learns_another_users_consent(
+    owner: Owner, intruder: httpx2.AsyncClient
+) -> None:
+    """The listing walk compares text, and the answer here is only yes or no."""
+    consent = "/api/v1/me/about/consent"
+    assert (await owner.http.post(consent)).status_code == 204
+
+    assert (await owner.http.get(consent)).json() == {"limits": True}
+    assert (await intruder.get(consent)).json() == {"limits": False}
 
 
 async def test_wall_with_another_users_exercise_is_not_found(

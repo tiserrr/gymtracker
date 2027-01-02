@@ -382,7 +382,7 @@
   }
 
   .agents--connected {
-    grid-template: auto 1fr / minmax(0, 440fr) minmax(0, 620fr);
+    grid-template: auto auto 1fr / minmax(0, 440fr) minmax(0, 620fr);
     column-gap: 80px;
   }
 
@@ -397,7 +397,7 @@
   }
 
   .agents--connected .agents__did {
-    grid-area: 1 / 2 / span 2;
+    grid-area: 1 / 2 / span 3;
     margin-top: var(--space-3);
   }
 

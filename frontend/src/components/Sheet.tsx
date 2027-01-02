@@ -3,7 +3,7 @@
 // centred 480 px dialog, or with `side` a 480 px panel on the right (All sets). A sheet that
 // creates or deletes something has "Cancel" at the start instead (create-exercise-phone,
 // delete-account-phone); Delete my account shows its title large, above its content.
-import { type PointerEvent, type ReactNode, useId, useRef } from "react";
+import { type PointerEvent, type ReactNode, type RefObject, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useMediaQuery } from "../lib/useMediaQuery";
@@ -20,10 +20,14 @@ interface SheetProps {
   cancel?: boolean | "back";
   /** The title as Title 1 above the content instead of in the bar. */
   largeTitle?: boolean;
+  /** No button in the bar: the content holds every way out (Escape and the grabber still close). */
+  bare?: boolean;
   /** Fill the phone's screen, as an editor does. */
   full?: boolean;
   /** "alertdialog" for a question that needs an answer. */
   role?: "dialog" | "alertdialog";
+  /** Where the focus starts, when not on the first control. */
+  initial?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }
 
@@ -33,8 +37,10 @@ export function Sheet({
   side = false,
   cancel = false,
   largeTitle = false,
+  bare = false,
   full = false,
   role,
+  initial,
   children,
 }: SheetProps) {
   const { t } = useTranslation();
@@ -48,6 +54,7 @@ export function Sheet({
       kind={wide ? (side ? "side" : "dialog") : "sheet"}
       full={full}
       role={role}
+      initial={initial}
     >
       {!wide && <Grabber onClose={onClose} />}
       <div className="modal__head">
@@ -61,7 +68,7 @@ export function Sheet({
             {title}
           </h2>
         )}
-        {!cancel && (
+        {!cancel && !bare && (
           <button type="button" className="modal__close" onClick={onClose}>
             {t("controls.close")}
           </button>

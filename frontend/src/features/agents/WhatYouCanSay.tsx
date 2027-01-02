@@ -1,4 +1,4 @@
-// What an agent is for, in three things a person may say (agents-empty-*). The pictures beside
+// What an agent is for, in four things a person may say (agents-empty-*). The pictures beside
 // them are examples, not the person's own training.
 import { useTranslation } from "react-i18next";
 
@@ -13,6 +13,11 @@ import { Section } from "./parts";
 /** The library's own two photos of an exercise. */
 const picture = (slug: string, folder: string) =>
   photoSrc(slug, [`${folder}/0.jpg`, `${folder}/1.jpg`]);
+const PROGRAM = [
+  ["barbell_squat", "Barbell_Squat", "Barbell squat"],
+  ["romanian_deadlift", "Romanian_Deadlift", "Romanian deadlift"],
+  ["wide-grip_lat_pulldown", "Wide-Grip_Lat_Pulldown", "Wide-grip lat pulldown"],
+] as const;
 const SETS = [false, false, false, false, false, false, true, false];
 /** A lift over eleven workouts, in steps up from the first; a dot where it was a best. */
 const LIFT = [0, 0, 1, 1, 2, 2, 2, 2, 3, 3, 4, 4];
@@ -36,6 +41,18 @@ export function WhatYouCanSay() {
   const wide = useMediaQuery(WIDE);
   const photo = wide ? 60 : 36;
   const examples = [
+    // What a new person wants first: a program. Three exercises of one.
+    {
+      said: t("agents.say.program"),
+      then: t("agents.say.program_then"),
+      art: (
+        <span className="agents__program">
+          {PROGRAM.map(([slug, folder, name]) => (
+            <Photo key={slug} slug={slug} name={name} src={picture(slug, folder)} size={wide ? 44 : 28} />
+          ))}
+        </span>
+      ),
+    },
     {
       said: t("agents.say.change"),
       then: t("agents.say.change_then"),

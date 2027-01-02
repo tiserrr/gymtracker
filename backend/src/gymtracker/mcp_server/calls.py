@@ -56,6 +56,7 @@ class ToolContext:
     grant: AccessGrant
     db: AsyncSession
     at: datetime
+    scopes: frozenset[str]  # what the agent may do now; `grant` has what it was at the door
     plan_revision_id: UUID | None = None
     session_id: UUID | None = None
 
@@ -109,7 +110,7 @@ async def tool_call(name: str, scope: Scope) -> AsyncIterator[ToolContext]:
                 )
             if scope not in allowed_now:  # taken away while the call waited
                 raise _not_allowed(scope)
-            context = ToolContext(grant, db, caller.at)
+            context = ToolContext(grant, db, caller.at, allowed_now)
             yield context
     except AgentToolError as refusal:
         error = refusal

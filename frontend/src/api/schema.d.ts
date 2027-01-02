@@ -329,6 +329,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/about": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read About */
+        get: operations["read_about_api_v1_me_about_get"];
+        /**
+         * Write Answer
+         * @description 409 `about_changed`, with the answer there is now, if it is not the version that was read.
+         */
+        put: operations["write_answer_api_v1_me_about_put"];
+        post?: never;
+        /**
+         * Clear Answer
+         * @description 409 `about_changed`, with the answer there is now, if it is not the version on the screen.
+         */
+        delete: operations["clear_answer_api_v1_me_about_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/about/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Limits Consent */
+        get: operations["read_limits_consent_api_v1_me_about_consent_get"];
+        put?: never;
+        /** Give Limits Consent */
+        post: operations["give_limits_consent_api_v1_me_about_consent_post"];
+        /** Withdraw Limits Consent */
+        delete: operations["withdraw_limits_consent_api_v1_me_about_consent_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/about/put-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put Back */
+        post: operations["put_back_api_v1_me_about_put_back_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/about/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Seen */
+        post: operations["mark_seen_api_v1_me_about_seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/consent/health": {
         parameters: {
             query?: never;
@@ -1074,6 +1152,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** About */
+        About: {
+            /** Answers */
+            answers: components["schemas"]["Answer"][];
+            /** Limits Consent */
+            limits_consent: boolean;
+        };
         /**
          * ActivityLine
          * @description One call that made something, or several calls that say the same.
@@ -1151,6 +1236,45 @@ export interface components {
             /** Workouts */
             workouts: components["schemas"]["ChangedWorkout"][];
         };
+        /** Answer */
+        Answer: {
+            /** Agent */
+            agent: string | null;
+            before: components["schemas"]["Before"] | null;
+            /** Seen */
+            seen: boolean;
+            /** Text */
+            text: string;
+            topic: components["schemas"]["Topic"];
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
+            /**
+             * Written At
+             * Format: date-time
+             */
+            written_at: string;
+            /**
+             * Written By
+             * @enum {string}
+             */
+            written_by: "you" | "agent";
+        };
+        /** AnswerIn */
+        AnswerIn: {
+            /** Text */
+            text: string;
+            topic: components["schemas"]["Topic"];
+            /** Version */
+            version: string | null;
+        };
+        /** AnswersSeenIn */
+        AnswersSeenIn: {
+            /** Versions */
+            versions: string[];
+        };
         /**
          * Balance
          * @description Sets. One that is on both sides of a pair counts in both.
@@ -1164,6 +1288,26 @@ export interface components {
             pull: number;
             /** Push */
             push: number;
+        };
+        /**
+         * Before
+         * @description The answer an agent replaced.
+         */
+        Before: {
+            /** Agent */
+            agent: string | null;
+            /** Text */
+            text: string;
+            /**
+             * Written At
+             * Format: date-time
+             */
+            written_at: string;
+            /**
+             * Written By
+             * @enum {string}
+             */
+            written_by: "you" | "agent";
         };
         /** Board */
         Board: {
@@ -1235,6 +1379,15 @@ export interface components {
             name: string;
             /** Weekday */
             weekday: number | null;
+        };
+        /** ClearIn */
+        ClearIn: {
+            topic: components["schemas"]["Topic"];
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
         };
         /** ComparedToLast */
         ComparedToLast: {
@@ -1903,6 +2056,11 @@ export interface components {
             /** Slug */
             slug: string;
         };
+        /** LimitsConsent */
+        LimitsConsent: {
+            /** Limits */
+            limits: boolean;
+        };
         /** ListedExercise */
         ListedExercise: {
             /** Aliases */
@@ -2137,6 +2295,15 @@ export interface components {
             /** Workouts */
             workouts?: components["schemas"]["Workout-Output"][];
         };
+        /** PlanImport */
+        PlanImport: {
+            document: components["schemas"]["PlanDocument-Input"];
+            /**
+             * Sample
+             * @default false
+             */
+            sample: boolean;
+        };
         /** PlanIn */
         PlanIn: {
             document: components["schemas"]["PlanDocument-Input"];
@@ -2348,6 +2515,15 @@ export interface components {
             demo: boolean;
             /** Google */
             google: boolean;
+        };
+        /** PutBackIn */
+        PutBackIn: {
+            topic: components["schemas"]["Topic"];
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
         };
         /**
          * RampStep
@@ -3258,6 +3434,12 @@ export interface components {
             /** Workout Id */
             workout_id: string;
         };
+        /**
+         * Topic
+         * @description In the order of the page.
+         * @enum {string}
+         */
+        Topic: "goal" | "experience" | "days" | "place" | "likes" | "limits";
         /** Totals */
         Totals: {
             /** Sets */
@@ -4112,6 +4294,210 @@ export interface operations {
             };
         };
     };
+    read_about_api_v1_me_about_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["About"];
+                };
+            };
+        };
+    };
+    write_answer_api_v1_me_about_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Answer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_answer_api_v1_me_about_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_limits_consent_api_v1_me_about_consent_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LimitsConsent"];
+                };
+            };
+        };
+    };
+    give_limits_consent_api_v1_me_about_consent_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    withdraw_limits_consent_api_v1_me_about_consent_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_back_api_v1_me_about_put_back_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutBackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Answer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_seen_api_v1_me_about_seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswersSeenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     give_health_consent_api_v1_me_consent_health_post: {
         parameters: {
             query?: never;
@@ -4459,7 +4845,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PlanIn"];
+                "application/json": components["schemas"]["PlanImport"];
             };
         };
         responses: {

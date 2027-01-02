@@ -635,6 +635,23 @@ async def test_export_has_followed_since(signed_in_client: SignedInClient) -> No
     assert exported[0]["id"] == plan["id"] and exported[0]["followed_since"] is None
 
 
+async def test_the_sample_plan_is_marked_when_it_is_loaded(
+    signed_in_client: SignedInClient,
+) -> None:
+    http = await signed_in_client("a@example.org")
+    own = await create(http)
+    document = own["document"]
+    imported = await http.post(f"{PLANS}/import", json={"document": document})
+    sample = await http.post(f"{PLANS}/import", json={"document": document, "sample": True})
+    refused = await http.post(PLANS, json={"document": document, "sample": True})
+    assert (imported.status_code, sample.status_code, refused.status_code) == (201, 201, 422)
+
+    exported = (await http.get("/api/v1/me/export")).json()["plans"]
+
+    marks = {plan["id"]: plan["is_sample"] for plan in exported}
+    assert marks == {own["id"]: False, imported.json()["id"]: False, sample.json()["id"]: True}
+
+
 async def test_a_new_plan_is_saved_before_the_answer_is_sent(
     signed_in_client: SignedInClient, app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:

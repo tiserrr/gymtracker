@@ -23,7 +23,7 @@ const tools = [...inventory.match(/^TOOLS = \{\n([\s\S]*?)^\}/m)![1]!.matchAll(/
 );
 
 describe("every tool has words", () => {
-  test("the server's list was read", () => expect(tools).toHaveLength(13));
+  test("the server's list was read", () => expect(tools).toHaveLength(16));
 
   test.each(tools)("%s, done and failed", (tool) => {
     const done = title(line({ tools: [tool], made_something: true }));
@@ -43,14 +43,40 @@ describe("every tool has words", () => {
 describe("reading", () => {
   test("names each thing once, the plan first", () => {
     const read = line({ tools: ["get_profile", "get_workout_history", "get_plan", "get_plan"], calls: 40 });
-    expect(title(read)).toBe("Read your plan, workouts and settings");
+    expect(title(read)).toBe("Read your plan, workouts and About you answers");
     expect(detail(read)).toBe("10:08");
-    expect(activityWords(read, reader, "Claude").title).toBe("Claude read your plan, workouts and settings");
+    expect(activityWords(read, reader, "Claude").title).toBe("Claude read your plan, workouts and About you answers");
   });
 
   test("only the library is not something of the person's", () => {
     expect(title(line({ tools: ["search_exercises", "get_exercise"] }))).toBe("Looked up exercises");
   });
+});
+
+describe("About you and the coach", () => {
+  test("says that answers were sent for About you, never which, nor whether one was saved", () => {
+    const update = line({ tools: ["update_about_you"] });
+    expect(title(update)).toBe("Sent answers for About you");
+    expect(detail(update)).toBe("10:08");
+    expect(activityWords(update, reader, "Claude").title).toBe("Claude sent answers for About you");
+    const tried = line({ tools: ["update_about_you"], error_code: "about_changed" });
+    expect(title(tried)).toBe("Tried to send answers for About you");
+  });
+
+  test("names the guide on its own, and leaves it out beside what says more", () => {
+    expect(title(line({ tools: ["get_coaching_guide"] }))).toBe("Read the coaching guide");
+    expect(title(line({ tools: ["get_coaching_guide", "get_profile"] }))).toBe("Read your About you answers");
+    expect(detail(line({ tools: ["get_coaching_guide"], error_code: "internal_error" }))).toBe(
+      "It did not work. 10:08",
+    );
+  });
+});
+
+test("says that an agent set the plan you follow", () => {
+  expect(title(line({ tools: ["follow_plan"] }))).toBe("Chose the plan you follow");
+  const tried = line({ tools: ["follow_plan"], error_code: "other_plan_followed" });
+  expect(title(tried)).toBe("Tried to choose the plan you follow");
+  expect(detail(tried)).toBe("It did not work, and nothing changed. 10:08");
 });
 
 describe("a change", () => {

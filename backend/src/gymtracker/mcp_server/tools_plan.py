@@ -1,4 +1,5 @@
-"""The tools that change a plan, and the one that makes a private exercise.
+"""The tools that change a plan or say which one is followed, and the one that makes a private
+exercise.
 
 They call the services the app uses, so a change by an agent is a revision like any other: checked,
 in the history, and to be undone. What is added here is what a person in front of the screen does
@@ -7,7 +8,8 @@ not need:
 - A reason with every change, and the agent's own name next to it.
 - `base_revision_id`: which version the agent read. If the plan has moved on, nothing is changed.
   That also makes a call that is sent twice harmless. `create_plan` and `create_exercise` have no
-  such version, so they look for what the first call made.
+  such version, so they look for what the first call made. `follow_plan` changes no plan: it takes
+  the plan the person followed when the agent looked, and no reason, since nothing would show it.
 - Only exercises that exist. Those a plan had before may be gone by now, and stay.
 - Bounds, because everything made here stays: how much at once, and how much in a day.
 
@@ -32,7 +34,7 @@ from pydantic import (
 )
 from sqlalchemy import func, select
 
-from gymtracker.audit.service import AuditAction, record
+from gymtracker.audit.service import AuditAction, record, times_today
 from gymtracker.errors import ApiError
 from gymtracker.exercises.models import Exercise
 from gymtracker.exercises.routes import find_exercise, locale_of
@@ -51,6 +53,7 @@ from gymtracker.mcp_server.results import (
 )
 from gymtracker.mcp_server.sent import (
     MOST_NAMED,
+    NO_HEALTH_IN_PLANS,
     Reason,
     ReasonNotKept,
     ShortText,
@@ -133,7 +136,7 @@ Document = Annotated[
     Field(
         description="The whole plan, in the form get_plan gives it. weekday 0 is Monday, "
         "weights are kilograms, rest and times are seconds, `exercise` is a slug. Leave out every "
-        "`id`: they are made."
+        f"`id`: they are made. {NO_HEALTH_IN_PLANS}"
     ),
 ]
 _OPS_SCHEMA = OpList.json_schema()
@@ -303,11 +306,15 @@ async def may_change(call: ToolContext, *, a_plan: bool = True) -> None:
         )
     )
     if (made_today or 0) >= MOST_CHANGES_A_DAY:
-        raise tool_error(
-            "too_many_changes",
-            f"Agents have made {MOST_CHANGES_A_DAY} changes in 24 hours, which is the most there "
-            "can be. Nothing was done. The person can still change the plan in the app.",
-        )
+        raise _too_many_changes()
+
+
+def _too_many_changes() -> AgentToolError:
+    return tool_error(
+        "too_many_changes",
+        f"Agents have made {MOST_CHANGES_A_DAY} changes in 24 hours, which is the most there "
+        "can be. Nothing was done. The person can still change the plan in the app.",
+    )
 
 
 def _actor(call: ToolContext) -> Actor:
@@ -443,7 +450,7 @@ async def change_plan(
             max_length=MOST_OPS,
             description="What to do, in order. All of it is done, or nothing. An `entity` has the "
             "same form as in the `document` of create_plan, and needs no `id`. The id of the plan "
-            'itself is "plan".',
+            f'itself is "plan". {NO_HEALTH_IN_PLANS}',
         ),
     ],
     reason: Reason,
@@ -658,7 +665,7 @@ class PlanMade(Predicted):
     active: bool = Field(description="Whether the person follows this plan now.")
     already_there: bool = Field(
         description="True: they had this very plan, so nothing was done. If it is not active and "
-        "they want to follow it, they can start it in the app, under Plan."
+        "they want to follow it, call follow_plan."
     )
     no_longer_followed: NamedPlan | None = Field(
         default=None,
@@ -697,17 +704,21 @@ async def create_plan(
         bool,
         Field(
             description="True: the person follows this plan from now on, and it replaces the one "
-            "they follow. Only when they asked for that."
+            "they follow. Only when they said yes to that: ask when you ask whether to save it."
         ),
     ] = False,
 ) -> PlanMade:
     """Make a new plan next to those the person has. To change the plan they follow, use
     change_plan instead: small changes keep its history.
 
+    First get to know the person: get_coaching_guide says how. Read it before you ask or propose
+    anything, unless you have it already.
+
     Nothing else changes, unless `make_active` is true: then the new plan replaces the one the
     person follows. The old one is kept, and they can go back to it in the app. Without it they
     find the new plan in the app under Plan, and you can read and change it with its `plan_id`.
-    The same plan is not made twice, and one that is there already is not made the active one.
+    If they want to follow it later, call follow_plan. The same plan is not made twice, and one
+    that is there already is not made the active one.
 
     Look up every exercise first: only slugs that exist are taken. Send texts plain. One you read
     as {"user_text": ...} may be sent back either way, and means the same. If get_plan gave
@@ -764,6 +775,83 @@ async def create_plan(
             else None,
             cut=cut,
             **times,
+        )
+
+
+# --- The plan they follow -------------------------------------------------------------------
+
+NO_PLAN = "none"
+
+
+class PlanFollowed(BaseModel):
+    plan_id: UUID = Field(description="The plan the person follows now.")
+    name: UserText
+    already_followed: bool = Field(
+        description="True: they followed this plan before the call, so nothing was done."
+    )
+    no_longer_followed: NamedPlan | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="The plan this one took the place of. It is kept. Tell the person.",
+    )
+
+
+async def _named(call: ToolContext, plan: Plan) -> NamedPlan:
+    revision = await plans.current_revision(call.db, plan)
+    return NamedPlan(plan_id=plan.id, name=marked(revision.snapshot["name"]))
+
+
+async def follow_plan(
+    plan_id: PlanId,
+    instead_of: Annotated[
+        Text,
+        Field(
+            max_length=64,
+            description="The `active_plan_id` of get_profile as you read it, or "
+            f'"{NO_PLAN}" when there was none. If they follow another plan by now, nothing is '
+            "done.",
+        ),
+    ],
+) -> PlanFollowed:
+    """Make a plan the person has already the one they follow: the plan they train by, which Today
+    shows. Get their yes first. A clear request that names the plan is one.
+
+    It replaces the plan they follow now, which is kept: they can go back to it. No plan is
+    changed. For a plan you are about to make, use `make_active` of create_plan.
+    """
+    async with tool_call("follow_plan", Scope.PLANS_WRITE) as call:
+        await may_change(call, a_plan=False)
+        await plans.lock_plans(call.db)  # so that what is read below stays true
+        wanted = await find_plan(call.db, plan_id)
+        followed = await plans.active_plan(call.db)
+        name = (await _named(call, wanted)).name
+        # First, so that the same call sent again gets an answer and not an error.
+        if followed and followed.id == wanted.id:
+            return PlanFollowed(plan_id=wanted.id, name=name, already_followed=True)
+        expected = None if instead_of == NO_PLAN else id_of(instead_of)
+        unreadable = expected is None and instead_of != NO_PLAN
+        if unreadable or expected != (followed.id if followed else None):
+            raise tool_error(
+                "other_plan_followed",
+                "The person follows another plan than the one you named in `instead_of`, or none. "
+                "Nothing was done. Read get_profile again, and ask them if this is not what they "
+                "told you.",
+            )
+        action, person = AuditAction.agent_plan_change, call.grant.user_id
+        # Each stays in the security log for good, and makes no revision that could be counted.
+        if await times_today(call.db, action, person) >= MOST_CHANGES_A_DAY:
+            raise _too_many_changes()
+        replaced = await _named(call, followed) if followed else None
+        await plans.activate(call.db, wanted.id, call.at)
+        await record(
+            call.db,
+            action,
+            actor=person,
+            target=str(call.grant.connection_id),
+            meta={"plan_id": str(wanted.id), "followed": "yes"},
+        )
+        return PlanFollowed(
+            plan_id=wanted.id, name=name, already_followed=False, no_longer_followed=replaced
         )
 
 
@@ -870,6 +958,6 @@ def add_plan_tools(server: MCPServer[Any]) -> None:
     changes = ToolAnnotations(
         read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
     )
-    for tool in (create_plan, change_plan, swap_exercise, undo_plan_change):
+    for tool in (create_plan, change_plan, swap_exercise, undo_plan_change, follow_plan):
         server.tool(annotations=changes)(tool)
     server.tool(annotations=changes.model_copy(update={"destructive_hint": False}))(create_exercise)

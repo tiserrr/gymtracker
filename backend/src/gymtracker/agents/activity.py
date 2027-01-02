@@ -31,6 +31,7 @@ from gymtracker.workouts.models import WorkoutSession
 READING = frozenset(
     {
         "get_profile",
+        "get_coaching_guide",
         "search_exercises",
         "get_exercise",
         "get_plan",

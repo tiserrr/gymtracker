@@ -96,6 +96,12 @@ def document_of(revision: PlanRevision) -> PlanDocument:
     return PlanDocument.model_validate(revision.snapshot)
 
 
+def is_unchanged_sample(plan: Plan, revision: PlanRevision) -> bool:
+    """Whether this is our sample plan as we made it. `revision`: its current one. Any change
+    ends it, also one that was undone: by then the person has worked on it."""
+    return plan.is_sample and revision.number == 1
+
+
 async def list_revisions(
     db: AsyncSession,
     plan_id: UUID,
@@ -148,10 +154,17 @@ async def changed_again(db: AsyncSession, plan_id: UUID, revision_id: UUID) -> d
 
 
 async def create_plan(
-    db: AsyncSession, user_id: UUID, doc: PlanDocument, *, actor: Actor, reason: str | None = None
+    db: AsyncSession,
+    user_id: UUID,
+    doc: PlanDocument,
+    *,
+    actor: Actor,
+    reason: str | None = None,
+    sample: bool = False,
 ) -> Plan:
-    """A new, inactive plan whose revision 1 holds `doc` (with no ops: nothing to undo)."""
-    plan = Plan(user_id=user_id)
+    """A new, inactive plan whose revision 1 holds `doc` (with no ops: nothing to undo).
+    `sample`: it is the app's sample plan, not one somebody made for this person."""
+    plan = Plan(user_id=user_id, is_sample=sample)
     db.add(plan)
     await db.flush()
     revision = PlanRevision(

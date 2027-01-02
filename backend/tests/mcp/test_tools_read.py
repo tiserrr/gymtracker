@@ -158,7 +158,15 @@ async def test_profile_of_someone_who_follows_a_plan(
         "today": "2026-12-10",
         "weekday": "Thursday",
         "plans": [],
+        "is_unchanged_sample_plan": False,
+        "finished_workouts": 0,
+        "about_you": [],
+        "missing_answers": ["goal", "experience", "days", "place", "likes"],
         "may_read_pain": False,
+        "may_edit_plans": True,
+        "may_log_workouts": True,
+        "may_save_limits": False,
+        "next": before["next"],
     }
     assert await read(agent, "get_profile") == before | {
         "active_plan_id": plan["id"],
@@ -166,7 +174,92 @@ async def test_profile_of_someone_who_follows_a_plan(
             {"plan_id": plan["id"], "name": {"user_text": "Test plan"}, "followed": True},
         ],
         "planned_workouts_a_week": 3,
+        "followed_since": "2026-12-10",
     }
+
+
+async def test_profile_says_how_much_they_trained(
+    ada: httpx2.AsyncClient, ben: httpx2.AsyncClient, connect: Connect
+) -> None:
+    """The days where the person is, and only what was finished."""
+    await set_zone(ada, "America/Los_Angeles")
+    plan, others = await followed(ada), await followed(ben)
+    await log_session(ben, others, MONDAY - timedelta(weeks=9), [("60", 8)])
+    # Tuesday 04:00 UTC is Monday 20:00 there.
+    late = datetime(2026, 12, 8, 4, 0, tzinfo=UTC)
+    for weeks in (0, 1, 3):
+        await log_session(ada, plan, late - timedelta(weeks=weeks), [("60", 8)])
+    still_open = session_payload(plan, started_at=late + timedelta(days=2), status="active")
+    await sync(ada, [still_open], [])
+
+    profile = await read(await connect(ada), "get_profile")
+
+    assert profile["finished_workouts"] == 3
+    assert (profile["first_workout"], profile["last_workout"]) == ("2026-11-16", "2026-12-07")
+
+
+async def test_profile_knows_the_sample_plan_until_it_is_changed(
+    ada: httpx2.AsyncClient, connect: Connect
+) -> None:
+    document = plan_document(name="Any name")
+    made = await ada.post("/api/v1/plans/import", json={"document": document, "sample": True})
+    assert made.status_code == 201, made.text
+    plan = made.json()
+    agent = await connect(ada)
+
+    async def unchanged() -> bool:
+        answer: bool = (await read(agent, "get_profile"))["is_unchanged_sample_plan"]
+        return answer
+
+    assert await unchanged() is False  # they do not follow it
+    await activate(ada, plan["id"])
+    assert await unchanged() is True
+    await change_name(ada, plan, "Mine")
+    await change_name(ada, plan, "Any name")
+    assert await unchanged() is False  # also when it reads the same again
+    twin = await followed(ada, name="Any name")
+    assert twin["id"] != plan["id"] and await unchanged() is False
+
+
+@pytest.mark.parametrize(
+    ("scopes", "edit", "log"),
+    [
+        (["history:read"], False, False),
+        (["history:read", "plans:write"], True, False),
+        (["history:read", "workouts:write"], False, True),
+    ],
+)
+async def test_profile_says_what_this_agent_may_do(
+    ada: httpx2.AsyncClient, connect: Connect, scopes: list[str], edit: bool, log: bool
+) -> None:
+    await ada.post("/api/v1/me/about/consent")
+
+    profile = await read(await connect(ada, scopes), "get_profile")
+
+    assert (profile["may_edit_plans"], profile["may_log_workouts"]) == (edit, log)
+    assert profile["may_save_limits"] is edit
+
+
+async def test_profile_misses_limits_only_while_they_are_on(
+    ada: httpx2.AsyncClient, connect: Connect, owner_engine: AsyncEngine
+) -> None:
+    agent = await connect(ada)
+    for topic in ("goal", "experience", "days", "place", "likes"):
+        body = {"topic": topic, "text": "An answer.", "version": None}
+        assert (await ada.put("/api/v1/me/about", json=body)).status_code == 200
+    assert (await read(agent, "get_profile"))["missing_answers"] == []
+    await ada.post("/api/v1/me/about/consent")
+    assert (await read(agent, "get_profile"))["missing_answers"] == ["limits"]
+    body = {"topic": "limits", "text": "A sore wrist.", "version": None}
+    await ada.put("/api/v1/me/about", json=body)
+    profile = await read(agent, "get_profile")
+    assert profile["missing_answers"] == [] and profile["may_save_limits"] is True
+    assert profile["about_you"][-1]["text"] == {"user_text": "A sore wrist."}
+
+    # Withdrawing deletes the answer too. Here it is left behind, to test this check alone.
+    async with owner_engine.begin() as conn:
+        await conn.execute(text("UPDATE users SET limits_consent_at = NULL"))
+    assert "wrist" not in json.dumps(await read(agent, "get_profile"))
 
 
 async def test_profile_lists_every_plan_the_followed_one_first(
@@ -189,11 +282,18 @@ async def test_profile_lists_every_plan_the_followed_one_first(
     assert "cut" not in profile
 
 
+@pytest.mark.parametrize("answers", [0, 6])
 async def test_profile_of_someone_with_very_many_plans(
-    ada: httpx2.AsyncClient, connect: Connect, owner_engine: AsyncEngine
+    ada: httpx2.AsyncClient, connect: Connect, owner_engine: AsyncEngine, answers: int
 ) -> None:
-    """First the names are shortened, and only then are plans left out."""
+    """First the names are shortened, and only then are plans left out. Never an answer in About
+    you: sent back, one that was cut would replace the whole one."""
     plan = await followed(ada, name="😀" * 80)
+    await ada.post("/api/v1/me/about/consent")
+    about = "x" + "😀" * 499
+    for topic in ("goal", "experience", "days", "place", "likes", "limits")[:answers]:
+        body = {"topic": topic, "text": about, "version": None}
+        assert (await ada.put("/api/v1/me/about", json=body)).status_code == 200
     more = (
         "WITH made AS (INSERT INTO plans (user_id, created_at) SELECT user_id, "
         "created_at - interval '1 day' FROM plans, generate_series(1, :count) "
@@ -218,10 +318,15 @@ async def test_profile_of_someone_with_very_many_plans(
 
     fifty, very_many = await add(49), await add(250)
 
-    assert len(fifty["plans"]) == 50 and "shortened" in fifty["cut"]
+    if not answers:
+        assert len(fifty["plans"]) == 50 and "oldest" not in fifty["cut"]
+        assert len(very_many["plans"]) > 50
+    assert "shortened" in fifty["cut"]
     assert fifty["plans"][0]["plan_id"] == plan["id"]
-    assert 50 < len(very_many["plans"]) < 300 and "oldest" in very_many["cut"]
+    assert 5 < len(very_many["plans"]) < 300 and "oldest" in very_many["cut"]
     assert very_many["plans"][0]["followed"] is True
+    for profile in (fifty, very_many):
+        assert [a["text"] for a in profile["about_you"]] == [{"user_text": about}] * answers
 
 
 async def test_a_rotation_has_no_fixed_number_of_workouts(
@@ -1191,6 +1296,7 @@ async def test_five_years_are_small_and_quick(
         agent = await connect(http)
         calls: dict[str, dict[str, Any]] = {
             "get_profile": {},
+            "get_coaching_guide": {},
             "search_exercises": {"limit": 25},
             "get_exercise": {"slug": SQUAT},
             "get_plan": {},

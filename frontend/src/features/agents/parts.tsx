@@ -38,9 +38,9 @@ export function Back({ to, label }: { to: LinkProps; label: string }) {
 }
 
 /** "See all", "See the steps": quiet words with a chevron. */
-export function Onward({ to, children }: { to: LinkProps; children: string }) {
+export function Onward({ to, children, describedBy }: { to: LinkProps; children: string; describedBy?: string }) {
   return (
-    <Link {...to} className="agents__onward">
+    <Link {...to} className="agents__onward" aria-describedby={describedBy}>
       {children}
       <Icon name="chevron-right" />
     </Link>

@@ -75,12 +75,12 @@
     "account": "Choose what it may do in the account {{email}}.",
     "read": {
       "label": "Read history",
-      "hint": "See your plans, workouts and progress.",
-      "hint_with_pain": "See your plans, workouts, progress and pain scores."
+      "hint": "See your plans, workouts, progress and About you, with Pain and limits when that is on.",
+      "hint_with_pain": "See your plans, workouts, progress, pain scores and About you, with Pain and limits when that is on."
     },
     "edit": {
       "label": "Edit plans",
-      "hint": "Change your plans and add exercises. You can undo plan changes."
+      "hint": "Change your plans and which one you follow, add exercises and update About you. You can undo plan changes."
     },
     "log": {
       "label": "Log workouts",
@@ -205,6 +205,8 @@
     "settings_connected": "{{count}} connected",
     "say": {
       "heading": "What you can say",
+      "program": "Create a program for me.",
+      "program_then": "It asks about your goal, your days and what you like. Then it makes a plan with you.",
       "change": "The leg press is always taken on Fridays.",
       "change_then": "It changes the plan. You see what changed, and can undo it.",
       "log": "I did Day C, all as planned.",
@@ -283,8 +285,20 @@
       "unknown_did": "used GymTracker",
       "unknown_tried": "tried to use GymTracker"
     },
+    "about": {
+      "body": "Your goal, your days and what you like. Agents read it so you never have to say it twice.",
+      "see": "See what they know"
+    },
     "tools": {
-      "get_profile": { "reads": "settings", "tried": "tried to read your settings" },
+      "get_coaching_guide": {
+        "did": "read the coaching guide",
+        "tried": "tried to read the coaching guide"
+      },
+      "update_about_you": {
+        "did": "sent answers for About you",
+        "tried": "tried to send answers for About you"
+      },
+      "get_profile": { "reads": "About you answers", "tried": "tried to read your About you answers" },
       "search_exercises": { "reads": "exercises", "tried": "tried to look up exercises" },
       "get_exercise": { "reads": "exercises", "tried": "tried to look up an exercise" },
       "get_plan": { "reads": "plan", "tried": "tried to read your plan" },
@@ -302,6 +316,10 @@
         "did": "undid a change to your plan",
         "tried": "tried to undo a change to your plan",
         "nothing_made": "asked how to undo a change to your plan"
+      },
+      "follow_plan": {
+        "did": "chose the plan you follow",
+        "tried": "tried to choose the plan you follow"
       },
       "create_exercise": {
         "did_one": "added an exercise",
@@ -390,15 +408,92 @@
     "vibration_iphone": "iPhone does not allow this for web apps",
     "vibration_elsewhere": "Works on Android phones"
   },
+  "about": {
+    "title": "About you",
+    "intro": "What your agents know about you, so you never have to say it twice. Change or clear anything.",
+    "start": "Ask your agent to create a program. It asks you about these and saves what you agree to. You can also write them yourself.",
+    "topics": {
+      "goal": "Goal",
+      "experience": "Experience",
+      "days": "Days and time",
+      "place": "Where you train",
+      "likes": "Likes and dislikes",
+      "limits": "Pain and limits"
+    },
+    "ask": {
+      "goal": "What do you want from training?",
+      "experience": "How long have you trained, and what do you lift?",
+      "days": "Which days, and for how long?",
+      "place": "A gym, or at home? What is there?",
+      "likes": "What do you enjoy? What will you never do?",
+      "limits": "Does anything hurt? Is there something you should avoid?"
+    },
+    "by": "{{who}}, {{when}}",
+    "you": "You",
+    "agent": "An agent",
+    "new": "New",
+    "write": "Write",
+    "change": "Change",
+    "write_label": "Write: {{topic}}",
+    "change_label": "Change: {{topic}}",
+    "save": "Save",
+    "clear": "Clear",
+    "put_back": "Put back",
+    "before": "Before {{who}} changed it {{when}}",
+    "before_on": "Before {{who}} changed it on {{when}}",
+    "an_agent": "an agent",
+    "updated_by": "Updated by {{who}}",
+    "keep_limits": "Keep pain and limits",
+    "keep_limits_hint": "Health data, such as an injury. Agents you connect can read it, so the company behind them receives it. Turning this off deletes it here, not what they already received.",
+    "limits_demo": "The demo keeps no health data, so this cannot be turned on here.",
+    "off_delete": {
+      "title": "Delete pain and limits?",
+      "body": "What is written there is deleted, and your agents can no longer read it. This cannot be undone.",
+      "confirm": "Turn off and delete"
+    },
+    "off_empty": {
+      "title": "Turn off pain and limits?",
+      "body": "Anything written there is deleted, and your agents can no longer read it. This cannot be undone.",
+      "confirm": "Turn off"
+    },
+    "offline": "Check your connection and try again. About you is not kept on this device.",
+    "failed": {
+      "offline": "This could not be saved. Check your connection and try again.",
+      "server": "This could not be saved. Try again in a moment.",
+      "limits_off": "Pain and limits were turned off, so this was not saved.",
+      "kept": "What you typed is still here."
+    },
+    "clash": {
+      "by_agent": "{{who}} changed this while you were writing. Which one do you want to keep?",
+      "by_you": "This was changed on another device while you were writing. Which one do you want to keep?",
+      "cleared": "This was cleared while you were writing.",
+      "saved": "Saved now",
+      "yours": "Yours, not saved",
+      "keep": "Keep saved text",
+      "leave": "Leave it empty",
+      "mine": "Save mine"
+    },
+    "late": {
+      "by_agent": "{{who}} changed this again. This is how it reads now.",
+      "by_you": "This was changed meanwhile. This is how it reads now.",
+      "cleared": "This was cleared meanwhile. Nothing was put back."
+    },
+    "late_clear": {
+      "by_agent": "{{who}} changed this meanwhile. Nothing was cleared. This is how it reads now.",
+      "by_you": "This was changed meanwhile. Nothing was cleared. This is how it reads now."
+    }
+  },
   "privacy": {
+    "about_heading": "About you and AI agents",
+    "about": "If you connect an AI agent, what it may read is sent to the company behind it, which handles it under that company's own terms. About you holds short answers about your goal, experience, days, place and likes, written by you or by an agent, with who wrote each and when, and the text an agent replaced. You can change or clear them. Pain and limits is health data. It is kept only with your explicit consent (GDPR Article 9(2)(a)), which only you can give, on the About you page. Agents you connect can then read it, so the company behind them receives it. You can turn it off on that page or, while agents are switched off, in Settings. Turning it off deletes it here, not what they already received, and not words about it that you or an agent wrote elsewhere, such as in another answer or a plan.",
     "heading": "Privacy",
     "intro": "GymTracker is a training log. This page says what it keeps about you, why, and how to take it with you or delete it.",
     "stored_heading": "What is stored",
-    "stored": "Your email address and settings, the plans you write, the workouts and sets you log, exercises you create, and when you accepted the terms. Pain scores only if you agree to them. Your browser keeps a sign-in cookie and, on this device, the workouts you log until they reach the server and what Today and your next workouts need without signal.",
+    "stored": "Your email address and settings, the plans you write, the workouts and sets you log, exercises you create, what you or your agents write on About you, and when you accepted the terms. Pain scores, and Pain and limits on About you, only if you agree to them. Your browser keeps a sign-in cookie and, on this device, the workouts you log until they reach the server and what Today and your next workouts need without signal.",
     "why_heading": "Why",
-    "why": "To show your training back to you, suggest the next weights and predict how long a workout takes. Nothing is sold or shared, and there are no ads or trackers.",
+    "why": "To show your training back to you, suggest the next weights and predict how long a workout takes. Nothing is sold, and nothing is shared unless you connect an AI agent (below). There are no ads or trackers.",
     "basis_heading": "Lawful basis",
-    "basis": "Your account and training log are kept to provide the service you signed up for (a contract, GDPR Article 6(1)(b)). Pain scores are health data and are kept only with your explicit consent (Article 9(2)(a)), which you can withdraw at any time in Settings; withdrawing deletes them.",
+    "basis": "Your account, training log and About you are kept to provide the service you signed up for (a contract, GDPR Article 6(1)(b)). Pain scores, and Pain and limits on About you, are health data and are kept only with your explicit consent (Article 9(2)(a)). You can withdraw it at any time, for pain scores in Settings and for Pain and limits on the About you page or, while agents are switched off, in Settings; withdrawing deletes them.",
     "retention_heading": "How long it is kept",
     "retention": "Your data is kept while you have an account. Deleting your account deletes it from the app straight away. Every night an encrypted copy of the database is made for recovery: the encrypted copies are kept on the server for 14 days and on the owner's computer for 30 days. The hosting provider also backs up the whole server, on its own schedule. A deleted account stays in these backups until they are replaced; they are used only to recover the service after a failure. Sign-in links expire after 15 minutes, and a sign-in lasts 30 days from the last time you used it. Demo accounts and everything in them are deleted after 24 hours.",
     "audit_heading": "Security log",
@@ -406,7 +501,7 @@
     "hosting_heading": "Where it is hosted",
     "hosting": "On a server in Frankfurt, in the EU. The nightly database copies are encrypted on the server before they are stored, and only the owner holds the key to read them. The hosting provider's backups of the whole server are not encrypted by GymTracker; the provider protects them.",
     "rights_heading": "Export or delete",
-    "rights": "In Settings you can download all your data as one file, withdraw consent to pain scores (which deletes them), and delete your account and everything in it.",
+    "rights": "In Settings you can download all your data as one file, withdraw consent to pain scores (which deletes them), and delete your account and everything in it. Consent to Pain and limits is withdrawn on the About you page or, while agents are switched off, in Settings. That deletes what is written there.",
     "back": "Back"
   },
   "stepper": {

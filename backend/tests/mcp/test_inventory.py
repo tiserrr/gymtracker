@@ -21,6 +21,7 @@ EDIT = "plans:write"
 LOG = "workouts:write"
 TOOLS = {
     "get_profile": READ,
+    "get_coaching_guide": READ,
     "search_exercises": READ,
     "get_exercise": READ,
     "get_plan": READ,
@@ -31,7 +32,9 @@ TOOLS = {
     "change_plan": EDIT,
     "swap_exercise": EDIT,
     "undo_plan_change": EDIT,
+    "follow_plan": EDIT,
     "create_exercise": EDIT,
+    "update_about_you": EDIT,
     "log_workout": LOG,
 }
 READS = {"readOnlyHint": True, "openWorldHint": False}
@@ -57,6 +60,7 @@ ARGUMENTS: dict[str, dict[str, Any]] = {
     "change_plan": {**PLAN, "ops": [{"op": "delete", "id": "none"}]},
     "swap_exercise": {**PLAN, "item_id": "none", "new_slug": "plank"},
     "undo_plan_change": {**PLAN, "revision_id": "none"},
+    "follow_plan": {"plan_id": "none", "instead_of": "none"},
     "create_exercise": {
         "name": "Odd",
         "equipment": "other",
@@ -65,6 +69,7 @@ ARGUMENTS: dict[str, dict[str, Any]] = {
         "primary_muscles": ["chest"],
         "reason": "Test",
     },
+    "update_about_you": {"answers": [{"topic": "goal", "text": "Test", "version": "none"}]},
     "log_workout": {
         "date": "2026-12-07",
         "workout_name": "Odd",
@@ -103,7 +108,7 @@ async def test_these_tools_and_no_others(
 
 def test_the_tests_own_tools_are_not_in_production() -> None:
     added = [add.__name__ for add in mcp_server.TOOLS]
-    assert added == ["add_read_tools", "add_plan_tools", "add_log_tools"]
+    assert added == ["add_read_tools", "add_about_tools", "add_plan_tools", "add_log_tools"]
 
 
 @pytest.mark.parametrize(("tool", "scope"), TOOLS.items())

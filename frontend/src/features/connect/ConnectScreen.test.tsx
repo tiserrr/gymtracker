@@ -108,10 +108,10 @@ test("reads as its picture: who asks, the account, the permissions, the limits, 
   );
   for (const name of ["Read history", "Edit plans", "Log workouts"]) expect(permission(name)).toBeChecked();
   expect(permission("Read history")).toHaveAccessibleDescription(
-    "See your plans, workouts, progress and pain scores.",
+    "See your plans, workouts, progress, pain scores and About you, with Pain and limits when that is on.",
   );
   expect(permission("Edit plans")).toHaveAccessibleDescription(
-    "Change your plans and add exercises. You can undo plan changes.",
+    "Change your plans and which one you follow, add exercises and update About you. You can undo plan changes.",
   );
   expect(permission("Log workouts")).toHaveAccessibleDescription("Save a workout you tell it about.");
   expect(allow()).toHaveClass("button--primary");
@@ -125,7 +125,7 @@ test("pain scores are named only for someone who keeps them", async () => {
   server();
   renderApp(PAGE);
   await title("Connect Claude?");
-  expect(permission("Read history")).toHaveAccessibleDescription("See your plans, workouts and progress.");
+  expect(permission("Read history")).toHaveAccessibleDescription("See your plans, workouts, progress and About you, with Pain and limits when that is on.");
 });
 
 const UNVERIFIED = "This app did not verify its web address.";
@@ -292,7 +292,7 @@ test("the line counts right when the agent asks for only one of the other two", 
   await title("Connect Claude?");
   await userEvent.click(permission("Read history"));
   expect(permission("Read history")).toHaveAccessibleDescription(
-    "See your plans, workouts and progress. Edit plans needs this.",
+    "See your plans, workouts, progress and About you, with Pain and limits when that is on. Edit plans needs this.",
   );
 });
 
@@ -301,7 +301,7 @@ test("nothing needs reading when reading is all it asks for", async () => {
   renderApp(PAGE);
   await title("Connect Claude?");
   await userEvent.click(permission("Read history"));
-  expect(permission("Read history")).toHaveAccessibleDescription("See your plans, workouts and progress.");
+  expect(permission("Read history")).toHaveAccessibleDescription("See your plans, workouts, progress and About you, with Pain and limits when that is on.");
   expect(allow()).toBeDisabled();
 });
 

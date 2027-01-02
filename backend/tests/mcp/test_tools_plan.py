@@ -1039,6 +1039,53 @@ async def test_the_same_plan_is_not_made_twice(ada: httpx2.AsyncClient, connect:
     assert again["plan_id"] == first["plan_id"] != other["plan_id"]
 
 
+async def test_a_workout_as_the_guide_describes_it_is_saved_whole(
+    ada: httpx2.AsyncClient, connect: Connect
+) -> None:
+    """A warm-up section with exercises the person keeps, lighter sets before the first heavy lift,
+    and supersets: sent without ids, it is stored whole and given back to the app. Lighter sets in
+    a superset are refused, as the guide says."""
+    reps = {"kind": "reps", "min": 12, "max": 12}
+    warm_up: dict[str, Any] = {
+        "type": "group",
+        "kind": "superset",
+        "rounds": 2,
+        "rest_after_round_s": 30,
+        "members": [
+            {"exercise": "cat-cow", "target": reps},
+            {"exercise": "bird-dog", "target": reps, "side": "each"},
+        ],
+    }
+    lighter = {"enabled": True, "sets": [{"percent": 50, "reps": 8}]}
+    sections = [
+        {"name": "Warm-up", "items": [warm_up]},
+        {"name": "Main", "items": [exercise(SQUAT, warmup=lighter)]},
+    ]
+    document = {
+        "name": "With a warm-up",
+        "schedule": "rotation",
+        "workouts": [{"name": "Day", "sections": sections}],
+    }
+
+    agent = await connect(ada)
+
+    warm_up["members"][0]["warmup"] = lighter
+    assert "invalid_plan: " in await refused(agent, "create_plan", document=document, reason=WHY)
+    del warm_up["members"][0]["warmup"]
+    made = await read(agent, "create_plan", document=document, reason=WHY)
+
+    [workout] = (await in_app(ada, made["plan_id"]))["document"]["workouts"]
+    first, main = workout["sections"]
+    [group], [squat] = first["items"], main["items"]
+    assert first["name"] == "Warm-up"
+    assert (group["kind"], group["rounds"], group["rest_after_round_s"]) == ("superset", 2, 30)
+    assert [(m["exercise"], m["side"]) for m in group["members"]] == [
+        ("cat-cow", None),
+        ("bird-dog", "each"),
+    ]
+    assert squat["warmup"] == lighter
+
+
 async def test_a_late_repeat_does_not_take_the_person_back(
     ada: httpx2.AsyncClient, connect: Connect
 ) -> None:
@@ -1210,6 +1257,189 @@ async def test_what_is_wrong_with_a_new_exercise(
 
     assert help_ in message and "pecs" not in message and "gizmo" not in message
     assert (await saved(await user_id(ada)))["exercises"] == 0
+
+
+# --- The plan they follow -------------------------------------------------------------------
+
+
+async def who_is_followed(http: httpx2.AsyncClient, connect: Connect) -> str | None:
+    profile = await read(await connect(http), "get_profile")
+    found: str | None = profile.get("active_plan_id")
+    return found
+
+
+async def test_a_plan_that_is_there_becomes_the_followed_one(
+    ada: httpx2.AsyncClient, connect: Connect
+) -> None:
+    """What went wrong with a real agent: it saved the plan, the person then said they want to
+    follow it, and no tool could do that."""
+    agent = await connect(ada)
+    made = await read(agent, "create_plan", document=plan_document(name="New"), reason=WHY)
+    assert made["active"] is False
+
+    answer = await read(agent, "follow_plan", plan_id=made["plan_id"], instead_of="none")
+
+    assert answer == {
+        "plan_id": made["plan_id"],
+        "name": {"user_text": "New"},
+        "already_followed": False,
+    }
+    assert await who_is_followed(ada, connect) == made["plan_id"]
+
+
+async def test_following_another_plan_keeps_the_one_before(
+    ada: httpx2.AsyncClient, connect: Connect
+) -> None:
+    old = await followed(ada)
+    new = await create_plan(ada, plan_document(name="New"))
+    agent, ada_id = await connect(ada), await user_id(ada)
+    before = await saved(ada_id)
+
+    answer = await read(agent, "follow_plan", plan_id=new["id"], instead_of=old["id"])
+
+    assert answer["no_longer_followed"] == {
+        "plan_id": old["id"],
+        "name": {"user_text": "Test plan"},
+    }
+    now, then = await in_app(ada, new["id"]), await in_app(ada, old["id"])
+    assert (now["is_active"], then["is_active"]) == (True, False)
+    assert now["followed_since"] is not None
+    assert (now["document"], then["document"]) == (new["document"], old["document"])
+    assert await saved(ada_id) == before
+    line = await only_line(ada_id)
+    assert (line.tool, line.ok, line.plan_revision_id) == ("follow_plan", True, None)
+    async with system_db() as db:
+        entries = await db.scalars(select(AuditLog).where(AuditLog.action == "agent_plan_change"))
+        [entry] = entries.all()
+    assert entry.actor_user_id == ada_id
+    assert entry.meta == {"plan_id": new["id"], "followed": "yes"}
+
+
+async def test_following_the_same_plan_again_changes_nothing(
+    ada: httpx2.AsyncClient, connect: Connect
+) -> None:
+    old = await followed(ada)
+    new = await create_plan(ada, plan_document(name="New"))
+    agent = await connect(ada)
+    arguments = {"plan_id": new["id"], "instead_of": old["id"]}
+    await read(agent, "follow_plan", **arguments)
+    since = (await in_app(ada, new["id"]))["followed_since"]
+
+    again = await read(agent, "follow_plan", **arguments)
+
+    assert again["already_followed"] is True
+    assert "no_longer_followed" not in again
+    assert (await in_app(ada, new["id"]))["followed_since"] == since
+    async with system_db() as db:
+        made = select(func.count()).where(AuditLog.action == "agent_plan_change")
+        assert await db.scalar(made) == 1
+
+
+@pytest.mark.parametrize("instead_of", ["other", "none", ORDER])
+async def test_the_choice_of_the_person_meanwhile_stays(
+    ada: httpx2.AsyncClient, connect: Connect, instead_of: str
+) -> None:
+    """They chose another plan in the app since the agent looked, or this is an old call."""
+    chosen = await followed(ada)
+    other, wanted = (
+        await create_plan(ada, plan_document(name="Other")),
+        await create_plan(ada, plan_document(name="Wanted")),
+    )
+    agent = await connect(ada)
+    base = other["id"] if instead_of == "other" else instead_of
+
+    message = await refused(agent, "follow_plan", plan_id=wanted["id"], instead_of=base)
+
+    assert "other_plan_followed: " in message and "get_profile" in message
+    assert ORDER not in message
+    assert (await in_app(ada, chosen["id"]))["is_active"] is True
+
+
+async def test_only_a_plan_of_their_own_can_be_followed(
+    ada: httpx2.AsyncClient, ben: httpx2.AsyncClient, connect: Connect
+) -> None:
+    mine, others = await followed(ada), await create_plan(ben, plan_document())
+    archived = await create_plan(ada, plan_document(name="Old"))
+    await ada.delete(f"/api/v1/plans/{archived['id']}")
+    agent = await connect(ada)
+
+    said = {
+        await refused(agent, "follow_plan", plan_id=plan_id, instead_of=mine["id"])
+        for plan_id in (others["id"], archived["id"], str(uuid4()), ORDER)
+    }
+
+    [message] = said
+    assert "plan_not_found: " in message and ORDER not in message
+    assert (await in_app(ada, mine["id"]))["is_active"] is True
+    assert (await in_app(ben, others["id"]))["is_active"] is False
+
+
+async def test_following_needs_the_permission_to_edit(
+    ada: httpx2.AsyncClient, connect: Connect
+) -> None:
+    plan = await create_plan(ada, plan_document())
+    agent = await connect(ada, ["history:read", "workouts:write"])
+
+    message = await refused(agent, "follow_plan", plan_id=plan["id"], instead_of="none")
+
+    assert "missing_permission: " in message
+    assert (await in_app(ada, plan["id"]))["is_active"] is False
+
+
+async def test_a_failure_while_answering_follows_nothing(
+    ada: httpx2.AsyncClient, connect: Connect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = await create_plan(ada, plan_document())
+    agent = await connect(ada)
+
+    def broken(**_: Any) -> None:
+        raise RuntimeError("no answer")
+
+    monkeypatch.setattr(tools_plan, "PlanFollowed", broken)
+    message = await refused(agent, "follow_plan", plan_id=plan["id"], instead_of="none")
+
+    assert "internal_error: " in message
+    assert (await in_app(ada, plan["id"]))["is_active"] is False
+
+
+async def test_how_often_agents_can_choose_the_plan(
+    ada: httpx2.AsyncClient, connect: Connect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each choice stays in the security log for good."""
+    monkeypatch.setattr(tools_plan, "MOST_CHANGES_A_DAY", 2)
+    one, two = (
+        await create_plan(ada, plan_document(name="One")),
+        await create_plan(ada, plan_document(name="Two")),
+    )
+    agent = await connect(ada)
+    await read(agent, "follow_plan", plan_id=one["id"], instead_of="none")
+    await read(agent, "follow_plan", plan_id=two["id"], instead_of=one["id"])
+
+    message = await refused(agent, "follow_plan", plan_id=one["id"], instead_of=two["id"])
+
+    assert "too_many_changes: " in message
+    assert (await in_app(ada, two["id"]))["is_active"] is True
+    await activate(ada, one["id"])  # the person can go on
+
+
+async def test_two_agents_choosing_at_the_same_moment(
+    ada: httpx2.AsyncClient, connect: Connect
+) -> None:
+    now = await followed(ada)
+    one, two = (
+        await create_plan(ada, plan_document(name="One")),
+        await create_plan(ada, plan_document(name="Two")),
+    )
+    first, second = await connect(ada), await connect(ada)
+
+    answers = await asyncio.gather(
+        first.call("follow_plan", plan_id=one["id"], instead_of=now["id"]),
+        second.call("follow_plan", plan_id=two["id"], instead_of=now["id"]),
+    )
+
+    assert sorted(answer.get("isError", False) for answer in answers) == [False, True]
+    [lost] = [answer for answer in answers if answer.get("isError")]
+    assert "other_plan_followed: " in lost["content"][0]["text"]
 
 
 # --- Whose plan -----------------------------------------------------------------------------

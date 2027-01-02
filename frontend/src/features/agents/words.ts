@@ -40,6 +40,12 @@ export function clock(at: string, { locale, zone }: Reader): string {
 const dayMonth = (day: string, locale: string) =>
   formatDayMonth(calendarDay(day), locale, notThisYear(calendarDay(day)));
 
+/** When, as it goes into a sentence: "today", "yesterday", "9 December". */
+export function sinceDay(at: string, { t, zone, locale }: Reader): string {
+  const day = dayIn(zone, Date.parse(at));
+  return nearDay(t, day) ?? dayMonth(day, locale);
+}
+
 const dayBefore = (day: string) =>
   new Date(calendarDay(day).getTime() - 86_400_000).toISOString().slice(0, 10);
 
@@ -103,6 +109,8 @@ export function byDay(lines: ActivityLine[], zone: string): Day[] {
 
 // ---- What
 
+// `update_about_you` says "sent answers" also when nothing was saved, and never which: a
+// difference would hint that somebody mentioned a health problem.
 type Tool = keyof typeof en.agents.tools;
 const TOOLS: Record<Tool, object> = en.agents.tools;
 const isTool = (name: string): name is Tool => Object.hasOwn(TOOLS, name);
@@ -120,6 +128,8 @@ const READING: Reading[] = [
   "get_exercise",
   "get_profile",
 ];
+/** The guide is ours, not the person's, so it is not among what was read of theirs. */
+const GUIDE = "get_coaching_guide";
 const reads = (tool: string): tool is Reading => (READING as string[]).includes(tool);
 const mayMakeNothing = (tool: Making): tool is MayMakeNothing => "nothing_made" in TOOLS[tool];
 
@@ -141,7 +151,8 @@ function did(line: ActivityLine, reader: Reader): string {
     return t(line.error_code ? "agents.line.unknown_tried" : "agents.line.unknown_did");
   if (line.error_code) return t(`agents.tools.${READING.find((tool) => known.includes(tool)) ?? known[0]!}.tried`);
   if (known.some(reads)) return whatItRead(known, reader);
-  const tool = known[0] as Making;
+  // Beside something that was made, the guide is not worth saying either.
+  const tool = (known.find((name) => name !== GUIDE) ?? known[0]) as Making;
   if (line.change?.kind === "changed")
     return t("agents.line.changed", { what: changedPlaces(t, line.change, locale) });
   if (line.workout) return t("agents.line.logged", { workout: line.workout.name });
@@ -173,8 +184,10 @@ function more(line: ActivityLine, reader: Reader): string | null {
   const { t, locale, zone } = reader;
   if (line.error_code === "missing_permission") return t("agents.line.not_allowed");
   if (line.error_code?.endsWith("not_found")) return t("agents.line.not_found");
-  if (line.error_code)
-    return t(line.tools.some(reads) ? "agents.line.read_failed" : "agents.line.failed");
+  if (line.error_code) {
+    const read = line.tools.some((tool) => reads(tool) || tool === GUIDE);
+    return t(read ? "agents.line.read_failed" : "agents.line.failed");
+  }
   if (line.workout) {
     const sets = t("wall.sets", { count: line.workout.blocks.length });
     if (line.workout.date === dayIn(zone, Date.parse(line.at))) return sets;

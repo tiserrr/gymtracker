@@ -37,3 +37,14 @@ test("says what this browser keeps for a gym without signal", async () => {
     /until they reach the server and what Today and your next workouts need without signal\.$/,
   );
 });
+
+test("says where the consent for Pain and limits is withdrawn, also with agents switched off", async () => {
+  renderScreen(<PrivacyPage />, "/privacy");
+
+  const said = async (heading: string) =>
+    (await screen.findByRole("heading", { name: heading })).nextElementSibling?.textContent;
+  const also = /on the About you page or, while agents are switched off, in Settings/;
+  expect(await said("About you and AI agents")).toMatch(/turn it off on that page or, while agents are switched off, in Settings/);
+  expect(await said("Lawful basis")).toMatch(also);
+  expect(await said("Export or delete")).toMatch(also);
+});

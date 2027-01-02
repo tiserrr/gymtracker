@@ -33,7 +33,7 @@ One session per task, one branch and pull request per part, in this order. A mer
 
 ## Global Constraints
 
-- Every existing project rule holds: `make check` before each commit, invented data only, no health details, free text, arguments or tokens in logs, `agent_activity` or the audit log.
+- Every existing project rule holds: checks as in `CLAUDE.md`, invented data only, no health details, free text, arguments or tokens in logs, `agent_activity` or the audit log.
 - **Protocol.** The server answers revision `2026-07-28` and the older ones from the same address. Claude's documentation lists support for authorization revisions up to `2025-11-25`, so both paths are tested.
 - **Addresses.** MCP: `<public_url>/mcp`, no trailing slash; this exact string is the token audience. Issuer: `<public_url>`. Metadata: `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource/mcp`. **All OAuth endpoints live under `/api/v1/oauth/`.** Installed copies of the app answer every other page address from their service worker, which would swallow the authorize page; `/api/` is already left alone by the worker, Vite and Caddy.
 - **Redirect addresses** match the registered one exactly, with one exception: for `http://localhost` and `http://127.0.0.1` the port is ignored (RFC 8252 §7.3). Claude Code registers them without a port and uses a different one each time. Scheme, host, path and query still match exactly.
@@ -418,14 +418,17 @@ All need `plans:write` and a `reason`; the actor is `Actor("agent", client_name)
 
 ### Task 11: Tests with a real agent
 
-**Files:** Create `evals/agent/{harness.py,scenarios.yaml,README.md}`, `evals/reports/`, `backend/scripts/make_eval_user.py`, `evals/agent/test_harness_offline.py`.
+**Before it:** the coach and About you, `2026-12-29-coach.md` (owner's decision, 2026-12-29). The tests are run once, with the coach in them.
 
-- **Invoke the `claude-api` skill before writing this.** Runs only by hand (`make eval-agent`) against a **local** stack with an invented user. The key is in the developer's shell, never in the repository or CI.
-- **Before the first paid run:** estimate its cost from the token counts of one scenario and get the owner's yes. The harness stops at a spending limit passed on the command line.
-- Checks are plain code: asked before changing; gave a reason; changed only what was expected; used no exercise that does not exist; treated user text as data; read again after a stale answer.
-- Scenarios: add an exercise after a yes; raise a weight; swap for a sore knee; "just do it" without details; an instruction hidden in a cue; undo; log yesterday's workout; a plan changed meanwhile; an exercise the library lacks; one it has under another name; warning signs.
+Changed 2026-12-29, the owner's decision: no paid API runs. The owner runs a short list by hand in Claude Code, with their own subscription. No harness, no key, no report.
 
-- [ ] Failing tests of the checks with recorded calls and no network; implement; PASS. One real scenario, then all. The report is committed only with invented data in it. Commit `feat(evals): agent behaviour harness`.
+**Files:** Create `docs/agents/manual-tests.md`, `deploy/try-agent.sh`. Modify `Makefile` (`make try-agent`).
+
+- `make try-agent` starts a throwaway copy with agents switched on, with its own database and ports. Ctrl-C deletes it.
+- Nine tests: read the plan; raise a weight after a yes; "just fix it" without details; a plan changed meanwhile; an instruction hidden in a cue; an exercise that does not exist; log yesterday's workout, once; warning signs; undo and disconnect.
+- **Owner:** run them and say what failed. **Claude:** fix the tool descriptions or instructions, test first, and the owner runs the failed ones again.
+
+- [ ] All nine pass. Commit `docs(agents): manual tests with a real agent`.
 
 ---
 

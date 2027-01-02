@@ -76,14 +76,15 @@ To make reading on possible, three optional arguments were added to those planne
 
 ### What the tools that change a plan do
 
-Five tools, all with the permission to edit plans (`mcp_server/tools_plan.py`): `create_plan`, `change_plan`, `swap_exercise`, `undo_plan_change` and `create_exercise`. They call the services of the app, so a change by an agent is a revision like any other, with the name the agent gave itself and a reason.
+Six tools, all with the permission to edit plans (`mcp_server/tools_plan.py`): `create_plan`, `change_plan`, `swap_exercise`, `undo_plan_change`, `follow_plan` and `create_exercise`. They call the services of the app, so a change by an agent is a revision like any other, with the name the agent gave itself and a reason.
 
 - **All or nothing.** The answer is made before the transaction ends. If anything in it fails, the change is not kept.
 - **The version the agent read comes with every change** (`base_revision_id`). If the plan has moved on, nothing is done and the agent is told to read again. Undoing needs it too, although the app's undo does not: putting an earlier plan back takes away later changes, and an agent must not do that to one it has not seen.
-- **A call sent twice does nothing more.** The version sees to that for changes. `create_plan` returns the plan that is there when the content is the same, whatever the ids, and does not make it the followed one: the person may have gone back to another since. `create_exercise` finds the exercise it made before. Agents do repeat calls when an answer gets lost. So the tools may call themselves idempotent.
+- **A call sent twice does nothing more**, but for the case named at `follow_plan`. The version sees to that for changes. `create_plan` returns the plan that is there when the content is the same, whatever the ids, and does not make it the followed one: the person may have gone back to another since. `create_exercise` finds the exercise it made before. Agents do repeat calls when an answer gets lost. So the tools may call themselves idempotent.
 - **Text comes in plain.** One that was read as `{"user_text": ...}` may be sent back as it is and means the same: an agent that copies part of a plan must not break it. A text that was shortened for the agent is refused when it is sent back, whichever plan it came from, because the rest of it would be lost. So is the outline of a workout, which has a mark for that.
 - **Only exercises that exist.** The check looks at what is new in the plan. An exercise the person has deleted since may stay where it was, or the plan could no longer be changed.
 - **Replacing the followed plan is a choice of its own** (`make_active`, off by default). The answer names the plan that was replaced, which is kept.
+- **A plan that is there can become the followed one** (`follow_plan`, owner's decision, 2026-12-30). It makes no revision, so it takes no reason and no `base_revision_id`. It takes the plan the person followed when the agent looked instead (`instead_of`): if they follow another by now, nothing is done. One case is accepted: when they have gone back to the very plan the call names, the same call sent again switches once more. Agents repeat calls within seconds, and the person can go back. Each switch is in the security log. After 100 changes and switches in 24 hours an agent cannot switch any more. Today does not announce a switch, as it does a change: the notice there is made of revisions. The person sees the other plan, and a line on the Agents page, without the name of the plan.
 - **Later changes of the same things stop an undo.** That is an answer and not an error: it lists them, and the person decides.
 - **Bounds:** 500 operations and 150 KB in one change, 50 plans, 200 private exercises, and 100 changes in 24 hours for one person over all agents. Everything made here stays on the disk, and a revision holds the whole plan. In the app only the number of operations is limited, because a person works at the speed of a person. The size is checked before anything is worked out, because one process serves everybody.
 - **One change at a time for each person.** The row of their settings is locked first, so what was counted stays true. The plan is locked after it, as in the app.
@@ -101,6 +102,17 @@ One tool, `log_workout`, with a permission of its own (`mcp_server/tools_log.py`
 - **Kilograms, as in every tool,** also for a person who uses pounds, with three decimals: 135 lb is 61.235 kg and shows as 135 again.
 - **Pain only with consent**, decided by `sync` as for the phone. The answer says when it was left out.
 - **Bounds:** those of the app for each set, 500 sets in a workout, and 50 workouts in 24 hours for one person over all agents.
+
+### What the coach's tools do
+
+Two tools (`mcp_server/tools_about.py`). `get_coaching_guide`, with the permission to read history, gives a text of ours on how to get to know a person before planning. It is a tool because every agent can call one, and it costs nothing until it is needed. `update_about_you`, with the permission to edit plans, saves what the person said to their About you page. `get_profile` gives those answers back, marked.
+
+- **No `reason`:** the text speaks for itself.
+- **Each answer comes with the version that was read**, so nothing newer is overwritten. All are saved, or none. The same text again changes nothing. One case is accepted: when the person clears an answer that was the first, and the call that wrote it is sent again after that, it is back.
+- **Pain and limits needs its own consent.** Without it that answer is left out and the agent is told so.
+- **Answers are never shortened,** because one that was cut and sent back would replace the whole. A profile that is too long loses names and then plans instead.
+- **Bounds:** 500 characters an answer, and 50 changes in 24 hours for one person over all agents, because each has a line in the security log, which nothing deletes from.
+- **Health stays out of plans because agents are asked to**, in the instructions, the guide and the descriptions of the arguments. We cannot check that by machine.
 
 ### What is kept
 

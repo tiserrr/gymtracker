@@ -8,7 +8,7 @@
 //     (shell)                              terms accepted, else -> /onboarding; AppShell frame
 //       /, /plan, /plans, /plan/$planId, /plan/$planId/history,
 //       /exercises, /exercises/$slug, /progress, /progress/months/$month, /settings, /settings/sounds, /rehab,
-//       and only with agents switched on /agents, /agents/connect, /agents/activity, /agents/$connectionId
+//       and only with agents switched on /agents, /agents/connect, /agents/activity, /agents/$connectionId, /settings/about
 //
 // Guards read `Me` through the query cache (`ensureQueryData`), so a guard and the screens
 // share one request and one answer.
@@ -32,6 +32,7 @@ import { meQuery, providersQuery } from "./api/queries";
 import { AppShell } from "./components/AppShell";
 import { EmptyState } from "./components/EmptyState";
 import { ErrorState } from "./components/ErrorState";
+import { AboutScreen } from "./features/about/AboutScreen";
 import { AgentScreen } from "./features/agents/AgentScreen";
 import { ActivityScreen, AgentsScreen, ConnectSteps } from "./features/agents/AgentsScreen";
 import { Onboarding } from "./features/auth/Onboarding";
@@ -252,6 +253,7 @@ const shellPages = [
   shellPage("/settings/sounds", SoundsScreen),
   shellPage("/rehab", () => <LaterPlaceholder title="nav.rehab" body="placeholder.rehab" />),
   agentsPage("/agents", AgentsScreen),
+  agentsPage("/settings/about", AboutScreen),
   agentsPage("/agents/connect", ConnectSteps),
   agentsPage("/agents/$connectionId", function OneAgent() {
     return <AgentScreen id={useParams({ from: "/authed/shell/agents/$connectionId" }).connectionId} />;

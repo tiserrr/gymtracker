@@ -24,6 +24,8 @@ import { readSounds } from "../../lib/sound/settings";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import type { Units } from "../../lib/units";
 import { Page } from "../placeholders/Page";
+import { LimitsOffRow } from "../about/LimitsOffRow";
+import { useUpdatedBy } from "../about/useUpdatedBy";
 import { ConsentSection } from "./ConsentSection";
 import { DeleteAccount } from "./DeleteAccount";
 import { ExportSection } from "./ExportSection";
@@ -95,13 +97,17 @@ export function SettingsScreen() {
         )
       }
     >
-      {!wide && <AgentsRow />}
+      {!wide && <AgentRows />}
       <div className="settings">
         <div className="settings__column">
+          {wide && <AboutGroup />}
           <TrainingSettings me={me} />
         </div>
         <div className="settings__column">
-          <ConsentSection me={me} />
+          <ConsentSection me={me}>
+            {/* Somebody else signing in starts it afresh: an open question is the last person's. */}
+            <LimitsOffRow key={me.id} />
+          </ConsentSection>
           <ExportSection isDemo={me.is_demo} />
           <SettingsGroup heading={t("settings.account_heading")}>
             <Row
@@ -121,8 +127,38 @@ export function SettingsScreen() {
   );
 }
 
-/** The phone's way to Agents (settings-agents-phone), which a computer has in its menu. */
-function AgentsRow() {
+/** The way to About you (settings-about-*): there only with agents switched on. */
+function AboutRow() {
+  const { t } = useTranslation();
+  const { said } = useUpdatedBy();
+  return (
+    <Row
+      to={{ to: "/settings/about" }}
+      title={<span className="about-row__title">{t("about.title")}</span>}
+      trailing={
+        <>
+          {said && <span className="about-row__updated">{said}</span>}
+          <Icon name="chevron-right" />
+        </>
+      }
+    />
+  );
+}
+
+/** A computer has About you on its own, first in the left column: Agents is in its menu. */
+function AboutGroup() {
+  const on = useQuery(providersQuery).data?.agents === true;
+  return (
+    on && (
+      <div className="grouped">
+        <AboutRow />
+      </div>
+    )
+  );
+}
+
+/** The phone's ways to About you and to Agents, which a computer has in its menu. */
+function AgentRows() {
   const { t } = useTranslation();
   const on = useQuery(providersQuery).data?.agents === true;
   const connected = useQuery({ ...connectionsQuery, enabled: on }).data?.connections.filter(
@@ -131,6 +167,7 @@ function AgentsRow() {
   if (!on) return null;
   return (
     <div className="grouped">
+      <AboutRow />
       <Row
         to={{ to: "/agents" }}
         title={t("nav.agents")}

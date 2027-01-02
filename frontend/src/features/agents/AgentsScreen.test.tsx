@@ -261,8 +261,8 @@ describe("one agent", () => {
     expect(screen.getByText("Last used today, 10:10")).toBeInTheDocument();
     const may = (await heading("What it may do", 2)).closest("section")!;
     expect(within(may).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Read historySee your plans, workouts and progress.",
-      "Edit plansChange your plans and add exercises. You can undo plan changes.",
+      "Read historySee your plans, workouts, progress and About you, with Pain and limits when that is on.",
+      "Edit plansChange your plans and which one you follow, add exercises and update About you. You can undo plan changes.",
       "Log workoutsSave a workout you tell it about.",
     ]);
     expect(await screen.findByRole("link", { name: /^Changed Friday/ })).toBeInTheDocument();
@@ -430,3 +430,11 @@ describe("without an answer", () => {
   });
 });
 
+
+test("with nobody connected, the first thing to say is what a new person wants: a program", async () => {
+  agentsServer();
+  renderApp("/agents");
+  const said = await screen.findByText("“Create a program for me.”");
+  expect(said.closest("li")).toHaveTextContent("It asks about your goal, your days and what you like.");
+  expectInOrder(said, screen.getByText("“The leg press is always taken on Fridays.”"));
+});

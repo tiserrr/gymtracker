@@ -306,6 +306,10 @@
   padding: 14px 0;
 }
 
+.grouped .switch-row + .row {
+  border-top: 0.5px solid var(--separator);
+}
+
 /* Rows of 52 hold a 44 px stepper or segmented control. */
 .grouped .row {
   padding: var(--space-1) 0;
