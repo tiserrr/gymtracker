@@ -57,7 +57,7 @@ Placeholders: `<server>` is the server's address, `<domain>` GymTracker's host n
 
 ## Before public launch
 
-- [ ] Fix F-P1: cap the container logs and state their retention
+- [x] Fix F-P1: cap the container logs and state their retention
   (`docs/superpowers/followups/2026-12-stage-1.md`).
 - [ ] Decide the owner decisions O1 and O3 (link lifetime, cookie name prefixes): both are
   cheapest before there are users.

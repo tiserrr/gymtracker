@@ -136,6 +136,8 @@ test.each([
   ["both warnings", { client_host: null, local_only: true, redirect_host: "localhost" }, [UNVERIFIED, ONLY_IF]],
   ["a website nobody vouches for", { client_host: null, redirect_host: "example.com" }, [UNVERIFIED, WHERE]],
   ["an app on this device", { local_only: true }, [ONLY_IF, "Verified address: claude.ai"]],
+  // A site where many people keep files vouches for whatever one of them puts there.
+  ["an answer to another site than the one that vouches", { redirect_host: "example.com" }, ["Verified address: claude.ai", WHERE]],
 ])("with a warning no button is the dark one: %s", async (_, changes, lines) => {
   server({ [ASK]: () => json({ ...claude, ...changes }) });
   renderApp(PAGE);

@@ -34,7 +34,7 @@ with an id each (F-…); the rows below name them.
 
 | Id | Rating | Finding |
 |---|---|---|
-| F-P1 | medium | API request logs (with client IPs) have no size or time cap (16.2.3, privacy) |
+| F-P1 | medium | API request logs (with client IPs) have no size or time cap (16.2.3, privacy). Closed in stage 2, Task 12 |
 | F-P2 | low | Rate-limit keys (IP and email addresses) stay in the API's memory until a later check of the same key, a sweep above 10,000 keys, or a restart, rather than for one window (privacy). Closed in stage 2, Task 1 |
 | F-S1 | low | An unhandled exception answers Starlette's plain-text 500 without `Cache-Control: no-store` or the error envelope (16.5.1, 14.2.2); the body holds no data. Closed in stage 2, Task 1 |
 | F-S2 | low | `BodySizeLimit` runs innermost, after the CSRF check's database lookup (2.4.1). Closed in stage 2, Task 1 |
@@ -216,7 +216,7 @@ with an id each (F-…); the rows below name them.
 | 16.1.1 | Log inventory documented | done | `docs/architecture.md`, "Logs" |
 | 16.2.1 | Log entries carry when, where, who, what | done | `audit_log` has `at`, `actor_user_id`, `action`, `target`, `meta` (`audit/models.py`) |
 | 16.2.2 | Synchronised time, UTC | done | timestamps are `timestamptz` from the server clock in UTC (`clock.py`) |
-| 16.2.3 | Logs go only to documented places | done, with F-P1 | the places are listed in `docs/architecture.md`, "Logs"; the request log has no retention cap yet (F-P1) |
+| 16.2.3 | Logs go only to documented places | done | the places are listed in `docs/architecture.md`, "Logs"; each container's log has a fixed size (`test_every_container_log_has_a_size_limit`) |
 | 16.2.4 | Logs readable by the log processor | done | plain stdout lines collected by Docker |
 | 16.2.5 | Sensitive data logged per its protection level | done | `test_token_not_in_logs`, `test_sign_in_audited_without_token_or_email`, `test_nothing_about_the_caller_is_logged`; semgrep rule `gymtracker-no-secrets-or-health-in-logs` |
 | 16.3.1 | All authentication operations logged, success and failure | done | sign-ins and sign-outs are audited (`test_logout_deletes_session_and_clears_cookie`); a failed one is a log line with its code (`test_a_failed_email_sign_in`) |

@@ -20,7 +20,7 @@ server's address and `<domain>` is GymTracker's host name (`gymtracker.` on the 
 | `postgres-roles.sh` | Creates the production database roles on the first start (with `backend/src/gymtracker/db/roles.sql`). |
 | `edge-site/gymtracker.caddy` | Our site on the edge: `/opt/edge/sites/gymtracker.caddy`. |
 | `remote-deploy.sh` | Runs on the server for each deploy. Tests: `bash deploy/tests/test_remote_deploy.sh`. |
-| `smoke.sh` | Checks a running stack; `--headers` also checks the security headers and caching. |
+| `smoke.sh` | Checks a running stack, and that the door for agents is open or shut as the site itself says; `--headers` also checks the security headers and caching, `--agents on` or `off` that the switch is where you want it. Tests: `bash deploy/tests/test_smoke.sh`. |
 | `scan-image.sh` | Trivy on a built image (CI and the weekly scan). Reviewed exceptions: `/.trivyignore.yaml`. |
 | `backup.sh`, `systemd/` | Nightly encrypted `pg_dump` on the server. |
 | `pull-backups.sh`, `install-backup-pull.sh` | The Mac's daily pull of those backups. |
@@ -234,11 +234,26 @@ addresses until the next deploy: every visitor then shares the edge's address fo
 
 Rollback never touches the edge's own files or other apps.
 
+**Look first at the migrations.** Every normal start runs `alembic upgrade head`. An older version does not know a
+newer migration, stops with "Can't locate revision", and the app is down. Compare the last file in
+`backend/migrations/versions` of both versions:
+
+- **The same:** go back in either way below.
+- **A migration came since:** only by hand, with the file that starts the older version without migrating, and
+  only if that version works with the newer schema. Every new migration must leave the version before it
+  working ("Migrations" above), but only that one: for an older version, look at what the migrations changed.
+- **It does not work with the newer schema:** mend it with a new version. Migrations are never reverted. The last way
+  out is a backup from before the migration, and it loses everything since: set `IMAGE_TAG` in `image.env` to
+  the older version and run `dc pull` first, then restore. With the newer version still named there, the
+  restored data would be brought forward again.
+
+The ways:
+
 - Easiest: in the Actions tab, re-run the `deploy` job of an earlier successful run on `main`. Its
-  images are still in ghcr.io, and it ships that commit's compose file and site file. Only if no
-  migration came since, because the older release then does not start. The job also ships that
-  commit's own `remote-deploy.sh`. One from before this script brought releases back (30 December
-  2026) then leaves the app down: go back to such a release by hand, as below.
+  images are still in ghcr.io, and it ships that commit's compose file and site file. A compose file from
+  before 2027-01-02 has no limit for the containers' logs, which hold IP addresses. The job also ships that
+  commit's own `remote-deploy.sh`. One from before this script brought releases back then leaves the app
+  down if it does not start: go back to such a release by hand, as below.
 - By hand (when GitHub is unavailable), with the full 40-character SHA and a personal token with
   `read:packages` typed at the prompt:
   ```
@@ -260,9 +275,6 @@ Rollback never touches the edge's own files or other apps.
   brought back. Let it end, then run it again.
 - After going back by hand or with such an older job, tell the script what runs now. In
   `/opt/gymtracker`, as `deploy`: `cp docker-compose.yml docker-compose.good.yml`.
-
-Database migrations are not reverted: roll back only to a version that works with the current
-schema, or restore a backup.
 
 While `/opt/gymtracker/docker-compose.back.yml` exists, an older release is running: every
 `docker compose ... up` by hand needs those two `-f` too, until the next good deploy removes the file.

@@ -3,11 +3,13 @@ import { useTranslation } from "react-i18next";
 
 
 // Heading and text pairs, in reading order. The wording matches docs/privacy/dpia.md (reviewed
-// in stage 1 Task 21); every statement must stay true of the code and the hosting.
+// in stage 1 Task 21 and stage 2 Task 12); every statement must stay true of the code and the hosting.
 const SECTIONS = [
   ["privacy.stored_heading", "privacy.stored"],
   ["privacy.why_heading", "privacy.why"],
   ["privacy.basis_heading", "privacy.basis"],
+  ["privacy.agents_heading", "privacy.agents"],
+  ["privacy.agents_kept_heading", "privacy.agents_kept"],
   ["privacy.about_heading", "privacy.about"],
   ["privacy.retention_heading", "privacy.retention"],
   ["privacy.audit_heading", "privacy.audit"],

@@ -12,6 +12,7 @@ import socket
 import httpx2
 import pytest
 import uvicorn
+import yaml
 from fastapi import FastAPI
 
 from conftest import BACKEND_DIR
@@ -56,6 +57,27 @@ async def test_no_request_line_has_a_query(
     assert "GET /api/v1/health HTTP/1.1" in printed.out
     ours = [r.getMessage() for r in caplog.records if r.name.startswith(("uvicorn", "gymtracker"))]
     assert "private" not in printed.out + printed.err + "\n".join(ours)
+
+
+def test_every_container_log_has_a_size_limit() -> None:
+    """Docker keeps what a container prints without a limit unless told otherwise, and the API's
+    lines hold IP addresses. The privacy page says the log has a fixed size."""
+    services = yaml.safe_load((DEPLOY / "docker-compose.yml").read_text("utf-8"))["services"]
+
+    assert {"postgres", "api", "web"} <= set(services)
+    for name, service in services.items():
+        assert service.get("logging") == {
+            "driver": "json-file",
+            "options": {"max-size": "10m", "max-file": "3"},
+        }, name
+
+
+def test_the_database_does_not_log_the_row_it_refuses() -> None:
+    """By default PostgreSQL logs the values of a refused row, except for a role that row-level
+    security applies to. Sign-in tables have none and hold email addresses. `terse` covers all."""
+    services = yaml.safe_load((DEPLOY / "docker-compose.yml").read_text("utf-8"))["services"]
+
+    assert services["postgres"]["command"] == ["postgres", "-c", "log_error_verbosity=terse"]
 
 
 @pytest.mark.parametrize("file", ["Caddyfile", "edge-site/gymtracker.caddy"])
