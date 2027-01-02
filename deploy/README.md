@@ -223,7 +223,8 @@ everything since: set `IMAGE_TAG` in `image.env` to the older version and run `d
 the newer version still named there, the restored data would be brought forward again.
 
 - Easiest: in the Actions tab, re-run the `deploy` job of an earlier successful run on `main`. Its
-  images are still in ghcr.io, and it ships that commit's compose file and site file.
+  images are still in ghcr.io, and it ships that commit's compose file and site file. A compose file from
+  before 2027-01-02 has no limit for the containers' logs, which hold IP addresses.
 - By hand (when GitHub is unavailable), with the full 40-character SHA and a personal token with
   `read:packages` typed at the prompt:
   ```

@@ -24,6 +24,9 @@ test("says the server's request log holds IP addresses, and when its lines go", 
   // The size is set in deploy/docker-compose.yml (backend/tests/security/test_request_log.py).
   expect(retention).toMatch(/request log .* IP address/);
   expect(retention).toMatch(/fixed size: when it is full, the oldest lines are deleted/);
+  expect(retention).toMatch(/provider's backups can hold older lines/);
+  const basis = screen.getByRole("heading", { name: "Lawful basis" }).nextElementSibling?.textContent;
+  expect(basis).toMatch(/request log, which holds IP addresses, .* legitimate interest/);
 });
 
 test("says plan changes are recorded, and that the provider's backups are not ours to encrypt", async () => {

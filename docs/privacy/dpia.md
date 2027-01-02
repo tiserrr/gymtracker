@@ -381,8 +381,8 @@ output, which Docker keeps on the server. Paths contain ids, never health data, 
 person typed. Docker's default log driver keeps them without a limit.
 
 - The log has a fixed size: at most three files of 10 MB for each container, and the oldest file is
-  deleted first (`deploy/docker-compose.yml`, `test_every_container_log_has_a_size_limit`). It also
-  starts empty whenever the container is recreated, which every deploy does. This is a limit in size,
+  deleted first (`deploy/docker-compose.yml`, `test_every_container_log_has_a_size_limit`). The
+  logs of the API and our web server also start empty with every new version. This is a limit in size,
   not in days: how far back the log goes depends on how busy the app is. The provider's backups of the
   whole server (R2) can hold older lines until they are replaced.
 - The part of an address after the `?` is never written (owner's decision, 2026-12-24). It can hold the
@@ -395,7 +395,10 @@ person typed. Docker's default log driver keeps them without a limit.
   `deploy/edge-site/gymtracker.caddy`, `test_the_web_servers_log_no_addresses`). An answer that breaks
   off half-way is logged all the same: ours leaves out the query
   (`test_our_web_server_cuts_the_query_from_its_own_warnings`), and the shared one may not, because
-  its log settings are for all its sites and are not in this repository.
+  its log settings are for all its sites and are not in this repository. Such a line can hold the IP
+  address too, and our size limit does not cover it. These lines are rare, as they need an answer that
+  breaks off. Whether that server limits its own log is looked up before agents are switched on
+  (`docs/going-live-stage-2.md`, step 6).
 
 **After: low.**
 
@@ -443,7 +446,7 @@ lift is held because of pain.
 | Security log | Kept; on account deletion its entries lose the link to the person (`actor` set to null, a random target id) |
 | Encrypted nightly dumps | 14 days on the server, 30 days on the owner's Mac |
 | VPS provider's backups | The provider's rolling schedule (the owner records it at go-live: `docs/going-live-stage-1.md`) |
-| Request logs | At most 30 MB for each container, the oldest lines deleted first; emptied by every deploy (R6) |
+| Request logs | At most 30 MB for each container, the oldest lines deleted first; those of the API and our web server also start empty with every new version. Not covered: rare error lines of the shared web server (R6) |
 
 A deleted account remains in backups until they age out. Backups are used only to recover the
 whole service after a failure.

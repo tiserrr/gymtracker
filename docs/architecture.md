@@ -178,6 +178,7 @@ sign-in links or tokens (`.semgrep.yml` rule `gymtracker-no-secrets-or-health-in
 | Plan history (`plan_revisions`) | PostgreSQL | every plan change: operations, snapshot, who and when | As long as the plan |
 | API process log | the `api` container's standard output, kept by Docker on the server | uvicorn's request lines (client IP, method, path without its query, status), startup, refused requests by code and unexpected errors by type, both with the route's pattern only | At most three files of 10 MB, the oldest deleted first, and until the container is recreated (every deploy) |
 | Web server log | the `web` container's standard output | Caddy start-up and trouble with an answer, without the query of the address (no request log) | As above |
+| Database log | the `postgres` container's standard output | PostgreSQL's start-up, checkpoints and errors | At most three files of 10 MB, the oldest deleted first |
 | Backup job | `journalctl -u gymtracker-backup.service` on the server | start, finish, failures | systemd journal rotation |
 
 ## Decisions
