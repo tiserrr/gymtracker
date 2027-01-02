@@ -1,7 +1,7 @@
 # Data protection impact assessment: stages 1 and 2
 
-Written 2026-12-11, before public launch, and updated on 2026-12-30 for stage 2, before agents go
-live (spec §11). It covers GymTracker as built in stage 1 (usable at the gym) and stage 2 (people
+Written 2026-12-11, before public launch, and updated on 2026-12-30 and 2027-01-02 for stage 2,
+before agents go live (spec §11). It covers GymTracker as built in stage 1 (usable at the gym) and stage 2 (people
 connect their own AI agent). Stage 2 is built and switched off by `GT_AGENTS_ENABLED`: what is
 marked "stage 2" below begins when the owner switches it on. Stages 3 and 4 add rehab search and
 Apple Watch import; each of them updates this document before it goes live. The app's own privacy page
@@ -374,13 +374,17 @@ Before: likely × high. **After: possible × medium → medium**, limited by per
 
 **After: low.**
 
-### R6. Request logs kept without a limit
+### R6. IP addresses in the request logs
 
 uvicorn writes one line per request (client IP, method, path, status) to the container's standard
 output, which Docker keeps on the server. Paths contain ids, never health data, tokens or anything a
-person typed. Docker's default log driver does not rotate, so these lines (with IP addresses) are kept
-until the container is recreated, which happens on every deploy but has no fixed limit.
+person typed. Docker's default log driver keeps them without a limit.
 
+- The log has a fixed size: at most three files of 10 MB for each container, and the oldest file is
+  deleted first (`deploy/docker-compose.yml`, `test_every_container_log_has_a_size_limit`). It also
+  starts empty whenever the container is recreated, which every deploy does. This is a limit in size,
+  not in days: how far back the log goes depends on how busy the app is. The provider's backups of the
+  whole server (R2) can hold older lines until they are replaced.
 - The part of an address after the `?` is never written (owner's decision, 2026-12-24). It can hold the
   words searched for in the exercise library, the exercise or workout looked at in Progress, the
   one-time code of a Google sign-in, or which agent someone is connecting
@@ -392,11 +396,8 @@ until the container is recreated, which happens on every deploy but has no fixed
   off half-way is logged all the same: ours leaves out the query
   (`test_our_web_server_cuts_the_query_from_its_own_warnings`), and the shared one may not, because
   its log settings are for all its sites and are not in this repository.
-- Action before public launch: cap the container logs (Docker `json-file` with `max-size` and
-  `max-file`) and state the resulting retention here and on the privacy page. Logged as a
-  follow-up (`docs/superpowers/followups/2026-12-stage-1.md`, F-P1).
 
-**After: medium until the follow-up lands, then low.**
+**After: low.**
 
 ### R7. Data left on a shared or lost device
 
@@ -442,16 +443,16 @@ lift is held because of pain.
 | Security log | Kept; on account deletion its entries lose the link to the person (`actor` set to null, a random target id) |
 | Encrypted nightly dumps | 14 days on the server, 30 days on the owner's Mac |
 | VPS provider's backups | The provider's rolling schedule (the owner records it at go-live: `docs/going-live-stage-1.md`) |
-| Request logs | See R6: no fixed limit yet (follow-up F-P1) |
+| Request logs | At most 30 MB for each container, the oldest lines deleted first; emptied by every deploy (R6) |
 
 A deleted account remains in backups until they age out. Backups are used only to recover the
 whole service after a failure.
 
 ## 6. Residual risk and sign-off
 
-With the mitigations above, the residual risk is **low**, with three **medium** items: the VPS
-provider's unencrypted server backups (accepted, R2), request-log retention (R6, to fix before public
-launch) and, once agents are switched on, agent misuse (R3). No residual risk is high, so no consultation with a
+With the mitigations above, the residual risk is **low**, with two **medium** items: the VPS
+provider's unencrypted server backups (accepted, R2) and, once agents are switched on, agent misuse
+(R3). No residual risk is high, so no consultation with a
 supervisory authority is needed (GDPR Art. 36).
 
 Review this assessment when a stage adds new data (stage 3 rehab answers, stage 4 heart rate and measurements), when a processor changes, and at every stage's security

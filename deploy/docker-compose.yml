@@ -12,6 +12,11 @@ x-hardening: &hardening
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
+  # Docker keeps what a container prints without a limit by default. The API prints IP addresses,
+  # so at most 3 files of 10 MB are kept and the oldest goes first (docs/privacy/dpia.md, R6).
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
 
 # The API's settings (backend/src/gymtracker/config.py). Optional ones may be left out of .env:
 # an empty value counts as unset.

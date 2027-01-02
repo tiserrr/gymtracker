@@ -16,6 +16,16 @@ test("names every place a backup is kept, and how long a deleted account stays i
   expect(retention).toMatch(/hosting provider also backs up the whole server/);
 });
 
+test("says the server's request log holds IP addresses, and when its lines go", async () => {
+  renderScreen(<PrivacyPage />, "/privacy");
+
+  const retention = (await screen.findByRole("heading", { name: "How long it is kept" }))
+    .nextElementSibling?.textContent;
+  // The size is set in deploy/docker-compose.yml (backend/tests/security/test_request_log.py).
+  expect(retention).toMatch(/request log .* IP address/);
+  expect(retention).toMatch(/fixed size: when it is full, the oldest lines are deleted/);
+});
+
 test("says plan changes are recorded, and that the provider's backups are not ours to encrypt", async () => {
   renderScreen(<PrivacyPage />, "/privacy");
 
