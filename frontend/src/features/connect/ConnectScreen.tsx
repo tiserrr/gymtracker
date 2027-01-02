@@ -175,7 +175,10 @@ function Question({ asked, me, answering, failed, onDecide }: QuestionProps) {
   const inView = useInView();
 
   // With a warning neither button is the dark one, so nothing pushes towards Allow.
-  const careful = asked.client_host === null || asked.local_only;
+  // The site that vouches for an agent may be one where anybody can keep a file, so an answer that
+  // goes to another site says so, as for an agent nobody vouches for.
+  const answerElsewhere = !asked.local_only && asked.redirect_host !== asked.client_host;
+  const careful = asked.client_host === null || asked.local_only || answerElsewhere;
   const quoted = asked.client_host === null ? quotable(asked.client_name) : null;
   const title = quoted
     ? t("connect.title_unverified", { name: quoted })
@@ -196,7 +199,7 @@ function Question({ asked, me, answering, failed, onDecide }: QuestionProps) {
       {asked.client_host === null && (
         <Warning title={t("connect.unverified")} body={t("connect.unverified_why")} />
       )}
-      {asked.client_host === null && !asked.local_only && (
+      {answerElsewhere && (
         <Warning
           title={
             <Trans

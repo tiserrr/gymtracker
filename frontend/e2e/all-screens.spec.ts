@@ -1059,7 +1059,7 @@ const connecting: Group = {
     await page.route("**/api/v1/oauth/requests/*", async (route) => {
       const response = await route.fetch();
       const asked = (await response.json()) as Record<string, unknown>;
-      const claude = { client_name: "Claude", client_host: "claude.ai", local_only: false };
+      const claude = { client_name: "Claude", client_host: "claude.ai", redirect_host: "claude.ai", local_only: false };
       await route.fulfill({ response, json: { ...asked, ...claude } });
     });
     await page.reload();

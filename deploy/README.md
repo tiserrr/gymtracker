@@ -20,7 +20,7 @@ server's address and `<domain>` is GymTracker's host name (`gymtracker.` on the 
 | `postgres-roles.sh` | Creates the production database roles on the first start (with `backend/src/gymtracker/db/roles.sql`). |
 | `edge-site/gymtracker.caddy` | Our site on the edge: `/opt/edge/sites/gymtracker.caddy`. |
 | `remote-deploy.sh` | Runs on the server for each deploy. Tests: `bash deploy/tests/test_remote_deploy.sh`. |
-| `smoke.sh` | Checks a running stack; `--headers` also checks the security headers and caching. |
+| `smoke.sh` | Checks a running stack, and that the door for agents is open or shut as the site itself says; `--headers` also checks the security headers and caching, `--agents on` or `off` that the switch is where you want it. Tests: `bash deploy/tests/test_smoke.sh`. |
 | `scan-image.sh` | Trivy on a built image (CI and the weekly scan). Reviewed exceptions: `/.trivyignore.yaml`. |
 | `backup.sh`, `systemd/` | Nightly encrypted `pg_dump` on the server. |
 | `pull-backups.sh`, `install-backup-pull.sh` | The Mac's daily pull of those backups. |
@@ -215,8 +215,16 @@ addresses until the next deploy: every visitor then shares the edge's address fo
 
 Rollback never touches the edge's own files or other apps.
 
+**Look first at the migrations.** Every start runs `alembic upgrade head`. An older version does not know a
+newer migration, stops with "Can't locate revision", and the app is down. So go back only to a version whose
+last file in `backend/migrations/versions` is the same as that of the version now running. Otherwise mend it with
+a new version. Migrations are not reverted. The last way out is a backup from before the migration, and it loses
+everything since: set `IMAGE_TAG` in `image.env` to the older version and run `dc pull` first, then restore. With
+the newer version still named there, the restored data would be brought forward again.
+
 - Easiest: in the Actions tab, re-run the `deploy` job of an earlier successful run on `main`. Its
-  images are still in ghcr.io, and it ships that commit's compose file and site file.
+  images are still in ghcr.io, and it ships that commit's compose file and site file. A compose file from
+  before 2027-01-02 has no limit for the containers' logs, which hold IP addresses.
 - By hand (when GitHub is unavailable), with the full 40-character SHA and a personal token with
   `read:packages` typed at the prompt:
   ```
@@ -227,9 +235,6 @@ Rollback never touches the edge's own files or other apps.
   dc pull && dc up -d --no-build --remove-orphans --wait
   sudo -u deploy docker logout ghcr.io
   ```
-
-Database migrations are not reverted: roll back only to a version that works with the current
-schema, or restore a backup.
 
 ## Backups and restore drill
 

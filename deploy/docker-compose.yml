@@ -12,6 +12,11 @@ x-hardening: &hardening
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
+  # Docker keeps what a container prints without a limit by default. The API prints IP addresses,
+  # so at most 3 files of 10 MB are kept and the oldest goes first (docs/privacy/dpia.md, R6).
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
 
 # The API's settings (backend/src/gymtracker/config.py). Optional ones may be left out of .env:
 # an empty value counts as unset.
@@ -40,6 +45,9 @@ services:
     image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     # The image's `postgres` user: no root step, so no capabilities are needed.
     user: "999:999"
+    # A refused row is not logged with its values. Row-level security already sees to that for the
+    # API's role; this covers the tables without it (sign-in: email addresses) and the owner role.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${GT_DB_SUPERUSER_PASSWORD:?set in .env}
